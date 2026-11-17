@@ -1,0 +1,27 @@
+{
+  "name": "@lm-study-hub/server",
+  "version": "2.0.0-alpha.6",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "node --watch --import tsx src/index.ts",
+    "build": "tsc -p tsconfig.json",
+    "start": "node dist/index.js",
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "test": "node --import tsx --test src/*.test.ts",
+    "db:migrate": "node --import tsx src/persistence/migrate.ts"
+  },
+  "dependencies": {
+    "@hono/node-server": "^2.1.8",
+    "better-sqlite3": "^12.4.0",
+    "dotenv": "^17.2.3",
+    "hono": "^4.10.0"
+  },
+  "devDependencies": {
+    "@types/better-sqlite3": "^7.6.13",
+    "tsx": "^4.20.0"
+  },
+  "engines": {
+    "node": ">=22.12.0"
+  }
+}

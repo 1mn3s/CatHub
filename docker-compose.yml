@@ -1,0 +1,18 @@
+services:
+  lm-study-hub:
+    build: .
+    container_name: lm-study-hub
+    restart: unless-stopped
+    environment:
+      NODE_ENV: production
+      PORT: '8787'
+      HOST: '0.0.0.0'
+      DATA_DIR: '/app/data'
+      PUBLIC_ORIGIN: '${PUBLIC_ORIGIN:-http://localhost:8787}'
+      COOKIE_SECURE: '${COOKIE_SECURE:-false}'
+    ports:
+      - '${BIND_ADDRESS:-127.0.0.1}:8787:8787'
+    volumes:
+      - ./data:/app/data
+    security_opt:
+      - no-new-privileges:true

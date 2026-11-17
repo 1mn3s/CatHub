@@ -1,0 +1,104 @@
+.curriculum-importer {
+  margin-top: 25px;
+}
+.curriculum-importer p,
+.curriculum-importer small {
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.8;
+}
+.curriculum-importer summary {
+  cursor: pointer;
+  font-size: 13px;
+  color: var(--accent);
+  padding: 9px 0;
+}
+.curriculum-importer > .curr-form,
+.curriculum-importer .curr-form {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  margin: 16px 0;
+}
+.curriculum-importer input[type='checkbox'] {
+  width: 16px;
+  min-width: 16px;
+  accent-color: var(--accent);
+}
+.curriculum-importer .curr-form label:has(input[type='checkbox']) {
+  display: block;
+}
+.import-table-wrap {
+  max-height: 65vh;
+  overflow: auto;
+  border: 1px solid var(--border);
+  border-radius: 9px;
+}
+.curriculum-importer table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12px;
+  min-width: 650px;
+}
+.curriculum-importer th,
+.curriculum-importer td {
+  text-align: left;
+  padding: 12px;
+  vertical-align: top;
+  border-bottom: 1px solid var(--border);
+  overflow-wrap: anywhere;
+  max-width: 320px;
+}
+.curriculum-importer th {
+  position: sticky;
+  top: 0;
+  background: var(--surface2);
+  z-index: 1;
+}
+.curriculum-importer caption {
+  padding: 12px;
+  color: var(--muted);
+}
+.curriculum-importer dl {
+  margin: 12px 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.curriculum-importer dt {
+  color: var(--accent);
+  font-weight: 650;
+  margin-top: 9px;
+  font-size: 11px;
+}
+.curriculum-importer dd {
+  margin: 5px 0 12px;
+  font-size: 12px;
+  line-height: 1.7;
+}
+.curriculum-importer td label {
+  display: block;
+  margin: 10px 0;
+  line-height: 1.7;
+}
+.curriculum-importer h4 {
+  font-size: 13px;
+}
+.curriculum-importer li {
+  font-size: 12px;
+  line-height: 1.8;
+}
+@media (max-width: 570px) {
+  .curriculum-importer table {
+    min-width: 600px;
+  }
+  .curriculum-importer .curr-actions {
+    flex-direction: column;
+    align-items: stretch;
+  }
+}
+
+.curriculum-importer p,
+.curriculum-importer small,
+.curriculum-importer li {
+  overflow-wrap: anywhere;
+}

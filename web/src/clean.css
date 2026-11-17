@@ -1,0 +1,200 @@
+/* Shared visual rhythm for the library, learning dashboard and study plan. */
+.lucide {
+  flex-shrink: 0;
+  stroke-width: 1.75;
+  vertical-align: middle;
+}
+.app-sidebar.sidebar {
+  width: 274px;
+  min-width: 274px;
+}
+.app-sidebar .sidebar-top {
+  flex-shrink: 0;
+  padding: 0 24px;
+}
+.app-navigation {
+  flex-shrink: 0;
+  padding-bottom: 20px;
+  border-bottom: 1px solid var(--border);
+}
+.app-navigation .nav-item {
+  min-height: 44px;
+  margin-top: 3px;
+  gap: 12px;
+}
+.sidebar-context {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+}
+.app-sidebar .sidebar-footer {
+  flex-shrink: 0;
+}
+.sidebar-help {
+  padding: 24px;
+  color: var(--muted);
+}
+.sidebar-help p {
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 600;
+  margin: 0 0 8px;
+}
+.sidebar-help small {
+  font-size: 12px;
+  line-height: 1.8;
+}
+.sidebar-results {
+  padding: 10px 22px;
+  color: var(--muted);
+  font-size: 11px;
+}
+.curr-kicker-icon {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.dash-header > .mobile-only {
+  margin-right: 12px;
+}
+.dash-header > span {
+  flex: 1;
+}
+body {
+  font-size: 14px;
+  line-height: 1.5;
+}
+.app-shell .topbar,
+.dash-header {
+  min-height: 68px;
+  height: 68px;
+  background: var(--surface);
+}
+.sidebar-top {
+  height: 88px;
+}
+.nav-item,
+.dash-nav {
+  font-size: 13px;
+  font-weight: 500;
+}
+.sidebar-section-title,
+.curr-tree-caption {
+  color: var(--muted);
+  letter-spacing: 0.8px;
+}
+.dashboard-inner {
+  max-width: 1200px;
+  padding-top: 40px;
+}
+.welcome-row h1 {
+  margin-bottom: 12px;
+}
+.stat-card {
+  padding: 20px;
+}
+.stat-card strong {
+  font-size: 30px;
+}
+.small-eyebrow,
+.dash-overline {
+  font-size: 10px;
+  letter-spacing: 1.1px;
+}
+.home-plan-link {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  width: 100%;
+  margin-top: 24px;
+  padding: 20px 24px;
+  text-align: left;
+  color: var(--accent);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+}
+.home-plan-link:hover {
+  border-color: var(--accent);
+}
+.home-plan-link span {
+  flex: 1;
+  display: grid;
+  gap: 4px;
+}
+.home-plan-link strong {
+  color: var(--text);
+  font-size: 14px;
+}
+.home-plan-link small {
+  color: var(--muted);
+  font-size: 12px;
+}
+.btn {
+  font-weight: 600;
+  border-radius: 8px;
+  min-height: 40px;
+}
+.btn:hover {
+  transform: none;
+}
+:root:not([data-theme='light']) .btn.primary {
+  color: #142921;
+}
+.icon-btn {
+  border-radius: 8px;
+}
+.focus-list button {
+  background: transparent;
+}
+.focus-note {
+  background: var(--surface2);
+  border-radius: 8px;
+}
+.page-footer {
+  color: var(--muted);
+}
+.auth-story {
+  background: var(--surface2);
+  border-left: 1px solid var(--border);
+}
+.auth-story::before,
+.auth-story::after {
+  content: none;
+}
+.auth-story h2 {
+  color: var(--text);
+  font-size: clamp(32px, 3.5vw, 48px);
+}
+.auth-story p,
+.story-stat {
+  color: var(--muted);
+}
+.story-stat strong {
+  color: var(--accent);
+}
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+@media (max-width: 700px) {
+  .dashboard-inner {
+    padding: 28px 20px;
+  }
+  .app-shell .topbar {
+    padding: 0 18px;
+  }
+  .welcome-row {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+  .home-plan-link {
+    padding: 18px;
+  }
+}

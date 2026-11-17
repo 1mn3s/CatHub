@@ -1,0 +1,28 @@
+{
+  "name": "lm-study-hub",
+  "private": true,
+  "version": "2.0.0-alpha.6",
+  "description": "Base pessoal de conhecimento e estudos, self-hosted.",
+  "workspaces": [
+    "server",
+    "web"
+  ],
+  "scripts": {
+    "dev": "concurrently -n API,WEB -c cyan,green \"npm run dev -w server\" \"npm run dev -w web\"",
+    "build": "npm run build -w web && npm run build -w server",
+    "start": "npm run start -w server",
+    "typecheck": "npm run typecheck -w web && npm run typecheck -w server",
+    "test": "npm run test -w server",
+    "test:browser": "npm run build && node scripts/verify-curriculum.mjs",
+    "db:migrate": "npm run db:migrate -w server"
+  },
+  "devDependencies": {
+    "@types/node": "^22.18.0",
+    "concurrently": "^9.2.1",
+    "playwright": "^1.65.1",
+    "typescript": "^5.9.3"
+  },
+  "engines": {
+    "node": ">=22.12.0"
+  }
+}

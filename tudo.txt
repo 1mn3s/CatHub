@@ -1,0 +1,985 @@
+CATSTUDY / LM STUDY HUB — CONTEXTO COMPLETO DO PROJETO
+Atualizado em: 17/11/2026
+Versão declarada no código e nos pacotes: 2.0.0-alpha.6
+
+Este arquivo foi preparado para ser enviado a outro chat ou desenvolvedor.
+Descreve a implementação atual, as decisões recentes de interface, a arquitetura,
+as funcionalidades, os limites e os pontos que precisam ser preservados.
+Não contém o conteúdo do .env, senhas, tokens, sessões ou notas pessoais.
+É um retrato do projeto nesta data, não substitui os arquivos-fonte.
+
+===============================================================================
+1. O QUE É O SISTEMA
+===============================================================================
+
+É uma aplicação web privada de organização de estudos e conhecimento pessoal.
+Reúne biblioteca de notas, plano de ensino hierárquico, exercícios, correções,
+avaliações, revisão espaçada, indicadores e importação de uma matriz de ensino.
+
+É um projeto self-hosted: o servidor Node.js usa SQLite e arquivos locais.
+Não depende de um serviço de IA para funcionar. Não é um LMS comercial completo,
+um clone integral do Notion, nem uma plataforma de colaboração em tempo real.
+
+Nomes existentes:
+- A marca mostrada pelo componente Logo é CatStudy, com subtítulo lmnesStudy.
+- O nome técnico do pacote é lm-study-hub.
+- A API, o manifesto web e parte da documentação ainda usam LM Study Hub.
+- Há, portanto, uma padronização de nome pendente entre marca e metadados.
+
+===============================================================================
+2. COMO ESTÁ A INTERFACE AGORA — DECISÕES IMPORTANTES
+===============================================================================
+
+A página inicial após autenticação é a BIBLIOTECA.
+O antigo texto "Biblioteca e painel anterior" foi substituído por "Biblioteca".
+O Painel de aprendizagem continua existindo como uma seção independente.
+
+Existe um componente compartilhado de menu lateral: AppSidebar.tsx.
+Ele é usado por Biblioteca, Plano de ensino e Painel de aprendizagem.
+Os links principais permanecem na mesma ordem, posição e estilo:
+  1. Biblioteca
+  2. Plano de ensino
+  3. Painel de aprendizagem
+
+O menu tem a mesma logo, largura de 274 px no desktop, espaçamento, indicação
+da seção ativa e apresentação de perfil. O conteúdo contextual abaixo dos
+links muda conforme a seção: árvore de notas, árvore de ensino ou ajuda do painel.
+Não há mais uma navegação exclusiva do dashboard com logo e ordem diferentes.
+No celular, o menu abre sobre a tela e fecha pelo botão ou fundo sobreposto.
+Os controles usam os mesmos nomes "Abrir menu" e "Fechar menu".
+
+O usuário pediu explicitamente uma experiência visual clean e consistente.
+Foram suavizadas as cores, reduzidos efeitos decorativos e padronizados cartões,
+botões, bordas e espaçamentos. A tela de login acompanha o tema da aplicação.
+O tema inicial é claro quando não há preferência salva; o escuro continua disponível.
+A preferência fica no localStorage, na chave lm-study-theme.
+Há adaptação para desktop e celular e suporte a preferência de movimento reduzido.
+
+Ícones:
+- Biblioteca: Library, da Lucide.
+- Plano de ensino: ListTree.
+- Painel: LayoutDashboard.
+- Ícones Lucide com espessura visual padronizada em 1.75.
+- components/icons.ts centraliza ícones por assunto e nível de currículo.
+- Programação, infraestrutura, redes, IoT, segurança, cloud, IA/dados, docência,
+  idiomas, matemática, física, química/biologia e outras áreas têm símbolos próprios.
+- Disciplina usa BookOpen; curso/trilha usa Route; módulo usa Layers3;
+  aula usa NotebookPen; tópico usa FileText.
+- A árvore e os cartões do currículo usam esse mapeamento.
+- A biblioteca reutiliza o mapeamento por título através de presentation.ts.
+
+A navegação principal é coordenada por estado em App.tsx. Não há React Router
+instalado nem rotas de frontend dedicadas para cada módulo. Abrir uma seção não
+significa alterar a URL. Recarregar volta ao estado inicial da aplicação.
+
+===============================================================================
+3. BIBLIOTECA — HOME DO PROJETO
+===============================================================================
+
+Tela inicial:
+- Título "Sua biblioteca" e ação para criar uma nova página.
+- Indicadores de páginas, etiquetas, páginas recentes e imagens.
+- Lista de páginas editadas recentemente.
+- Atalhos de foco para Programação, Infraestrutura, Redes e IoT.
+- Atalho para organizar estudos no Plano de ensino.
+
+Organização das notas:
+- Criar páginas e subpáginas.
+- Editar título, conteúdo, etiquetas e relação de pai.
+- Fixar e desafixar notas.
+- Árvore com expansão e recolhimento.
+- Ordenação por destaque e título.
+- Buscar em títulos, conteúdo e etiquetas.
+- Filtrar por etiqueta.
+- Abrir detalhes da nota e criar uma página filha.
+- Excluir página; as filhas diretamente vinculadas passam para a raiz.
+- Exportar uma página individual em Markdown.
+
+Páginas iniciais criadas pelo sistema para uma conta nova:
+Bem-vindo, Programação, Infraestrutura, Redes, IoT, Português, Matemática,
+Inglês, Alemão, Japonês e Certificações.
+Essas páginas são conteúdo inicial, não dados de demonstração de desempenho.
+
+Salvamento:
+- Biblioteca usa salvamento automático com agrupamento de aproximadamente 750 ms.
+- Escritas da mesma página são serializadas para evitar sobrescrita fora de ordem.
+- A interface mostra estados salvo, salvando e erro.
+- Navegações relevantes aguardam gravações pendentes.
+- Ctrl+S ou Cmd+S solicita a gravação da página ativa.
+- Há aviso do navegador ao fechar com alterações pendentes.
+
+Configurações:
+- Exportar backup completo.
+- Importar backup.
+- Escolher tema claro ou escuro.
+- Encerrar sessão.
+
+===============================================================================
+4. EDITOR DE TEXTO E IMAGENS
+===============================================================================
+
+EditorPane.tsx usa Tiptap e é reutilizado em notas e módulos educacionais.
+Permite texto rico com títulos, negrito, itálico, sublinhado, texto tachado,
+listas, citações, links, código inline, blocos de código, divisórias e imagens.
+Possui ações de desfazer e refazer.
+
+Links aceitos pela interface: http://, https:// e mailto:.
+Conteúdo rico é representado como documento JSON do Tiptap, sanitizado no servidor.
+O servidor mantém texto extraído para buscas e conversão para Markdown.
+
+Imagens:
+- Upload pela barra do editor e colagem de imagem da área de transferência.
+- Formatos: PNG, JPEG, GIF e WEBP.
+- Limite de 5 MB por imagem.
+- Validação de formato/assinatura no servidor.
+- Arquivos no disco e metadados no SQLite.
+- Leitura protegida por autenticação e propriedade.
+- Referências de imagens nos documentos são validadas.
+
+Não há upload genérico de PDF, ZIP ou qualquer outro arquivo arbitrário.
+Remover uma imagem do documento não faz limpeza automática do arquivo no disco.
+O texto de placeholder menciona "/ para ideias", mas isso não comprova a
+existência de um menu de comandos slash; não tratar essa frase como recurso pronto.
+
+===============================================================================
+5. PLANO DE ENSINO / CURRÍCULO
+===============================================================================
+
+Hierarquia fixa com seis níveis:
+Área de conhecimento -> Disciplina -> Curso/trilha -> Módulo -> Aula -> Tópico/atividade.
+
+Campos comuns:
+- Título e descrição/objetivos.
+- Prioridade: baixa, normal, alta ou urgente.
+- Dificuldade: inicial, intermediária ou avançada.
+- Etiquetas.
+- Carga horária estimada, armazenada em minutos.
+- Posição entre irmãos e datas de criação/alteração.
+
+Recursos:
+- Criar e editar os seis níveis.
+- Mover para outro pai compatível com o nível e reorganizar a ordem.
+- Duplicar uma subárvore recursivamente, com novos IDs.
+- Excluir item e, mediante confirmação, seus descendentes.
+- Conteúdo rico próprio para aulas.
+- Vincular/desvincular notas da biblioteca às aulas, sem fundir seus conteúdos.
+- Abrir uma nota vinculada na biblioteca.
+- Buscar por título, descrição, tags e texto das aulas.
+- Combinar filtros de nível, status, prioridade, dificuldade e tag.
+- Mostrar ancestrais dos resultados na árvore para preservar o contexto.
+- Navegar por árvore, cartões e breadcrumbs.
+- Árvore começa recolhida para reduzir excesso de informação.
+
+Visão inicial organizada em quatro seções:
+  Conteúdos: áreas e disciplinas.
+  Avaliações e revisões: simulados, domínio e revisão espaçada.
+  Exercícios: biblioteca global de questões e erros.
+  Importar e exportar: importação CSV e exportações portáteis.
+
+As seções da visão inicial ficam ocultas/visíveis sem desmontar seus módulos,
+preservando o estado local ao alternar entre elas enquanto o workspace está aberto.
+Sair do workspace ou recarregar não oferece recuperação geral de rascunhos.
+
+Status dos tópicos:
+  diagnose = A diagnosticar
+  studying = Estudando
+  mastered = Dominado
+  review = Revisar
+  paused = Em pausa
+
+Progresso:
+- Tópicos/atividades dominados dividido pelo total descendente, arredondado.
+- Revisar e Em pausa continuam no denominador.
+- Não é ponderado pela carga horária.
+- Sem tópicos, não se presume conclusão.
+- O resumo de dominados conta apenas itens de tipo tópico.
+
+Edição do currículo tem botão "Salvar alterações" e proteção de navegação:
+trocar de conteúdo, duplicar, mover ou sair aguarda a guarda de salvamento;
+uma falha mantém o editor aberto. Isso é diferente do autosave de 750 ms das notas.
+
+18 áreas iniciais, criadas uma vez por conta:
+1. Programação geral
+2. Infraestrutura geral
+3. Redes de computadores
+4. Internet das Coisas (IoT)
+5. Cibersegurança
+6. Cloud e DevSecOps
+7. Inteligência Artificial e Dados
+8. Docência e educação tecnológica
+9. Português
+10. Matemática
+11. Física
+12. Química e Biologia
+13. História e Geografia
+14. Economia, Cidadania e Cultura
+15. Inglês
+16. Alemão
+17. Japonês
+18. Formação acadêmica ADS
+
+Excluir uma área inicial não faz ela reaparecer no próximo login.
+Não há conversão automática das notas antigas em disciplinas ou cursos.
+Há limite de 10 mil itens de currículo por conta e até 16 tags por item.
+
+===============================================================================
+6. EXERCÍCIOS E CORREÇÕES
+===============================================================================
+
+Disponíveis globalmente e em contextos de disciplina, curso ou aula.
+Tipos: múltipla escolha, verdadeiro/falso, resposta curta, dissertativa,
+código, matemática e imagem.
+Identificadores de tipo: choice, boolean, short, essay, code, math, image.
+
+Cada questão pode ter título, contexto, enunciado rico, resposta esperada/rubrica,
+resolução, dificuldade, tags, fonte, alternativas e associação a tópicos.
+Múltipla escolha exige 2 a 10 alternativas. Verdadeiro/falso usa duas.
+
+Somente choice e boolean são corrigidos automaticamente pela alternativa.
+Tipos abertos dependem de avaliação manual, mesmo que o texto seja igual ao gabarito.
+Não há correção por IA nem execução do código escrito pelo estudante.
+
+Histórico:
+- Editar uma questão cria uma nova revisão.
+- Cada tentativa guarda a revisão utilizada, resposta, tempo e resultado.
+- Nova tentativa não substitui a anterior.
+- Correções manuais acrescentam registros ao histórico.
+- Correção pode registrar avaliação, status, detalhes, onde errou, por quê e como resolver.
+- Estados da correção: corrigido, revisar e dominado.
+- Arquivar uma questão impede novas tentativas e preserva o histórico.
+- Excluir seu contexto não apaga os exercícios existentes.
+
+Biblioteca de erros:
+- Reúne erros objetivos e avaliações manuais incorretas ou em revisão.
+- Acertar depois não apaga o histórico do erro anterior.
+
+Formulários exigem os respectivos botões de salvar/registrar.
+Não presumir autosave ou recuperação de rascunho nesses formulários.
+
+===============================================================================
+7. AVALIAÇÕES / SIMULADOS
+===============================================================================
+
+- Criar avaliação em disciplina, curso ou módulo, considerando descendentes.
+- Reutilizar questões próprias, selecionadas manualmente ou por filtros.
+- Filtrar por tipo, dificuldade, tag e tópico.
+- Quantidade de 1 a 100 questões.
+- Prazo opcional entre 1 e 1440 minutos; também pode ser sem prazo.
+- Questões arquivadas ficam fora da seleção.
+- Seleção automática segue a ordem da biblioteca; não é sorteio.
+- Cada início cria nova tentativa com snapshot das questões e alternativas.
+- Editar a questão original não altera uma tentativa já iniciada.
+- Registrar cada resposta antes de encerrar.
+- Mostrar tempo restante e validar prazo também no servidor.
+- Encerrar, consultar relatório e refazer preservando tentativas anteriores.
+
+Pontuação:
+- Múltipla escolha e verdadeiro/falso têm correção objetiva.
+- Respostas abertas enviadas aguardam nota manual de 0 a 1.
+- Não respondidas valem zero ao encerrar.
+- Todas as questões têm peso igual.
+- Percentual = soma das notas / quantidade de questões x 100.
+- Nota com correções pendentes é provisória e não produz aprovação definitiva.
+- Meta sugerida: 80%, sem equivaler a certificação profissional.
+- Gabarito, rubrica e explicação da tentativa são liberados após encerrar.
+- Histórico de reavaliações manuais é preservado; a nota mais recente prevalece.
+
+Domínio automático de tópico exige:
+- Pelo menos três questões distintas.
+- Evidências em pelo menos duas tentativas encerradas e totalmente avaliadas.
+- Aproveitamento agregado de pelo menos 80%.
+Não basta passar uma vez. Há override manual persistente nos cinco status.
+
+===============================================================================
+8. REVISÃO ESPAÇADA
+===============================================================================
+
+- Intervalos padrão: D+1, D+7, D+30 e D+90 desde o início do ciclo.
+- Configuração por conta: até 12 etapas, com offsets crescentes até 3650 dias.
+- Fuso padrão: America/Sao_Paulo; configurável nas preferências de revisão.
+- Datas previstas são dias locais; eventos realizados usam timestamps UTC.
+- Um plano por tópico, criado manualmente ou a partir de resultado avaliado.
+- Não cria planos duplicados nem reinicia automaticamente planos concluídos.
+- Só permite concluir na data prevista ou depois dela.
+- Resultado de pelo menos 80% avança etapa; abaixo disso reinicia em D+1.
+- Revisão atrasada não gera várias etapas do mesmo ciclo no mesmo dia.
+- Ao concluir a última etapa, o plano fica sem próxima data.
+- Registra datas, resultado, etapa e próxima revisão no histórico.
+- Operações usam identificador de evento para impedir conclusões duplicadas.
+- Interface reúne revisões vencidas, de hoje, futuras e histórico.
+- Há visualização de pontos fracos e evolução por disciplina.
+- Não há serviço de notificações por email/push ou agendador externo implementado.
+
+===============================================================================
+9. PAINEL DE APRENDIZAGEM
+===============================================================================
+
+Usa dados persistidos no SQLite do usuário autenticado, sem progresso aleatório.
+
+Indicadores:
+- Disciplinas, cursos, módulos e tópicos.
+- Tópicos dominados, estudando e pendentes.
+- Horas planejadas e horas realizadas registradas.
+- Respostas registradas e acertos entre respostas avaliadas.
+- Questões com erros no histórico.
+- Revisões pendentes e atrasadas.
+- Projetos e certificações declarados.
+
+Regras relevantes:
+- Horas planejadas evitam somar estimativas de pais e descendentes em duplicidade.
+- Horas realizadas somam tempo de exercícios e sessões adicionais declaradas.
+- O usuário deve evitar declarar novamente o tempo já registrado em exercícios.
+- Tempo de relógio de simulado não é automaticamente tratado como tempo ativo.
+- Pendências de correção não entram no denominador dos acertos conhecidos.
+- Sem respostas avaliadas, a taxa aparece como traço, não como falso zero.
+- Projetos e certificações são registros declarados, não credenciais verificadas.
+
+Gráficos e visões:
+- Progresso por área.
+- Horas por semana.
+- Evolução de acertos.
+- Tempo registrado por disciplina.
+- Revisões concluídas e pendentes.
+- Atividade registrada nos últimos 30 dias.
+- Estudos do dia, agenda de revisões, prioridades e conteúdos recentes.
+- Registro manual de sessões de estudo.
+- Metas mensais de horas e exercícios.
+- Cadastro de projetos e certificações com status planejado, ativo ou concluído.
+- Links para abrir conteúdos relacionados no Plano de ensino.
+
+Os gráficos também apresentam valores textuais e tabela HTML acessível.
+Atividade de notas/aulas usa a última edição disponível, não um log de cada ação.
+O tempo por disciplina depende do contexto atual; mover conteúdo pode mudar a
+distribuição, pois não existe histórico da posição anterior na hierarquia.
+
+===============================================================================
+10. IMPORTAÇÃO DA MATRIZ DE ENSINO E EXPORTAÇÃO PORTÁTIL
+===============================================================================
+
+Importador de CSV UTF-8, com suporte a BOM, vírgula ou ponto e vírgula,
+campos com aspas, acentos e quebras de linha. Limite de 5 MB para o CSV.
+Existe um modelo em docs/MATRIZ-DE-ENSINO-modelo.csv.
+
+15 cabeçalhos esperados:
+ID; Pilar; Área; Módulo; Tópico / objetivo específico; Nível do módulo;
+Frequência; Prioridade; Carga sugerida (h); Status; Domínio (0-100);
+Evidência de aprendizagem; Recurso base; Revisão prevista; Observações.
+
+Mapeamento da planilha para a hierarquia:
+- Área de conhecimento: combinação Pilar / Área.
+- Disciplina: Área da planilha.
+- Curso/trilha: organizador MATRIZ DE ENSINO 2026–2027.
+- Módulo: nome do módulo da origem.
+- Aula: organizador Objetivos do módulo.
+- Tópico: objetivo específico da linha.
+
+Pilares reconhecidos: Tecnologia para o Senac, Docência, Especialização,
+Formação geral, Idiomas e Faculdade.
+
+Fluxo:
+1. Escolher origem/sourceKey e arquivo.
+2. Gerar prévia sem gravar currículo.
+3. Conferir mapeamento, valores propostos, avisos e conflitos.
+4. Confirmar explicitamente o mapeamento.
+5. Autorizar ignorar linhas inválidas, se desejado.
+6. Autorizar sobrescritas locais específicas, quando necessário.
+7. Confirmar importação e consultar relatório.
+
+Proteções:
+- IDs externos e origem permitem repetir importação sem duplicar os mesmos tópicos.
+- Conteúdos locais de mesmo título não são mesclados automaticamente.
+- Edições e exclusões locais são protegidas contra atualização silenciosa.
+- Prévia usa token e pode rejeitar confirmação desatualizada.
+- A gravação é transacional.
+- Dados extras e metadados da origem são preservados.
+- Não importa a matriz automaticamente ao iniciar o servidor.
+
+Exportações portáteis:
+- CSV UTF-8 com BOM da árvore atual inteira.
+- JSON estruturado da árvore atual inteira.
+- Incluem conteúdos locais, caminhos, campos atuais e metadados de origem.
+- CSV protege campos que poderiam virar fórmulas em planilhas.
+- Imagens são referências; não são binários embutidos nesses formatos portáteis.
+- O CSV exportado da árvore NÃO é o CSV de entrada da matriz.
+- O JSON portátil NÃO é o JSON de backup/restauração.
+
+===============================================================================
+11. BACKUP E RESTAURAÇÃO
+===============================================================================
+
+Formato atual: lm-study-hub-backup, version: 6.
+Importa formatos V1 até V6.
+Inclui notas, hierarquia, imagens base64, currículo, vínculos de notas,
+exercícios, revisões, tentativas, correções, avaliações, planos/eventos de revisão,
+configurações educacionais, dados do dashboard e metadados de importação.
+
+Importação é ADITIVA: não substitui a base atual e pode criar cópias.
+IDs e relacionamentos são remapeados. Validações e inserções são transacionais;
+imagens preparadas são removidas se a restauração falhar.
+
+Limites principais da exportação JSON:
+- Até 10 mil páginas e 500 imagens.
+- Até 40 MB de imagens.
+- Até 60 MB para o JSON final.
+- Também existem limites específicos de cada módulo.
+
+O backup JSON não é um snapshot das contas: não exporta usuários, senhas e sessões.
+Para recuperação integral, parar a aplicação e copiar todo DATA_DIR, incluindo
+SQLite, imagens e eventuais arquivos WAL/SHM. Não apagar a pasta data/.
+Não compartilhar o banco pessoal ou o .env para explicar o projeto em outro chat.
+
+===============================================================================
+12. AUTENTICAÇÃO E SEGURANÇA IMPLEMENTADA
+===============================================================================
+
+- Primeiro acesso cria uma única conta local; novos setups são bloqueados.
+- Usuário do setup: 3 a 40 caracteres, com letras/números/_/./-.
+- Senha do setup: entre 12 e 200 caracteres.
+- Senha protegida com scrypt e salt aleatório.
+- Token de sessão aleatório; armazenamento como hash SHA-256.
+- Cookie lmsh_session, HttpOnly e SameSite=Strict.
+- Sessões com validade de 14 dias; logout invalida a sessão.
+- COOKIE_SECURE pode ativar envio somente por HTTPS.
+- Limitação de login em memória: após seis falhas, bloqueio de 15 minutos
+  na janela controlada por nome de usuário. Reiniciar perde esse controle em memória.
+- Validação de origem nas mutações quando o cabeçalho Origin é enviado.
+- Em desenvolvimento há tratamento específico para origens loopback equivalentes.
+- Em produção, a origem configurada deve corresponder ao endereço público.
+- APIs de dados e imagens exigem autenticação e validam propriedade dos recursos.
+- Validação de entradas, hierarquia, limites de corpo e conteúdo rico.
+- Cabeçalhos no-store, nosniff e Referrer-Policy nas respostas da API.
+
+Não há autenticação social, recuperação de senha por email, painel de administração
+de usuários, permissões de equipe ou auditoria profissional de segurança concluída.
+Os testes de isolamento não significam que exista cadastro multiusuário liberado.
+
+===============================================================================
+13. TECNOLOGIAS E DEPENDÊNCIAS
+===============================================================================
+
+Monorepo com npm workspaces: server e web.
+TypeScript em frontend e backend; módulos ESM.
+Requisito de Node declarado: >=22.12.0.
+Ambiente previamente validado: Windows, Node.js 24.18.1 e Chrome headless.
+
+Frontend — faixas declaradas no package.json, não versões fixas resolvidas:
+- React e React DOM: ^19.2.0.
+- Vite: ^7.2.0.
+- Plugin React do Vite: ^5.1.0.
+- Tiptap e extensões: ^3.11.0.
+- Lucide React: ^0.468.0.
+- CSS próprio; não usa Tailwind, shadcn ou biblioteca de componentes pronta.
+- Gráficos implementados no projeto em features/dashboard/Chart.tsx.
+
+Backend:
+- Hono: ^4.10.0.
+- Adaptador @hono/node-server: ^2.1.8.
+- better-sqlite3: ^12.4.0.
+- dotenv: ^17.2.3.
+- tsx para execução TypeScript em desenvolvimento/testes: ^4.20.0.
+
+Ferramentas:
+- TypeScript: ^5.9.3.
+- Playwright: ^1.65.1, apenas desenvolvimento/teste.
+- concurrently para iniciar API e frontend juntos.
+- package-lock.json presente para instalações reproduzíveis.
+- Prettier usado via npx prettier@3.6.2, com configuração local.
+- Prettier não foi adicionado como dependência nem há script npm de format.
+
+===============================================================================
+14. ARQUITETURA E ARQUIVOS IMPORTANTES
+===============================================================================
+
+Fluxo geral:
+React -> fetch /api -> rotas Hono -> serviços/validação -> SQLite e disco.
+
+Backend:
+- server/src/index.ts: inicialização do servidor HTTP.
+- server/src/app.ts: createApp, middleware, registro de módulos, saúde e estáticos.
+- server/src/config.ts: carrega .env e resolve diretórios/configuração.
+- server/src/version.ts: versão da API.
+- server/src/content.ts: normalização, sanitização e conversão de conteúdo.
+- server/src/http/: sessão, tipos, origem e erros.
+- server/src/persistence/connection.ts: conexão SQLite.
+- server/src/persistence/migrate.ts: comando explícito de migração.
+- server/src/persistence/migrations/: seis migrações e executor.
+- server/src/modules/auth/: setup, login, sessão e senha.
+- server/src/modules/library/: notas, árvore, tags, busca e estatísticas.
+- server/src/modules/uploads/: imagens no disco e autorização.
+- server/src/modules/backup/: exportação e restauração completa.
+- server/src/modules/curriculum/: ensino, árvore, progresso e vínculos.
+- server/src/modules/exercises/: questões, revisões, respostas e correções.
+- server/src/modules/assessment/: avaliações, evidências e revisões espaçadas.
+- server/src/modules/dashboard/: agregações, metas, sessões e registros.
+- server/src/modules/curriculum-import/: CSV, validação, conflitos e metadados.
+
+Os módulos antigos têm divisão em routes/service/repository/validation.
+Alguns módulos educacionais concentram mais SQL e regras em service.ts.
+Não assumir que todos já seguem uma separação perfeita de repositórios.
+
+Frontend:
+- web/src/main.tsx: entrada React e importação de estilos globais.
+- web/src/App.tsx: autenticação, composição das seções e estado da biblioteca.
+- web/src/api.ts e types.ts: transporte, upload/download e contratos.
+- web/src/EditorPane.tsx: editor rico reutilizado.
+- web/src/styles.css: estilos e variáveis de tema da base.
+- web/src/clean.css: refinamento visual compartilhado e menu unificado.
+- web/src/components/AppSidebar.tsx: menu e SidebarProfile reutilizados.
+- web/src/components/Logo.tsx: marca exibida.
+- web/src/components/icons.ts: mapeamento visual por assunto e nível.
+- web/src/features/auth/Login.tsx: login e primeiro acesso.
+- web/src/features/library/: árvore e apresentação das páginas.
+- web/src/features/curriculum/: workspace, árvore, editor, diálogo, tipos e CSS.
+- web/src/features/exercises/Exercises.tsx: autoria, respostas e erros.
+- web/src/features/assessment/Learning.tsx: avaliações e revisões.
+- web/src/features/dashboard/: painel, cartões, gráficos e CSS.
+- web/src/features/curriculum-import/: importador e estilos.
+
+Outros diretórios:
+- data/: banco e uploads reais; preservar e manter privados.
+- artifacts/: capturas de teste, não fazem parte dos dados de produção.
+- scripts/verify-curriculum.mjs: validação real de navegador com dados temporários.
+- docs/: manuais de domínios, arquitetura, validação e changelogs.
+- node_modules/: dependências instaladas.
+- web/dist e server/dist: resultados gerados pelo build.
+
+===============================================================================
+15. BANCO DE DADOS E MIGRAÇÕES
+===============================================================================
+
+SQLite em DATA_DIR, normalmente data/study-hub.sqlite.
+Usa better-sqlite3, WAL, foreign keys e busy timeout.
+Imagens ficam em DATA_DIR/uploads.
+
+Migrações:
+001-v1: base users, sessions, pages e uploads.
+002-curriculum: currículo, aulas, tópicos, tags e vínculos com notas.
+003-exercises: exercícios, revisões, tentativas e correções.
+004-assessment: avaliações, tentativas/itens/notas, revisão espaçada e overrides.
+005-dashboard: sessões de estudo, metas mensais e projetos/certificações.
+006-curriculum-import: origens, IDs externos e vínculos de importação.
+
+Histórico registrado em schema_migrations.
+Migrações pendentes são aplicadas ao abrir o banco ou pelo comando db:migrate.
+Execução transacional; falha impede início normal. Não há downgrade automático.
+Não editar migrações já publicadas; evoluções devem acrescentar nova migração.
+O projeto preserva a biblioteca original e adiciona os novos domínios.
+
+Tabelas principais por grupo:
+- Conta: users, sessions.
+- Biblioteca: pages, uploads.
+- Currículo: curriculum_items, curriculum_lessons, curriculum_topics,
+  curriculum_tags, curriculum_item_tags, curriculum_lesson_notes,
+  curriculum_initialization.
+- Exercícios: exercises, exercise_revisions, exercise_attempts,
+  exercise_corrections.
+- Avaliações: assessments, assessment_runs, assessment_items, assessment_grades.
+- Revisão: review_settings, review_plans, review_events, topic_overrides.
+- Painel: study_sessions, monthly_goals, learning_records.
+- Importação: curriculum_import_sources, curriculum_import_nodes.
+- Infraestrutura: schema_migrations.
+
+===============================================================================
+16. COMANDOS PARA EXECUTAR E VALIDAR
+===============================================================================
+
+Executar os comandos na raiz do projeto, pasta lms.
+
+Instalar dependências:
+  npm ci
+
+Criar .env apenas se ainda não existir, no PowerShell:
+  if (!(Test-Path .env)) { Copy-Item .env.example .env }
+Não sobrescrever um .env existente sem conferir a configuração.
+
+Desenvolvimento:
+  npm run dev
+Frontend: http://localhost:5173 ou http://127.0.0.1:5173.
+API: http://127.0.0.1:8787.
+Vite usa porta 5173 fixa e encaminha /api para a API.
+O endereço de acesso precisa respeitar a política de PUBLIC_ORIGIN.
+
+Verificações:
+  npm run typecheck
+  npm test
+  npm run build
+  npm run test:browser
+
+Migrações:
+  npm run db:migrate
+
+Build local servido pelo próprio backend:
+  npm run build
+  npm start
+Normalmente acessível na porta 8787. Ajustar PUBLIC_ORIGIN para o endereço usado.
+
+Navegador de teste:
+  npx playwright install chromium
+Ou usar Chrome instalado no Windows:
+  $env:PLAYWRIGHT_CHROMIUM_EXECUTABLE = 'C:\Program Files\Google\Chrome\Application\chrome.exe'
+  npm run test:browser
+  Remove-Item Env:PLAYWRIGHT_CHROMIUM_EXECUTABLE
+
+Formatar arquivos suportados:
+  npx --yes prettier@3.6.2 --write . --ignore-unknown
+Conferir formatação:
+  npx --yes prettier@3.6.2 --check . --ignore-unknown
+
+===============================================================================
+17. VARIÁVEIS DE AMBIENTE E HOSPEDAGEM
+===============================================================================
+
+Variáveis relevantes, sem revelar os valores privados do .env:
+- PORT: porta HTTP, padrão de código 8787.
+- HOST: interface de escuta, padrão 127.0.0.1 fora do Docker.
+- DATA_DIR: pasta persistente, padrão ./data.
+- PUBLIC_ORIGIN: origem autorizada para acesso/mutações.
+- COOKIE_SECURE: true para marcar cookie como seguro em HTTPS.
+- NODE_ENV: diferencia produção e desenvolvimento.
+- BIND_ADDRESS: endereço publicado pelo Docker Compose.
+- PLAYWRIGHT_CHROMIUM_EXECUTABLE: executável opcional do navegador de teste.
+
+Dockerfile multi-stage com node:22-bookworm-slim.
+Compose publica por padrão 127.0.0.1:8787 e monta ./data em /app/data.
+Container usa usuário node e no-new-privileges.
+Comando: docker compose up -d --build.
+Docker/Linux não foram executados nas verificações desta sessão.
+
+Para exposição remota, a arquitetura prevista é servidor persistente com HTTPS
+e proxy reverso, não SQLite/arquivos locais em funções efêmeras.
+Não há deploy Vercel preparado com persistência cloud; isso exigiria adaptação.
+
+===============================================================================
+18. PADRÃO DE CÓDIGO E FORMATAÇÃO
+===============================================================================
+
+Os arquivos de código, configuração e documentação foram formatados para leitura.
+Foram adicionados .prettierrc.json, .prettierignore e .editorconfig.
+Padrão: 2 espaços, sem tabs, aspas simples, sem ponto e vírgula obrigatório,
+sem trailing comma, largura de referência de 100 caracteres e final de linha LF.
+Prettier ignora dependências, builds, artifacts, data, cobertura e package-lock.json.
+Arquivos binários e banco não foram reformatados.
+
+===============================================================================
+19. O QUE FOI VALIDADO
+===============================================================================
+
+Verificações executadas nesta conversa, após as mudanças correspondentes:
+- TypeScript de web e server aprovado.
+- Build de web e server aprovado.
+- Suíte de servidor: 32 testes aprovados, na etapa de atualização visual.
+- Após unificar o aside: build, typecheck, formatação e teste de navegador aprovados.
+- Navegador real: Chrome headless via Playwright, no Windows.
+- Layouts exercitados: desktop 1440x1000 e celular 390x844.
+- Conta, banco, arquivos e servidor dos testes são temporários.
+
+O teste de navegador cobre:
+- Login e Biblioteca como home.
+- Tema claro inicial e alternância de tema.
+- Mesma ordem, largura e posição dos links nas três seções.
+- Um único aside nas visões principais verificadas.
+- Menu móvel abrindo/fechando e ausência de overflow horizontal da página.
+- Navegação entre Biblioteca, Plano e Painel.
+- Registro de estudo, meta mensal e projeto.
+- CSV inválido, prévia, conflitos locais, confirmação e exportação.
+- Árvore, editor, salvamento, vínculo com nota, status/progresso e duplicação.
+- Proteção contra falha de salvamento ao navegar.
+- Criação de exercício, resposta incorreta, correção e biblioteca de erros.
+- Criação, resposta e encerramento de simulado.
+- Ausência de erros de página e respostas HTTP 500 no fluxo monitorado.
+
+Há capturas em artifacts/, incluindo library-desktop.png, library-mobile.png,
+plan-overview-desktop.png, plan-overview-mobile.png, dashboard-desktop.png,
+dashboard-mobile.png e capturas de edição/menu do currículo.
+
+O build ainda avisa que o bundle principal passa de 500 kB; o editor contribui
+para esse tamanho. O currículo é carregado sob demanda. O aviso não impede build.
+Não afirmar auditoria npm atual, teste em Linux, Docker ou auditoria de segurança
+com base nas validações acima; não foram refeitos nesta sessão.
+
+===============================================================================
+20. LIMITAÇÕES E PONTOS DE ATENÇÃO PARA CONTINUAR O PROJETO
+===============================================================================
+
+- Aplicação ainda está em alpha.
+- Não há colaboração simultânea, equipes, permissões elaboradas ou inscrições abertas.
+- Não há histórico geral de versões de notas; o histórico de exercícios/avaliações
+  é um recurso específico desses domínios.
+- Não há Kanban, backlinks ou blocos arrastáveis como no Notion.
+- Não há aplicativo Android nativo, sincronização offline ou service worker.
+- Manifesto web existe, mas sozinho não significa funcionamento offline.
+- Não há busca semântica, chat de IA, geração de conteúdo ou correção por IA.
+- Não há execução/sandbox de código do aluno.
+- Não há anexos genéricos PDF/ZIP nem limpeza automática de imagens órfãs.
+- Não há recuperação geral de rascunhos dos formulários educacionais após sair.
+- Não há controle de edição concorrente entre abas/dispositivos.
+- Busca textual e alguns fluxos de backup trabalham em memória, com limites.
+- Não há rota de frontend por seção; estado de navegação não é permalink.
+- App.tsx ainda concentra bastante coordenação da biblioteca.
+- Alguns módulos usam any no frontend e serviços grandes no backend.
+- Existem estilos legados de asides antigos ainda nos arquivos CSS, mas o menu
+  atualmente renderizado nas três telas é o AppSidebar compartilhado.
+- A marca do componente e os metadados LM Study Hub ainda não estão uniformizados.
+- Não foi identificado repositório Git nesta pasta durante a inspeção inicial;
+  não presumir commit, branch, push ou deploy realizados nesta conversa.
+
+Documentação antiga:
+README.md, AMBIENTE.md e alguns docs registram marcos anteriores. Podem afirmar
+que avaliações/exercícios/importador são futuros, que existem só 22 testes,
+que o painel abre primeiro ou que a sidebar do painel é separada/recolhível.
+Essas descrições NÃO representam a interface e os módulos atuais.
+Usar o código como fonte final e este arquivo como panorama atualizado.
+Versão de pacote, número de migração e versão de backup são conceitos diferentes:
+2.0.0-alpha.6 / migração 006 / backup JSON V6.
+
+===============================================================================
+21. ORIENTAÇÃO PARA O PRÓXIMO CHAT / DESENVOLVEDOR
+===============================================================================
+
+O usuário quer evoluir o projeto que já existe, preservando seus dados.
+Prioridades de interface já solicitadas e atendidas:
+1. Código legível, com indentação consistente.
+2. Biblioteca como página inicial.
+3. UX do Plano de ensino organizado por seções.
+4. Visual clean em todo o sistema.
+5. Mesmo aside nas três seções, com os três links fixos na mesma posição.
+6. Ícones consistentes e adequados a cada assunto/nível.
+
+Antes de propor grandes reescritas, ler os componentes e os contratos existentes.
+Preservar data/, migrações, compatibilidade de backup, autenticação, salvamento,
+histórico de exercícios e avaliações e separação entre notas e aulas.
+Não reintroduzir um segundo layout de menu para o Painel ou Plano de ensino.
+Não voltar a colocar o dashboard como home sem nova solicitação do usuário.
+Não tratar módulos educacionais já implementados como trabalho ainda futuro.
+Não usar capturas ou dados temporários de teste como se fossem dados pessoais.
+
+Este arquivo foi produzido somente para documentar e transferir contexto;
+não executa importações, migrações, restaurações ou alterações no banco real.
+
+
+===============================================================================
+22. INVENTARIO DAS ROTAS IMPLEMENTADAS
+===============================================================================
+
+Todas as rotas abaixo recebem o prefixo /api.
+Somente /health, /auth/status, /auth/setup e /auth/login sao publicas.
+Demais contratos exigem sessao. Mutacoes tambem passam pela politica de origem.
+Esta lista foi extraida das declaracoes de rota do codigo atual.
+
+GET     /api/health
+
+Modulo: assessment
+GET     /api/learning/assessments
+POST    /api/learning/assessments
+POST    /api/learning/assessments/:id/start
+GET     /api/learning/runs/:id
+PUT     /api/learning/runs/:id/items/:item
+POST    /api/learning/runs/:id/finish
+POST    /api/learning/runs/:id/items/:item/grade
+GET     /api/learning/dashboard
+PUT     /api/learning/settings
+POST    /api/learning/reviews
+POST    /api/learning/reviews/:id/complete
+PUT     /api/learning/topics/:id/mastery
+
+Modulo: auth
+GET     /api/auth/status
+POST    /api/auth/setup
+POST    /api/auth/login
+POST    /api/auth/logout
+GET     /api/me
+
+Modulo: backup
+GET     /api/backup
+POST    /api/backup/import
+
+Modulo: curriculum
+GET     /api/curriculum/items
+POST    /api/curriculum/items
+GET     /api/curriculum/items/:id
+PATCH   /api/curriculum/items/:id
+POST    /api/curriculum/items/:id/move
+POST    /api/curriculum/items/:id/duplicate
+DELETE  /api/curriculum/items/:id
+POST    /api/curriculum/items/:id/notes
+DELETE  /api/curriculum/items/:id/notes/:pageId
+
+Modulo: curriculum-import
+GET     /api/curriculum-import/sources
+POST    /api/curriculum-import/preview
+POST    /api/curriculum-import/commit
+GET     /api/curriculum-import/export.json
+GET     /api/curriculum-import/export.csv
+
+Modulo: dashboard
+GET     /api/dashboard/stats
+POST    /api/dashboard/sessions
+PUT     /api/dashboard/goals
+POST    /api/dashboard/records
+
+Modulo: exercises
+GET     /api/exercises
+GET     /api/exercises/errors
+POST    /api/exercises
+GET     /api/exercises/:id
+PUT     /api/exercises/:id
+DELETE  /api/exercises/:id
+GET     /api/exercises/:id/attempts
+POST    /api/exercises/:id/attempts
+POST    /api/exercises/attempts/:id/corrections
+
+Modulo: library
+GET     /api/pages
+GET     /api/pages/:id
+POST    /api/pages
+PATCH   /api/pages/:id
+DELETE  /api/pages/:id
+GET     /api/tags
+GET     /api/stats
+GET     /api/pages/:id/markdown
+
+Modulo: uploads
+POST    /api/uploads
+GET     /api/uploads/:id
+
+Erros costumam usar JSON {error: mensagem}.
+400: entrada invalida; 401: sem sessao; 403: origem nao autorizada;
+404: ausente/sem acesso; 409: conflito; 413: limite excedido; 429: limite de login.
+Rotas /api desconhecidas retornam JSON 404, sem cair no HTML da SPA.
+
+===============================================================================
+23. INVENTARIO DOS ARQUIVOS DO PROJETO
+===============================================================================
+
+Lista relativa a raiz; exclui dados privados, dependencias e resultados gerados.
+
+.dockerignore
+.editorconfig
+.env.example
+.gitignore
+.prettierignore
+.prettierrc.json
+AMBIENTE.md
+Dockerfile
+LICENSE
+README.md
+docker-compose.yml
+docs/ARCHITECTURE-V2.md
+docs/ASSESSMENTS.md
+docs/CHANGELOG-CURRICULUM.md
+docs/CHANGELOG-V2.md
+docs/CURRICULUM-IMPORT.md
+docs/CURRICULUM.md
+docs/DASHBOARD.md
+docs/EXERCISES.md
+docs/MATRIZ-DE-ENSINO-modelo.csv
+docs/VALIDATION.md
+package-lock.json
+package.json
+scripts/verify-curriculum.mjs
+server/package.json
+server/src/app.test.ts
+server/src/app.ts
+server/src/assessment.test.ts
+server/src/config.ts
+server/src/content.test.ts
+server/src/content.ts
+server/src/csv.test.ts
+server/src/curriculum-import.test.ts
+server/src/curriculum.test.ts
+server/src/dashboard.test.ts
+server/src/db.ts
+server/src/exercises.test.ts
+server/src/http/errors.ts
+server/src/http/middleware.ts
+server/src/http/origin.ts
+server/src/http/types.ts
+server/src/index.ts
+server/src/migrations.test.ts
+server/src/modules/assessment/backup.ts
+server/src/modules/assessment/routes.ts
+server/src/modules/assessment/service.ts
+server/src/modules/auth/passwords.ts
+server/src/modules/auth/repository.ts
+server/src/modules/auth/routes.ts
+server/src/modules/auth/service.ts
+server/src/modules/auth/session.ts
+server/src/modules/auth/validation.ts
+server/src/modules/backup/repository.ts
+server/src/modules/backup/routes.ts
+server/src/modules/backup/service.ts
+server/src/modules/backup/validation.ts
+server/src/modules/curriculum-import/backup.ts
+server/src/modules/curriculum-import/csv.ts
+server/src/modules/curriculum-import/routes.ts
+server/src/modules/curriculum-import/service.ts
+server/src/modules/curriculum-import/validation.ts
+server/src/modules/curriculum/backup.ts
+server/src/modules/curriculum/default-areas.ts
+server/src/modules/curriculum/repository.ts
+server/src/modules/curriculum/routes.ts
+server/src/modules/curriculum/service.ts
+server/src/modules/curriculum/types.ts
+server/src/modules/curriculum/validation.ts
+server/src/modules/dashboard/backup.ts
+server/src/modules/dashboard/routes.ts
+server/src/modules/dashboard/service.ts
+server/src/modules/exercises/routes.ts
+server/src/modules/exercises/service.ts
+server/src/modules/library/repository.ts
+server/src/modules/library/routes.ts
+server/src/modules/library/service.ts
+server/src/modules/library/validation.ts
+server/src/modules/uploads/repository.ts
+server/src/modules/uploads/routes.ts
+server/src/modules/uploads/service.ts
+server/src/modules/uploads/validation.ts
+server/src/origin.test.ts
+server/src/persistence/connection.ts
+server/src/persistence/migrate.ts
+server/src/persistence/migrations/001-v1.ts
+server/src/persistence/migrations/002-curriculum.ts
+server/src/persistence/migrations/003-exercises.ts
+server/src/persistence/migrations/004-assessment.ts
+server/src/persistence/migrations/005-dashboard.ts
+server/src/persistence/migrations/006-curriculum-import.ts
+server/src/persistence/migrations/index.ts
+server/src/persistence/migrations/types.ts
+server/src/version.ts
+server/tsconfig.json
+tudo.txt
+web/index.html
+web/package.json
+web/public/favicon.svg
+web/public/manifest.webmanifest
+web/src/App.tsx
+web/src/EditorPane.tsx
+web/src/api.ts
+web/src/clean.css
+web/src/components/AppSidebar.tsx
+web/src/components/Logo.tsx
+web/src/components/icons.ts
+web/src/features/assessment/Learning.tsx
+web/src/features/auth/Login.tsx
+web/src/features/curriculum-import/Importer.tsx
+web/src/features/curriculum-import/importer.css
+web/src/features/curriculum/CurriculumEditor.tsx
+web/src/features/curriculum/CurriculumTree.tsx
+web/src/features/curriculum/CurriculumWorkspace.tsx
+web/src/features/curriculum/ItemDialog.tsx
+web/src/features/curriculum/curriculum.css
+web/src/features/curriculum/types.ts
+web/src/features/dashboard/Chart.tsx
+web/src/features/dashboard/Dashboard.tsx
+web/src/features/dashboard/StatCard.tsx
+web/src/features/dashboard/dashboard.css
+web/src/features/exercises/Exercises.tsx
+web/src/features/library/PageTree.tsx
+web/src/features/library/presentation.ts
+web/src/main.tsx
+web/src/styles.css
+web/src/types.ts
+web/tsconfig.json
+web/vite.config.ts
+
+FIM DO PANORAMA DO PROJETO

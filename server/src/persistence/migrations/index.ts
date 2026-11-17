@@ -1,0 +1,44 @@
+import { curriculumImport } from './006-curriculum-import.js'
+import { dashboard } from './005-dashboard.js'
+import { assessment } from './004-assessment.js'
+import type Database from 'better-sqlite3'
+import { exercises } from './003-exercises.js'
+import { baseline } from './001-v1.js'
+import { curriculum } from './002-curriculum.js'
+import type { Migration } from './types.js'
+
+export const migrations: readonly Migration[] = [
+  baseline,
+  curriculum,
+  exercises,
+  assessment,
+  dashboard,
+  curriculumImport
+]
+
+export function migrate(db: Database.Database, steps: readonly Migration[] = migrations) {
+  db.transaction(() => {
+    db.exec(`CREATE TABLE IF NOT EXISTS schema_migrations (
+   version INTEGER PRIMARY KEY, name TEXT NOT NULL, applied_at TEXT NOT NULL
+  )`)
+    const applied = db
+      .prepare('SELECT version, name FROM schema_migrations ORDER BY version')
+      .all() as Array<{ version: number; name: string }>
+    if (steps.some((step, i) => step.version !== i + 1))
+      throw Error('Sequência de migrações inválida')
+    for (const [i, row] of applied.entries()) {
+      const step = steps[i]
+      if (!step || step.version !== row.version || step.name !== row.name) {
+        throw Error('Histórico de migrações incompatível com esta versão do aplicativo')
+      }
+    }
+    for (const step of steps.slice(applied.length)) {
+      step.up(db)
+      db.prepare('INSERT INTO schema_migrations(version,name,applied_at) VALUES(?,?,?)').run(
+        step.version,
+        step.name,
+        new Date().toISOString()
+      )
+    }
+  }).immediate()
+}

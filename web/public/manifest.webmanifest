@@ -1,0 +1,11 @@
+{
+  "name": "LM Study Hub",
+  "short_name": "LM Study",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#0e1728",
+  "theme_color": "#0e1728",
+  "icons": [
+    { "src": "/favicon.svg", "type": "image/svg+xml", "sizes": "any", "purpose": "any maskable" }
+  ]
+}

@@ -1,0 +1,213 @@
+export type RichNode = {
+  type: string
+  attrs?: Record<string, unknown>
+  content?: RichNode[]
+  text?: string
+  marks?: Array<{ type: string; attrs?: Record<string, unknown> }>
+}
+const validNodeTypes = new Set([
+  'doc',
+  'paragraph',
+  'heading',
+  'text',
+  'bulletList',
+  'orderedList',
+  'listItem',
+  'taskList',
+  'taskItem',
+  'blockquote',
+  'codeBlock',
+  'hardBreak',
+  'horizontalRule',
+  'image'
+])
+const validMarkTypes = new Set([
+  'bold',
+  'italic',
+  'strike',
+  'underline',
+  'code',
+  'link',
+  'highlight',
+  'subscript',
+  'superscript'
+])
+const validAttrs = new Set([
+  'level',
+  'start',
+  'language',
+  'src',
+  'alt',
+  'title',
+  'href',
+  'target',
+  'rel',
+  'checked'
+])
+function sanitizeNode(node: unknown, depth = 0, state = { count: 0 }): RichNode {
+  if (
+    depth > 35 ||
+    ++state.count > 12000 ||
+    typeof node !== 'object' ||
+    node === null ||
+    Array.isArray(node)
+  )
+    throw Error('Documento inválido ou grande demais')
+  const n = node as Record<string, unknown>
+  if (typeof n.type !== 'string' || !validNodeTypes.has(n.type))
+    throw Error('Tipo de conteúdo não permitido')
+  const next: RichNode = { type: n.type }
+  if (n.type === 'text') {
+    if (typeof n.text !== 'string' || n.text.length > 300_000) throw Error('Texto inválido')
+    next.text = n.text
+  }
+  if (n.attrs && typeof n.attrs === 'object' && !Array.isArray(n.attrs)) {
+    const attrs: Record<string, unknown> = {}
+    for (const [key, value] of Object.entries(n.attrs)) {
+      if (!validAttrs.has(key)) continue
+      if (key === 'src') {
+        if (typeof value === 'string' && /^\/api\/uploads\/[0-9a-f-]{36}$/i.test(value))
+          attrs.src = value
+      } else if (key === 'href') {
+        if (
+          typeof value === 'string' &&
+          value.length < 1800 &&
+          /^(https?:\/\/|mailto:)/i.test(value)
+        )
+          attrs.href = value
+      } else if (
+        key === 'level' &&
+        Number.isInteger(value) &&
+        Number(value) >= 1 &&
+        Number(value) <= 6
+      )
+        attrs.level = value
+      else if (
+        key === 'start' &&
+        Number.isInteger(value) &&
+        Number(value) >= 1 &&
+        Number(value) <= 10000
+      )
+        attrs.start = value
+      else if (key === 'language' && typeof value === 'string' && value.length < 40)
+        attrs.language = value
+      else if (['alt', 'title'].includes(key) && typeof value === 'string' && value.length < 250)
+        attrs[key] = value
+      else if (key === 'checked' && typeof value === 'boolean') attrs.checked = value
+      else if (['target', 'rel'].includes(key) && typeof value === 'string' && value.length < 80)
+        attrs[key] = value
+    }
+    if (Object.keys(attrs).length) next.attrs = attrs
+  }
+  if (Array.isArray(n.marks)) {
+    next.marks = n.marks
+      .filter(
+        (m) =>
+          m && typeof m === 'object' && typeof m.type === 'string' && validMarkTypes.has(m.type)
+      )
+      .slice(0, 10)
+      .map((m) => {
+        const o: { type: string; attrs?: Record<string, unknown> } = { type: m.type }
+        if (
+          m.type === 'link' &&
+          typeof m.attrs?.href === 'string' &&
+          /^(https?:\/\/|mailto:)/i.test(m.attrs.href)
+        )
+          o.attrs = { href: m.attrs.href, target: '_blank', rel: 'noopener noreferrer nofollow' }
+        return o
+      })
+  }
+  if (Array.isArray(n.content)) {
+    if (n.content.length > 12000) throw Error('Muitos blocos')
+    next.content = n.content.map((child) => sanitizeNode(child, depth + 1, state))
+  }
+  return next
+}
+export function normalizeDoc(content: unknown): RichNode {
+  const obj = sanitizeNode(content)
+  if (obj.type !== 'doc') throw Error('A raiz do documento precisa ser doc')
+  const bytes = Buffer.byteLength(JSON.stringify(obj), 'utf8')
+  if (bytes > 800_000) throw Error('Nota ultrapassa o limite de 800 KB de texto')
+  return obj
+}
+export function plainText(node: RichNode): string {
+  return [node.text || '', ...(node.content || []).map(plainText)]
+    .filter(Boolean)
+    .join(' ')
+    .slice(0, 200_000)
+}
+const escapeMd = (s: string) => s.replace(/([\\*_[\]`])/g, '\\$1')
+function inline(node: RichNode): string {
+  let text =
+    node.type === 'text' ? escapeMd(node.text || '') : (node.content || []).map(inline).join('')
+  for (const mark of node.marks || []) {
+    if (mark.type === 'bold') text = `**${text}**`
+    if (mark.type === 'italic') text = `*${text}*`
+    if (mark.type === 'strike') text = `~~${text}~~`
+    if (mark.type === 'code') text = '`' + (node.text || '') + '`'
+    if (mark.type === 'link' && mark.attrs?.href) text = `[${text}](${mark.attrs.href})`
+  }
+  if (node.type === 'image')
+    return `![${escapeMd(String(node.attrs?.alt || 'imagem'))}](${node.attrs?.src || ''})`
+  if (node.type === 'hardBreak') return '  \n'
+  return text
+}
+export function toMarkdown(node: RichNode, depth = 0): string {
+  const children = node.content || []
+  const body = () => children.map((n) => toMarkdown(n, depth)).join('')
+  if (node.type === 'doc') return body().trim() + '\n'
+  if (node.type === 'text') return inline(node)
+  if (node.type === 'paragraph') return children.map(inline).join('') + '\n\n'
+  if (node.type === 'heading')
+    return '#'.repeat(Number(node.attrs?.level) || 2) + ' ' + children.map(inline).join('') + '\n\n'
+  if (node.type === 'codeBlock')
+    return (
+      '```' +
+      String(node.attrs?.language || '') +
+      '\n' +
+      children.map((n) => n.text || '').join('') +
+      '\n```\n\n'
+    )
+  if (node.type === 'blockquote')
+    return (
+      body()
+        .trim()
+        .split('\n')
+        .map((s) => '> ' + s)
+        .join('\n') + '\n\n'
+    )
+  if (node.type === 'horizontalRule') return '---\n\n'
+  if (node.type === 'image') return inline(node) + '\n\n'
+  if (node.type === 'bulletList' || node.type === 'orderedList') {
+    return (
+      children
+        .map(
+          (li, i) =>
+            `${node.type === 'bulletList' ? '-' : (Number(node.attrs?.start) || 1) + i + '.'} ${li.content?.map((k) => (k.type === 'paragraph' ? (k.content || []).map(inline).join('') : toMarkdown(k, depth + 1).trim())).join('\n') || ''}\n`
+        )
+        .join('') + '\n'
+    )
+  }
+  if (node.type === 'taskList')
+    return (
+      children
+        .map(
+          (li) =>
+            `- [${li.attrs?.checked ? 'x' : ' '}] ${(li.content || []).map((k) => (k.type === 'paragraph' ? (k.content || []).map(inline).join('') : toMarkdown(k, depth + 1))).join('')}\n`
+        )
+        .join('') + '\n'
+    )
+  return body()
+}
+export const cleanTags = (tags: unknown): string[] =>
+  Array.isArray(tags)
+    ? [
+        ...new Set(
+          tags
+            .filter((t) => typeof t === 'string')
+            .map((t: string) => t.trim())
+            .filter((t: string) => t.length > 0 && t.length <= 40)
+        )
+      ].slice(0, 16)
+    : []
+export const cleanTitle = (x: unknown) => (typeof x === 'string' ? x.trim().slice(0, 160) : '')
