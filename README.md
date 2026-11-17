@@ -1,6 +1,19 @@
-# LM Study Hub · V2 alpha
+# CatStudy · Refatoração V3
 
-Uma plataforma **self-hosted**, privada e pessoal para notas de estudo, páginas em árvore, editor rico, imagens, tags e exportação. Inspirada em Notion/Trilium, construída com **React + TypeScript + Vite**, **Tiptap**, **Hono + Node.js** e **SQLite**.
+Um segundo cérebro pessoal **local-first**, leve, modular e self-hosted para notas de estudo, páginas em árvore, editor rico, imagens, tags e exportação. Construído com **React + TypeScript + Vite**, **Tiptap**, **Hono + Node.js** e **SQLite**. Os dados ficam na instalação escolhida; local-first aqui ainda não significa trabalho offline com sincronização entre dispositivos.
+
+Esta etapa entrega a refatoração do dashboard e do shell compartilhado entre
+Biblioteca, Plano de ensino e Painel: laterais recolhíveis e redimensionáveis no
+desktop, navegação móvel e seis indicadores principais com dez sob demanda.
+Nenhuma funcionalidade nova de IA foi implementada nesta etapa.
+Veja [entrega, bundle, testes e limitações](docs/REFATORACAO-V3.md).
+
+A evolução separa **CatStudy Core** (biblioteca, notas/editor, documentos/anexos,
+plano, exercícios/avaliações e dashboard) de **CatStudy AI**, camada opcional com
+IA OFF por padrão e provedores intercambiáveis. Ollama é a integração atual;
+modelos são instalados no dispositivo que executa o runtime. Chat próprio,
+busca semântica, API local do Locally Uncensored, pesquisa web e sincronização
+são evolução planejada, detalhada no [roadmap do segundo cérebro](docs/ROADMAP-SEGUNDO-CEREBRO.md).
 
 Interface atual: **Biblioteca como home**, menu lateral compartilhado entre Biblioteca,
 Plano de ensino e Painel, temas claro/escuro, atalhos documentados no menu e editor
@@ -176,14 +189,14 @@ Guarde cópias criptografadas em outro dispositivo. O diretório `data/` contém
 - Busca é por texto, não semântica por IA.
 - O importador da matriz está disponível por CSV UTF-8; não abre arquivos XLSX diretamente.
 - URLs diretas, FTS5/RAG, embeddings e modelos no navegador continuam planejados. A IA local exige Ollama configurado pelo operador; testes automatizados usam um servidor compatível simulado.
-- A validação inclui typecheck, build, 52 testes de servidor, quatro testes de fila/contexto do frontend e navegador desktop/celular no Windows, incluindo PERSONAL_LOCAL e gerenciador de modelos. Linux/Node 22 e Docker ainda precisam de validação própria.
+- A validação desta entrega inclui typecheck, build, 52 testes de servidor, oito testes de frontend e quatro suítes de navegador desktop/celular no Chrome/Windows com Node 24.18.1, incluindo PERSONAL_LOCAL, gerenciador de modelos, shell e dashboard. Linux/Node 22 e Docker ainda precisam de validação própria.
 
 ## Próximas etapas recomendadas
 
-1. Validar a base V2 na sua máquina: `npm ci`, `npm run typecheck`, `npm test`, `npm run build`; conferir os fluxos visuais da biblioteca.
+1. Validar a base refatorada na sua máquina: `npm ci`, `npm run typecheck`, `npm test`, `npm run build`; conferir os fluxos visuais da biblioteca.
 2. Subir no homelab em ambiente privado, configurar backup e HTTPS.
-3. Validar um Ollama real no hardware escolhido antes de iniciar a [Fase 2 de IA](docs/CATSTUDY-AI-FASE-2.md).
-4. Adicionar offline-first no navegador e sincronização entre dispositivos, com tratamento de conflitos.
+3. Seguir o [roadmap do segundo cérebro](docs/ROADMAP-SEGUNDO-CEREBRO.md), validando Ollama real antes de ampliar IA. Os planos de fases anteriores permanecem referências históricas; o roadmap define a sequência futura.
+4. Planejar offline e sincronização entre dispositivos, com tratamento de conflitos; esses recursos ainda não existem.
 
 Veja a [revisão de estabilidade e pendências](docs/ESTABILIZACAO.md) para as correções
 mais recentes de salvamento, navegação, exportação e interface de IA.
