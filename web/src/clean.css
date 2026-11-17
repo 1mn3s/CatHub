@@ -518,7 +518,17 @@ progress {
   padding: 8px;
   border-radius: var(--radius-md);
 }
+.sidebar-chat-row {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.sidebar-chat-row .ai-launcher {
+  flex: 1;
+  min-width: 0;
+}
 .ai-launcher:hover,
+.ai-launcher.is-active,
 .ai-launcher[aria-expanded='true'] {
   background: var(--accent-dim);
   color: var(--accent);
@@ -528,7 +538,8 @@ progress {
   font-size: 10px;
 }
 @media (min-width: 841px) {
-  .ai-is-open .right-panel {
+  .ai-is-open .right-panel,
+  .is-right-open .right-panel {
     display: none;
   }
 }

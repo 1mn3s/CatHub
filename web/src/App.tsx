@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import type { ReactNode } from 'react'
 import {
   Plus,
   Search,
@@ -35,6 +36,7 @@ import { PrimarySidebar, SidebarProfile } from './components/AppSidebar'
 import {
   AppShell,
   AssistantPanelToggle,
+  CatChatToggle,
   LeftPanelToggle,
   Workspace,
   WorkspaceLayout
@@ -51,6 +53,7 @@ import { LoadingState } from './components/LoadingState'
 import { DetailsPanel, NoteDetailsToggle } from './components/DetailsPanel'
 import { AIProvider } from './features/ai/AIContext'
 import { ModelManagerLauncher } from './features/ai/ModelManagerLauncher'
+import { ChatProvider, useCatChat } from './features/chat/ChatContext'
 
 const loadDashboard = () =>
   import('./features/dashboard/Dashboard').then((module) => ({ default: module.Dashboard }))
@@ -59,6 +62,58 @@ const loadCurriculum = () =>
   import('./features/curriculum/CurriculumWorkspace').then((module) => ({
     default: module.CurriculumWorkspace
   }))
+
+const loadCatChat = () =>
+  import('./features/chat/CatChatWorkspace').then((module) => ({
+    default: module.CatChatWorkspace
+  }))
+
+function HubCenter({
+  renderStudy,
+  username,
+  theme,
+  onTheme,
+  onSettings,
+  onLibrary,
+  onCurriculum,
+  onDashboard
+}: {
+  renderStudy: () => ReactNode
+  username: string
+  theme: 'dark' | 'light'
+  onTheme: () => void
+  onSettings: () => void
+  onLibrary: () => void
+  onCurriculum: () => void
+  onDashboard: () => void
+}) {
+  const chat = useCatChat()
+  if (chat.expandedOpen) {
+    return (
+      <AsyncFeature
+        loader={loadCatChat}
+        label="Cat Chat"
+        onExit={() => {
+          chat.exitExpanded()
+          onLibrary()
+        }}
+      >
+        {(CatChatWorkspace) => (
+          <CatChatWorkspace
+            username={username}
+            theme={theme}
+            onTheme={onTheme}
+            onSettings={onSettings}
+            onLibrary={onLibrary}
+            onCurriculum={onCurriculum}
+            onDashboard={onDashboard}
+          />
+        )}
+      </AsyncFeature>
+    )
+  }
+  return <>{renderStudy()}</>
+}
 
 type AuthStatus = {
   setupNeeded: boolean
@@ -645,6 +700,7 @@ export default function App() {
                   )}
                 </div>
               )}
+              <CatChatToggle />
               <AssistantPanelToggle />
               <button
                 className="icon-btn"
@@ -955,7 +1011,44 @@ export default function App() {
   return (
     <WorkspaceLayout>
       <AIProvider key={user.id}>
-        {workspace()}
+        <ChatProvider
+          onEnterExpanded={() => {
+            setMobileSidebar(false)
+            setMobileDetails(false)
+            void saves.current?.flushAll()
+          }}
+        >
+          <HubCenter
+            renderStudy={workspace}
+            username={user.username}
+            theme={theme}
+            onTheme={() => setTheme((t) => (t === 'dark' ? 'light' : 'dark'))}
+            onSettings={() => setSettings(true)}
+            onLibrary={() => {
+              setShowCurriculum(false)
+              setShowFullDashboard(false)
+              void goHome()
+            }}
+            onCurriculum={() => {
+              void (async () => {
+                if (selected && !(await flush(selected))) return
+                pageRequest.current++
+                setShowFullDashboard(false)
+                setShowCurriculum(true)
+              })()
+            }}
+            onDashboard={() => {
+              void (async () => {
+                if (selected && !(await flush(selected))) return
+                pageRequest.current++
+                activeId.current = null
+                setSelected(null)
+                setCurrent(null)
+                setShowCurriculum(false)
+                setShowFullDashboard(true)
+              })()
+            }}
+          />
         {alert && !settings && (
           <div role="status" className="toast">
             <AlertCircle size={19} />
@@ -1071,6 +1164,7 @@ export default function App() {
             </div>
           </Dialog>
         )}
+        </ChatProvider>
       </AIProvider>
     </WorkspaceLayout>
   )

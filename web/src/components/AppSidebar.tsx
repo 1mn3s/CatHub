@@ -6,9 +6,10 @@ import { SidebarTools } from './SidebarTools'
 import { useMobileDrawer } from './useMobileDrawer'
 import { PanelResizer, useWorkspaceLayout } from './WorkspaceLayout'
 import { useAI } from '../features/ai/AIContext'
+import { useCatChat } from '../features/chat/ChatContext'
 
 type Props = {
-  active: 'library' | 'curriculum' | 'dashboard'
+  active: 'library' | 'curriculum' | 'dashboard' | 'chat'
   open: boolean
   onClose: () => void
   onOpen: () => void
@@ -32,6 +33,7 @@ export function AppSidebar({
 }: Props) {
   const { leftCollapsed, setLeftCollapsed, toggleLeft } = useWorkspaceLayout()
   const ai = useAI()
+  const chat = useCatChat()
   const { ref, mobile } = useMobileDrawer(
     open,
     onClose,
@@ -46,7 +48,9 @@ export function AppSidebar({
     leftCollapsed,
     setLeftCollapsed,
     toggleLeft,
-    toggleAI: () => ai.setOpen(!ai.open)
+    toggleAI: () => ai.setOpen(!ai.open),
+    openChatExpanded: () => chat.openExpanded(),
+    toggleChatLateral: () => chat.toggleLateral()
   })
   actions.current = {
     onLibrary,
@@ -56,7 +60,9 @@ export function AppSidebar({
     leftCollapsed,
     setLeftCollapsed,
     toggleLeft,
-    toggleAI: () => ai.setOpen(!ai.open)
+    toggleAI: () => ai.setOpen(!ai.open),
+    openChatExpanded: () => chat.openExpanded(),
+    toggleChatLateral: () => chat.toggleLateral()
   }
   useEffect(() => {
     let frame = 0
@@ -69,7 +75,9 @@ export function AppSidebar({
           Digit1: callbacks.onLibrary,
           Digit2: callbacks.onCurriculum,
           Digit3: callbacks.onDashboard,
+          Digit4: callbacks.openChatExpanded,
           KeyB: callbacks.toggleLeft,
+          KeyC: callbacks.toggleChatLateral,
           KeyI: callbacks.toggleAI
         }[event.code]
         if (callback) {

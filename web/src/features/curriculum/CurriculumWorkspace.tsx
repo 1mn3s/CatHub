@@ -24,6 +24,7 @@ import { PrimarySidebar, SidebarProfile } from '../../components/AppSidebar'
 import {
   AppShell,
   AssistantPanelToggle,
+  CatChatToggle,
   LeftPanelToggle,
   Workspace
 } from '../../components/WorkspaceLayout'
@@ -537,6 +538,7 @@ export function CurriculumWorkspace({
             ))}
           </nav>
           <div className="curr-top-actions">
+            <CatChatToggle />
             <AssistantPanelToggle />
             <button
               type="button"

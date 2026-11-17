@@ -250,3 +250,57 @@ Resultados em 17/11/2026, Windows / Node 24.18.1 / Chrome:
 - O teste histórico 007 foi limitado explicitamente às migrações 001–007;
   o novo teste 008 verifica a atualização completa e preservação de tabelas,
   esquema/índices, linhas anteriores e integridade/FKs.
+
+## Entrega Frontend — Cat Chat V1 (Expandido e Lateral)
+
+### Arquitetura e reutilização do Shell V3
+
+- **Shell único preservado:** reutilizados `WorkspaceLayout.tsx`, `AppSidebar.tsx`,
+  `SidebarTools.tsx`, `tokens.css` e `ModelManagerLauncher.tsx`, sem duplicar o
+  shell e sem modificar o backend.
+- **Estado único compartilhado (`ChatContext.tsx`):** mantém conversas, mensagens,
+  configuração (`/api/chat/settings`), modelos (`/api/chat/models`), rascunho e
+  streaming NDJSON sincronizados entre o **Cat Chat Lateral** (coluna direita) e o
+  **Cat Chat Expandido** (área central). Expandir recolhe a lateral automaticamente;
+  alternar para o modo lateral preserva a conversa ativa sem duplicar threads ou
+  solicitações.
+- **Independência entre Cat Study AI e Cat Chat:** `AIContext.tsx` e `AIPanel.tsx`
+  permanecem dedicados às ações sob demanda sobre seleção do editor Tiptap
+  (`/api/ai/*`), enquanto o Cat Chat opera exclusivamente sobre `/api/chat/*`.
+  O editor Tiptap permanece integralmente preservado e sem sugestões automáticas.
+- **Avaliação do `assistant-ui`:** optou-se por primitives próprias leves em
+  React 19 (`ChatPrimitives.tsx`, `ChatMarkdown.tsx`, `CatChatLateral.tsx`,
+  `CatChatWorkspace.tsx`) carregadas sob demanda via `AsyncFeature`, adicionando
+  **zero dependências externas** ao `package.json` e evitando adaptadores pesados
+  para o contrato NDJSON com consentimento por requisição.
+- **Renderização segura (`ChatMarkdown.tsx`):** blocos de código com cópia,
+  código inline, fórmulas matemáticas inline (`$...$`, `\(...\)`) e em bloco
+  (`$$...$$`, `\[...\]`), tabelas GFM, listas, citações e links `http(s)/mailto`
+  são convertidos diretamente em elementos React, sem `dangerouslySetInnerHTML`,
+  tratando HTML bruto como texto literal contra XSS.
+
+### Medição de bundle (Vite 7.3.8)
+
+| Artefato | Bruto (kB) | Gzip (kB) | Carregamento |
+| --- | ---: | ---: | --- |
+| `CatChatLateral` JS | 3,35 | 1,26 | Sob demanda (`AsyncFeature`) |
+| `CatChatWorkspace` JS | 9,88 | 3,21 | Sob demanda (`AsyncFeature`) |
+| `chat` (primitives + Markdown/Math) JS | 19,18 | 6,27 | Sob demanda |
+| `chat.css` | 12,88 | 2,44 | Sob demanda |
+| Entrada principal (`index.js`) | 303,10 | 94,95 | Inicial |
+| Editor compartilhado (`Tiptap`) | 420,43 | 133,64 | Sob demanda |
+
+### Validação Frontend + Backend (Windows / Node 24.18.1 / Chrome)
+
+- `npm run typecheck`: web e servidor aprovados (0 erros).
+- `npm test`: **66 testes de servidor + 10 testes de frontend (`76 aprovados`)**,
+  incluindo `ChatMarkdown.test.ts`.
+- `npm run build` e `npm run test:browser`: **5 suítes de navegador aprovadas**
+  (`verify-curriculum.mjs`, `verify-personal-local.mjs`, `verify-model-manager.mjs`,
+  `verify-dashboard.mjs` e `verify-cat-chat.mjs`).
+- Fluxos validados no navegador: IA OFF sem chamadas de rede, mensagens manuais,
+  ativação opt-in e persistência SQLite, criação/renomeação/exclusão/arquivamento,
+  busca no histórico, seleção de modelo por conversa, streaming NDJSON,
+  cancelamento, regeneração, exportação Markdown/JSON, troca entre modo lateral e
+  expandido sem duplicação, responsividade mobile (`390×844` em tela própria sem
+  overflow horizontal) e temas claro/escuro.

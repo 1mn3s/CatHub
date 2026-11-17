@@ -1,12 +1,20 @@
 import { useId, useState } from 'react'
-import { Bot, Keyboard, X } from 'lucide-react'
+import { Bot, Keyboard, MessageSquare, PanelRight, X } from 'lucide-react'
 import { Dialog } from './Dialog'
 import { useAI } from '../features/ai/AIContext'
+import { useCatChat } from '../features/chat/ChatContext'
 
 export function SidebarTools() {
   const ai = useAI()
+  const chat = useCatChat()
   const [help, setHelp] = useState(false)
   const helpId = useId()
+  const chatStatus = chat.info
+    ? chat.info.settings.mode === 'LOCAL_SERVER' && chat.info.settings.consent
+      ? 'Local'
+      : 'OFF'
+    : 'Módulo IA'
+
   return (
     <div className="sidebar-tools">
       <button
@@ -17,6 +25,29 @@ export function SidebarTools() {
       >
         <Keyboard size={16} aria-hidden="true" /> Atalhos de teclado
       </button>
+      <div className="sidebar-chat-row">
+        <button
+          type="button"
+          className={`ai-launcher ${chat.expandedOpen ? 'is-active' : ''}`}
+          aria-current={chat.expandedOpen ? 'page' : undefined}
+          aria-label="Abrir Cat Chat"
+          onClick={chat.openExpanded}
+        >
+          <MessageSquare size={16} aria-hidden="true" />
+          <span>Cat Chat</span>
+          <small>{chatStatus}</small>
+        </button>
+        <button
+          type="button"
+          className={`icon-btn sm sidebar-chat-lateral-btn ${chat.lateralOpen ? 'active-action' : ''}`}
+          aria-label="Abrir Cat Chat lateral"
+          title="Alternar Cat Chat lateral (Alt+Shift+C)"
+          aria-expanded={chat.lateralOpen}
+          onClick={chat.toggleLateral}
+        >
+          <PanelRight size={15} aria-hidden="true" />
+        </button>
+      </div>
       <button
         type="button"
         className="ai-launcher"
@@ -64,9 +95,21 @@ export function SidebarTools() {
               </dd>
             </div>
             <div>
+              <dt>Cat Chat expandido</dt>
+              <dd>
+                <kbd>Alt</kbd> + <kbd>Shift</kbd> + <kbd>4</kbd>
+              </dd>
+            </div>
+            <div>
               <dt>Alternar painel lateral esquerdo</dt>
               <dd>
                 <kbd>Alt</kbd> + <kbd>Shift</kbd> + <kbd>B</kbd>
+              </dd>
+            </div>
+            <div>
+              <dt>Alternar Cat Chat lateral</dt>
+              <dd>
+                <kbd>Alt</kbd> + <kbd>Shift</kbd> + <kbd>C</kbd>
               </dd>
             </div>
             <div>

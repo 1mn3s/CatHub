@@ -4,6 +4,7 @@ import { PrimarySidebar, SidebarProfile } from '../../components/AppSidebar'
 import {
   AppShell,
   AssistantPanelToggle,
+  CatChatToggle,
   LeftPanelToggle,
   Workspace
 } from '../../components/WorkspaceLayout'
@@ -137,6 +138,7 @@ export function Dashboard({
           <LeftPanelToggle />
           <span>Visão geral da aprendizagem</span>
           <div>
+            <CatChatToggle />
             <AssistantPanelToggle />
             <button
               className="icon-btn"

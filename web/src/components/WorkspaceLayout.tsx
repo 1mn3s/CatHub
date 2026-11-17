@@ -1,7 +1,8 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react'
 import type { KeyboardEvent as ReactKeyboardEvent, PointerEvent as ReactPointerEvent, ReactNode } from 'react'
-import { Bot, PanelLeftClose, PanelLeftOpen } from 'lucide-react'
+import { Bot, MessageSquare, PanelLeftClose, PanelLeftOpen } from 'lucide-react'
 import { useAI } from '../features/ai/AIContext'
+import { useCatChat } from '../features/chat/ChatContext'
 
 const DEFAULT_LEFT_WIDTH = 274
 const MIN_LEFT_WIDTH = 220
@@ -164,11 +165,12 @@ export function AppShell({
 }) {
   const { leftCollapsed, resizing } = useWorkspaceLayout()
   const ai = useAI()
+  const chat = useCatChat()
   const classes = [
     'app-shell',
     'workspace-shell',
     leftCollapsed ? 'is-left-collapsed' : '',
-    ai.open ? 'is-right-open' : '',
+    ai.open || chat.lateralOpen ? 'is-right-open' : '',
     resizing ? 'is-resizing' : '',
     className
   ]
@@ -220,6 +222,24 @@ export function AssistantPanelToggle() {
       onClick={() => ai.setOpen(!ai.open)}
     >
       <Bot size={18} />
+      {isLocal && <span className="ai-active-dot" aria-hidden="true" />}
+    </button>
+  )
+}
+
+export function CatChatToggle() {
+  const chat = useCatChat()
+  const isLocal = chat.info?.settings.mode === 'LOCAL_SERVER' && chat.info.settings.consent
+  return (
+    <button
+      type="button"
+      className={`icon-btn workspace-panel-toggle ${chat.lateralOpen ? 'active-action' : ''}`}
+      aria-label="Alternar Cat Chat lateral"
+      title="Cat Chat lateral (Alt+Shift+C)"
+      aria-expanded={chat.lateralOpen}
+      onClick={chat.toggleLateral}
+    >
+      <MessageSquare size={18} />
       {isLocal && <span className="ai-active-dot" aria-hidden="true" />}
     </button>
   )
