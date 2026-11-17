@@ -518,24 +518,34 @@ progress {
   padding: 8px;
   border-radius: var(--radius-md);
 }
-.sidebar-chat-row {
-  display: flex;
+.header-ai-chip {
+  display: inline-flex;
   align-items: center;
-  gap: 4px;
+  gap: 5px;
+  height: 32px;
+  padding: 0 10px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--surface2);
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 500;
 }
-.sidebar-chat-row .ai-launcher {
-  flex: 1;
-  min-width: 0;
-}
-.ai-launcher:hover,
-.ai-launcher.is-active,
-.ai-launcher[aria-expanded='true'] {
+.header-ai-chip:hover,
+.header-ai-chip.is-active,
+.header-ai-chip[aria-expanded='true'] {
   background: var(--accent-dim);
+  border-color: var(--accent);
   color: var(--accent);
 }
-.ai-launcher small {
-  margin-left: auto;
+.header-ai-chip small {
   font-size: 10px;
+  opacity: 0.85;
+}
+@media (max-width: 840px) {
+  .header-ai-chip {
+    display: none;
+  }
 }
 @media (min-width: 841px) {
   .ai-is-open .right-panel,

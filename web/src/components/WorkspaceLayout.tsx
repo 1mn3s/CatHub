@@ -3,6 +3,7 @@ import type { KeyboardEvent as ReactKeyboardEvent, PointerEvent as ReactPointerE
 import { Bot, MessageSquare, PanelLeftClose, PanelLeftOpen } from 'lucide-react'
 import { useAI } from '../features/ai/AIContext'
 import { useCatChat } from '../features/chat/ChatContext'
+import { HeaderShortcutsButton, HeaderStudyAIStatus } from './SidebarTools'
 
 const DEFAULT_LEFT_WIDTH = 274
 const MIN_LEFT_WIDTH = 220
@@ -213,17 +214,21 @@ export function AssistantPanelToggle() {
   const ai = useAI()
   const isLocal = ai.info?.settings.mode === 'LOCAL_SERVER'
   return (
-    <button
-      type="button"
-      className={`icon-btn workspace-panel-toggle ${ai.open ? 'active-action' : ''}`}
-      aria-label="Alternar painel de IA"
-      title="CatStudy AI (Alt+Shift+I)"
-      aria-expanded={ai.open}
-      onClick={() => ai.setOpen(!ai.open)}
-    >
-      <Bot size={18} />
-      {isLocal && <span className="ai-active-dot" aria-hidden="true" />}
-    </button>
+    <>
+      <HeaderShortcutsButton />
+      <HeaderStudyAIStatus />
+      <button
+        type="button"
+        className={`icon-btn workspace-panel-toggle ${ai.open ? 'active-action' : ''}`}
+        aria-label="Alternar painel de IA"
+        title="CatStudy AI (Alt+Shift+I)"
+        aria-expanded={ai.open}
+        onClick={() => ai.setOpen(!ai.open)}
+      >
+        <Bot size={18} />
+        {isLocal && <span className="ai-active-dot" aria-hidden="true" />}
+      </button>
+    </>
   )
 }
 

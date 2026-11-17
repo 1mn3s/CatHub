@@ -13,7 +13,6 @@ import { useCatChat } from './ChatContext'
 import {
   ChatComposer,
   ChatModelSelector,
-  ChatSettingsPanel,
   ChatThreadView
 } from './ChatPrimitives'
 import '../ai/ai.css'
@@ -35,7 +34,7 @@ export function CatChatLateral() {
     <>
       <header className="ai-heading cat-chat-lateral-header">
         <div>
-          <MessageSquare size={19} aria-hidden="true" />
+          <MessageSquare size={18} aria-hidden="true" />
           <h2 id={titleId}>Cat Chat</h2>
         </div>
         <div className="ai-header-actions">
@@ -57,7 +56,7 @@ export function CatChatLateral() {
             title="Expandir para área central"
             onClick={chat.openExpanded}
           >
-            <Maximize2 size={17} />
+            <Maximize2 size={16} />
           </button>
           <button
             type="button"
@@ -83,10 +82,10 @@ export function CatChatLateral() {
                 if (e.target.value) void chat.selectConversation(e.target.value)
               }}
             >
-              {!chat.conversations.length && <option value="">Nenhuma conversa ativa</option>}
+              {!chat.conversations.length && <option value="">Nova conversa</option>}
               {chat.conversations.map((conv) => (
                 <option key={conv.id} value={conv.id}>
-                  {conv.title} ({conv.storage === 'persistent' ? 'Persistente' : 'Temp'})
+                  {conv.title}
                 </option>
               ))}
             </select>
@@ -126,7 +125,6 @@ export function CatChatLateral() {
       </div>
 
       <div className="cat-chat-lateral-body">
-        <ChatSettingsPanel openByDefault={false} />
         <ChatThreadView compact />
       </div>
 

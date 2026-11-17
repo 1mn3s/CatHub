@@ -7,8 +7,8 @@ export function Logo({ compact = false }: { compact?: boolean }) {
         <BookOpen size={22} strokeWidth={1.75} />
       </span>
       <span className="brand-words">
-        <strong>CatStudy</strong>
-        <small>lmnesStudy</small>
+        <strong>Cat Hub</strong>
+        <small>Cat Study · Cat Chat</small>
       </span>
     </div>
   )

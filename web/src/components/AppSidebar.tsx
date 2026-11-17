@@ -1,8 +1,7 @@
 import { useEffect, useRef } from 'react'
 import type { ReactNode } from 'react'
-import { Library, LayoutDashboard, ListTree, X } from 'lucide-react'
+import { Library, LayoutDashboard, ListTree, MessageSquare, X } from 'lucide-react'
 import { Logo } from './Logo'
-import { SidebarTools } from './SidebarTools'
 import { useMobileDrawer } from './useMobileDrawer'
 import { PanelResizer, useWorkspaceLayout } from './WorkspaceLayout'
 import { useAI } from '../features/ai/AIContext'
@@ -49,7 +48,10 @@ export function AppSidebar({
     setLeftCollapsed,
     toggleLeft,
     toggleAI: () => ai.setOpen(!ai.open),
-    openChatExpanded: () => chat.openExpanded(),
+    openChatExpanded: () => {
+      onClose()
+      chat.openExpanded()
+    },
     toggleChatLateral: () => chat.toggleLateral()
   })
   actions.current = {
@@ -61,7 +63,10 @@ export function AppSidebar({
     setLeftCollapsed,
     toggleLeft,
     toggleAI: () => ai.setOpen(!ai.open),
-    openChatExpanded: () => chat.openExpanded(),
+    openChatExpanded: () => {
+      onClose()
+      chat.openExpanded()
+    },
     toggleChatLateral: () => chat.toggleLateral()
   }
   useEffect(() => {
@@ -120,6 +125,15 @@ export function AppSidebar({
       label: 'Painel de aprendizagem',
       Icon: LayoutDashboard,
       onClick: onDashboard
+    },
+    {
+      id: 'chat',
+      label: 'Cat Chat',
+      Icon: MessageSquare,
+      onClick: () => {
+        onClose()
+        chat.openExpanded()
+      }
     }
   ] as const
 
@@ -155,6 +169,7 @@ export function AppSidebar({
               type="button"
               className={`nav-item ${active === id ? 'active' : ''}`}
               aria-current={active === id ? 'page' : undefined}
+              title={label}
               onClick={onClick}
             >
               <Icon size={18} strokeWidth={1.75} aria-hidden="true" />
@@ -163,7 +178,6 @@ export function AppSidebar({
           ))}
         </nav>
         <div className="sidebar-context">{children}</div>
-        <SidebarTools />
         {footer}
       </aside>
       {!mobile && <PanelResizer side="left" />}
@@ -180,7 +194,7 @@ export function SidebarProfile({ username, actions }: { username: string; action
       <div className="avatar">{username.slice(0, 2).toUpperCase()}</div>
       <div className="footer-profile">
         <strong>{username}</strong>
-        <small>Seu espaço de estudo</small>
+        <small>Cat Hub</small>
       </div>
       {actions}
     </div>

@@ -239,7 +239,7 @@ try {
   )
   assert.deepEqual(
     libraryNavigation.map(({ label }) => label),
-    ['Biblioteca', 'Plano de ensino', 'Painel de aprendizagem']
+    ['Biblioteca', 'Plano de ensino', 'Painel de aprendizagem', 'Cat Chat']
   )
   assert.equal(await page.evaluate(() => document.documentElement.dataset.theme), 'light')
   mkdirSync(join(root, 'artifacts'), { recursive: true })

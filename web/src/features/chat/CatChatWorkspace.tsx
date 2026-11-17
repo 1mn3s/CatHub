@@ -1,15 +1,15 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import {
   Archive,
   ArchiveRestore,
   Check,
-  ChevronRight,
   Edit3,
   FileCode2,
   FileJson,
   Menu,
   MessageSquare,
   Moon,
+  MoreHorizontal,
   PanelRightOpen,
   Plus,
   Search,
@@ -29,10 +29,9 @@ import { useCatChat } from './ChatContext'
 import {
   ChatComposer,
   ChatModelSelector,
-  ChatSettingsPanel,
   ChatThreadView
 } from './ChatPrimitives'
-import type { ArchiveFilter, ConversationStorage } from './types'
+import type { ArchiveFilter } from './types'
 import '../ai/ai.css'
 import './chat.css'
 
@@ -45,14 +44,6 @@ type Props = {
   onCurriculum: () => void
   onDashboard: () => void
 }
-
-const formatShortDate = (iso: string) =>
-  new Intl.DateTimeFormat('pt-BR', {
-    day: '2-digit',
-    month: 'short',
-    hour: '2-digit',
-    minute: '2-digit'
-  }).format(new Date(iso))
 
 export function CatChatWorkspace({
   username,
@@ -69,9 +60,9 @@ export function CatChatWorkspace({
   const [editingTitle, setEditingTitle] = useState('')
   const [headerRenaming, setHeaderRenaming] = useState(false)
   const [headerTitle, setHeaderTitle] = useState('')
+  const menuRef = useRef<HTMLDetailsElement>(null)
 
   const active = chat.activeConversation
-  const canPersist = Boolean(chat.info?.settings.persistenceEnabled)
 
   useEffect(() => {
     if (active) {
@@ -84,6 +75,10 @@ export function CatChatWorkspace({
     if (!active) return
     const ok = await chat.renameConversation(active.id, headerTitle)
     if (ok) setHeaderRenaming(false)
+  }
+
+  const closeMenu = () => {
+    if (menuRef.current) menuRef.current.open = false
   }
 
   return (
@@ -121,30 +116,44 @@ export function CatChatWorkspace({
           />
         }
       >
-        <div className="sidebar-search">
-          <Search size={17} />
-          <input
-            data-global-search
-            aria-label="Buscar no histórico do chat"
-            placeholder="Buscar conversas e mensagens…"
-            maxLength={200}
-            value={chat.searchQuery}
-            onChange={(e) => chat.setSearchQuery(e.target.value)}
-          />
-          {chat.searchQuery && (
-            <button
-              type="button"
-              title="Limpar busca do chat"
-              aria-label="Limpar busca do chat"
-              onClick={() => chat.setSearchQuery('')}
-            >
-              <X size={14} />
-            </button>
-          )}
-        </div>
+        <div className="chat-sidebar-top">
+          <button
+            type="button"
+            className="btn primary chat-new-btn"
+            disabled={chat.working || chat.busy}
+            onClick={() =>
+              void (async () => {
+                const created = await chat.createConversation()
+                if (created) setSidebarOpen(false)
+              })()
+            }
+          >
+            <Plus size={16} /> Nova conversa
+          </button>
 
-        <div className="chat-sidebar-controls">
-          <div className="chat-filter-pills" role="group" aria-label="Filtro de conversas">
+          <div className="sidebar-search chat-sidebar-search">
+            <Search size={16} />
+            <input
+              data-global-search
+              aria-label="Buscar no histórico do chat"
+              placeholder="Buscar conversas…"
+              maxLength={200}
+              value={chat.searchQuery}
+              onChange={(e) => chat.setSearchQuery(e.target.value)}
+            />
+            {chat.searchQuery && (
+              <button
+                type="button"
+                title="Limpar busca do chat"
+                aria-label="Limpar busca do chat"
+                onClick={() => chat.setSearchQuery('')}
+              >
+                <X size={14} />
+              </button>
+            )}
+          </div>
+
+          <div className="chat-filter-tabs" role="group" aria-label="Filtro de conversas">
             {(
               [
                 ['false', 'Ativas'],
@@ -155,49 +164,13 @@ export function CatChatWorkspace({
               <button
                 key={value}
                 type="button"
-                className={`tag-pill ${chat.archiveFilter === value ? 'tag-active' : ''}`}
+                className={`chat-filter-tab ${chat.archiveFilter === value ? 'is-active' : ''}`}
                 onClick={() => chat.setArchiveFilter(value)}
               >
                 {label}
               </button>
             ))}
           </div>
-
-          <div className="chat-new-row">
-            <label className="chat-storage-select-label">
-              <span className="sr-only">Armazenamento da nova conversa</span>
-              <select
-                aria-label="Armazenamento da nova conversa"
-                value={canPersist ? chat.preferredStorage : 'temporary'}
-                disabled={!canPersist || chat.working || chat.busy}
-                onChange={(e) =>
-                  chat.setPreferredStorage(e.target.value as ConversationStorage)
-                }
-              >
-                <option value="temporary">Temporária (memória)</option>
-                <option value="persistent" disabled={!canPersist}>
-                  Persistente (SQLite)
-                </option>
-              </select>
-            </label>
-            <button
-              type="button"
-              className="btn primary chat-new-btn"
-              disabled={chat.working || chat.busy}
-              onClick={() =>
-                void (async () => {
-                  const created = await chat.createConversation()
-                  if (created) setSidebarOpen(false)
-                })()
-              }
-            >
-              <Plus size={16} /> Nova conversa
-            </button>
-          </div>
-        </div>
-
-        <div className="sidebar-section-title">
-          <span>CONVERSAS ({chat.totalConversations})</span>
         </div>
 
         <div className="tree-list chat-conv-list" aria-busy={chat.loadingList}>
@@ -256,15 +229,7 @@ export function CatChatWorkspace({
                         }}
                       >
                         <MessageSquare size={15} />
-                        <div className="chat-conv-meta">
-                          <strong>{conv.title}</strong>
-                          <small>
-                            {conv.storage === 'persistent' ? 'Persistente' : 'Temporária'}
-                            {conv.model ? ` · ${conv.model}` : ''}
-                            {conv.archived ? ' · Arquivada' : ''} ·{' '}
-                            {formatShortDate(conv.updatedAt)}
-                          </small>
-                        </div>
+                        <span className="chat-conv-title">{conv.title}</span>
                       </button>
                       <div className="chat-conv-item-actions">
                         <button
@@ -303,8 +268,8 @@ export function CatChatWorkspace({
           ) : (
             <div className="empty-mini" role="status">
               {chat.searchQuery
-                ? 'Nenhuma conversa encontrada para esta busca.'
-                : 'Nenhuma conversa iniciada. Clique em Nova conversa.'}
+                ? 'Nenhuma conversa encontrada.'
+                : 'Nenhuma conversa iniciada.'}
             </div>
           )}
         </div>
@@ -312,7 +277,7 @@ export function CatChatWorkspace({
 
       <Workspace className="cat-chat-workspace">
         <header className="topbar cat-chat-topbar">
-          <div className="topbar-left">
+          <div className="topbar-left cat-chat-header-left">
             <button
               type="button"
               className="icon-btn mobile-only"
@@ -324,19 +289,124 @@ export function CatChatWorkspace({
               <Menu size={20} />
             </button>
             <LeftPanelToggle />
-            <span className="breadcrumb">
-              <span>Cat Chat</span>
-              <ChevronRight size={14} />
-              <strong>{active ? active.title : 'Nova conversa'}</strong>
-            </span>
-            {active && (
-              <span
-                className={`chat-storage-badge ${
-                  active.storage === 'persistent' ? 'is-persistent' : 'is-temp'
-                }`}
+
+            {headerRenaming && active ? (
+              <form
+                className="cat-chat-title-form"
+                onSubmit={(e) => {
+                  e.preventDefault()
+                  void submitHeaderRename()
+                }}
               >
-                {active.storage === 'persistent' ? 'Persistente' : 'Temporária'}
-              </span>
+                <input
+                  aria-label="Título da conversa"
+                  value={headerTitle}
+                  maxLength={160}
+                  autoFocus
+                  onChange={(e) => setHeaderTitle(e.target.value)}
+                />
+                <button type="submit" className="btn primary sm-btn">
+                  Salvar título
+                </button>
+                <button
+                  type="button"
+                  className="btn quiet sm-btn"
+                  onClick={() => {
+                    setHeaderRenaming(false)
+                    setHeaderTitle(active.title)
+                  }}
+                >
+                  Cancelar
+                </button>
+              </form>
+            ) : (
+              <div className="cat-chat-header-title">
+                <h1>{active ? active.title : 'Cat Chat'}</h1>
+                {active && (
+                  <details ref={menuRef} className="chat-actions-menu">
+                    <summary
+                      className="icon-btn sm"
+                      aria-label="Ações da conversa"
+                      title="Ações da conversa"
+                    >
+                      <MoreHorizontal size={17} />
+                    </summary>
+                    <div className="chat-actions-dropdown" role="menu">
+                      <button
+                        type="button"
+                        role="menuitem"
+                        disabled={chat.busy || chat.working}
+                        onClick={() => {
+                          closeMenu()
+                          setHeaderTitle(active.title)
+                          setHeaderRenaming(true)
+                        }}
+                      >
+                        <Edit3 size={14} /> Renomear
+                      </button>
+
+                      <button
+                        type="button"
+                        role="menuitem"
+                        disabled={chat.busy || chat.working}
+                        onClick={() => {
+                          closeMenu()
+                          void chat.setConversationArchived(active.id, !active.archived)
+                        }}
+                      >
+                        {active.archived ? (
+                          <>
+                            <ArchiveRestore size={14} /> Desarquivar
+                          </>
+                        ) : (
+                          <>
+                            <Archive size={14} /> Arquivar
+                          </>
+                        )}
+                      </button>
+
+                      <button
+                        type="button"
+                        role="menuitem"
+                        disabled={chat.busy || chat.working}
+                        onClick={() => {
+                          closeMenu()
+                          void chat.exportConversation(active.id, 'markdown')
+                        }}
+                      >
+                        <FileCode2 size={14} /> Exportar Markdown
+                      </button>
+
+                      <button
+                        type="button"
+                        role="menuitem"
+                        disabled={chat.busy || chat.working}
+                        onClick={() => {
+                          closeMenu()
+                          void chat.exportConversation(active.id, 'json')
+                        }}
+                      >
+                        <FileJson size={14} /> Exportar JSON
+                      </button>
+
+                      <button
+                        type="button"
+                        role="menuitem"
+                        className="is-danger"
+                        disabled={chat.busy || chat.working}
+                        onClick={() => {
+                          closeMenu()
+                          if (confirm(`Excluir "${active.title}" definitivamente?`)) {
+                            void chat.deleteConversation(active.id)
+                          }
+                        }}
+                      >
+                        <Trash2 size={14} /> Excluir
+                      </button>
+                    </div>
+                  </details>
+                )}
+              </div>
             )}
           </div>
 
@@ -345,13 +415,12 @@ export function CatChatWorkspace({
 
             <button
               type="button"
-              className="btn secondary chat-mode-switch-btn"
+              className="icon-btn"
               aria-label="Modo lateral"
-              title="Recolher para o painel lateral e voltar ao Cat Study"
+              title="Recolher para o painel lateral"
               onClick={chat.collapseToLateral}
             >
-              <PanelRightOpen size={16} />
-              <span className="desktop-only">Modo lateral</span>
+              <PanelRightOpen size={18} />
             </button>
 
             <AssistantPanelToggle />
@@ -379,114 +448,16 @@ export function CatChatWorkspace({
         </header>
 
         <main id="main-content" tabIndex={-1} className="cat-chat-main">
-          <div className="cat-chat-container">
-            {active && (
-              <section className="cat-chat-thread-toolbar" aria-label="Ações da conversa ativa">
-                {headerRenaming ? (
-                  <form
-                    className="cat-chat-title-form"
-                    onSubmit={(e) => {
-                      e.preventDefault()
-                      void submitHeaderRename()
-                    }}
-                  >
-                    <input
-                      aria-label="Título da conversa"
-                      value={headerTitle}
-                      maxLength={160}
-                      autoFocus
-                      onChange={(e) => setHeaderTitle(e.target.value)}
-                    />
-                    <button type="submit" className="btn primary">
-                      Salvar título
-                    </button>
-                    <button
-                      type="button"
-                      className="btn secondary"
-                      onClick={() => {
-                        setHeaderRenaming(false)
-                        setHeaderTitle(active.title)
-                      }}
-                    >
-                      Cancelar
-                    </button>
-                  </form>
-                ) : (
-                  <div className="cat-chat-title-row">
-                    <h1>{active.title}</h1>
-                    <div className="cat-chat-thread-buttons">
-                      <button
-                        type="button"
-                        className="btn secondary sm-btn"
-                        disabled={chat.busy || chat.working}
-                        onClick={() => {
-                          setHeaderTitle(active.title)
-                          setHeaderRenaming(true)
-                        }}
-                      >
-                        <Edit3 size={14} /> Renomear
-                      </button>
+          <div className="cat-chat-viewport">
+            <div className="cat-chat-stream">
+              <ChatThreadView />
+            </div>
+          </div>
 
-                      <button
-                        type="button"
-                        className="btn secondary sm-btn"
-                        disabled={chat.busy || chat.working}
-                        onClick={() =>
-                          void chat.setConversationArchived(active.id, !active.archived)
-                        }
-                      >
-                        {active.archived ? (
-                          <>
-                            <ArchiveRestore size={14} /> Desarquivar
-                          </>
-                        ) : (
-                          <>
-                            <Archive size={14} /> Arquivar
-                          </>
-                        )}
-                      </button>
-
-                      <button
-                        type="button"
-                        className="btn secondary sm-btn"
-                        disabled={chat.busy || chat.working}
-                        onClick={() => void chat.exportConversation(active.id, 'markdown')}
-                      >
-                        <FileCode2 size={14} /> Exportar Markdown
-                      </button>
-
-                      <button
-                        type="button"
-                        className="btn secondary sm-btn"
-                        disabled={chat.busy || chat.working}
-                        onClick={() => void chat.exportConversation(active.id, 'json')}
-                      >
-                        <FileJson size={14} /> Exportar JSON
-                      </button>
-
-                      <button
-                        type="button"
-                        className="btn secondary sm-btn danger-btn"
-                        disabled={chat.busy || chat.working}
-                        onClick={() => {
-                          if (confirm(`Excluir "${active.title}" definitivamente?`)) {
-                            void chat.deleteConversation(active.id)
-                          }
-                        }}
-                      >
-                        <Trash2 size={14} /> Excluir
-                      </button>
-                    </div>
-                  </div>
-                )}
-              </section>
-            )}
-
-            <ChatSettingsPanel openByDefault={false} />
-
-            <ChatThreadView />
-
-            <ChatComposer />
+          <div className="cat-chat-dock">
+            <div className="cat-chat-dock-inner">
+              <ChatComposer />
+            </div>
           </div>
         </main>
       </Workspace>

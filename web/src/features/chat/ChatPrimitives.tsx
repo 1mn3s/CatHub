@@ -8,10 +8,10 @@ import {
   RefreshCw,
   RotateCcw,
   Send,
+  Settings2,
   ShieldCheck,
   Sparkles,
-  Square,
-  User as UserIcon
+  Square
 } from 'lucide-react'
 import { ModelManagerLauncher } from '../ai/ModelManagerLauncher'
 import { useCatChat } from './ChatContext'
@@ -42,16 +42,31 @@ export function ChatModelSelector({ compact = false }: { compact?: boolean }) {
     )
   ]
 
+  if (!enabled) {
+    return (
+      <button
+        type="button"
+        className={`chat-status-pill is-off ${compact ? 'is-compact' : ''}`}
+        onClick={chat.openSettings}
+        title="Abrir configurações do Cat Chat / IA"
+      >
+        <span className="chat-status-dot is-off" aria-hidden="true" />
+        <span>IA desligada</span>
+        <Settings2 size={13} aria-hidden="true" />
+      </button>
+    )
+  }
+
   return (
     <div className={`chat-model-bar ${compact ? 'is-compact' : ''}`}>
-      <span className={`chat-status-dot ${enabled ? 'is-online' : 'is-off'}`} aria-hidden="true" />
+      <span className="chat-status-dot is-online" aria-hidden="true" />
       <Cpu size={14} aria-hidden="true" />
       <label className="chat-model-label">
         <span className="sr-only">Modelo da conversa</span>
         <select
           aria-label="Modelo da conversa"
           value={currentModel}
-          disabled={chat.busy || chat.working || !enabled}
+          disabled={chat.busy || chat.working}
           onChange={(e) => {
             const nextModel = e.target.value
             if (active) {
@@ -61,9 +76,7 @@ export function ChatModelSelector({ compact = false }: { compact?: boolean }) {
             }
           }}
         >
-          <option value="">
-            {enabled ? 'Selecionar modelo…' : 'IA OFF · Sem modelo ativo'}
-          </option>
+          <option value="">Selecionar modelo…</option>
           {modelOptions.map((name) => (
             <option key={name} value={name}>
               {name}
@@ -71,37 +84,33 @@ export function ChatModelSelector({ compact = false }: { compact?: boolean }) {
           ))}
         </select>
       </label>
-      {enabled && (
-        <button
-          type="button"
-          className="icon-btn sm chat-probe-btn"
-          title="Atualizar lista de modelos locais"
-          aria-label="Atualizar lista de modelos locais"
-          disabled={chat.busy || chat.working}
-          onClick={() => void chat.probeModels()}
-        >
-          <RefreshCw size={14} />
-        </button>
-      )}
+      <button
+        type="button"
+        className="icon-btn sm chat-probe-btn"
+        title="Atualizar lista de modelos locais"
+        aria-label="Atualizar lista de modelos locais"
+        disabled={chat.busy || chat.working}
+        onClick={() => void chat.probeModels()}
+      >
+        <RefreshCw size={13} />
+      </button>
     </div>
   )
 }
 
-export function ChatSettingsPanel({
-  openByDefault = false
-}: {
-  openByDefault?: boolean
-}) {
+export function ChatSettingsSection() {
   const chat = useCatChat()
   const [draft, setDraft] = useState<ChatSettings>(defaultSettings)
-  const [open, setOpen] = useState(openByDefault)
+
+  useEffect(() => {
+    if (!chat.info) {
+      void chat.refreshSettings()
+    }
+  }, [chat])
 
   useEffect(() => {
     if (!chat.info) return
     setDraft(chat.info.settings)
-    if (chat.info.settings.mode === 'OFF') {
-      setOpen(true)
-    }
   }, [chat.info])
 
   const enabled = chat.info?.settings.mode === 'LOCAL_SERVER' && chat.info.settings.consent
@@ -116,13 +125,15 @@ export function ChatSettingsPanel({
   ]
 
   return (
-    <details
-      open={open}
-      onToggle={(e) => setOpen(e.currentTarget.open)}
-      className="chat-settings-panel"
-    >
-      <summary>
-        <span>Configuração e privacidade do Cat Chat</span>
+    <div className="chat-settings-section">
+      <div className="chat-settings-header">
+        <div>
+          <h4>Cat Chat · IA e Privacidade</h4>
+          <p className="chat-privacy-note">
+            <ShieldCheck size={14} /> Configuração independente do Cat Study. Só envia mensagens da
+            própria conversa ao runtime local aprovado.
+          </p>
+        </div>
         <small className={`chat-mode-pill ${enabled ? 'is-online' : 'is-off'}`}>
           {!chat.info
             ? 'Carregando…'
@@ -130,7 +141,8 @@ export function ChatSettingsPanel({
               ? `LOCAL · ${chat.info.settings.model || 'sem padrão'}`
               : 'OFF · IA desligada'}
         </small>
-      </summary>
+      </div>
+
       <form
         className="chat-settings-form"
         onSubmit={(e) => {
@@ -138,12 +150,6 @@ export function ChatSettingsPanel({
           void chat.saveSettings(draft)
         }}
       >
-        <p className="chat-privacy-note">
-          <ShieldCheck size={15} /> Configuração independente do Cat Study AI. O Cat Chat só envia
-          mensagens da própria conversa, nunca acessa suas notas ou aulas automaticamente e não usa
-          nuvem.
-        </p>
-
         <div className="chat-settings-grid">
           <label>
             Modo do Cat Chat
@@ -289,7 +295,7 @@ export function ChatSettingsPanel({
           </p>
         )}
       </form>
-    </details>
+    </div>
   )
 }
 
@@ -305,7 +311,7 @@ export function ChatThreadView({ compact = false }: { compact?: boolean }) {
   if (chat.loadingMessages) {
     return (
       <div className="chat-thread-empty" role="status">
-        <LoaderCircle size={18} /> Carregando mensagens da conversa…
+        <LoaderCircle size={18} /> Carregando conversa…
       </div>
     )
   }
@@ -313,22 +319,28 @@ export function ChatThreadView({ compact = false }: { compact?: boolean }) {
   if (!chat.activeConversation && chat.messages.length === 0) {
     return (
       <div className={`chat-thread-empty ${compact ? 'is-compact' : ''}`}>
-        <div className="chat-empty-card">
+        <div className="chat-empty-hero">
           <Sparkles size={22} />
-          <h3>Cat Chat pronto</h3>
+          <h2>Como posso ajudar hoje?</h2>
           <p>
-            Inicie uma conversa abaixo ou crie uma nova thread. Suas conversas são compartilhadas
-            entre o modo lateral e o modo expandido, sem duplicação.
+            {enabled
+              ? `Conectado ao modelo local ${chat.info?.settings.model || 'selecionado'}. Envie uma mensagem para começar.`
+              : 'Nenhuma IA ativa. Continue em modo manual ou escolha um modelo.'}
           </p>
           <div className="chat-empty-actions">
             <button
               type="button"
-              className="btn primary"
+              className="btn secondary"
               disabled={chat.working || chat.busy}
               onClick={() => void chat.createConversation()}
             >
-              <MessageSquarePlus size={16} /> Nova conversa
+              <MessageSquarePlus size={15} /> Nova conversa
             </button>
+            {!enabled && (
+              <button type="button" className="btn quiet" onClick={chat.openSettings}>
+                <Settings2 size={15} /> Configurar IA
+              </button>
+            )}
           </div>
         </div>
       </div>
@@ -344,15 +356,19 @@ export function ChatThreadView({ compact = false }: { compact?: boolean }) {
     >
       {chat.omittedMessages > 0 && (
         <div className="chat-omitted-banner" role="status">
-          {chat.omittedMessages} mensagem(ns) anterior(es) omitida(s) do envio para respeitar o
-          orçamento de contexto (máx. 12 mensagens e 12.000 caracteres).
+          {chat.omittedMessages} mensagem(ns) anterior(es) omitida(s) pelo limite de contexto.
         </div>
       )}
 
       {chat.messages.length === 0 ? (
-        <p className="chat-no-messages">
-          Nenhuma mensagem nesta conversa ainda. Envie sua primeira pergunta abaixo.
-        </p>
+        <div className="chat-empty-hero is-inline">
+          <h2>{chat.activeConversation?.title || 'Nova conversa'}</h2>
+          <p>
+            {enabled
+              ? 'Envie sua pergunta abaixo para iniciar.'
+              : 'Nenhuma IA ativa. Continue em modo manual ou escolha um modelo.'}
+          </p>
+        </div>
       ) : (
         chat.messages.map((msg, idx) => {
           const isLast = idx === chat.messages.length - 1
@@ -364,19 +380,15 @@ export function ChatThreadView({ compact = false }: { compact?: boolean }) {
                 isBeingReplaced ? 'is-regenerating' : ''
               }`}
             >
-              <header className="chat-msg-header">
-                <span className="chat-msg-author">
-                  {msg.role === 'user' ? <UserIcon size={14} /> : <Bot size={14} />}
-                  <strong>{msg.role === 'user' ? 'Você' : 'Cat Chat'}</strong>
-                </span>
-                {msg.model && <span className="chat-msg-model">{msg.model}</span>}
-                <time className="chat-msg-time" dateTime={msg.createdAt}>
-                  {new Date(msg.createdAt).toLocaleTimeString('pt-BR', {
-                    hour: '2-digit',
-                    minute: '2-digit'
-                  })}
-                </time>
-              </header>
+              {msg.role === 'assistant' && (
+                <header className="chat-msg-header">
+                  <span className="chat-msg-author">
+                    <Bot size={14} />
+                    <strong>Cat Chat</strong>
+                  </span>
+                  {msg.model && <span className="chat-msg-model">{msg.model}</span>}
+                </header>
+              )}
 
               <div className="chat-msg-body">
                 <ChatMarkdown content={msg.content} />
@@ -432,7 +444,7 @@ export function ChatThreadView({ compact = false }: { compact?: boolean }) {
             {chat.streamingText ? (
               <ChatMarkdown content={chat.streamingText} />
             ) : (
-              <p className="chat-waiting-tokens">Aguardando primeiros tokens do modelo local…</p>
+              <p className="chat-waiting-tokens">Pensando…</p>
             )}
           </div>
         </article>
@@ -462,6 +474,15 @@ export function ChatComposer({ compact = false }: { compact?: boolean }) {
         }
       }}
     >
+      {!enabled && (
+        <div className="chat-off-discrete">
+          <span>Nenhuma IA ativa. Continue em modo manual ou</span>
+          <button type="button" className="chat-inline-link" onClick={chat.openSettings}>
+            escolha um modelo
+          </button>
+        </div>
+      )}
+
       {chat.status && (
         <p role="status" className="chat-status-line">
           {chat.status}
@@ -473,96 +494,103 @@ export function ChatComposer({ compact = false }: { compact?: boolean }) {
         </p>
       )}
 
-      <label htmlFor={inputId} className="chat-composer-label">
-        <span>Mensagem para o Cat Chat</span>
-        {activeModel ? (
-          <small>Modelo ativo: {activeModel}</small>
-        ) : (
-          <small>{enabled ? 'Selecione um modelo' : 'Modo OFF (registro manual)'}</small>
-        )}
-      </label>
-
-      <textarea
-        id={inputId}
-        aria-label="Mensagem do Cat Chat"
-        rows={compact ? 2 : 3}
-        maxLength={4000}
-        disabled={chat.busy || isArchived}
-        value={chat.draft}
-        onChange={(e) => chat.setDraft(e.target.value)}
-        onKeyDown={(e) => {
-          if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
-            e.preventDefault()
-            if (enabled && chat.sendConsent && activeModel && chat.draft.trim()) {
-              void chat.sendMessage('generate')
-            } else if (!enabled && chat.draft.trim()) {
-              void chat.sendMessage('manual')
-            }
-          }
-        }}
-        placeholder={
-          isArchived
-            ? 'Conversa arquivada. Desarquive para enviar novas mensagens.'
-            : enabled
-              ? 'Escreva sua pergunta (Markdown, código e LaTeX suportados)…'
-              : 'IA desligada. Você ainda pode registrar mensagens manuais nesta conversa…'
-        }
-      />
-
-      {enabled && (
-        <label className="ai-check chat-consent-check">
-          <input
-            type="checkbox"
-            checked={chat.sendConsent}
-            disabled={chat.busy || isArchived}
-            onChange={(e) => chat.setSendConsent(e.target.checked)}
-          />
-          Autorizo enviar as mensagens desta conversa para{' '}
-          {chat.info?.settings.endpoint || 'o endpoint local aprovado'}.
+      <div className="chat-composer-box">
+        <label htmlFor={inputId} className="sr-only">
+          Mensagem do Cat Chat
         </label>
-      )}
-
-      <div className="chat-composer-buttons">
-        {enabled ? (
-          <>
-            <button
-              type="submit"
-              className="btn primary"
-              disabled={
-                chat.busy ||
-                chat.working ||
-                isArchived ||
-                !chat.draft.trim() ||
-                !chat.sendConsent ||
-                !activeModel
+        <textarea
+          id={inputId}
+          aria-label="Mensagem do Cat Chat"
+          rows={compact ? 2 : 3}
+          maxLength={4000}
+          disabled={chat.busy || isArchived}
+          value={chat.draft}
+          onChange={(e) => chat.setDraft(e.target.value)}
+          onKeyDown={(e) => {
+            if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
+              e.preventDefault()
+              if (enabled && chat.sendConsent && activeModel && chat.draft.trim()) {
+                void chat.sendMessage('generate')
+              } else if (!enabled && chat.draft.trim()) {
+                void chat.sendMessage('manual')
               }
-            >
-              <Send size={15} /> Enviar e gerar
-            </button>
-            <button
-              type="button"
-              className="btn secondary"
-              disabled={chat.busy || chat.working || isArchived || !chat.draft.trim()}
-              onClick={() => void chat.sendMessage('manual')}
-            >
-              Salvar sem gerar
-            </button>
-          </>
-        ) : (
-          <button
-            type="submit"
-            className="btn secondary"
-            disabled={chat.busy || chat.working || isArchived || !chat.draft.trim()}
-          >
-            <Send size={15} /> Registrar mensagem manual
-          </button>
-        )}
+            }
+          }}
+          placeholder={
+            isArchived
+              ? 'Conversa arquivada. Desarquive para enviar mensagens.'
+              : enabled
+                ? 'Envie uma mensagem para o Cat Chat…'
+                : 'Escreva uma nota ou mensagem manual…'
+          }
+        />
 
-        {chat.busy && (
-          <button type="button" className="btn secondary chat-cancel-btn" onClick={chat.cancel}>
-            <Square size={14} /> Cancelar geração
-          </button>
-        )}
+        <div className="chat-composer-bar">
+          <div className="chat-composer-bar-left">
+            {enabled ? (
+              <label className="chat-inline-consent">
+                <input
+                  type="checkbox"
+                  checked={chat.sendConsent}
+                  disabled={chat.busy || isArchived}
+                  onChange={(e) => chat.setSendConsent(e.target.checked)}
+                />
+                <span>
+                  Autorizo enviar as mensagens desta conversa para{' '}
+                  {chat.info?.settings.endpoint || 'o servidor local'}
+                </span>
+              </label>
+            ) : (
+              <span className="chat-manual-hint">Modo manual · Sem chamada externa</span>
+            )}
+          </div>
+
+          <div className="chat-composer-buttons">
+            {chat.busy ? (
+              <button
+                type="button"
+                className="btn secondary chat-cancel-btn"
+                onClick={chat.cancel}
+              >
+                <Square size={14} /> Cancelar geração
+              </button>
+            ) : enabled ? (
+              <>
+                {!compact && (
+                  <button
+                    type="button"
+                    className="btn quiet chat-manual-save-btn"
+                    disabled={chat.working || isArchived || !chat.draft.trim()}
+                    onClick={() => void chat.sendMessage('manual')}
+                  >
+                    Salvar sem gerar
+                  </button>
+                )}
+                <button
+                  type="submit"
+                  className="btn primary chat-send-btn"
+                  disabled={
+                    chat.working ||
+                    isArchived ||
+                    !chat.draft.trim() ||
+                    !chat.sendConsent ||
+                    !activeModel
+                  }
+                >
+                  <Send size={15} /> Enviar e gerar
+                </button>
+              </>
+            ) : (
+              <button
+                type="submit"
+                className="btn secondary chat-send-btn"
+                disabled={chat.working || isArchived || !chat.draft.trim()}
+              >
+                <Send size={15} /> Registrar mensagem manual
+              </button>
+            )}
+          </div>
+        </div>
       </div>
     </form>
   )

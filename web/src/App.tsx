@@ -68,6 +68,11 @@ const loadCatChat = () =>
     default: module.CatChatWorkspace
   }))
 
+const loadChatSettings = () =>
+  import('./features/chat/ChatPrimitives').then((module) => ({
+    default: module.ChatSettingsSection
+  }))
+
 function HubCenter({
   renderStudy,
   username,
@@ -148,6 +153,7 @@ export default function App() {
     [loadingPage, setLoadingPage] = useState(false),
     [stats, setStats] = useState<Stats>(defaultStats)
   const [settings, setSettings] = useState(false),
+    [chatSettingsOpen, setChatSettingsOpen] = useState(false),
     [showRight, setShowRight] = useState(true),
     [mobileSidebar, setMobileSidebar] = useState(false),
     [mobileDetails, setMobileDetails] = useState(false)
@@ -1017,6 +1023,10 @@ export default function App() {
             setMobileDetails(false)
             void saves.current?.flushAll()
           }}
+          onOpenSettings={() => {
+            setChatSettingsOpen(true)
+            setSettings(true)
+          }}
         >
           <HubCenter
             renderStudy={workspace}
@@ -1083,8 +1093,23 @@ export default function App() {
               </button>
             </div>
             <section className="settings-block">
-              <h3>Inteligência artificial</h3>
-              <ModelManagerLauncher />
+              <h3>Cat Chat / Inteligência artificial</h3>
+              <div className="settings-ai-actions">
+                <ModelManagerLauncher />
+                <button
+                  type="button"
+                  className="btn secondary"
+                  aria-expanded={chatSettingsOpen}
+                  onClick={() => setChatSettingsOpen((v) => !v)}
+                >
+                  {chatSettingsOpen ? 'Ocultar configuração do Cat Chat' : 'Configurar Cat Chat / IA'}
+                </button>
+              </div>
+              {chatSettingsOpen && (
+                <AsyncFeature loader={loadChatSettings} label="Configuração do Cat Chat">
+                  {(ChatSettingsSection) => <ChatSettingsSection />}
+                </AsyncFeature>
+              )}
             </section>
             <section className="settings-block">
               {alert && (

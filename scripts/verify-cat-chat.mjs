@@ -43,6 +43,7 @@ const aiFixture = createHTTPServer(async (req, res) => {
   } catch {
     lastPayload = null
   }
+  res.setHeader('content-type', 'application/json')
   res.setHeader('content-type', 'application/x-ndjson')
   if (aiBehavior === 'slow') {
     res.write(JSON.stringify({ message: { content: 'Resposta parcial lenta ' }, done: false }) + '\n')
@@ -117,7 +118,6 @@ try {
   }
   assert.ok(ready, 'Servidor temporário não iniciou')
 
-  // Create a study note to verify Cat Study + Tiptap compatibility alongside Cat Chat
   const createdNote = await fetch(`${base}/api/pages`, {
     method: 'POST',
     headers: { 'content-type': 'application/json', origin: base },
@@ -144,6 +144,10 @@ try {
   await page.goto(base)
   await page.getByRole('heading', { name: 'Sua biblioteca', exact: true }).waitFor()
 
+  // Verify Cat Hub branding and simplified 4-item navigation in the left sidebar
+  await page.locator('.brand-words').getByText('Cat Hub', { exact: true }).waitFor()
+  assert.equal(await page.locator('#app-sidebar .sidebar-tools').count(), 0)
+
   // Open the note in Tiptap editor and confirm no automatic AI suggestions appear while typing
   await page.getByRole('button', { name: 'Nota de Estudo Principal' }).first().click()
   const noteEditor = page.getByRole('textbox', { name: 'Conteúdo do editor', exact: true })
@@ -155,7 +159,11 @@ try {
   await page.getByRole('button', { name: 'Alternar Cat Chat lateral', exact: true }).click()
   const lateralPanel = page.locator('.cat-chat-lateral')
   await lateralPanel.waitFor()
-  await lateralPanel.getByText('OFF · IA desligada').waitFor()
+  // Confirm no heavy configuration card is shown inside the chat — only the discrete notice
+  assert.equal(await lateralPanel.locator('.chat-settings-section').count(), 0)
+  await lateralPanel
+    .getByText('Nenhuma IA ativa. Continue em modo manual ou escolha um modelo.')
+    .waitFor()
   assert.equal(aiCalls, 0, 'Abrir o Cat Chat lateral não deve chamar o provedor')
 
   // Test manual message in a temporary conversation while AI is OFF
@@ -167,23 +175,25 @@ try {
     .waitFor()
   assert.equal(aiCalls, 0)
 
-  // 2. Configure Cat Chat (LOCAL_SERVER + consent + persistenceEnabled)
-  await lateralPanel.getByLabel('Modo do Cat Chat').selectOption('LOCAL_SERVER')
-  await lateralPanel.getByLabel('Endpoint aprovado do Cat Chat').selectOption(aiEndpoint)
-  await lateralPanel
+  // 2. Click discrete "escolha um modelo" link to open CONFIGURAÇÕES > CAT CHAT / IA
+  await lateralPanel.getByRole('button', { name: 'escolha um modelo', exact: true }).click()
+  const settingsDialog = page.getByRole('dialog', { name: 'Configurações e dados' })
+  await settingsDialog.waitFor()
+  await settingsDialog.getByLabel('Modo do Cat Chat').selectOption('LOCAL_SERVER')
+  await settingsDialog.getByLabel('Endpoint aprovado do Cat Chat').selectOption(aiEndpoint)
+  await settingsDialog
     .getByRole('checkbox', { name: /Autorizo o Cat Chat a usar o runtime local/ })
     .check()
-  await lateralPanel
+  await settingsDialog
     .getByRole('checkbox', { name: /Habilitar armazenamento persistente/ })
     .check()
-  await lateralPanel.getByRole('button', { name: 'Salvar configuração do Cat Chat' }).click()
-  await lateralPanel.getByRole('button', { name: 'Listar modelos do Cat Chat' }).click()
-  await lateralPanel.getByLabel('Modelo padrão do Cat Chat').selectOption('fixture:one')
-  await lateralPanel.getByRole('button', { name: 'Salvar configuração do Cat Chat' }).click()
-  await lateralPanel.getByText('LOCAL · fixture:one').waitFor()
-
-  // Close settings details in lateral panel to keep it compact
-  await lateralPanel.locator('.chat-settings-panel summary').click()
+  await settingsDialog.getByRole('button', { name: 'Salvar configuração do Cat Chat' }).click()
+  await settingsDialog.getByRole('button', { name: 'Listar modelos do Cat Chat' }).click()
+  await settingsDialog.getByLabel('Modelo padrão do Cat Chat').selectOption('fixture:one')
+  await settingsDialog.getByRole('button', { name: 'Salvar configuração do Cat Chat' }).click()
+  await settingsDialog.getByText('LOCAL · fixture:one').waitFor()
+  await page.keyboard.press('Escape')
+  await settingsDialog.waitFor({ state: 'hidden' })
 
   // Create a new persistent conversation in lateral mode and generate a streaming response
   await lateralPanel.getByRole('button', { name: 'Nova conversa no Cat Chat' }).click()
@@ -193,7 +203,7 @@ try {
     .getByRole('checkbox', { name: /Autorizo enviar as mensagens desta conversa/ })
     .check()
   await lateralPanel.getByRole('button', { name: 'Enviar e gerar' }).click()
-  await lateralPanel.getByText('Resposta (fixture:one)').waitFor()
+  await lateralPanel.locator('.chat-thread-list').getByText('Resposta (fixture:one)').waitFor()
 
   mkdirSync(join(root, 'artifacts'), { recursive: true })
   await page.screenshot({
@@ -229,7 +239,7 @@ try {
   // 4. Switch conversation model to fixture:two and regenerate last response
   await page.locator('.cat-chat-topbar').getByLabel('Modelo da conversa').selectOption('fixture:two')
   await page.getByRole('button', { name: 'Regenerar resposta' }).click()
-  await page.getByText('Resposta (fixture:two)').waitFor()
+  await page.locator('.chat-thread-list').getByText('Resposta (fixture:two)').waitFor()
 
   // 5. Test streaming cancellation
   aiBehavior = 'slow'
@@ -240,8 +250,9 @@ try {
   await page.getByText(/Geração cancelada/).waitFor()
   aiBehavior = 'ok'
 
-  // 6. Rename conversation, search in history, export Markdown & JSON
-  await page.getByRole('button', { name: 'Renomear', exact: true }).click()
+  // 6. Rename conversation and export Markdown/JSON via discrete header actions menu (...)
+  await page.locator('.chat-actions-menu summary').click()
+  await page.getByRole('menuitem', { name: 'Renomear', exact: true }).click()
   await page.getByLabel('Título da conversa', { exact: true }).fill('Estudo de Cálculo e IA')
   await page.getByRole('button', { name: 'Salvar título', exact: true }).click()
   await page.getByRole('heading', { name: 'Estudo de Cálculo e IA', exact: true }).waitFor()
@@ -254,18 +265,20 @@ try {
     .waitFor()
   await page.getByLabel('Buscar no histórico do chat').fill('')
 
-  // Export Markdown & JSON
+  // Export Markdown & JSON via discrete menu
+  await page.locator('.chat-actions-menu summary').click()
   const [mdDownload] = await Promise.all([
     page.waitForEvent('download'),
-    page.getByRole('button', { name: 'Exportar Markdown', exact: true }).click()
+    page.getByRole('menuitem', { name: 'Exportar Markdown', exact: true }).click()
   ])
   const mdText = readFileSync(await mdDownload.path(), 'utf8')
   assert.match(mdText, /# Estudo de Cálculo e IA/)
   assert.match(mdText, /fixture:two/)
 
+  await page.locator('.chat-actions-menu summary').click()
   const [jsonDownload] = await Promise.all([
     page.waitForEvent('download'),
-    page.getByRole('button', { name: 'Exportar JSON', exact: true }).click()
+    page.getByRole('menuitem', { name: 'Exportar JSON', exact: true }).click()
   ])
   const jsonContent = JSON.parse(readFileSync(await jsonDownload.path(), 'utf8'))
   assert.equal(jsonContent.format, 'cat-chat-conversation')
@@ -316,13 +329,13 @@ try {
   await page.keyboard.press('Escape')
   await mobileDialog.waitFor({ state: 'hidden' })
 
-  // 8. Reload and verify persistent history survives reload
+  // 8. Reload and verify persistent history survives reload, opening via main sidebar navigation
   await page.setViewportSize({ width: 1440, height: 1000 })
   await page.reload()
   await page.getByRole('heading', { name: 'Sua biblioteca', exact: true }).waitFor()
-  await page.getByRole('button', { name: 'Abrir Cat Chat', exact: true }).click()
+  await page.locator('.app-navigation').getByRole('button', { name: 'Cat Chat', exact: true }).click()
   await page.getByRole('heading', { name: 'Estudo de Cálculo e IA', exact: true }).waitFor()
-  await page.getByText('Resposta (fixture:two)').waitFor()
+  await page.locator('.chat-thread-list').getByText('Resposta (fixture:two)').waitFor()
 
   // Delete temporary conversation from the sidebar list
   page.once('dialog', (d) => d.accept())
@@ -330,7 +343,7 @@ try {
 
   assert.deepEqual(errors, [])
   console.log(
-    'Cat Chat V1 browser OK: lateral, expandido, troca sem duplicação, persistência, streaming/cancelamento/regeneração, Markdown/código/matemática/XSS, IA OFF, desktop/mobile e temas claro/escuro.'
+    'Cat Chat V1 browser OK: Cat Hub branding, clean sidebar, settings in modal, lateral/expandido, persistência, streaming, Markdown/código/matemática/XSS, IA OFF discreto, desktop/mobile e temas.'
   )
 } finally {
   await browser?.close()

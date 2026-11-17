@@ -24,6 +24,7 @@ type ChatContextValue = {
   openExpanded: () => void
   collapseToLateral: () => void
   exitExpanded: () => void
+  openSettings: () => void
   info: ChatSettingsInfo | null
   installedModels: { name: string; size: number }[]
   conversations: Conversation[]
@@ -87,10 +88,12 @@ export function useCatChat() {
 
 export function ChatProvider({
   children,
-  onEnterExpanded
+  onEnterExpanded,
+  onOpenSettings
 }: {
   children: ReactNode
   onEnterExpanded?: () => void
+  onOpenSettings?: () => void
 }) {
   const ai = useAI()
   const [lateralOpen, setLateralOpen] = useState(false)
@@ -813,6 +816,11 @@ export function ChatProvider({
     setExpandedOpen(false)
   }, [])
 
+  const openSettings = useCallback(() => {
+    void refreshSettings()
+    onOpenSettings?.()
+  }, [onOpenSettings, refreshSettings])
+
   const activeConversation = conversations.find((c) => c.id === activeId) ?? null
 
   const value: ChatContextValue = {
@@ -824,6 +832,7 @@ export function ChatProvider({
     openExpanded,
     collapseToLateral,
     exitExpanded,
+    openSettings,
     info,
     installedModels,
     conversations,
