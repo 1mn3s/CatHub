@@ -1,6 +1,6 @@
 .ai-panel {
-  width: 380px;
-  min-width: 380px;
+  width: var(--assistant-width, 380px);
+  min-width: var(--assistant-width, 380px);
   display: flex;
   flex-direction: column;
   min-height: 0;

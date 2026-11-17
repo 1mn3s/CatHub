@@ -56,7 +56,8 @@
   align-items: center;
   gap: 8px;
 }
-.dash-header > .mobile-only {
+.dash-header > .mobile-only,
+.dash-header > .desktop-only {
   margin-right: 12px;
 }
 .dash-header > span {
@@ -549,4 +550,64 @@ progress {
 .editor-ai-actions > span {
   color: var(--muted);
   font-size: var(--font-xs);
+}
+
+/* Workspace panels: independent collapse, drag resize and responsive layout */
+.workspace-panel-toggle {
+  position: relative;
+}
+.ai-active-dot {
+  position: absolute;
+  top: 7px;
+  right: 7px;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--accent);
+}
+.panel-resizer {
+  width: 6px;
+  margin-left: -3px;
+  margin-right: -3px;
+  position: relative;
+  z-index: 12;
+  flex-shrink: 0;
+  cursor: col-resize;
+  user-select: none;
+  touch-action: none;
+}
+.panel-resizer::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 2px;
+  width: 2px;
+  transition: background 0.15s;
+}
+.panel-resizer:hover::after,
+.panel-resizer:focus-visible::after,
+.panel-resizer.is-dragging::after {
+  background: var(--accent);
+}
+body.is-resizing-panels,
+body.is-resizing-panels * {
+  cursor: col-resize !important;
+  user-select: none !important;
+}
+@media (min-width: 841px) {
+  .app-sidebar.sidebar-collapsed {
+    width: 0 !important;
+    min-width: 0 !important;
+    border-right: 0 !important;
+    overflow: hidden;
+    opacity: 0;
+    pointer-events: none;
+  }
+}
+@media (max-width: 840px) {
+  .desktop-only,
+  .panel-resizer {
+    display: none !important;
+  }
 }

@@ -7,7 +7,8 @@ const focusable =
 export function useMobileDrawer(
   open: boolean,
   onClose: () => void,
-  backgroundSelector = '.workspace,.dash-workspace'
+  backgroundSelector = '.workspace,.dash-workspace',
+  desktopCollapsed = false
 ) {
   const ref = useRef<HTMLElement>(null)
   const closeRef = useRef(onClose)
@@ -25,7 +26,7 @@ export function useMobileDrawer(
   useEffect(() => {
     const element = ref.current
     if (!element) return
-    element.inert = mobile && !open
+    element.inert = mobile ? !open : desktopCollapsed
     if (!mobile || !open) return
     const previous = document.activeElement as HTMLElement | null
     const backgrounds = [...document.querySelectorAll<HTMLElement>(backgroundSelector)]
@@ -65,6 +66,6 @@ export function useMobileDrawer(
       // Layout effects may still have the closed drawer marked inert when this runs.
       if (previous?.isConnected) previous.focus()
     }
-  }, [mobile, open, backgroundSelector])
+  }, [mobile, open, backgroundSelector, desktopCollapsed])
   return { ref, mobile }
 }

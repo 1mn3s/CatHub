@@ -64,6 +64,18 @@ export function SidebarTools() {
               </dd>
             </div>
             <div>
+              <dt>Alternar painel lateral esquerdo</dt>
+              <dd>
+                <kbd>Alt</kbd> + <kbd>Shift</kbd> + <kbd>B</kbd>
+              </dd>
+            </div>
+            <div>
+              <dt>Alternar painel direito (CatStudy AI)</dt>
+              <dd>
+                <kbd>Alt</kbd> + <kbd>Shift</kbd> + <kbd>I</kbd>
+              </dd>
+            </div>
+            <div>
               <dt>Buscar na Biblioteca ou Plano</dt>
               <dd>
                 <kbd>Ctrl</kbd> + <kbd>K</kbd>

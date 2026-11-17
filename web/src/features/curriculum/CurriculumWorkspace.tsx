@@ -12,6 +12,7 @@ import {
   Move,
   Plus,
   Search,
+  Settings2,
   Sun,
   Moon,
   Trash2,
@@ -19,7 +20,13 @@ import {
 } from 'lucide-react'
 import { api, download } from '../../api'
 import type { PageMeta } from '../../types'
-import { AppSidebar, SidebarProfile } from '../../components/AppSidebar'
+import { PrimarySidebar, SidebarProfile } from '../../components/AppSidebar'
+import {
+  AppShell,
+  AssistantPanelToggle,
+  LeftPanelToggle,
+  Workspace
+} from '../../components/WorkspaceLayout'
 import { iconForCurriculum } from '../../components/icons'
 import { CurriculumTree } from './CurriculumTree'
 import { CurriculumEditor } from './CurriculumEditor'
@@ -42,6 +49,7 @@ type Props = {
   username: string
   theme: 'dark' | 'light'
   onTheme: () => void
+  onSettings?: () => void
   onExit: () => void
   onDashboard: () => void
   onOpenNote: (id: string) => void
@@ -64,6 +72,7 @@ export function CurriculumWorkspace({
   username,
   theme,
   onTheme,
+  onSettings,
   onExit,
   onDashboard,
   onOpenNote
@@ -323,8 +332,8 @@ export function CurriculumWorkspace({
     )
   }
   return (
-    <div className="app-shell curr-shell">
-      <AppSidebar
+    <AppShell className="curr-shell">
+      <PrimarySidebar
         onOpen={() => setSidebar(true)}
         active="curriculum"
         open={sidebar}
@@ -336,7 +345,18 @@ export function CurriculumWorkspace({
             if (await guard.current()) onDashboard()
           })()
         }
-        footer={<SidebarProfile username={username} />}
+        footer={
+          <SidebarProfile
+            username={username}
+            actions={
+              onSettings ? (
+                <button className="icon-btn" title="Configurações" onClick={onSettings}>
+                  <Settings2 size={18} />
+                </button>
+              ) : undefined
+            }
+          />
+        }
       >
         <div className="curr-search">
           <Search size={16} />
@@ -485,8 +505,8 @@ export function CurriculumWorkspace({
               ? `${matches.size} resultados`
               : `${items.length} conteúdos`}
         </div>
-      </AppSidebar>
-      <div className="workspace">
+      </PrimarySidebar>
+      <Workspace>
         <header className="topbar curr-topbar">
           <button
             type="button"
@@ -498,6 +518,7 @@ export function CurriculumWorkspace({
           >
             <Menu size={20} />
           </button>
+          <LeftPanelToggle />
           <nav className="curr-breadcrumbs" aria-label="Caminho do conteúdo">
             <button type="button" onClick={() => void open(null)}>
               Plano de ensino
@@ -516,6 +537,7 @@ export function CurriculumWorkspace({
             ))}
           </nav>
           <div className="curr-top-actions">
+            <AssistantPanelToggle />
             <button
               type="button"
               className="icon-btn"
@@ -535,6 +557,16 @@ export function CurriculumWorkspace({
             <button type="button" className="icon-btn" aria-label="Trocar tema" onClick={onTheme}>
               {theme === 'dark' ? <Sun size={18} /> : <Moon size={18} />}
             </button>
+            {onSettings && (
+              <button
+                type="button"
+                className="icon-btn"
+                title="Configurações"
+                onClick={onSettings}
+              >
+                <Settings2 size={18} />
+              </button>
+            )}
           </div>
         </header>
         <main id="main-content" tabIndex={-1} className="curr-main" aria-busy={busy || loading}>
@@ -721,7 +753,7 @@ export function CurriculumWorkspace({
             </div>
           )}
         </main>
-      </div>
+      </Workspace>
       {dialog && (
         <ItemDialog
           key={`${dialog.item?.id || 'new'}-${dialog.kind}`}
@@ -739,6 +771,6 @@ export function CurriculumWorkspace({
           </button>
         </div>
       )}
-    </div>
+    </AppShell>
   )
 }

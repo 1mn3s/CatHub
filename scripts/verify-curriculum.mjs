@@ -244,6 +244,58 @@ try {
   assert.equal(await page.evaluate(() => document.documentElement.dataset.theme), 'light')
   mkdirSync(join(root, 'artifacts'), { recursive: true })
   await page.screenshot({ path: join(root, 'artifacts/library-desktop.png'), fullPage: true })
+  // Verify drag-resizing and double-click reset on left panel
+  const leftResizer = page.locator('.panel-resizer-left')
+  const resizerBox = await leftResizer.boundingBox()
+  const startX = resizerBox.x + resizerBox.width / 2
+  await page.mouse.move(startX, resizerBox.y + 200)
+  await page.mouse.down()
+  await page.mouse.move(startX + 46, resizerBox.y + 200)
+  await page.mouse.up()
+  assert.equal(
+    Math.round(
+      await page.locator('#app-sidebar').evaluate((element) => element.getBoundingClientRect().width)
+    ),
+    320
+  )
+  await leftResizer.dblclick()
+  assert.equal(
+    Math.round(
+      await page.locator('#app-sidebar').evaluate((element) => element.getBoundingClientRect().width)
+    ),
+    274
+  )
+  // Verify independent left/right panel toggles and preserved collapsed state across module navigation
+  await page.getByRole('button', { name: 'Recolher painel lateral', exact: true }).click()
+  assert.equal(
+    await page.locator('#app-sidebar').evaluate((element) => element.getBoundingClientRect().width),
+    0
+  )
+  assert.equal(await page.locator('#app-sidebar').evaluate((element) => element.inert), true)
+  await page.getByRole('button', { name: 'Alternar painel de IA', exact: true }).click()
+  await page.getByText('OFF · IA desligada', { exact: true }).waitFor()
+  await page.screenshot({
+    path: join(root, 'artifacts/workspace-left-collapsed-ai-open.png'),
+    fullPage: true
+  })
+  await page.keyboard.press('Alt+Shift+Digit2')
+  await page.getByRole('heading', { name: 'Seu plano de ensino', exact: true }).waitFor()
+  assert.equal(
+    await page.locator('#app-sidebar').evaluate((element) => element.getBoundingClientRect().width),
+    0
+  )
+  await page.getByRole('button', { name: 'Alternar painel de IA', exact: true }).click()
+  await page.keyboard.press('Alt+Shift+Digit1')
+  await page.getByRole('heading', { name: 'Sua biblioteca', exact: true }).waitFor()
+  assert.equal(
+    await page.locator('#app-sidebar').evaluate((element) => element.getBoundingClientRect().width),
+    0
+  )
+  await page.getByRole('button', { name: 'Expandir painel lateral', exact: true }).click()
+  assert.equal(
+    await page.locator('#app-sidebar').evaluate((element) => element.getBoundingClientRect().width),
+    274
+  )
   await page.setViewportSize({ width: 390, height: 844 })
   const mobileMenu = page.getByRole('button', { name: 'Abrir menu', exact: true })
   await mobileMenu.click()

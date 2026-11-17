@@ -18,6 +18,7 @@
   --control-height: 40px;
   --reading-width: 72ch;
   --sidebar-width: 274px;
+  --assistant-width: 380px;
   --code-bg: #eff3f6;
   --code-text: #263d50;
   --focus-ring: 2px solid var(--accent);

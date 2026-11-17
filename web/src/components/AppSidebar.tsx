@@ -4,6 +4,8 @@ import { Library, LayoutDashboard, ListTree, X } from 'lucide-react'
 import { Logo } from './Logo'
 import { SidebarTools } from './SidebarTools'
 import { useMobileDrawer } from './useMobileDrawer'
+import { PanelResizer, useWorkspaceLayout } from './WorkspaceLayout'
+import { useAI } from '../features/ai/AIContext'
 
 type Props = {
   active: 'library' | 'curriculum' | 'dashboard'
@@ -28,9 +30,34 @@ export function AppSidebar({
   children,
   footer
 }: Props) {
-  const { ref, mobile } = useMobileDrawer(open, onClose)
-  const actions = useRef({ onLibrary, onCurriculum, onDashboard, onOpen })
-  actions.current = { onLibrary, onCurriculum, onDashboard, onOpen }
+  const { leftCollapsed, setLeftCollapsed, toggleLeft } = useWorkspaceLayout()
+  const ai = useAI()
+  const { ref, mobile } = useMobileDrawer(
+    open,
+    onClose,
+    '.workspace,.dash-workspace',
+    leftCollapsed
+  )
+  const actions = useRef({
+    onLibrary,
+    onCurriculum,
+    onDashboard,
+    onOpen,
+    leftCollapsed,
+    setLeftCollapsed,
+    toggleLeft,
+    toggleAI: () => ai.setOpen(!ai.open)
+  })
+  actions.current = {
+    onLibrary,
+    onCurriculum,
+    onDashboard,
+    onOpen,
+    leftCollapsed,
+    setLeftCollapsed,
+    toggleLeft,
+    toggleAI: () => ai.setOpen(!ai.open)
+  }
   useEffect(() => {
     let frame = 0
     const keyboard = (event: KeyboardEvent) => {
@@ -41,7 +68,9 @@ export function AppSidebar({
         const callback = {
           Digit1: callbacks.onLibrary,
           Digit2: callbacks.onCurriculum,
-          Digit3: callbacks.onDashboard
+          Digit3: callbacks.onDashboard,
+          KeyB: callbacks.toggleLeft,
+          KeyI: callbacks.toggleAI
         }[event.code]
         if (callback) {
           event.preventDefault()
@@ -58,6 +87,11 @@ export function AppSidebar({
         }
         if (window.matchMedia('(max-width: 840px)').matches) {
           callbacks.onOpen()
+          frame = requestAnimationFrame(() => {
+            frame = requestAnimationFrame(focusSearch)
+          })
+        } else if (callbacks.leftCollapsed) {
+          callbacks.setLeftCollapsed(false)
           frame = requestAnimationFrame(() => {
             frame = requestAnimationFrame(focusSearch)
           })
@@ -89,8 +123,9 @@ export function AppSidebar({
       <aside
         ref={ref}
         id="app-sidebar"
-        className={`sidebar app-sidebar ${open ? 'sidebar-visible' : ''}`}
+        className={`sidebar app-sidebar primary-sidebar ${open ? 'sidebar-visible' : ''} ${!mobile && leftCollapsed ? 'sidebar-collapsed' : ''}`}
         aria-label="Menu lateral"
+        aria-hidden={!mobile && leftCollapsed ? true : undefined}
         role={mobile && open ? 'dialog' : undefined}
         aria-modal={mobile && open ? true : undefined}
       >
@@ -123,10 +158,13 @@ export function AppSidebar({
         <SidebarTools />
         {footer}
       </aside>
+      {!mobile && <PanelResizer side="left" />}
       {open && <div className="mobile-shade" onClick={onClose} />}
     </>
   )
 }
+
+export { AppSidebar as PrimarySidebar }
 
 export function SidebarProfile({ username, actions }: { username: string; actions?: ReactNode }) {
   return (

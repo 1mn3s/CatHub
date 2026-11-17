@@ -1,6 +1,12 @@
 import { useCallback, useEffect, useState } from 'react'
-import { Menu, Sun, Moon, RefreshCw } from 'lucide-react'
-import { AppSidebar, SidebarProfile } from '../../components/AppSidebar'
+import { Menu, Settings2, Sun, Moon, RefreshCw } from 'lucide-react'
+import { PrimarySidebar, SidebarProfile } from '../../components/AppSidebar'
+import {
+  AppShell,
+  AssistantPanelToggle,
+  LeftPanelToggle,
+  Workspace
+} from '../../components/WorkspaceLayout'
 import { api } from '../../api'
 import { Chart } from './Chart'
 import { DonutChart } from './DonutChart'
@@ -10,10 +16,18 @@ type Props = {
   username: string
   theme: 'dark' | 'light'
   onTheme: () => void
+  onSettings?: () => void
   onLegacy: () => void
   onCurriculum: (id?: string) => void
 }
-export function Dashboard({ username, theme, onTheme, onLegacy, onCurriculum }: Props) {
+export function Dashboard({
+  username,
+  theme,
+  onTheme,
+  onSettings,
+  onLegacy,
+  onCurriculum
+}: Props) {
   const [data, setData] = useState<any>(null),
     [error, setError] = useState(''),
     [loading, setLoading] = useState(true),
@@ -81,8 +95,8 @@ export function Dashboard({ username, theme, onTheme, onLegacy, onCurriculum }: 
       <p className="dash-empty">Nenhum registro nesta seção.</p>
     )
   return (
-    <div className="app-shell dash-shell">
-      <AppSidebar
+    <AppShell className="dash-shell">
+      <PrimarySidebar
         onOpen={() => setSidebarOpen(true)}
         active="dashboard"
         open={sidebarOpen}
@@ -90,14 +104,25 @@ export function Dashboard({ username, theme, onTheme, onLegacy, onCurriculum }: 
         onLibrary={onLegacy}
         onCurriculum={() => onCurriculum()}
         onDashboard={() => setSidebarOpen(false)}
-        footer={<SidebarProfile username={username} />}
+        footer={
+          <SidebarProfile
+            username={username}
+            actions={
+              onSettings ? (
+                <button className="icon-btn" title="Configurações" onClick={onSettings}>
+                  <Settings2 size={18} />
+                </button>
+              ) : undefined
+            }
+          />
+        }
       >
         <div className="sidebar-help">
           <p>Acompanhe seu ritmo</p>
           <small>Seu progresso, metas e registros de estudo ficam reunidos neste painel.</small>
         </div>
-      </AppSidebar>
-      <div className="dash-workspace">
+      </PrimarySidebar>
+      <Workspace className="dash-workspace">
         <header className="dash-header">
           <button
             type="button"
@@ -109,8 +134,10 @@ export function Dashboard({ username, theme, onTheme, onLegacy, onCurriculum }: 
           >
             <Menu size={20} />
           </button>
+          <LeftPanelToggle />
           <span>Visão geral da aprendizagem</span>
           <div>
+            <AssistantPanelToggle />
             <button
               className="icon-btn"
               onClick={() => void reload()}
@@ -122,6 +149,16 @@ export function Dashboard({ username, theme, onTheme, onLegacy, onCurriculum }: 
             <button className="icon-btn" onClick={onTheme} aria-label="Trocar tema">
               {theme === 'dark' ? <Sun size={18} /> : <Moon size={18} />}
             </button>
+            {onSettings && (
+              <button
+                type="button"
+                className="icon-btn"
+                title="Configurações"
+                onClick={onSettings}
+              >
+                <Settings2 size={18} />
+              </button>
+            )}
           </div>
         </header>
         <main id="main-content" tabIndex={-1} className="dash-main" aria-busy={loading}>
@@ -509,7 +546,7 @@ export function Dashboard({ username, theme, onTheme, onLegacy, onCurriculum }: 
             </>
           )}
         </main>
-      </div>
-    </div>
+      </Workspace>
+    </AppShell>
   )
 }
