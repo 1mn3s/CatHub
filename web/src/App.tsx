@@ -459,7 +459,10 @@ export default function App() {
     return (
       <AppShell>
         <PrimarySidebar
-          onOpen={() => setMobileSidebar(true)}
+          onOpen={() => {
+            setMobileDetails(false)
+            setMobileSidebar(true)
+          }}
           active="library"
           open={mobileSidebar}
           onClose={() => setMobileSidebar(false)}
@@ -591,7 +594,10 @@ export default function App() {
                 aria-label="Abrir menu"
                 aria-controls="app-sidebar"
                 aria-expanded={mobileSidebar}
-                onClick={() => setMobileSidebar(true)}
+                onClick={() => {
+                  setMobileDetails(false)
+                  setMobileSidebar(true)
+                }}
               >
                 <Menu size={20} />
               </button>
@@ -651,9 +657,13 @@ export default function App() {
                 <NoteDetailsToggle
                   active={showRight}
                   mobileOpen={mobileDetails}
-                  onOpen={() => setShowRight(true)}
+                  onOpen={() => {
+                    setMobileSidebar(false)
+                    setShowRight(true)
+                  }}
                   onToggle={() => {
                     if (window.matchMedia('(max-width: 840px)').matches) {
+                      setMobileSidebar(false)
                       setMobileDetails((v) => !v)
                       setShowRight(true)
                     } else setShowRight((v) => !v)
