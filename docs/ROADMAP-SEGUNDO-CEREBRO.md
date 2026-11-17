@@ -1,5 +1,11 @@
 # Roadmap — CatStudy como segundo cérebro
 
+Estado posterior: Cat Chat V1 já recebeu backend e interface lateral/expandida.
+A [V1.1](CAT-CHAT-V1.1.md) centraliza configurações, mantém provedores independentes
+e reutiliza gerenciamento Ollama com autorização por módulo. As tabelas de estado
+abaixo registram o marco original do planejamento, não o estado mais recente.
+RAG, LU, web, sincronização e contexto automático continuam sem implementação.
+
 Planejamento em 17/11/2026. **Este documento não implementa recursos.**
 A entrega atual está em [REFATORACAO-V3.md](REFATORACAO-V3.md).
 O roadmap orienta as próximas fases; documentos anteriores de IA continuam

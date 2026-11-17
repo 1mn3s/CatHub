@@ -1,5 +1,11 @@
 # CatStudy AI — Fase 1
 
+Atualização [Cat Chat V1.1](CAT-CHAT-V1.1.md): provedor do CatStudy AI fica em
+Configurações → Inteligência artificial, independente do provedor do Cat Chat.
+O painel agora abre essas preferências por atalho. O mesmo gerenciador de modelos
+é compartilhado por implementação, com autorizações/cancelamentos por módulo;
+desligar CatStudy AI não desliga Cat Chat. O relato da Fase 1 abaixo é histórico.
+
 Atualização posterior: o [gerenciador de modelos — Etapa B](MODELOS-OLLAMA.md)
 adiciona pull, progresso, cancelamento, padrão e exclusão confirmada. O
 [modo PERSONAL_LOCAL](PERSONAL-LOCAL.md) dispensa sessão somente em loopback.
