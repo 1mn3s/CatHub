@@ -274,6 +274,42 @@ try {
   assert.equal(await page.locator('#app-sidebar').evaluate((element) => element.inert), true)
   await page.getByRole('button', { name: 'Alternar painel de IA', exact: true }).click()
   await page.getByText('OFF · IA desligada', { exact: true }).waitFor()
+  const rightResizer = page.locator('.panel-resizer-right')
+  const rightBox = await rightResizer.boundingBox()
+  const rightStartX = rightBox.x + rightBox.width / 2
+  await page.mouse.move(rightStartX, rightBox.y + 200)
+  await page.mouse.down()
+  await page.mouse.move(rightStartX - 40, rightBox.y + 200)
+  await page.mouse.up()
+  assert.equal(
+    Math.round(
+      await page.locator('.ai-panel').evaluate((element) => element.getBoundingClientRect().width)
+    ),
+    420
+  )
+  await rightResizer.dblclick()
+  assert.equal(
+    Math.round(
+      await page.locator('.ai-panel').evaluate((element) => element.getBoundingClientRect().width)
+    ),
+    380
+  )
+  // Separators must be reachable by Tab and support resizing without a mouse.
+  assert.equal(await rightResizer.getAttribute('tabindex'), '0')
+  await rightResizer.focus()
+  await page.keyboard.press('Shift+Tab')
+  await page.keyboard.press('Tab')
+  assert.equal(await rightResizer.evaluate((element) => element === document.activeElement), true)
+  await page.keyboard.press('ArrowLeft')
+  assert.equal(
+    Math.round(await page.locator('.ai-panel').evaluate((element) => element.getBoundingClientRect().width)),
+    396
+  )
+  await page.keyboard.press('Home')
+  assert.equal(
+    Math.round(await page.locator('.ai-panel').evaluate((element) => element.getBoundingClientRect().width)),
+    380
+  )
   await page.screenshot({
     path: join(root, 'artifacts/workspace-left-collapsed-ai-open.png'),
     fullPage: true

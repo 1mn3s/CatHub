@@ -304,7 +304,7 @@ export function PanelResizer({ side }: { side: 'left' | 'right' }) {
       aria-valuemin={min}
       aria-valuemax={max}
       aria-valuenow={currentWidth}
-      tabIndex={-1}
+      tabIndex={0}
       className={`panel-resizer panel-resizer-${side} ${resizing === side ? 'is-dragging' : ''}`}
       title="Arraste para redimensionar · Duplo clique para restaurar largura padrão"
       onPointerDown={handlePointerDown}
