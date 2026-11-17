@@ -1,4 +1,5 @@
-type Row = { label: string; value: number | null }
+import { formatNumber, nonNegative } from './presentation'
+import type { ChartRow } from './presentation'
 export function Chart({
   title,
   rows,
@@ -6,12 +7,14 @@ export function Chart({
   empty = 'Nenhum registro disponível.'
 }: {
   title: string
-  rows: Row[]
+  rows: ChartRow[]
   unit?: string
   empty?: string
 }) {
-  const available = rows.some((r) => r.value !== null && r.value > 0),
-    max = unit === '%' ? 100 : Math.max(1, ...rows.map((r) => r.value || 0))
+  const valid = (value: unknown): value is number =>
+    nonNegative(value) && (unit !== '%' || value <= 100)
+  const available = rows.some((r) => valid(r.value) && r.value > 0),
+    max = unit === '%' ? 100 : Math.max(1, ...rows.map((r) => (valid(r.value) ? r.value : 0)))
   return (
     <section className="dash-surface">
       <h2>{title}</h2>
@@ -21,13 +24,15 @@ export function Chart({
           <div className="dash-bar-row" key={i}>
             <span title={r.label}>{r.label}</span>
             <div className="dash-track">
-              <i style={{ width: `${(100 * (r.value || 0)) / max}%` }} />
+              <i
+                style={{
+                  width: `${valid(r.value) ? Math.min(100, (r.value / max) * 100) : 0}%`
+                }}
+              />
             </div>
             <b>
-              {r.value === null
-                ? '—'
-                : r.value.toLocaleString('pt-BR', { maximumFractionDigits: 1 })}
-              {r.value === null ? '' : unit}
+              {valid(r.value) ? formatNumber(r.value) : '—'}
+              {valid(r.value) ? unit : ''}
             </b>
           </div>
         ))}
@@ -38,21 +43,15 @@ export function Chart({
           <caption>{title}</caption>
           <thead>
             <tr>
-              <th>Categoria / data</th>
-              <th>Valor {unit}</th>
+              <th scope="col">Categoria / data</th>
+              <th scope="col">Valor {unit}</th>
             </tr>
           </thead>
           <tbody>
             {rows.map((r, i) => (
               <tr key={i}>
                 <th scope="row">{r.label}</th>
-                <td>
-                  {r.value === null
-                    ? 'Sem avaliação'
-                    : r.value.toLocaleString('pt-BR', {
-                        maximumFractionDigits: 2
-                      })}
-                </td>
+                <td>{valid(r.value) ? formatNumber(r.value, 2) : 'Sem registro válido'}</td>
               </tr>
             ))}
           </tbody>

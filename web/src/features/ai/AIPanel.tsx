@@ -2,6 +2,7 @@ import { useEffect, useId, useRef, useState } from 'react'
 import { Bot, Check, Download, LoaderCircle, Send, Square, Trash2, X } from 'lucide-react'
 import { api, download } from '../../api'
 import { Dialog } from '../../components/Dialog'
+import { PanelResizer } from '../../components/WorkspaceLayout'
 import { useAI } from './AIContext'
 import type { Settings } from './AIContext'
 import './ai.css'
@@ -499,8 +500,13 @@ export function AIPanel() {
       {content}
     </Dialog>
   ) : (
-    <section className="ai-panel" aria-labelledby={titleId}>
-      {content}
-    </section>
+    <>
+      <PanelResizer side="right" />
+      <section className="ai-panel assistant-panel" aria-labelledby={titleId}>
+        {content}
+      </section>
+    </>
   )
 }
+
+export { AIPanel as AssistantPanel }

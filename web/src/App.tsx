@@ -31,7 +31,14 @@ import {
 import { api, download } from './api'
 import type { NoteDoc, Page, PageMeta, Stats, User } from './api'
 import { EditorPane } from './EditorPane'
-import { AppSidebar, SidebarProfile } from './components/AppSidebar'
+import { PrimarySidebar, SidebarProfile } from './components/AppSidebar'
+import {
+  AppShell,
+  AssistantPanelToggle,
+  LeftPanelToggle,
+  Workspace,
+  WorkspaceLayout
+} from './components/WorkspaceLayout'
 import { Logo } from './components/Logo'
 import { Login } from './features/auth/Login'
 import { TreeItem } from './features/library/PageTree'
@@ -404,6 +411,7 @@ export default function App() {
               username={user.username}
               theme={theme}
               onTheme={() => setTheme((t) => (t === 'dark' ? 'light' : 'dark'))}
+              onSettings={() => setSettings(true)}
               onExit={() => {
                 setShowFullDashboard(false)
                 setCurriculumInitialId(undefined)
@@ -438,6 +446,7 @@ export default function App() {
               username={user.username}
               theme={theme}
               onTheme={() => setTheme((t) => (t === 'dark' ? 'light' : 'dark'))}
+              onSettings={() => setSettings(true)}
               onLegacy={() => void goHome()}
               onCurriculum={(id) => {
                 setCurriculumInitialId(id)
@@ -448,9 +457,12 @@ export default function App() {
         </AsyncFeature>
       )
     return (
-      <div className="app-shell">
-        <AppSidebar
-          onOpen={() => setMobileSidebar(true)}
+      <AppShell>
+        <PrimarySidebar
+          onOpen={() => {
+            setMobileDetails(false)
+            setMobileSidebar(true)
+          }}
           active="library"
           open={mobileSidebar}
           onClose={() => setMobileSidebar(false)}
@@ -570,11 +582,11 @@ export default function App() {
               </button>
             ))}
           </div>
-        </AppSidebar>
+        </PrimarySidebar>
         {mobileDetails && (
           <div className="mobile-shade details-shade" onClick={() => setMobileDetails(false)} />
         )}
-        <div className="workspace">
+        <Workspace>
           <header className="topbar">
             <div className="topbar-left">
               <button
@@ -582,10 +594,14 @@ export default function App() {
                 aria-label="Abrir menu"
                 aria-controls="app-sidebar"
                 aria-expanded={mobileSidebar}
-                onClick={() => setMobileSidebar(true)}
+                onClick={() => {
+                  setMobileDetails(false)
+                  setMobileSidebar(true)
+                }}
               >
                 <Menu size={20} />
               </button>
+              <LeftPanelToggle />
               <span className="breadcrumb">
                 <span>Minha biblioteca</span>
                 <ChevronRight size={14} />
@@ -629,6 +645,7 @@ export default function App() {
                   )}
                 </div>
               )}
+              <AssistantPanelToggle />
               <button
                 className="icon-btn"
                 title="Trocar tema"
@@ -640,9 +657,13 @@ export default function App() {
                 <NoteDetailsToggle
                   active={showRight}
                   mobileOpen={mobileDetails}
-                  onOpen={() => setShowRight(true)}
+                  onOpen={() => {
+                    setMobileSidebar(false)
+                    setShowRight(true)
+                  }}
                   onToggle={() => {
                     if (window.matchMedia('(max-width: 840px)').matches) {
+                      setMobileSidebar(false)
                       setMobileDetails((v) => !v)
                       setShowRight(true)
                     } else setShowRight((v) => !v)
@@ -927,7 +948,14 @@ export default function App() {
               )}
             </div>
           )}
-        </div>
+        </Workspace>
+      </AppShell>
+    )
+  }
+  return (
+    <WorkspaceLayout>
+      <AIProvider key={user.id}>
+        {workspace()}
         {alert && !settings && (
           <div role="status" className="toast">
             <AlertCircle size={19} />
@@ -1043,8 +1071,7 @@ export default function App() {
             </div>
           </Dialog>
         )}
-      </div>
-    )
-  }
-  return <AIProvider key={user.id}>{workspace()}</AIProvider>
+      </AIProvider>
+    </WorkspaceLayout>
+  )
 }

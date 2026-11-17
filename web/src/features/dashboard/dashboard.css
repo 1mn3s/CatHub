@@ -56,7 +56,7 @@
 }
 .dash-metrics {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   gap: 12px;
   margin-bottom: 20px;
 }
@@ -69,6 +69,7 @@
   min-width: 0;
 }
 .dash-metric > span {
+  overflow-wrap: anywhere;
   font-size: 11px;
   color: var(--muted);
   line-height: 1.6;
@@ -148,6 +149,7 @@
   cursor: pointer;
 }
 .dash-surface table {
+  table-layout: fixed;
   border-collapse: collapse;
   width: 100%;
   font-size: 11px;
@@ -155,6 +157,7 @@
 }
 .dash-surface th,
 .dash-surface td {
+  overflow-wrap: anywhere;
   border-bottom: 1px solid var(--border);
   padding: 8px;
   text-align: left;
@@ -289,5 +292,97 @@
   }
   .dash-form label {
     min-width: 100%;
+  }
+}
+
+/* Compact at-a-glance summary; less-frequent metrics stay available without extra requests. */
+.dash-metrics-more {
+  margin: -4px 0 20px;
+  padding: 0;
+}
+.dash-metrics-more > summary {
+  display: list-item;
+  min-height: 40px;
+  padding-block: 12px;
+  cursor: pointer;
+  font-size: 13px;
+  color: var(--accent);
+}
+.dash-metrics-detail {
+  margin: 8px 0 0;
+}
+
+/* Lightweight, accessible SVG donut: no charting runtime or additional dependency. */
+.dash-donut-layout {
+  display: flex;
+  align-items: center;
+  gap: 20px;
+  flex-wrap: wrap;
+}
+.dash-donut-figure {
+  position: relative;
+  width: 190px;
+  height: 190px;
+  flex: 0 0 190px;
+}
+.dash-donut-figure svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+.dash-donut-center {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-direction: column;
+  pointer-events: none;
+  font-size: 12px;
+  color: var(--muted);
+}
+.dash-donut-center strong {
+  max-width: 110px;
+  text-align: center;
+  overflow-wrap: anywhere;
+  color: var(--text);
+  font-size: 22px;
+}
+.dash-donut-legend {
+  flex: 1 1 160px;
+  min-width: 0;
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+.dash-donut-legend li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 0;
+  font-size: 12px;
+}
+.dash-donut-legend .dash-donut-swatch {
+  width: 10px;
+  height: 10px;
+  flex: 0 0 10px;
+  border-radius: 3px;
+}
+.dash-donut-legend .dash-donut-name {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.dash-donut-legend strong {
+  font-size: 12px;
+}
+@media (max-width: 480px) {
+  .dash-donut-layout {
+    justify-content: center;
+  }
+  .dash-donut-figure {
+    width: 170px;
+    height: 170px;
+    flex-basis: 170px;
   }
 }

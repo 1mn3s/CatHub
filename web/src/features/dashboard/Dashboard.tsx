@@ -1,17 +1,33 @@
 import { useCallback, useEffect, useState } from 'react'
-import { Menu, Sun, Moon, RefreshCw } from 'lucide-react'
-import { AppSidebar, SidebarProfile } from '../../components/AppSidebar'
+import { Menu, Settings2, Sun, Moon, RefreshCw } from 'lucide-react'
+import { PrimarySidebar, SidebarProfile } from '../../components/AppSidebar'
+import {
+  AppShell,
+  AssistantPanelToggle,
+  LeftPanelToggle,
+  Workspace
+} from '../../components/WorkspaceLayout'
 import { api } from '../../api'
 import { Chart } from './Chart'
+import { DonutChart } from './DonutChart'
+import { dashboardMetrics, formatNumber as n, percentage } from './presentation'
 import './dashboard.css'
 type Props = {
   username: string
   theme: 'dark' | 'light'
   onTheme: () => void
+  onSettings?: () => void
   onLegacy: () => void
   onCurriculum: (id?: string) => void
 }
-export function Dashboard({ username, theme, onTheme, onLegacy, onCurriculum }: Props) {
+export function Dashboard({
+  username,
+  theme,
+  onTheme,
+  onSettings,
+  onLegacy,
+  onCurriculum
+}: Props) {
   const [data, setData] = useState<any>(null),
     [error, setError] = useState(''),
     [loading, setLoading] = useState(true),
@@ -56,32 +72,11 @@ export function Dashboard({ username, theme, onTheme, onLegacy, onCurriculum }: 
       setBusy(false)
     }
   }
-  const n = (v: number | null | undefined) =>
-    v == null ? '—' : v.toLocaleString('pt-BR', { maximumFractionDigits: 1 })
   const c = data?.counts
-  const metrics = c
-    ? [
-        ['Disciplinas', c.subjects],
-        ['Cursos', c.courses],
-        ['Módulos', c.modules],
-        ['Tópicos', c.topics],
-        ['Dominados', c.mastered],
-        ['Estudando', c.studying],
-        ['Pendentes (inclui revisar/pausa)', c.pending],
-        ['Horas planejadas', c.plannedHours],
-        ['Horas realizadas registradas', c.performedHours],
-        ['Respostas registradas', c.answered],
-        ['Acertos entre avaliadas (%)', c.accuracy],
-        ['Questões com erros no histórico', c.incorrectQuestions],
-        ['Revisões pendentes', c.reviewsPending],
-        ['Revisões atrasadas', c.reviewsOverdue],
-        ['Projetos cadastrados', data.records.filter((r: any) => r.kind === 'project').length],
-        [
-          'Certificações declaradas',
-          data.records.filter((r: any) => r.kind === 'certification').length
-        ]
-      ]
-    : []
+  // Keep the important numbers visible; secondary indicators remain available on demand.
+  const { summary: summaryMetrics, detail: detailMetrics } = c
+    ? dashboardMetrics(c, data.records)
+    : { summary: [], detail: [] }
   const links = (rows: any[], id = 'id') =>
     rows.length ? (
       rows.map((r) => (
@@ -100,8 +95,8 @@ export function Dashboard({ username, theme, onTheme, onLegacy, onCurriculum }: 
       <p className="dash-empty">Nenhum registro nesta seção.</p>
     )
   return (
-    <div className="app-shell dash-shell">
-      <AppSidebar
+    <AppShell className="dash-shell">
+      <PrimarySidebar
         onOpen={() => setSidebarOpen(true)}
         active="dashboard"
         open={sidebarOpen}
@@ -109,14 +104,25 @@ export function Dashboard({ username, theme, onTheme, onLegacy, onCurriculum }: 
         onLibrary={onLegacy}
         onCurriculum={() => onCurriculum()}
         onDashboard={() => setSidebarOpen(false)}
-        footer={<SidebarProfile username={username} />}
+        footer={
+          <SidebarProfile
+            username={username}
+            actions={
+              onSettings ? (
+                <button className="icon-btn" title="Configurações" onClick={onSettings}>
+                  <Settings2 size={18} />
+                </button>
+              ) : undefined
+            }
+          />
+        }
       >
         <div className="sidebar-help">
           <p>Acompanhe seu ritmo</p>
           <small>Seu progresso, metas e registros de estudo ficam reunidos neste painel.</small>
         </div>
-      </AppSidebar>
-      <div className="dash-workspace">
+      </PrimarySidebar>
+      <Workspace className="dash-workspace">
         <header className="dash-header">
           <button
             type="button"
@@ -128,8 +134,10 @@ export function Dashboard({ username, theme, onTheme, onLegacy, onCurriculum }: 
           >
             <Menu size={20} />
           </button>
+          <LeftPanelToggle />
           <span>Visão geral da aprendizagem</span>
           <div>
+            <AssistantPanelToggle />
             <button
               className="icon-btn"
               onClick={() => void reload()}
@@ -141,6 +149,16 @@ export function Dashboard({ username, theme, onTheme, onLegacy, onCurriculum }: 
             <button className="icon-btn" onClick={onTheme} aria-label="Trocar tema">
               {theme === 'dark' ? <Sun size={18} /> : <Moon size={18} />}
             </button>
+            {onSettings && (
+              <button
+                type="button"
+                className="icon-btn"
+                title="Configurações"
+                onClick={onSettings}
+              >
+                <Settings2 size={18} />
+              </button>
+            )}
           </div>
         </header>
         <main id="main-content" tabIndex={-1} className="dash-main" aria-busy={loading}>
@@ -167,13 +185,24 @@ export function Dashboard({ username, theme, onTheme, onLegacy, onCurriculum }: 
           {data && (
             <>
               <div className="dash-metrics">
-                {metrics.map(([label, value]) => (
+                {summaryMetrics.map(({ label, value }) => (
                   <article className="dash-metric" key={String(label)}>
                     <span>{label}</span>
-                    <strong>{n(value as number)}</strong>
+                    <strong>{n(value)}</strong>
                   </article>
                 ))}
               </div>
+              <details className="dash-metrics-more">
+                <summary>Ver todos os indicadores</summary>
+                <div className="dash-metrics dash-metrics-detail">
+                  {detailMetrics.map(({ label, value }) => (
+                    <article className="dash-metric" key={String(label)}>
+                      <span>{label}</span>
+                      <strong>{n(value)}</strong>
+                    </article>
+                  ))}
+                </div>
+              </details>
               <section className="dash-surface">
                 <h2>Estudos do dia</h2>
                 <p>
@@ -195,7 +224,7 @@ export function Dashboard({ username, theme, onTheme, onLegacy, onCurriculum }: 
                   unit="%"
                   rows={data.areas.map((r: any) => ({
                     label: r.title,
-                    value: r.total ? (100 * r.mastered) / r.total : null
+                    value: percentage(r.mastered, r.total)
                   }))}
                   empty="Nenhum tópico dominado registrado. Áreas sem tópicos não possuem percentual."
                 />
@@ -216,9 +245,9 @@ export function Dashboard({ username, theme, onTheme, onLegacy, onCurriculum }: 
                   }))}
                   empty="Nenhuma resposta avaliada neste período."
                 />
-                <Chart
+                <DonutChart
                   title="Tempo registrado por disciplina"
-                  unit=" h"
+                  unit="h"
                   rows={data.distribution.map((r: any) => ({
                     label: r.title,
                     value: r.hours
@@ -517,7 +546,7 @@ export function Dashboard({ username, theme, onTheme, onLegacy, onCurriculum }: 
             </>
           )}
         </main>
-      </div>
-    </div>
+      </Workspace>
+    </AppShell>
   )
 }
