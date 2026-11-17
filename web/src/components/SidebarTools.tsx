@@ -3,32 +3,20 @@ import { Bot, Keyboard, X } from 'lucide-react'
 import { Dialog } from './Dialog'
 import { useAI } from '../features/ai/AIContext'
 
-export function SidebarTools() {
-  const ai = useAI()
+export function HeaderShortcutsButton() {
   const [help, setHelp] = useState(false)
   const helpId = useId()
   return (
-    <div className="sidebar-tools">
+    <>
       <button
         type="button"
-        className="sidebar-shortcuts"
-        onClick={() => setHelp(true)}
+        className="icon-btn desktop-only"
+        title="Atalhos de teclado"
+        aria-label="Atalhos de teclado"
         aria-haspopup="dialog"
+        onClick={() => setHelp(true)}
       >
-        <Keyboard size={16} aria-hidden="true" /> Atalhos de teclado
-      </button>
-      <button
-        type="button"
-        className="ai-launcher"
-        aria-expanded={ai.open}
-        aria-label="Abrir CatStudy AI"
-        onClick={() => ai.setOpen(!ai.open)}
-      >
-        <Bot size={16} aria-hidden="true" />
-        <span>CatStudy AI</span>
-        <small>
-          {ai.info ? (ai.info.settings.mode === 'LOCAL_SERVER' ? 'Local' : 'OFF') : 'Opcional'}
-        </small>
+        <Keyboard size={18} aria-hidden="true" />
       </button>
       {help && (
         <Dialog labelledBy={helpId} className="settings-modal" onClose={() => setHelp(false)}>
@@ -64,9 +52,21 @@ export function SidebarTools() {
               </dd>
             </div>
             <div>
+              <dt>Cat Chat</dt>
+              <dd>
+                <kbd>Alt</kbd> + <kbd>Shift</kbd> + <kbd>4</kbd>
+              </dd>
+            </div>
+            <div>
               <dt>Alternar painel lateral esquerdo</dt>
               <dd>
                 <kbd>Alt</kbd> + <kbd>Shift</kbd> + <kbd>B</kbd>
+              </dd>
+            </div>
+            <div>
+              <dt>Alternar Cat Chat lateral</dt>
+              <dd>
+                <kbd>Alt</kbd> + <kbd>Shift</kbd> + <kbd>C</kbd>
               </dd>
             </div>
             <div>
@@ -76,7 +76,7 @@ export function SidebarTools() {
               </dd>
             </div>
             <div>
-              <dt>Buscar na Biblioteca ou Plano</dt>
+              <dt>Buscar na seção atual</dt>
               <dd>
                 <kbd>Ctrl</kbd> + <kbd>K</kbd>
               </dd>
@@ -107,6 +107,29 @@ export function SidebarTools() {
           </p>
         </Dialog>
       )}
-    </div>
+    </>
   )
+}
+
+export function HeaderStudyAIStatus() {
+  const ai = useAI()
+  const isLocal = ai.info?.settings.mode === 'LOCAL_SERVER'
+  return (
+    <button
+      type="button"
+      className={`header-ai-chip ${ai.open ? 'is-active' : ''}`}
+      aria-expanded={ai.open}
+      aria-label="Abrir CatStudy AI"
+      title="Status da IA do Cat Study"
+      onClick={() => ai.setOpen(!ai.open)}
+    >
+      <Bot size={15} aria-hidden="true" />
+      <span className="desktop-only">IA</span>
+      <small>{isLocal ? 'Local' : 'OFF'}</small>
+    </button>
+  )
+}
+
+export function SidebarTools() {
+  return null
 }

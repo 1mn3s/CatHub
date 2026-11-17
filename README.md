@@ -1,5 +1,11 @@
 # CatStudy · Refatoração V3
 
+**Cat Chat V1 — backend:** módulo independente em `/api/chat`, com conversas
+temporárias ou persistentes opt-in, modelos por conversa, streaming/cancelamento,
+regeneração, busca e exportação próprias. IA OFF por padrão e sem acesso automático
+aos dados do Cat Study. Interface ainda não implementada. Veja o
+[contrato de API, dependência da V3, testes e limites](docs/CAT-CHAT-V1.md).
+
 Um segundo cérebro pessoal **local-first**, leve, modular e self-hosted para notas de estudo, páginas em árvore, editor rico, imagens, tags e exportação. Construído com **React + TypeScript + Vite**, **Tiptap**, **Hono + Node.js** e **SQLite**. Os dados ficam na instalação escolhida; local-first aqui ainda não significa trabalho offline com sincronização entre dispositivos.
 
 Esta etapa entrega a refatoração do dashboard e do shell compartilhado entre
