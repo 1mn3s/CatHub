@@ -110,9 +110,10 @@ test('Model manager: privacy, lifecycle, progress, cancel, runtime errors and co
     method = 'GET',
     data?: unknown,
     auth = cookie,
-    origin = 'http://localhost:5173'
+    origin = 'http://localhost:5173',
+    scope = 'ai'
   ) =>
-    app.request('/api/ai' + path, {
+    app.request('/api/' + scope + path, {
       method,
       headers: {
         ...(origin ? { origin } : {}),
@@ -309,6 +310,70 @@ test('Model manager: privacy, lifecycle, progress, cancel, runtime errors and co
         )
       }
     )
+    const chatRequest = (path: string, method = 'GET', data?: unknown, auth = cookie, origin = 'http://localhost:5173') =>
+      request(path, method, data, auth, origin, 'chat')
+    const chatLocal = { mode: 'LOCAL_SERVER', endpoint, model: '', consent: true, persistenceEnabled: true }
+    await t.test('Both OFF deny management without runtime calls; module grants are independent', async () => {
+      behavior = 'ok'
+      await off(); await chatRequest('/settings', 'PUT', { mode: 'OFF', persistenceEnabled: false })
+      const before = calls
+      assert.equal((await chatRequest('/models/runtime')).status, 409)
+      assert.equal((await request('/models/runtime')).status, 409)
+      assert.equal(calls, before)
+      await request('/settings', 'PUT', local)
+      assert.equal((await request('/models/runtime')).status, 200)
+      assert.equal((await chatRequest('/models/runtime')).status, 409)
+      await off(); await chatRequest('/settings', 'PUT', chatLocal)
+      assert.equal((await request('/models/runtime')).status, 409)
+      assert.equal((await chatRequest('/models/runtime')).status, 200)
+      assert.equal((await (await request('/settings')).json()).settings.mode, 'OFF')
+      assert.equal((await (await chatRequest('/settings')).json()).settings.consent, true)
+    })
+    await t.test('Chat manages models with Study OFF, requires explicit grants and preserves owner isolation', async () => {
+      assert.equal((await chatRequest('/models/pull', 'POST', pullInput(), cookie, '')).status, 403)
+      assert.equal((await chatRequest('/models/pull', 'POST', pullInput(), otherCookie)).status, 409)
+      assert.equal((await chatRequest('/models/pull', 'POST', { ...pullInput(), confirm: false })).status, 400)
+      assert.match(await (await chatRequest('/models/pull', 'POST', pullInput('qwen3:0.6b'))).text(), /"type":"done"/)
+      assert.equal((await chatRequest('/models/default', 'PUT', { model: 'qwen3:0.6b' })).status, 200)
+      assert.equal((await (await request('/settings')).json()).settings.model, '')
+      assert.equal((await (await chatRequest('/settings')).json()).settings.model, 'qwen3:0.6b')
+      assert.equal((await chatRequest('/models', 'DELETE', { model: 'qwen3:0.6b', confirm: true })).status, 200)
+      assert.equal((await (await chatRequest('/settings')).json()).settings.model, '')
+      assert.equal((await (await chatRequest('/settings')).json()).settings.persistenceEnabled, true)
+    })
+    await t.test('Different authorized endpoints keep settings separate; no cross-module activation', async () => {
+      const otherEndpoint = 'http://127.0.0.1:1'
+      process.env.CATSTUDY_AI_ENDPOINTS = endpoint + ',' + otherEndpoint
+      await request('/settings', 'PUT', { ...local, endpoint: otherEndpoint, model: 'study:model' })
+      await chatRequest('/settings', 'PUT', { ...chatLocal, model: 'fixture:tiny' })
+      assert.equal((await (await request('/settings')).json()).settings.endpoint, otherEndpoint)
+      assert.equal((await (await chatRequest('/settings')).json()).settings.endpoint, endpoint)
+      assert.equal((await chatRequest('/models/runtime')).status, 200)
+      assert.equal((await request('/models/runtime')).status, 409)
+      assert.equal((await (await request('/settings')).json()).settings.model, 'study:model')
+      process.env.CATSTUDY_AI_ENDPOINTS = endpoint
+      await request('/settings', 'PUT', local)
+    })
+    await t.test('A shared runtime locks both modules; only authorizing owner/scope revocation cancels its download', async () => {
+      behavior = 'slow'
+      const data = pullInput(), response = await chatRequest('/models/pull', 'POST', data)
+      const reader = response.body!.getReader(); await reader.read()
+      assert.equal((await request('/models/pull', 'POST', pullInput())).status, 409)
+      await request('/models/pull/cancel', 'POST', { requestId: data.requestId })
+      await chatRequest('/models/pull/cancel', 'POST', { requestId: data.requestId }, otherCookie)
+      await off()
+      assert.equal((await chatRequest('/models/pull', 'POST', pullInput())).status, 409)
+      await chatRequest('/settings', 'PUT', { mode: 'OFF', persistenceEnabled: true })
+      let tail = ''
+      while (true) { const chunk = await reader.read(); if (chunk.done) break; tail += Buffer.from(chunk.value).toString() }
+      assert.match(tail, /CANCELLED/)
+      reader.releaseLock()
+      const before = calls
+      assert.equal((await chatRequest('/models/runtime')).status, 409)
+      assert.equal(calls, before)
+      assert.equal((await (await request('/settings')).json()).settings.mode, 'OFF')
+      behavior = 'ok'
+    })
   } finally {
     upstream.closeAllConnections()
     await new Promise<void>((resolve) => upstream.close(() => resolve()))

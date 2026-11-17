@@ -7,10 +7,17 @@ import { ChatRepository } from './repository.js'
 import { MAX_MESSAGES } from './types.js'
 import type { ChatEvent, GenerationInput, Message, PageQuery } from './types.js'
 import * as v from './validation.js'
+import { createModelManager } from '../runtime/model-manager.js'
 
 export class ChatService {
   private active = new Map<string, { conversationId: string; requestId: string; controller: AbortController }>()
-  constructor(private repo: ChatRepository, private adapter: ProviderAdapter = new OllamaAdapter()) {}
+  readonly modelManager
+  constructor(private repo: ChatRepository, private adapter: ProviderAdapter = new OllamaAdapter()) {
+    this.modelManager = createModelManager('chat', {
+      readSettings: (uid) => ({ ...repo.settings(uid), historyEnabled: false }),
+      writeSettings: (uid, value) => repo.configure(uid, { ...repo.settings(uid), model: value.model })
+    })
+  }
   settings(uid: string) {
     return { settings: this.repo.settings(uid), endpoints: approvedEndpoints(), provider: 'ollama',
       supportedModes: ['OFF', 'LOCAL_SERVER'] }
@@ -29,6 +36,7 @@ export class ChatService {
   }
   configure(uid: string, input: unknown) {
     const settings = v.settings(input)
+    this.modelManager.cancelModels(uid)
     this.active.get(uid)?.controller.abort(new AIError('CANCELLED', 'Chat configuration changed'))
     this.repo.configure(uid, settings)
     return this.settings(uid)
