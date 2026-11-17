@@ -11,6 +11,12 @@ export const apiMiddleware: MiddlewareHandler<AppEnv> = async (c, next) => {
   c.header('Cache-Control', 'no-store')
   c.header('X-Content-Type-Options', 'nosniff')
   c.header('Referrer-Policy', 'same-origin')
+  // The global socket/Host/Origin guard has already run in PERSONAL_LOCAL.
+  if (config.personalLocal) {
+    if (Number(c.req.header('content-length') || 0) > 65 * 1024 * 1024)
+      return c.json({ error: 'Requisição muito grande' }, 413)
+    return next()
+  }
   if (!['GET', 'HEAD', 'OPTIONS'].includes(c.req.method)) {
     const origin = c.req.header('origin')
     if (origin) {

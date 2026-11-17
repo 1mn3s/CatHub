@@ -102,6 +102,7 @@ export function Dashboard({ username, theme, onTheme, onLegacy, onCurriculum }: 
   return (
     <div className="app-shell dash-shell">
       <AppSidebar
+        onOpen={() => setSidebarOpen(true)}
         active="dashboard"
         open={sidebarOpen}
         onClose={() => setSidebarOpen(false)}
@@ -121,6 +122,8 @@ export function Dashboard({ username, theme, onTheme, onLegacy, onCurriculum }: 
             type="button"
             className="icon-btn mobile-only"
             aria-label="Abrir menu"
+            aria-controls="app-sidebar"
+            aria-expanded={sidebarOpen}
             onClick={() => setSidebarOpen(true)}
           >
             <Menu size={20} />
@@ -140,7 +143,7 @@ export function Dashboard({ username, theme, onTheme, onLegacy, onCurriculum }: 
             </button>
           </div>
         </header>
-        <main className="dash-main" aria-busy={loading}>
+        <main id="main-content" tabIndex={-1} className="dash-main" aria-busy={loading}>
           <div className="dash-intro">
             <div>
               <span className="dash-eyebrow">SEUS REGISTROS, SEU RITMO</span>

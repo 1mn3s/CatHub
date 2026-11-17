@@ -1,11 +1,15 @@
+import { useEffect, useRef } from 'react'
 import type { ReactNode } from 'react'
 import { Library, LayoutDashboard, ListTree, X } from 'lucide-react'
 import { Logo } from './Logo'
+import { SidebarTools } from './SidebarTools'
+import { useMobileDrawer } from './useMobileDrawer'
 
 type Props = {
   active: 'library' | 'curriculum' | 'dashboard'
   open: boolean
   onClose: () => void
+  onOpen: () => void
   onLibrary: () => void
   onCurriculum: () => void
   onDashboard: () => void
@@ -17,12 +21,55 @@ export function AppSidebar({
   active,
   open,
   onClose,
+  onOpen,
   onLibrary,
   onCurriculum,
   onDashboard,
   children,
   footer
 }: Props) {
+  const { ref, mobile } = useMobileDrawer(open, onClose)
+  const actions = useRef({ onLibrary, onCurriculum, onDashboard, onOpen })
+  actions.current = { onLibrary, onCurriculum, onDashboard, onOpen }
+  useEffect(() => {
+    let frame = 0
+    const keyboard = (event: KeyboardEvent) => {
+      if (event.repeat || document.querySelector('dialog[open], .right-panel[aria-modal="true"]'))
+        return
+      const callbacks = actions.current
+      if (event.altKey && event.shiftKey && !event.ctrlKey && !event.metaKey) {
+        const callback = {
+          Digit1: callbacks.onLibrary,
+          Digit2: callbacks.onCurriculum,
+          Digit3: callbacks.onDashboard
+        }[event.code]
+        if (callback) {
+          event.preventDefault()
+          callback()
+        }
+      }
+      if ((event.ctrlKey || event.metaKey) && !event.altKey && event.key.toLowerCase() === 'k') {
+        const search = document.querySelector<HTMLInputElement>('[data-global-search]')
+        if (!search) return
+        event.preventDefault()
+        const focusSearch = () => {
+          search.focus()
+          search.select()
+        }
+        if (window.matchMedia('(max-width: 840px)').matches) {
+          callbacks.onOpen()
+          frame = requestAnimationFrame(() => {
+            frame = requestAnimationFrame(focusSearch)
+          })
+        } else focusSearch()
+      }
+    }
+    window.addEventListener('keydown', keyboard)
+    return () => {
+      window.removeEventListener('keydown', keyboard)
+      cancelAnimationFrame(frame)
+    }
+  }, [])
   const links = [
     { id: 'library', label: 'Biblioteca', Icon: Library, onClick: onLibrary },
     { id: 'curriculum', label: 'Plano de ensino', Icon: ListTree, onClick: onCurriculum },
@@ -36,9 +83,16 @@ export function AppSidebar({
 
   return (
     <>
+      <a className="skip-link" href="#main-content">
+        Pular para o conteúdo
+      </a>
       <aside
+        ref={ref}
+        id="app-sidebar"
         className={`sidebar app-sidebar ${open ? 'sidebar-visible' : ''}`}
         aria-label="Menu lateral"
+        role={mobile && open ? 'dialog' : undefined}
+        aria-modal={mobile && open ? true : undefined}
       >
         <div className="sidebar-top">
           <Logo />
@@ -66,6 +120,7 @@ export function AppSidebar({
           ))}
         </nav>
         <div className="sidebar-context">{children}</div>
+        <SidebarTools />
         {footer}
       </aside>
       {open && <div className="mobile-shade" onClick={onClose} />}

@@ -114,6 +114,20 @@ export function CurriculumEditor({
     window.addEventListener('beforeunload', handler)
     return () => window.removeEventListener('beforeunload', handler)
   }, [dirty])
+  useEffect(() => {
+    const keyboard = (event: KeyboardEvent) => {
+      if (
+        (event.ctrlKey || event.metaKey) &&
+        event.key.toLowerCase() === 's' &&
+        !document.querySelector('dialog[open]')
+      ) {
+        event.preventDefault()
+        void save()
+      }
+    }
+    window.addEventListener('keydown', keyboard)
+    return () => window.removeEventListener('keydown', keyboard)
+  }, [save])
   async function link(id: string, remove: boolean) {
     if (!(await save())) return
     setLinkBusy(true)

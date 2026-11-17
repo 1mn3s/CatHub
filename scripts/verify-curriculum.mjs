@@ -2,11 +2,12 @@ import { chromium } from 'playwright'
 import assert from 'node:assert/strict'
 import { spawn } from 'node:child_process'
 import { once } from 'node:events'
-import { mkdtempSync, mkdirSync, rmSync } from 'node:fs'
+import { mkdtempSync, mkdirSync, rmSync, readFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve, sep, dirname } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { createServer } from 'node:net'
+import { createServer as createHTTPServer } from 'node:http'
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const directory = mkdtempSync(join(tmpdir(), 'lm-curriculum-browser-'))
@@ -16,15 +17,43 @@ await once(socket, 'listening')
 const port = socket.address().port
 await new Promise((resolve, reject) => socket.close((error) => (error ? reject(error) : resolve())))
 const base = `http://127.0.0.1:${port}`
+// A deterministic Ollama-compatible fixture; never downloads or runs a real model.
+let aiCalls = 0,
+  aiBehavior = 'ok'
+const aiFixture = createHTTPServer(async (req, res) => {
+  aiCalls++
+  if (req.url === '/api/tags') {
+    res.setHeader('content-type', 'application/json')
+    res.end(JSON.stringify({ models: [{ name: 'fixture:tiny', size: 1000 }] }))
+    return
+  }
+  for await (const _chunk of req) {
+    /* Drain request without logging prompts. */
+  }
+  res.setHeader('content-type', 'application/x-ndjson')
+  res.write(JSON.stringify({ message: { content: 'Texto corrigido ' }, done: false }) + '\n')
+  if (aiBehavior === 'slow') return
+  if (aiBehavior === 'disconnect') {
+    res.end()
+    return
+  }
+  res.end(JSON.stringify({ message: { content: 'com segurança.' }, done: true }) + '\n')
+})
+aiFixture.listen(0, '127.0.0.1')
+await once(aiFixture, 'listening')
+const aiEndpoint = `http://127.0.0.1:${aiFixture.address().port}`
 const server = spawn(process.execPath, ['server/dist/index.js'], {
   cwd: root,
   env: {
     ...process.env,
+    CATSTUDY_MODE: 'AUTHENTICATED',
     DATA_DIR: directory,
     PORT: String(port),
     HOST: '127.0.0.1',
     PUBLIC_ORIGIN: base,
-    COOKIE_SECURE: 'false'
+    COOKIE_SECURE: 'false',
+    CATSTUDY_AI_ENDPOINTS: aiEndpoint,
+    CATSTUDY_AI_TIMEOUT_MS: '2000'
   },
   stdio: ['ignore', 'pipe', 'pipe'],
   windowsHide: true
@@ -90,16 +119,22 @@ try {
     if (kind === 'lesson') lessonId = parentId
     if (kind === 'subject') subjectId = parentId
   }
-  await api('/pages', 'POST', { title: 'Referência de TypeScript' })
+  const referencePage = (await api('/pages', 'POST', { title: 'Referência de TypeScript' })).page
+  await api('/pages', 'POST', { title: 'Nota de navegação concorrente' })
   browser = await chromium.launch({
     headless: true,
     ...(process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE
       ? { executablePath: process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE }
       : {})
   })
-  const page = await browser.newPage({ viewport: { width: 1440, height: 1000 } })
+  const browserContext = await browser.newContext({ viewport: { width: 1440, height: 1000 } })
+  const page = await browserContext.newPage()
   page.setDefaultTimeout(10000)
   const errors = []
+  const scriptsLoaded = []
+  page.on('request', (request) => {
+    if (request.resourceType() === 'script') scriptsLoaded.push(request.url())
+  })
   page.on('pageerror', (error) => errors.push(error.message))
   page.on('response', (response) => {
     if (response.status() >= 500) errors.push(`${response.status()} ${response.url()}`)
@@ -109,6 +144,86 @@ try {
   await page.getByLabel('Senha', { exact: true }).fill('preview-local-only-123')
   await page.getByRole('button', { name: 'Entrar no LM Study' }).click()
   await page.getByRole('heading', { name: 'Sua biblioteca', exact: true }).waitFor()
+  const brokenPage = await page.context().newPage()
+  await brokenPage.goto(base)
+  await brokenPage.getByRole('heading', { name: 'Sua biblioteca', exact: true }).waitFor()
+  await brokenPage.route('**/Dashboard-*.js', (route) => route.abort())
+  await brokenPage.getByRole('button', { name: 'Painel de aprendizagem', exact: true }).click()
+  await brokenPage
+    .getByRole('heading', { name: 'Não foi possível abrir Painel', exact: true })
+    .waitFor()
+  await brokenPage.getByRole('button', { name: 'Voltar à Biblioteca', exact: true }).click()
+  await brokenPage.getByRole('heading', { name: 'Sua biblioteca', exact: true }).waitFor()
+  await brokenPage.close()
+  await page.waitForLoadState('networkidle')
+  assert.equal(
+    scriptsLoaded.some((url) => /EditorPaneImpl-|Dashboard-/.test(url)),
+    false,
+    'Editor e painel devem ficar fora do carregamento inicial'
+  )
+  const settingsButton = page.getByRole('button', { name: 'Configurações', exact: true }).last()
+  await settingsButton.click()
+  const settingsDialog = page.getByRole('dialog', { name: 'Configurações e dados' })
+  await settingsDialog.waitFor()
+  for (let i = 0; i < 12; i++) {
+    await page.keyboard.press('Tab')
+    assert.equal(
+      await settingsDialog.evaluate((element) => element.contains(document.activeElement)),
+      true
+    )
+  }
+  await page.keyboard.press('Escape')
+  await settingsDialog.waitFor({ state: 'hidden' })
+  assert.equal(await settingsButton.evaluate((element) => element === document.activeElement), true)
+  await page.getByRole('button', { name: 'Atalhos de teclado', exact: true }).click()
+  await page.getByRole('dialog', { name: 'Atalhos de teclado', exact: true }).waitFor()
+  await page.keyboard.press('Escape')
+  await page.keyboard.press('Control+k')
+  assert.equal(
+    await page
+      .getByLabel('Buscar páginas')
+      .evaluate((element) => element === document.activeElement),
+    true
+  )
+  await page.getByLabel('Buscar páginas').fill('termo-inexistente-no-teste')
+  await page
+    .getByText('Nenhuma página encontrada. Tente outro termo ou remova os filtros.', {
+      exact: true
+    })
+    .waitFor()
+  await page.getByLabel('Buscar páginas').fill('')
+  assert.equal(aiCalls, 0)
+  await page.getByRole('button', { name: 'Abrir CatStudy AI', exact: true }).click()
+  await page.getByText('OFF · IA desligada', { exact: true }).waitFor()
+  assert.equal(aiCalls, 0)
+  await page.getByRole('button', { name: 'Recolher CatStudy AI', exact: true }).click()
+  async function enableAI() {
+    await page.getByRole('button', { name: 'Abrir CatStudy AI', exact: true }).click()
+    await page.getByLabel('Modo de IA', { exact: true }).selectOption('LOCAL_SERVER')
+    assert.equal(
+      await page
+        .getByRole('button', { name: 'Salvar configuração de IA', exact: true })
+        .isDisabled(),
+      true
+    )
+    await page.getByRole('checkbox', { name: /Autorizo o envio ao servidor próprio/ }).check()
+    assert.equal(
+      await page.getByRole('checkbox', { name: /Guardar histórico de IA/ }).isChecked(),
+      false
+    )
+    await page.screenshot({
+      path: join(root, 'artifacts/ai-config-desktop.png'),
+      fullPage: true,
+      animations: 'disabled'
+    })
+    await page.getByRole('button', { name: 'Salvar configuração de IA', exact: true }).click()
+    await page
+      .getByRole('button', { name: 'Verificar conexão e listar modelos', exact: true })
+      .click()
+    await page.getByLabel('Modelo instalado', { exact: true }).selectOption('fixture:tiny')
+    await page.getByRole('button', { name: 'Salvar configuração de IA', exact: true }).click()
+    await page.getByText('Ollama no servidor próprio · fixture:tiny', { exact: true }).waitFor()
+  }
   const readNavigation = () =>
     page.locator('.app-navigation button').evaluateAll((buttons) =>
       buttons.map((button) => ({
@@ -118,6 +233,10 @@ try {
       }))
     )
   const libraryNavigation = await readNavigation()
+  assert.equal(
+    await page.locator('#app-sidebar').evaluate((element) => element.getBoundingClientRect().width),
+    274
+  )
   assert.deepEqual(
     libraryNavigation.map(({ label }) => label),
     ['Biblioteca', 'Plano de ensino', 'Painel de aprendizagem']
@@ -126,6 +245,22 @@ try {
   mkdirSync(join(root, 'artifacts'), { recursive: true })
   await page.screenshot({ path: join(root, 'artifacts/library-desktop.png'), fullPage: true })
   await page.setViewportSize({ width: 390, height: 844 })
+  const mobileMenu = page.getByRole('button', { name: 'Abrir menu', exact: true })
+  await mobileMenu.click()
+  const drawer = page.getByRole('dialog', { name: 'Menu lateral', exact: true })
+  await drawer.waitFor()
+  assert.equal(await page.locator('.workspace').evaluate((element) => element.inert), true)
+  await page.keyboard.press('Shift+Tab')
+  assert.equal(await drawer.evaluate((element) => element.contains(document.activeElement)), true)
+  await page.keyboard.press('Escape')
+  assert.equal(await mobileMenu.evaluate((element) => element === document.activeElement), true)
+  assert.equal(await page.locator('#app-sidebar').evaluate((element) => element.inert), true)
+  await page.keyboard.press('Control+k')
+  await page.getByRole('dialog', { name: 'Menu lateral', exact: true }).waitFor()
+  await page.waitForFunction(
+    () => document.activeElement?.getAttribute('aria-label') === 'Buscar páginas'
+  )
+  await page.keyboard.press('Escape')
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true)
   await page.screenshot({
     path: join(root, 'artifacts/library-mobile.png'),
@@ -133,8 +268,314 @@ try {
     animations: 'disabled'
   })
   await page.setViewportSize({ width: 1440, height: 1000 })
-  await page.getByRole('button', { name: 'Painel de aprendizagem', exact: true }).click()
+  await page.getByRole('button', { name: 'Referência de TypeScript', exact: true }).click()
+  const noteEditor = page.getByRole('textbox', { name: 'Conteúdo do editor', exact: true })
+  await noteEditor.waitFor()
+  const noteEndpoint = `${base}/api/pages/${referencePage.id}`
+  let releaseLateNote
+  const noteGate = new Promise((resolve) => {
+    releaseLateNote = resolve
+  })
+  await page.route(noteEndpoint, async (route) => {
+    if (route.request().method() === 'GET') await noteGate
+    await route.continue()
+  })
+  const lateNote = page.waitForResponse(
+    (response) => response.url() === noteEndpoint && response.request().method() === 'GET'
+  )
+  await page.getByRole('button', { name: 'Referência de TypeScript', exact: true }).click()
+  await page.getByRole('button', { name: 'Nota de navegação concorrente', exact: true }).click()
+  await page.getByLabel('Título da página', { exact: true }).waitFor()
+  releaseLateNote()
+  await lateNote
+  await page.waitForLoadState('networkidle')
+  assert.equal(
+    await page.getByLabel('Título da página', { exact: true }).inputValue(),
+    'Nota de navegação concorrente'
+  )
+  await page.unroute(noteEndpoint)
+  await page.getByRole('button', { name: 'Referência de TypeScript', exact: true }).click()
+  await noteEditor.waitFor()
+  await page.route(noteEndpoint, (route) =>
+    route.request().method() === 'PATCH'
+      ? route.fulfill({
+          status: 400,
+          contentType: 'application/json',
+          body: JSON.stringify({ error: 'Falha temporária de teste' })
+        })
+      : route.continue()
+  )
+  await noteEditor.fill('Texto salvo após recuperar a conexão.')
+  await page.getByRole('button', { name: 'Tentar salvar novamente', exact: true }).waitFor()
+  await page.unroute(noteEndpoint)
+  await page.getByRole('button', { name: 'Tentar salvar novamente', exact: true }).click()
+  await page.locator('.save-badge.saved').waitFor()
+  await page.getByText('Falha temporária de teste', { exact: true }).waitFor({ state: 'hidden' })
+  assert.match(
+    JSON.stringify((await api(`/pages/${referencePage.id}`)).page.content),
+    /Texto salvo após recuperar/
+  )
+  let releaseSave
+  const saveGate = new Promise((resolve) => {
+    releaseSave = resolve
+  })
+  let reportStarted
+  const saveStarted = new Promise((resolve) => {
+    reportStarted = resolve
+  })
+  await page.route(noteEndpoint, async (route) => {
+    if (route.request().method() === 'PATCH') {
+      reportStarted()
+      await saveGate
+    }
+    await route.continue()
+  })
+  await noteEditor.fill('Última edição deve entrar no backup.')
+  await settingsButton.click()
+  let prematureDownload = false
+  const watchDownload = () => {
+    prematureDownload = true
+  }
+  page.once('download', watchDownload)
+  const backupDownload = page.waitForEvent('download')
+  await page.getByRole('button', { name: 'Exportar backup', exact: true }).click()
+  await saveStarted
+  assert.equal(prematureDownload, false, 'Backup precisa aguardar a gravação')
+  releaseSave()
+  const latestBackup = JSON.parse(readFileSync(await (await backupDownload).path(), 'utf8'))
+  assert.match(
+    JSON.stringify(latestBackup.pages.find((item) => item.id === referencePage.id).content),
+    /Última edição deve entrar/
+  )
+  await page.unroute(noteEndpoint)
+  await page.keyboard.press('Escape')
+  await noteEditor.fill('Markdown inclui a última edição.')
+  const [markdownDownload] = await Promise.all([
+    page.waitForEvent('download'),
+    page.getByRole('button', { name: 'Baixar Markdown', exact: true }).click()
+  ])
+  assert.match(
+    readFileSync(await markdownDownload.path(), 'utf8'),
+    /Markdown inclui a última edição/
+  )
+  await enableAI()
+  await page
+    .getByLabel('Mensagem ou instrução adicional', { exact: true })
+    .fill('Rascunho de conversa em memória')
+  await page.getByRole('button', { name: 'Recolher CatStudy AI', exact: true }).click()
+  await page.getByRole('button', { name: 'Abrir CatStudy AI', exact: true }).click()
+  assert.equal(
+    await page.getByLabel('Mensagem ou instrução adicional', { exact: true }).inputValue(),
+    'Rascunho de conversa em memória'
+  )
+  await page.getByLabel('Mensagem ou instrução adicional', { exact: true }).fill('')
+  await page.getByRole('button', { name: 'Recolher CatStudy AI', exact: true }).click()
+  const beforeAI = JSON.stringify((await api(`/pages/${referencePage.id}`)).page.content)
+  await noteEditor.focus()
+  await page.keyboard.press('Control+a')
+  await page.getByRole('button', { name: 'IA: Corrigir seleção', exact: true }).click()
+  await page.getByRole('heading', { name: 'Corrigir seleção', exact: true }).waitFor()
+  assert.equal(
+    await page.getByRole('button', { name: 'Gerar resposta', exact: true }).isDisabled(),
+    true
+  )
+  await page.getByRole('checkbox', { name: /Autorizo enviar esta mensagem/ }).check()
+  await page.getByRole('button', { name: 'Gerar resposta', exact: true }).click()
+  const applyAI = page.getByRole('button', { name: 'Aplicar na seleção', exact: true })
+  await applyAI.waitFor()
+  assert.equal(await applyAI.isDisabled(), true)
+  assert.equal(JSON.stringify((await api(`/pages/${referencePage.id}`)).page.content), beforeAI)
+  await page.screenshot({
+    path: join(root, 'artifacts/ai-desktop.png'),
+    fullPage: true,
+    animations: 'disabled'
+  })
+  const callsBeforeTheme = aiCalls
+  await page.getByRole('button', { name: 'Trocar tema', exact: true }).click()
+  await page.screenshot({
+    path: join(root, 'artifacts/ai-desktop-dark.png'),
+    fullPage: true,
+    animations: 'disabled'
+  })
+  await page.getByRole('button', { name: 'Trocar tema', exact: true }).click()
+  assert.equal(aiCalls, callsBeforeTheme)
+  await page.getByRole('checkbox', { name: /Revisei a prévia e autorizo/ }).check()
+  await applyAI.click()
+  await page.locator('.save-badge.saved').waitFor()
+  assert.match(
+    JSON.stringify((await api(`/pages/${referencePage.id}`)).page.content),
+    /Texto corrigido com segurança/
+  )
+  // An editor changed after selection must reject applying a stale response.
+  await page.getByRole('button', { name: 'Recolher CatStudy AI', exact: true }).click()
+  await noteEditor.focus()
+  await page.keyboard.press('Control+a')
+  await page.getByRole('button', { name: 'IA: Resumir seleção', exact: true }).click()
+  await page.getByRole('checkbox', { name: /Autorizo enviar esta mensagem/ }).check()
+  await page.getByRole('button', { name: 'Gerar resposta', exact: true }).click()
+  await applyAI.waitFor()
+  await noteEditor.fill('Alteração manual preservada.')
+  await page.getByRole('checkbox', { name: /Revisei a prévia e autorizo/ }).check()
+  await applyAI.click()
+  await page.getByRole('alert').filter({ hasText: 'O documento mudou' }).waitFor()
+  assert.equal(await noteEditor.innerText(), 'Alteração manual preservada.')
+  await page.getByRole('button', { name: 'Descartar seleção', exact: true }).click()
+  aiBehavior = 'slow'
+  await page
+    .getByLabel('Mensagem ou instrução adicional', { exact: true })
+    .fill('Explique esse assunto')
+  await page.getByRole('checkbox', { name: /Autorizo enviar esta mensagem/ }).check()
+  await page.getByRole('button', { name: 'Gerar resposta', exact: true }).click()
+  await page.getByText('Recebendo resposta do modelo local…', { exact: true }).waitFor()
+  await page.getByRole('button', { name: 'Cancelar geração', exact: true }).click()
+  await page
+    .getByText('Cancelado. O texto parcial não pode ser aplicado.', { exact: true })
+    .waitFor()
+  aiBehavior = 'disconnect'
+  await page.getByLabel('Mensagem ou instrução adicional', { exact: true }).fill('Tente novamente')
+  await page.getByRole('checkbox', { name: /Autorizo enviar esta mensagem/ }).check()
+  await page.getByRole('button', { name: 'Gerar resposta', exact: true }).click()
+  await page
+    .getByRole('alert')
+    .filter({ hasText: 'Conexão interrompida antes de concluir' })
+    .waitFor()
+  assert.equal(
+    await page.getByLabel('Mensagem ou instrução adicional', { exact: true }).inputValue(),
+    'Tente novamente'
+  )
+  aiBehavior = 'ok'
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.getByRole('dialog', { name: 'CatStudy AI', exact: true }).waitFor()
+  await page
+    .getByLabel('Mensagem ou instrução adicional', { exact: true })
+    .fill('Pergunta no celular')
+  await page.getByRole('checkbox', { name: /Autorizo enviar esta mensagem/ }).check()
+  await page.getByRole('button', { name: 'Gerar resposta', exact: true }).click()
+  await page
+    .getByText('Resposta gerada. Confira o conteúdo antes de usar.', { exact: true })
+    .waitFor()
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true)
+  await page.screenshot({
+    path: join(root, 'artifacts/ai-mobile.png'),
+    fullPage: true,
+    animations: 'disabled'
+  })
+  await page.keyboard.press('Escape')
+  await page.getByRole('dialog', { name: 'CatStudy AI', exact: true }).waitFor({ state: 'hidden' })
+  await page.setViewportSize({ width: 1440, height: 1000 })
+  await page.getByRole('button', { name: 'Abrir CatStudy AI', exact: true }).click()
+  await page.getByText('Configuração e privacidade', { exact: true }).click()
+  await page.getByRole('checkbox', { name: /Guardar histórico de IA/ }).check()
+  await page.getByRole('button', { name: 'Salvar configuração de IA', exact: true }).click()
+  await page
+    .getByLabel('Mensagem ou instrução adicional', { exact: true })
+    .fill('Pergunta com histórico autorizado')
+  await page.getByRole('checkbox', { name: /Autorizo enviar esta mensagem/ }).check()
+  await page.getByRole('button', { name: 'Gerar resposta', exact: true }).click()
+  await page
+    .getByText('Resposta gerada. Confira o conteúdo antes de usar.', { exact: true })
+    .waitFor()
+  const callsBeforeHistory = aiCalls
+  await page.getByRole('button', { name: 'Ver histórico salvo', exact: true }).click()
+  await page.locator('.ai-history details').waitFor()
+  await page.locator('.ai-history summary').click()
+  await page
+    .locator('.ai-history')
+    .getByText('Texto corrigido com segurança.', { exact: true })
+    .waitFor()
+  assert.equal(aiCalls, callsBeforeHistory)
+  await page.getByRole('button', { name: 'Recolher CatStudy AI', exact: true }).click()
+  const preferenceURL = `${base}/api/ai/settings`
+  const oldPreferences = await api('/ai/settings')
+  let releasePreferences
+  const preferencesGate = new Promise((resolve) => {
+    releasePreferences = resolve
+  })
+  await page.route(preferenceURL, async (route) => {
+    if (route.request().method() === 'GET') {
+      await preferencesGate
+      await route.fulfill({ json: oldPreferences })
+    } else await route.continue()
+  })
+  const latePreferences = page.waitForResponse(
+    (response) => response.url() === preferenceURL && response.request().method() === 'GET'
+  )
+  await page.getByRole('button', { name: 'Abrir CatStudy AI', exact: true }).click()
+  await page.getByText('Configuração e privacidade', { exact: true }).click()
+  await page.getByLabel('Modo de IA', { exact: true }).selectOption('OFF')
+  await page.getByRole('button', { name: 'Salvar configuração de IA', exact: true }).click()
+  await page.getByText('OFF · IA desligada', { exact: true }).waitFor()
+  const callsAfterOFF = aiCalls
+  releasePreferences()
+  await latePreferences
+  await page.waitForLoadState('networkidle')
+  await page.getByText('OFF · IA desligada', { exact: true }).waitFor()
+  await page.unroute(preferenceURL)
+  assert.equal(
+    await page.getByRole('button', { name: 'Gerar resposta', exact: true }).isDisabled(),
+    true
+  )
+  await page.getByRole('button', { name: 'Recolher CatStudy AI', exact: true }).click()
+  assert.equal(aiCalls, callsAfterOFF)
+  await page.getByRole('button', { name: 'Abrir CatStudy AI', exact: true }).click()
+  const [aiExport] = await Promise.all([
+    page.waitForEvent('download'),
+    page.getByRole('button', { name: 'Exportar dados de IA', exact: true }).click()
+  ])
+  assert.equal(aiExport.suggestedFilename(), 'catstudy-ai.json')
+  page.once('dialog', (dialog) => dialog.accept())
+  await page.getByRole('button', { name: 'Excluir dados de IA', exact: true }).click()
+  await page
+    .getByText('Preferências e histórico de IA excluídos. IA desligada.', { exact: true })
+    .waitFor()
+  await page.getByRole('button', { name: 'Recolher CatStudy AI', exact: true }).click()
+  await noteEditor.fill('Leitura e edição com foco visível.')
+  await page.keyboard.press('Control+a')
+  await page.getByRole('button', { name: 'Negrito', exact: true }).click()
+  assert.equal(
+    await page.getByRole('button', { name: 'Negrito', exact: true }).getAttribute('aria-pressed'),
+    'true'
+  )
+  await page.keyboard.press('Control+s')
+  await page.locator('.save-badge.saved').waitFor()
+  await page.screenshot({
+    path: join(root, 'artifacts/editor-desktop.png'),
+    fullPage: true,
+    animations: 'disabled'
+  })
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.getByRole('button', { name: 'Detalhes da página', exact: true }).click()
+  const details = page.getByRole('dialog', { name: 'Detalhes da página', exact: true })
+  await details.waitFor()
+  await page.getByLabel('ETIQUETAS', { exact: true }).fill('Leitura, Revisão')
+  await page.keyboard.press('Escape')
+  await details.waitFor({ state: 'hidden' })
+  assert.equal(
+    await page
+      .getByRole('button', { name: 'Detalhes da página', exact: true })
+      .evaluate((element) => element === document.activeElement),
+    true
+  )
+  assert.equal(await page.locator('.note-main').evaluate((element) => element.inert), false)
+  await page.screenshot({
+    path: join(root, 'artifacts/editor-mobile.png'),
+    fullPage: true,
+    animations: 'disabled'
+  })
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true)
+  await page.setViewportSize({ width: 1440, height: 1000 })
+  await page.keyboard.press('Alt+Shift+Digit1')
+  await page.getByRole('heading', { name: 'Sua biblioteca', exact: true }).waitFor()
+  await page.keyboard.press('Alt+Shift+Digit3')
   await page.getByRole('heading', { name: 'Painel de aprendizagem', exact: true }).waitFor()
+  assert.equal(
+    scriptsLoaded.some((url) => /Dashboard-/.test(url)),
+    true
+  )
+  assert.equal(
+    scriptsLoaded.some((url) => /EditorPaneImpl-/.test(url)),
+    true
+  )
   assert.deepEqual(await readNavigation(), libraryNavigation)
   assert.equal(await page.locator('aside').count(), 1)
   await page.getByRole('button', { name: 'Registrar estudo', exact: true }).click()
@@ -349,7 +790,7 @@ try {
   await page.getByRole('heading', { name: 'Conteúdo da aula', exact: true }).waitFor()
   const editor = page.locator('.tiptap-body[contenteditable=true]')
   await editor.fill('Conteúdo salvo pela verificação de navegador.')
-  await page.getByRole('button', { name: 'Salvar alterações', exact: true }).click()
+  await page.keyboard.press('Control+s')
   await page.getByRole('status').filter({ hasText: 'Tudo salvo' }).waitFor()
   await page
     .getByLabel('Nota existente', { exact: true })
@@ -409,6 +850,32 @@ try {
     .getByRole('navigation', { name: 'Caminho do conteúdo' })
     .getByRole('button', { name: 'Plano de ensino', exact: true })
     .click()
+  await page.getByRole('button', { name: 'Nova área', exact: true }).click()
+  await page.getByRole('dialog').getByRole('button', { name: 'Criar', exact: true }).click()
+  assert.equal(
+    await page
+      .getByRole('dialog')
+      .getByLabel('Título', { exact: true })
+      .evaluate((element) => element.validity.valueMissing),
+    true
+  )
+  for (let i = 0; i < 6; i++) {
+    await page.keyboard.press('Tab')
+    assert.equal(
+      await page
+        .getByRole('dialog')
+        .evaluate((element) => element.contains(document.activeElement)),
+      true
+    )
+  }
+  await page.keyboard.press('Escape')
+  await page.getByRole('dialog').waitFor({ state: 'hidden' })
+  assert.equal(
+    await page
+      .getByRole('button', { name: 'Nova área', exact: true })
+      .evaluate((element) => element === document.activeElement),
+    true
+  )
   await page.getByRole('button', { name: 'Nova área', exact: true }).click()
   await page
     .getByRole('dialog')
@@ -498,9 +965,17 @@ try {
   await page.getByRole('button', { name: 'Biblioteca', exact: true }).click()
   await page.getByRole('heading', { name: 'Sua biblioteca', exact: true }).waitFor()
   await page.getByRole('button', { name: 'Plano de ensino', exact: true }).waitFor()
+  const savedTheme = await page.evaluate(() => localStorage.getItem('lm-study-theme'))
+  await page.reload()
+  await page.getByRole('heading', { name: 'Sua biblioteca', exact: true }).waitFor()
+  assert.equal(await page.evaluate(() => document.documentElement.dataset.theme), savedTheme)
   assert.deepEqual(errors, [])
+  assert.doesNotMatch(
+    logs,
+    /Texto salvo após recuperar|Explique esse assunto|SEGREDO-DO-PROPRIETARIO/
+  )
   console.log(
-    'Navegador OK: dashboard, CSV UTF-8, prévia/conflitos/exportação, currículo, exercícios, avaliações, temas e celular.'
+    'Navegador OK: IA OFF/local, consentimento, streaming, cancelamento, prévia/aplicação e regressão de biblioteca, currículo, exercícios, avaliações, temas e celular.'
   )
 } catch (error) {
   const failedPage = browser?.contexts()[0]?.pages()[0]
@@ -515,6 +990,8 @@ try {
   throw error
 } finally {
   await browser?.close()
+  aiFixture.closeAllConnections()
+  await new Promise((resolve) => aiFixture.close(resolve))
   if (server.exitCode === null) {
     const exited = once(server, 'exit')
     server.kill()

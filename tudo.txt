@@ -1,12 +1,51 @@
-CATSTUDY / LM STUDY HUB — CONTEXTO COMPLETO DO PROJETO
+CATSTUDY / LM STUDY HUB — CONTEXTO ATUAL CONSOLIDADO
 Atualizado em: 17/11/2026
-Versão declarada no código e nos pacotes: 2.0.0-alpha.6
+Aplicação: 2.0.0-alpha.6 | Migração: 007 | Backup principal: V6 | Exportação de IA: V1
+Validação mais recente: typecheck, 56 testes, build e navegador desktop/mobile aprovados.
+Git: branch main, HEAD 611a070; refinamentos recentes permanecem locais.
+Repositório privado: https://github.com/1mn3s/Catstudy
 
-Este arquivo foi preparado para ser enviado a outro chat ou desenvolvedor.
-Descreve a implementação atual, as decisões recentes de interface, a arquitetura,
-as funcionalidades, os limites e os pontos que precisam ser preservados.
-Não contém o conteúdo do .env, senhas, tokens, sessões ou notas pessoais.
-É um retrato do projeto nesta data, não substitui os arquivos-fonte.
+Finalidade: transferir contexto a outro chat/desenvolvedor sem substituir o código.
+Esta é uma versão consolidada do estado atual, sem cabeçalhos históricos conflitantes.
+Não contém .env real, senhas, tokens, sessões, conteúdo do banco ou notas pessoais.
+Etapas A PERSONAL_LOCAL e B gerenciador Ollama implementadas; banco pessoal preservado.
+
+RESUMO PARA COMEÇAR:
+- Biblioteca é a home; AppSidebar único de 274 px, com Biblioteca, Plano e Painel.
+- Notas, currículo, exercícios, avaliações, revisões, dashboard e importador CSV prontos.
+- CatStudy AI Fase 1 opcional, OFF por padrão, com Ollama próprio autorizado.
+- Salvamento, navegação concorrente, exportações e recuperação de módulos estabilizados.
+- PERSONAL_LOCAL opcional sem login/cookie, restrito a loopback; npm run start:local.
+- Etapa B: gerenciador Ollama em Configurações > IA · Modelos, com pull confirmado.
+- Etapas C (assistant-ui) e D (fontes/FTS5) ainda não implementadas.
+- Fase 2 de IA, URLs diretas e validação de inferência real continuam pendentes.
+- Este documento descreve implementação e testes reais; não declara todo o roadmap pronto.
+
+ÍNDICE
+1. O QUE É O SISTEMA
+2. COMO ESTÁ A INTERFACE AGORA — DECISÕES IMPORTANTES
+3. BIBLIOTECA — HOME DO PROJETO
+4. EDITOR DE TEXTO E IMAGENS
+5. PLANO DE ENSINO / CURRÍCULO
+6. EXERCÍCIOS E CORREÇÕES
+7. AVALIAÇÕES / SIMULADOS
+8. REVISÃO ESPAÇADA
+9. PAINEL DE APRENDIZAGEM
+10. IMPORTAÇÃO DA MATRIZ DE ENSINO E EXPORTAÇÃO PORTÁTIL
+11. BACKUP E RESTAURAÇÃO
+12. AUTENTICAÇÃO E SEGURANÇA IMPLEMENTADA
+13. TECNOLOGIAS E DEPENDÊNCIAS
+14. ARQUITETURA E ARQUIVOS IMPORTANTES
+15. BANCO DE DADOS E MIGRAÇÕES
+16. COMANDOS PARA EXECUTAR E VALIDAR
+17. VARIÁVEIS DE AMBIENTE E HOSPEDAGEM
+18. PADRÃO DE CÓDIGO E FORMATAÇÃO
+19. O QUE FOI VALIDADO
+20. LIMITAÇÕES E PONTOS DE ATENÇÃO PARA CONTINUAR O PROJETO
+21. ORIENTAÇÃO PARA O PRÓXIMO CHAT / DESENVOLVEDOR
+22. CATSTUDY AI — FASE 1 E GERENCIADOR IMPLEMENTADOS; RAG PLANEJADO
+23. INVENTÁRIO DAS ROTAS IMPLEMENTADAS
+24. INVENTÁRIO DOS ARQUIVOS DO PROJETO
 
 ===============================================================================
 1. O QUE É O SISTEMA
@@ -26,11 +65,15 @@ Nomes existentes:
 - A API, o manifesto web e parte da documentação ainda usam LM Study Hub.
 - Há, portanto, uma padronização de nome pendente entre marca e metadados.
 
+CatStudy AI Fase 1 está implementado como módulo opcional, desligado por padrão,
+usando Ollama em servidor próprio aprovado. O funcionamento normal da biblioteca,
+currículo, exercícios e avaliações não exige IA. A seção 22 detalha esse módulo.
+
 ===============================================================================
 2. COMO ESTÁ A INTERFACE AGORA — DECISÕES IMPORTANTES
 ===============================================================================
 
-A página inicial após autenticação é a BIBLIOTECA.
+A página inicial é a BIBLIOTECA, após autenticação ou diretamente em PERSONAL_LOCAL.
 O antigo texto "Biblioteca e painel anterior" foi substituído por "Biblioteca".
 O Painel de aprendizagem continua existindo como uma seção independente.
 
@@ -71,6 +114,27 @@ Há adaptação para desktop e celular e suporte a preferência de movimento red
 A navegação principal é coordenada por estado em App.tsx. Não há React Router
 instalado nem rotas de frontend dedicadas para cada módulo. Abrir uma seção não
 significa alterar a URL. Recarregar volta ao estado inicial da aplicação.
+
+Refinamentos atuais de UI/UX:
+- tokens.css centraliza paletas, espaçamentos, raios, tipografia, foco e largura do menu.
+- Claro é a paleta CSS padrão; o modo escuro respeita a preferência salva.
+- Menu e detalhes móveis controlam foco, Tab/Escape e conteúdo inativo atrás deles.
+- Dialog.tsx compartilha comportamento modal, rótulo acessível e devolução de foco.
+- Há link para pular ao conteúdo, labels associados e alvos maiores em mobile.
+- Editor, Plano, Painel e painel de IA carregam sob demanda com AsyncFeature.
+- Falhas de carregamento são isoladas, com tentativa de reabertura; Plano/Painel
+  oferecem retorno à Biblioteca. Não há recarga automática descartando rascunhos.
+- Regras dos antigos asides separados foram removidas após conferir seu uso.
+- CatStudy AI aparece na área de ferramentas, sem virar um quarto link principal.
+
+Atalhos documentados no próprio menu:
+- Alt+Shift+1: Biblioteca; Alt+Shift+2: Plano; Alt+Shift+3: Painel.
+- Ctrl/⌘+K: busca da Biblioteca ou Plano, abrindo o menu móvel quando necessário.
+- Ctrl/⌘+S: nota ativa ou conteúdo/metadados do currículo.
+- Escape: menu móvel, detalhes móveis ou diálogo ativo.
+- Ctrl/⌘+B, I e Z: negrito, itálico e desfazer no editor.
+Esses atalhos respeitam as guardas existentes. Não registram automaticamente
+respostas de exercícios ou avaliações; esses formulários têm botões próprios.
 
 ===============================================================================
 3. BIBLIOTECA — HOME DO PROJETO
@@ -114,11 +178,27 @@ Configurações:
 - Escolher tema claro ou escuro.
 - Encerrar sessão.
 
+Estabilização do salvamento e da navegação:
+- SaveQueue serializa os lotes por página e mescla lotes com falha por baixo das
+  edições mais recentes, preservando o último valor de cada campo.
+- Navegações aguardam os lotes que chegaram durante a requisição anterior.
+- O aviso ao fechar considera também gravações em andamento, além das pendentes.
+- Falha de autosave oferece a ação Tentar salvar novamente.
+- GETs de notas atrasadas são descartados se outra seleção já estiver vigente.
+- Durante o loading, detalhes antigos deixam de ser editáveis.
+- Backup e Markdown aguardam as últimas gravações; uma falha impede a exportação.
+- Exclusão aguarda a fila e só esquece a página após DELETE confirmado.
+- Logout aguarda todas as pendências, não apenas as da seleção atual.
+- Busca cancela respostas antigas e tem feedback de loading/resultado vazio.
+- Backup mostra preparação, evita cliques duplicados e exibe avisos no modal.
+- Um aviso novo cancela o timer antigo para não desaparecer antes do previsto.
+
 ===============================================================================
 4. EDITOR DE TEXTO E IMAGENS
 ===============================================================================
 
-EditorPane.tsx usa Tiptap e é reutilizado em notas e módulos educacionais.
+EditorPane.tsx carrega EditorPaneImpl.tsx sob demanda; a implementação usa
+Tiptap e é reutilizada em notas e módulos educacionais.
 Permite texto rico com títulos, negrito, itálico, sublinhado, texto tachado,
 listas, citações, links, código inline, blocos de código, divisórias e imagens.
 Possui ações de desfazer e refazer.
@@ -138,8 +218,19 @@ Imagens:
 
 Não há upload genérico de PDF, ZIP ou qualquer outro arquivo arbitrário.
 Remover uma imagem do documento não faz limpeza automática do arquivo no disco.
-O texto de placeholder menciona "/ para ideias", mas isso não comprova a
-existência de um menu de comandos slash; não tratar essa frase como recurso pronto.
+O placeholder foi corrigido: não anuncia comandos slash que não existem.
+Não há menu de comandos por "/" implementado.
+
+A barra expõe estados de formatação com aria-pressed, acompanha a seleção e
+preserva o foco ao clicar. Texto da biblioteca usa referência de leitura de 16 px,
+blocos textuais com medida de referência de 72 caracteres e código com cores por tema.
+No celular, a barra tem rolagem horizontal e indicação de mais opções.
+Há foco visível para título, conteúdo e controles.
+
+Com IA local configurada, a seleção oferece Corrigir, Resumir, Explicar e Traduzir.
+Cada envio exige autorização e cada aplicação exige prévia completa e confirmação.
+Se o documento mudar ou o editor fechar, a aplicação é recusada. A saída é inserida
+como texto simples, nunca interpretada como HTML ou comando.
 
 ===============================================================================
 5. PLANO DE ENSINO / CURRÍCULO
@@ -221,6 +312,10 @@ uma falha mantém o editor aberto. Isso é diferente do autosave de 750 ms das n
 Excluir uma área inicial não faz ela reaparecer no próximo login.
 Não há conversão automática das notas antigas em disciplinas ou cursos.
 Há limite de 10 mil itens de currículo por conta e até 16 tags por item.
+
+A abertura de um conteúdo expande os ancestrais corretos na árvore. Requisições
+antigas não publicam erro sobre uma navegação mais recente. O estado busy é
+finalizado também quando a guarda de salvamento impede uma navegação concorrente.
 
 ===============================================================================
 6. EXERCÍCIOS E CORREÇÕES
@@ -428,10 +523,31 @@ Para recuperação integral, parar a aplicação e copiar todo DATA_DIR, incluin
 SQLite, imagens e eventuais arquivos WAL/SHM. Não apagar a pasta data/.
 Não compartilhar o banco pessoal ou o .env para explicar o projeto em outro chat.
 
+O backup principal continua V6; não inclui preferências ou histórico de IA.
+Dados de IA têm exportação própria e explícita, descrita na seção 22.
+Snapshot integral de DATA_DIR inclui essas tabelas, porque copia o banco inteiro.
+As exportações da biblioteca aguardam a fila de salvamento antes de baixar o arquivo.
+
 ===============================================================================
 12. AUTENTICAÇÃO E SEGURANÇA IMPLEMENTADA
 ===============================================================================
 
+Há dois modos. AUTHENTICATED permanece padrão de compatibilidade; suas regras
+estão abaixo. PERSONAL_LOCAL é ativado por npm run start:local, sem alterar .env.
+Reutiliza o proprietário existente sem senha, cookie ou sessão. Banco vazio recebe
+perfil interno; múltiplos proprietários exigem CATSTUDY_LOCAL_OWNER_ID explícito.
+Não há fusão de contas nem alteração das senhas existentes. Perfil novo criado
+somente no modo local não possui senha para retornar ao modo autenticado.
+
+PERSONAL_LOCAL força bind literal 127.0.0.1 ou ::1, verifica o socket real,
+Host/porta e Origin; rejeita LAN, Hosts externos, DNS rebinding, forwarding e
+Sec-Fetch-Site cross-site. Mutações exigem Origin aprovado. A proteção cobre API,
+uploads, status e frontend estático. Setup/login/logout são indisponíveis e Sair
+não aparece. Não protege contra programas maliciosos no próprio computador.
+Biblioteca, temas, AppSidebar 274 px e dados existentes são preservados.
+Detalhes, arquivos alterados, limites e testes: docs/PERSONAL-LOCAL.md.
+
+Regras do modo AUTHENTICATED:
 - Primeiro acesso cria uma única conta local; novos setups são bloqueados.
 - Usuário do setup: 3 a 40 caracteres, com letras/números/_/./-.
 - Senha do setup: entre 12 e 200 caracteres.
@@ -452,6 +568,11 @@ Não compartilhar o banco pessoal ou o .env para explicar o projeto em outro cha
 Não há autenticação social, recuperação de senha por email, painel de administração
 de usuários, permissões de equipe ou auditoria profissional de segurança concluída.
 Os testes de isolamento não significam que exista cadastro multiusuário liberado.
+
+O módulo de IA exige sessão em AUTHENTICATED ou perfil interno em PERSONAL_LOCAL.
+Suas mutações também exigem
+cabeçalho Origin presente e permitido. Endpoints são aprovados pelo administrador,
+sem DNS arbitrário, redirecionamentos ou fallback cloud. Consulte a seção 22.
 
 ===============================================================================
 13. TECNOLOGIAS E DEPENDÊNCIAS
@@ -486,6 +607,11 @@ Ferramentas:
 - Prettier usado via npx prettier@3.6.2, com configuração local.
 - Prettier não foi adicionado como dependência nem há script npm de format.
 
+Não foi adicionada biblioteca de produção para a integração de IA: o adaptador
+Ollama usa fetch/AbortController nativos. Não há WebLLM, AI Gateway ou SDK externo
+instalado para executar modelos nesta fase. Testes da lógica de frontend usam
+node:test e tsx; não exigem navegador para a fila e o orçamento de contexto.
+
 ===============================================================================
 14. ARQUITETURA E ARQUIVOS IMPORTANTES
 ===============================================================================
@@ -502,7 +628,7 @@ Backend:
 - server/src/http/: sessão, tipos, origem e erros.
 - server/src/persistence/connection.ts: conexão SQLite.
 - server/src/persistence/migrate.ts: comando explícito de migração.
-- server/src/persistence/migrations/: seis migrações e executor.
+- server/src/persistence/migrations/: sete migrações (001–007) e executor.
 - server/src/modules/auth/: setup, login, sessão e senha.
 - server/src/modules/library/: notas, árvore, tags, busca e estatísticas.
 - server/src/modules/uploads/: imagens no disco e autorização.
@@ -521,8 +647,10 @@ Frontend:
 - web/src/main.tsx: entrada React e importação de estilos globais.
 - web/src/App.tsx: autenticação, composição das seções e estado da biblioteca.
 - web/src/api.ts e types.ts: transporte, upload/download e contratos.
-- web/src/EditorPane.tsx: editor rico reutilizado.
-- web/src/styles.css: estilos e variáveis de tema da base.
+- web/src/EditorPane.tsx: fronteira de carregamento do editor.
+- web/src/EditorPaneImpl.tsx: Tiptap, seleção, imagens e ações autorizadas de IA.
+- web/src/styles.css: estilos da base.
+- web/src/tokens.css: tokens semânticos, temas e medidas compartilhadas.
 - web/src/clean.css: refinamento visual compartilhado e menu unificado.
 - web/src/components/AppSidebar.tsx: menu e SidebarProfile reutilizados.
 - web/src/components/Logo.tsx: marca exibida.
@@ -543,6 +671,28 @@ Outros diretórios:
 - node_modules/: dependências instaladas.
 - web/dist e server/dist: resultados gerados pelo build.
 
+Arquivos e responsabilidades acrescentados:
+- server/src/modules/ai/types.ts: contratos, ProviderAdapter e erros de IA.
+- server/src/modules/ai/validation.ts: entradas, limites e aprovação de endpoints.
+- server/src/modules/ai/repository.ts: preferências e histórico por proprietário.
+- server/src/modules/ai/ollama.ts: modelos, transporte e parsing limitado.
+- server/src/modules/ai/service.ts: seleção de provedor, operações e cancelamento.
+- server/src/modules/ai/routes.ts: API autenticada e stream normalizado.
+- server/src/ai.test.ts: migração, OFF, privacidade e integração com servidor simulado.
+- web/src/components/AsyncFeature.tsx: isolamento de falhas e carregamento de módulos.
+- web/src/components/Dialog.tsx: modal nativo compartilhado.
+- web/src/components/DetailsPanel.tsx e useMobileDrawer.ts: detalhes/foco móveis.
+- web/src/components/SidebarTools.tsx: ajuda de atalhos e acesso opcional à IA.
+- web/src/features/library/saveQueue.ts: gravação serial e retry seguro de páginas.
+- web/src/features/library/saveQueue.test.ts: testes de concorrência e recuperação.
+- web/src/features/ai/AIContext.tsx: sessão de chat em memória, contexto e preferências.
+- web/src/features/ai/AIPanel.tsx: configuração, conversa, prévia e histórico.
+- web/src/features/ai/contextBudget.ts e .test.ts: orçamento e testes do contexto.
+- web/src/features/ai/ai.css: estilos do painel, histórico e controles de IA.
+
+Referências atuais: docs/ESTABILIZACAO.md, docs/CATSTUDY-AI.md,
+docs/CATSTUDY-AI-FASE-2.md e docs/NAVEGACAO-URLS.md.
+
 ===============================================================================
 15. BANCO DE DADOS E MIGRAÇÕES
 ===============================================================================
@@ -558,6 +708,7 @@ Migrações:
 004-assessment: avaliações, tentativas/itens/notas, revisão espaçada e overrides.
 005-dashboard: sessões de estudo, metas mensais e projetos/certificações.
 006-curriculum-import: origens, IDs externos e vínculos de importação.
+007-ai: ai_settings e ai_history, sem alterar as tabelas anteriores.
 
 Histórico registrado em schema_migrations.
 Migrações pendentes são aplicadas ao abrir o banco ou pelo comando db:migrate.
@@ -577,7 +728,13 @@ Tabelas principais por grupo:
 - Revisão: review_settings, review_plans, review_events, topic_overrides.
 - Painel: study_sessions, monthly_goals, learning_records.
 - Importação: curriculum_import_sources, curriculum_import_nodes.
+- IA: ai_settings e ai_history.
 - Infraestrutura: schema_migrations.
+
+As migrações 001–006 foram preservadas. A 007 foi testada em banco V6 existente
+e banco novo. Sem configuração da conta, o serviço de IA retorna OFF.
+A versão da aplicação, a migração e o formato de backup são independentes:
+2.0.0-alpha.6 / migração 007 / backup principal V6 / exportação de IA V1.
 
 ===============================================================================
 16. COMANDOS PARA EXECUTAR E VALIDAR
@@ -602,6 +759,7 @@ O endereço de acesso precisa respeitar a política de PUBLIC_ORIGIN.
 Verificações:
   npm run typecheck
   npm test
+  npm run test:web
   npm run build
   npm run test:browser
 
@@ -612,6 +770,17 @@ Build local servido pelo próprio backend:
   npm run build
   npm start
 Normalmente acessível na porta 8787. Ajustar PUBLIC_ORIGIN para o endereço usado.
+
+Modo pessoal estritamente local, sem login:
+  npm run backup:local
+  npm run build
+  npm run start:local
+Abra http://127.0.0.1:8787 (ou PORT configurada). O launcher força bind e origem
+locais e preserva DATA_DIR. Não instala nada nem altera .env.
+Backup SQLite online com WAL, uploads e manifesto SHA-256; integrity_check e
+foreign_key_check verificados. Interromper gravações durante a cópia, pois banco
+e uploads não compartilham transação. Backup pessoal anterior à Etapa A:
+data-backup-2026-11-17T17-24-23-220Z, com um upload. Nenhuma nova migração necessária.
 
 Navegador de teste:
   npx playwright install chromium
@@ -624,6 +793,11 @@ Formatar arquivos suportados:
   npx --yes prettier@3.6.2 --write . --ignore-unknown
 Conferir formatação:
   npx --yes prettier@3.6.2 --check . --ignore-unknown
+
+npm test agora executa os 52 testes do servidor e os quatro testes da lógica
+de frontend. npm run test:web executa apenas fila de salvamento e orçamento de IA.
+O teste de navegador inclui um servidor Ollama compatível simulado, em porta livre,
+sem baixar pesos ou executar modelo real. npm run test:browser faz build antes dele.
 
 ===============================================================================
 17. VARIÁVEIS DE AMBIENTE E HOSPEDAGEM
@@ -649,6 +823,17 @@ Para exposição remota, a arquitetura prevista é servidor persistente com HTTP
 e proxy reverso, não SQLite/arquivos locais em funções efêmeras.
 Não há deploy Vercel preparado com persistência cloud; isso exigiria adaptação.
 
+IA opcional — variáveis do backend:
+- CATSTUDY_AI_ENDPOINTS: origens exatas aprovadas, separadas por vírgula.
+  Padrão de código: http://127.0.0.1:11434.
+- CATSTUDY_AI_TIMEOUT_MS: timeout de geração; padrão 60000 ms.
+- Essas variáveis não ativam a IA da conta, que inicia em OFF.
+- O Compose repassa as variáveis, sem publicar uma porta do Ollama.
+- OLLAMA_NO_CLOUD=1 deve ser configurado no processo do Ollama; defini-lo apenas
+  no .env do CatStudy não altera um Ollama já em execução.
+- O endpoint é acessado pela máquina/container do backend, não pelo celular.
+Não foram copiados para este arquivo valores do .env privado.
+
 ===============================================================================
 18. PADRÃO DE CÓDIGO E FORMATAÇÃO
 ===============================================================================
@@ -664,73 +849,104 @@ Arquivos binários e banco não foram reformatados.
 19. O QUE FOI VALIDADO
 ===============================================================================
 
-Verificações executadas nesta conversa, após as mudanças correspondentes:
-- TypeScript de web e server aprovado.
-- Build de web e server aprovado.
-- Suíte de servidor: 32 testes aprovados, na etapa de atualização visual.
-- Após unificar o aside: build, typecheck, formatação e teste de navegador aprovados.
-- Navegador real: Chrome headless via Playwright, no Windows.
-- Layouts exercitados: desktop 1440x1000 e celular 390x844.
-- Conta, banco, arquivos e servidor dos testes são temporários.
+Última validação de código concluída na Etapa B, gerenciador de modelos:
+- npm run typecheck: web e servidor aprovados.
+- npm test: 52 testes de servidor + quatro testes de frontend = 56 aprovados.
+- npm run build: web e servidor aprovados.
+- npm run test:browser: aprovado; inclui reconstrução antes da execução.
+- Prettier e git diff --check: aprovados.
+- Chrome headless/Playwright no Windows; 1440x1000 e 390x844.
+- Conta, banco, arquivos e servidores dos testes são temporários.
+- Novo teste de navegador PERSONAL_LOCAL: proprietário e nota V6 preservados,
+  Biblioteca direta, ausência de login/cookies, aside 274 px e tela 390x844.
+- Novos testes de perfil V6/V7/novo, socket real, LAN simulada, Host/Origin,
+  DNS rebinding, bind inseguro, mutações sem cookie, backup com WAL e IA OFF.
+- Nenhum teste físico de segundo dispositivo LAN ou modelo Ollama real.
+- Gerenciador de modelos: OFF sem rede, consentimento, runtime, modelos instalados
+  e em execução, pull com bytes/percentual, cancelamento, retomada, exclusão,
+  padrão, erros/timeout e revogação OFF durante operação. Fixture HTTP, sem pesos.
+- Navegador do gerenciador: fluxo completo, foco de modais aninhados e celular;
+  capturas models-desktop.png e models-mobile.png verificadas visualmente.
 
-O teste de navegador cobre:
-- Login e Biblioteca como home.
-- Tema claro inicial e alternância de tema.
-- Mesma ordem, largura e posição dos links nas três seções.
-- Um único aside nas visões principais verificadas.
-- Menu móvel abrindo/fechando e ausência de overflow horizontal da página.
-- Navegação entre Biblioteca, Plano e Painel.
-- Registro de estudo, meta mensal e projeto.
-- CSV inválido, prévia, conflitos locais, confirmação e exportação.
-- Árvore, editor, salvamento, vínculo com nota, status/progresso e duplicação.
-- Proteção contra falha de salvamento ao navegar.
-- Criação de exercício, resposta incorreta, correção e biblioteca de erros.
-- Criação, resposta e encerramento de simulado.
-- Ausência de erros de página e respostas HTTP 500 no fluxo monitorado.
+Os quatro testes de frontend verificam falha de gravação com edição mais nova,
+drenagem/serialização durante navegação, resposta grande no histórico e orçamento
+de contexto sem cortar seleção/mensagem atual.
 
-Há capturas em artifacts/, incluindo library-desktop.png, library-mobile.png,
-plan-overview-desktop.png, plan-overview-mobile.png, dashboard-desktop.png,
-dashboard-mobile.png e capturas de edição/menu do currículo.
+O navegador cobre os fluxos já existentes de login, home, aside, temas, biblioteca,
+editor, notas vinculadas, currículo, progresso, duplicação/movimento, importação
+CSV, conflitos, exportação, exercícios, correções, avaliações, revisões e painel.
+Também verifica foco/Tab/Escape, modo móvel e ausência de overflow da página.
 
-O build ainda avisa que o bundle principal passa de 500 kB; o editor contribui
-para esse tamanho. O currículo é carregado sob demanda. O aviso não impede build.
-Não afirmar auditoria npm atual, teste em Linux, Docker ou auditoria de segurança
-com base nas validações acima; não foram refeitos nesta sessão.
+Cenários adicionados nas revisões recentes:
+- Falha de chunk em uma página de teste, erro isolado e retorno à Biblioteca.
+- GET antigo retido até a nova nota abrir, sem substituir a seleção mais recente.
+- Backup solicitado com PATCH pendente: o download espera e seu JSON inclui a edição.
+- Markdown inclui a edição mais recente.
+- Falha de autosave, ação de retry e conteúdo persistido conferido pela API.
+- IA OFF sem chamadas; consentimento; streaming e cancelamento/desconexão.
+- Prévia de IA não altera conteúdo; aplicação exige confirmação; snapshot antigo é recusado.
+- Mensagem não enviada permanece ao recolher e após erro de geração.
+- Histórico opt-in pode ser lido sem gerar novas chamadas ao modelo.
+- Resposta antiga de preferências não sobrepõe a configuração OFF recém-salva.
+- Exportação/exclusão da IA e tema escuro, incluindo geração na interface móvel.
+
+Último build registrado: entrada JS de aproximadamente 280,17 kB minificada
+(88,57 kB gzip), painel de IA de 11,05 kB e chunk compartilhado sob demanda de
+420,43 kB. Nenhum chunk ultrapassou 500 kB. O total de todos os módulos não é
+igual ao tamanho da entrada; editor, Plano, Painel e IA carregam quando necessários.
+
+Capturas locais estão em artifacts/, incluindo library-desktop/mobile,
+plan-overview-desktop/mobile, editor-desktop/mobile, dashboard-desktop/mobile,
+ai-desktop, ai-mobile, ai-desktop-dark e ai-config-desktop (arquivos PNG).
+Há comparações históricas de UI em artifacts/ui-before/ e artifacts/ui-after/.
+
+Não foi executado nem baixado um modelo Ollama real. A integração foi testada
+contra servidor HTTP compatível simulado, não contra inferência em GPU/CPU real.
+Linux, Docker, Safari/iOS, leitor de tela e auditoria independente de segurança
+não foram validados nesta máquina. Não há medição de Core Web Vitals ou garantia
+universal de desempenho. A atualização deste TXT não reexecuta as suítes:
+registra a última validação concluída e reconfere documentos, arquivos e rotas.
 
 ===============================================================================
 20. LIMITAÇÕES E PONTOS DE ATENÇÃO PARA CONTINUAR O PROJETO
 ===============================================================================
 
-- Aplicação ainda está em alpha.
-- Não há colaboração simultânea, equipes, permissões elaboradas ou inscrições abertas.
-- Não há histórico geral de versões de notas; o histórico de exercícios/avaliações
-  é um recurso específico desses domínios.
-- Não há Kanban, backlinks ou blocos arrastáveis como no Notion.
-- Não há aplicativo Android nativo, sincronização offline ou service worker.
-- Manifesto web existe, mas sozinho não significa funcionamento offline.
-- Não há busca semântica, chat de IA, geração de conteúdo ou correção por IA.
-- Não há execução/sandbox de código do aluno.
-- Não há anexos genéricos PDF/ZIP nem limpeza automática de imagens órfãs.
-- Não há recuperação geral de rascunhos dos formulários educacionais após sair.
-- Não há controle de edição concorrente entre abas/dispositivos.
-- Busca textual e alguns fluxos de backup trabalham em memória, com limites.
-- Não há rota de frontend por seção; estado de navegação não é permalink.
-- App.tsx ainda concentra bastante coordenação da biblioteca.
-- Alguns módulos usam any no frontend e serviços grandes no backend.
-- Existem estilos legados de asides antigos ainda nos arquivos CSS, mas o menu
-  atualmente renderizado nas três telas é o AppSidebar compartilhado.
-- A marca do componente e os metadados LM Study Hub ainda não estão uniformizados.
-- Não foi identificado repositório Git nesta pasta durante a inspeção inicial;
-  não presumir commit, branch, push ou deploy realizados nesta conversa.
+- Aplicação em alpha, destinada a uso pessoal self-hosted.
+- Sem equipes, colaboração simultânea, inscrições abertas ou permissões elaboradas.
+- Sem histórico geral de versões das notas; exercícios/avaliações têm seus próprios históricos.
+- Sem Kanban, backlinks ou blocos arrastáveis como no Notion.
+- Sem aplicativo Android nativo, service worker, sincronização offline ou conflitos entre dispositivos.
+- Sem anexos genéricos PDF/ZIP ou limpeza automática de imagens órfãs.
+- Sem recuperação geral de rascunhos de exercícios/avaliações após sair desses formulários.
+- Sem controle de edição concorrente entre abas/dispositivos.
+- Busca textual e alguns fluxos de backup ainda trabalham em memória, com limites.
+- URLs diretas estão planejadas; não há permalink de seção/nota, React Router ou
+  manutenção da seleção ao recarregar. A Biblioteca permanece como home.
+- Título da nota continua sendo campo de uma linha, com rolagem interna para títulos longos.
+- Alguns navegadores guardam falhas de módulos ESM em cache; o retry pode exigir
+  recarga depois de salvar. O sistema não recarrega automaticamente.
+- App.tsx ainda concentra coordenação da biblioteca; alguns módulos usam any e serviços grandes.
+- CSS ainda possui valores locais legados; a adoção de tokens é gradual.
+- Marca CatStudy e metadados LM Study Hub ainda não estão inteiramente uniformizados.
+- IA Fase 1 é local/opcional; BROWSER e EXTERNAL continuam indisponíveis.
+- FTS5/RAG, fontes recuperadas, embeddings, exercícios gerados e sugestões de
+  correção/avaliação por IA pertencem à Fase 2, ainda não implementada.
+- A Fase 1 não consulta automaticamente notas nem verifica fontes. Conteúdo gerado
+  é sugestão e não equivale a fato comprovado, nota de prova ou domínio.
+- Uso de um Ollama real ainda precisa de configuração e validação no hardware escolhido.
+- Não há execução de comandos do sistema ou sandbox de código enviado pelo aluno.
+- Algumas referências em docs/ registram entregas antigas. ARCHITECTURE-V2.md está
+  marcado como histórico; use os manuais atuais e o código para confirmar recursos.
 
-Documentação antiga:
-README.md, AMBIENTE.md e alguns docs registram marcos anteriores. Podem afirmar
-que avaliações/exercícios/importador são futuros, que existem só 22 testes,
-que o painel abre primeiro ou que a sidebar do painel é separada/recolhível.
-Essas descrições NÃO representam a interface e os módulos atuais.
-Usar o código como fonte final e este arquivo como panorama atualizado.
-Versão de pacote, número de migração e versão de backup são conceitos diferentes:
-2.0.0-alpha.6 / migração 006 / backup JSON V6.
+Git e publicação:
+- O repositório Git está configurado na branch main, com origin no repositório
+  privado https://github.com/1mn3s/Catstudy.
+- O commit inicial publicado foi 611a070. Refinamentos de UI/UX, IA e estabilidade
+  permanecem locais, sem novo commit/push/deploy realizado nesta conversa.
+- .env, data/, artifacts/, node_modules/ e builds são ignorados pelo Git.
+
+Não confundir: versão do aplicativo 2.0.0-alpha.6, migração 007,
+backup principal V6 e exportação de dados de IA V1.
 
 ===============================================================================
 21. ORIENTAÇÃO PARA O PRÓXIMO CHAT / DESENVOLVEDOR
@@ -756,19 +972,185 @@ Não usar capturas ou dados temporários de teste como se fossem dados pessoais.
 Este arquivo foi produzido somente para documentar e transferir contexto;
 não executa importações, migrações, restaurações ou alterações no banco real.
 
+Regras adicionais para continuar:
+- Ler o código real e preservar o trabalho local ainda não publicado.
+- Preservar preferência lm-study-theme, largura de 274 px e ordem dos três links.
+- Manter guardas de navegação, fila de salvamento e exportação após gravação.
+- Não alterar as migrações existentes; novas mudanças de esquema exigem nova etapa.
+- IA permanece OFF por padrão, sem download de modelo ou fallback para nuvem.
+- Não aplicar respostas, registrar notas de provas, domínio ou correções por IA sem revisão humana.
+- Não declarar a Fase 2 ou execução real de Ollama concluídas sem implementação e validação próprias.
+- Atualizar testes de regressão quando alterar navegação, editores, backup ou consentimento.
+
+Documentos prioritários para a próxima sessão:
+docs/ESTABILIZACAO.md, docs/CATSTUDY-AI.md, docs/CATSTUDY-AI-FASE-2.md,
+docs/NAVEGACAO-URLS.md, docs/PERSONAL-LOCAL.md, docs/MODELOS-OLLAMA.md,
+README.md e manuais de cada domínio.
+docs/UI-UX-2026-11-17.md registra uma etapa anterior; números e pendências daquela
+etapa não substituem a revisão de estabilidade e o código atual.
 
 ===============================================================================
-22. INVENTARIO DAS ROTAS IMPLEMENTADAS
+22. CATSTUDY AI — FASE 1 E GERENCIADOR IMPLEMENTADOS; RAG PLANEJADO
 ===============================================================================
 
-Todas as rotas abaixo recebem o prefixo /api.
-Somente /health, /auth/status, /auth/setup e /auth/login sao publicas.
-Demais contratos exigem sessao. Mutacoes tambem passam pela politica de origem.
-Esta lista foi extraida das declaracoes de rota do codigo atual.
+A IA é totalmente opcional. Modos conhecidos pela interface:
+- OFF: padrão sem configuração, bloqueia listagem/modelos/geração antes de chamar provedor.
+- LOCAL_SERVER: implementado com Ollama próprio e endpoint aprovado.
+- BROWSER: futuro, opção desabilitada e rejeitada pela API.
+- EXTERNAL: futuro, opção desabilitada e rejeitada pela API.
+
+Configuração por proprietário no SQLite: modo, endpoint, modelo, consentimento,
+opção de histórico e data de atualização. Sem linha de preferências, o resultado
+efetivo é OFF. Salvar configuração não baixa nem pré-carrega modelo.
+
+Fluxo de uso:
+1. Operador prepara Ollama confiável, com recursos cloud desativados.
+2. Administrador aprova origens via CATSTUDY_AI_ENDPOINTS.
+3. Usuário abre a ferramenta CatStudy AI, escolhe LOCAL_SERVER e uma origem.
+4. Confirma envio ao servidor próprio e que OLLAMA_NO_CLOUD=1 foi configurado nele.
+5. Salva e pede Verificar conexão e listar modelos; isso consulta /api/tags.
+6. Escolhe modelo instalado, salva e autoriza cada envio da conversa/seleção exibida.
+
+Arquitetura:
+- ProviderAdapter define models() e generate(); providerFor seleciona Ollama.
+- Backend consulta /api/tags e usa POST /api/chat com streaming NDJSON.
+- Stream para a interface usa token, done e error, com erros sanitizados.
+- Uma geração ativa por proprietário/processo; não há fila distribuída.
+- Mantém as últimas 12 mensagens da conversa em memória na interface.
+- O painel é lateral/recolhível no desktop e diálogo de tela inteira em mobile.
+- Indicador diferencia configuração ainda não consultada, OFF e servidor próprio/modelo.
+- Abrir IA oculta os detalhes da nota no desktop; o botão de detalhes recolhe IA
+  e reabre os detalhes, preservando espaço para leitura.
+- Não há IA obrigatória na navegação principal.
+
+Proteção dos endpoints e da privacidade:
+- Rotas usam sessão ou perfil interno PERSONAL_LOCAL; mutações exigem Origin válido.
+- Endpoint precisa ser uma origem exata aprovada pelo administrador.
+- Aceita HTTP/HTTPS, IPv4 privado (10/8, 172.16/12, 192.168/16) ou 127.0.0.1,
+  porta explícita e caminho raiz. localhost é normalizado para 127.0.0.1 sem DNS.
+- Recusa destinos públicos, metadados/link-local, 0.0.0.0, IPv6 nesta fase,
+  hosts DNS arbitrários, credenciais, paths extras, query, fragmentos e redirects.
+- Caminhos de rede fixos: /api/tags, /api/chat, /api/version, /api/ps,
+  /api/pull e /api/delete. Pull só ocorre mediante confirmação explícita.
+- Modelo precisa constar da listagem instalada permitida; nomes cloud e entradas
+  identificadas como remotas são filtrados.
+- Não há API key externa, fallback para nuvem ou ferramenta de execução de comandos.
+- Prompts não são colocados nos logs do módulo. Conteúdo é tratado como dado,
+  não como instrução administrativa; o modelo não recebe poderes de gravação.
+- A segurança real também depende do operador e do servidor Ollama confiável:
+  CatStudy não consegue provar por HTTP que esse servidor não encaminha dados.
+- OLLAMA_NO_CLOUD=1 deve estar no processo do Ollama; não basta no .env do CatStudy.
+- Não expor Ollama na internet. O Compose não publica sua porta. IP de loopback
+  é visto a partir do backend/container, não do navegador ou celular.
+
+Seleção no editor:
+- Corrigir, resumir, explicar e traduzir; tradução permite escolher idioma.
+- Selecionar texto e abrir o painel não inicia geração.
+- O usuário vê o trecho e autoriza o envio de mensagem, conversa recente e seleção.
+- Resposta completa é apenas uma prévia até o usuário confirmar sua aplicação.
+- Documento e editor precisam continuar compatíveis com o snapshot original;
+  mudanças ou fechamento invalidam a aplicação, sem modificar o conteúdo.
+- Saída é inserida como texto simples, sem interpretar HTML/comandos.
+- A alteração segue o salvamento normal do editor: autosave da biblioteca ou
+  rascunho/salvamento do currículo. Desfazer continua disponível.
+- Não há alteração automática de nota de prova, resposta avaliada ou domínio.
+
+Limites e recuperação:
+- Cada mensagem até 4 mil caracteres, seleção até 6 mil e contexto total até 12 mil.
+- O orçamento inclui mensagens recentes inteiras; omissões são informadas antes
+  do envio, sem cortar mensagem atual/seleção nem resumir conteúdo às escondidas.
+- Até 12 mensagens por requisição; resposta abaixo de 16 mil caracteres.
+- Ollama recebe até 1024 tokens previstos e contexto solicitado de 4096 tokens.
+- Transporte de geração até 512 mil bytes; modelos até 1 MB/256 entradas.
+- Corpo das rotas até 48 mil bytes.
+- Timeout padrão 60 s, configurável entre 50 ms e 120 s; detecção no máximo 10 s.
+- Erro, timeout, desconexão e cancelamento mantêm prévia incompleta sem habilitar aplicar.
+- Cancelar, recolher, mudar configuração, desligar ou excluir dados interrompe
+  o transporte. Cabeçalho e formulário oferecem cancelamento.
+- Abort sinaliza interrupção ao provedor; não encerra seu processo nem garante
+  liberação imediata de GPU se o runtime não respeitar a desconexão.
+- Mensagem não enviada permanece em memória ao recolher e após erro; não vai ao disco.
+- Limpar conversa, desligar, apagar dados ou encerrar sessão remove o rascunho.
+- Revisão de preferências impede que GET antigo sobreponha uma configuração nova.
+
+Histórico e dados:
+- Histórico persistente desligado por padrão, ativado somente por escolha explícita.
+- Salva até 50 respostas completas por conta, com solicitação, resposta, modelo e data.
+- Não grava respostas parciais/canceladas; revogação do consentimento impede gravação.
+- Ver histórico salvo consulta os próprios registros sem gerar ou reenviar conteúdos.
+- Exportar dados de IA gera catstudy-ai.json, formato catstudy-ai-export, versão 1.
+- Excluir dados de IA apaga preferências e histórico da conta, cancela e volta a OFF.
+- Limpar conversa da tela não apaga histórico anteriormente salvo; desligar também não.
+- Exclusão não apaga cópias antigas, backups ou vestígios forenses em páginas SQLite/WAL.
+- Não há criptografia adicional em repouso, importação ou retomada automática do histórico.
+- Backup principal permanece V6, separado dos dados de IA; aceita V1–V6.
+
+Limite da entrega:
+Ollama foi testado por servidor HTTP compatível simulado, inclusive através da UI.
+Não houve inferência real ou download de pesos. Qualidade e uso de GPU/CPU ainda
+precisam ser testados no hardware do operador.
+
+Gerenciador Ollama — Etapa B implementada:
+- Configurações > Inteligência artificial > IA · Modelos; também acessível no painel AI.
+- Catálogo local revisado (qwen3:0.6b e qwen3:1.7b), pesquisa e identificador manual.
+- Metadados de tamanho/licença e requisitos disponíveis, sem medir RAM/disco remoto.
+- Verificar runtime consulta versão, instalados e modelos em execução, sem inferência.
+- Pull oficial exige confirmação de origem/licença e espaço no dispositivo do runtime.
+- Progresso em etapa, bytes e percentual de camadas conhecidas; conclusão exige success.
+- Cancelamento aborta a conexão; runtime pode manter camadas parciais para retomar.
+- Retomada exige nova confirmação e usa o mesmo identificador; não há retry automático.
+- Modelo padrão é persistido por proprietário, após validar instalação.
+- Exclusão confirmada; modelos listados em execução são bloqueados. Runtime é compartilhado.
+- Desligar IA, trocar configuração ou excluir dados de IA cancela operações desse dono.
+- Uma mutação por runtime/processo; não coordena múltiplas instâncias ou clientes externos.
+- Sem sessão/perfil autorizado, Origin válido ou consentimento, não gerencia o runtime.
+- OFF bloqueia acesso ao runtime; catálogo de metadados local pode continuar visível.
+- Download aceita somente nome[:tag] da biblioteca oficial, sem registry/URL/comandos.
+- Catálogo não consulta internet automaticamente; o pull autorizado faz o runtime baixar pesos.
+- Timeout sem eventos de até 120 s, consultas de até 10 s e teto de pull de duas horas.
+- Stream limitado a 8 MB e 256 camadas. Não registra prompts nem modifica notas.
+- UI sob demanda (~11,1 kB JS), responsiva e com foco dos diálogos aninhados corrigido.
+- Não instala Ollama nem descarrega modelos em execução; nenhuma inferência real testada.
+- Relatório, arquivos e limites completos: docs/MODELOS-OLLAMA.md.
+
+Fase 2 de recuperação/contexto e Etapas C/D permanecem planejadas:
+- FTS5 e recuperação de trechos de notas/aulas autorizados por proprietário.
+- Respostas com fontes e links de origem comprovados.
+- Rascunhos de exercícios e sugestões de correção para revisão humana.
+- Embeddings opcionais com consentimento/indexação cancelável.
+- WebLLM/runtime de navegador experimental, com detecção de suporte e confirmação
+  antes de qualquer download. Nenhum runtime/peso foi instalado.
+- EXTERNAL só poderá existir com aprovação e política própria, sem reutilizar
+  consentimento de LOCAL_SERVER nem fazer fallback silencioso.
+
+===============================================================================
+23. INVENTÁRIO DAS ROTAS IMPLEMENTADAS
+===============================================================================
+
+Todas as rotas abaixo usam /api. Lista extraída das declarações atuais.
+Públicas: /health, /auth/status, /auth/setup e /auth/login.
+As demais exigem sessão em AUTHENTICATED. PERSONAL_LOCAL usa perfil interno e
+proteção global de loopback/Host/Origin; setup/login/logout ficam desativados.
+Mutações de IA exigem Origin presente em ambos os modos.
 
 GET     /api/health
 
-Modulo: assessment
+Módulo: ai
+GET     /api/ai/settings
+PUT     /api/ai/settings
+GET     /api/ai/models
+GET     /api/ai/models/catalog
+GET     /api/ai/models/runtime
+POST    /api/ai/models/pull
+POST    /api/ai/models/pull/cancel
+PUT     /api/ai/models/default
+DELETE  /api/ai/models
+GET     /api/ai/export
+DELETE  /api/ai/data
+POST    /api/ai/cancel
+POST    /api/ai/chat
+
+Módulo: assessment
 GET     /api/learning/assessments
 POST    /api/learning/assessments
 POST    /api/learning/assessments/:id/start
@@ -782,18 +1164,18 @@ POST    /api/learning/reviews
 POST    /api/learning/reviews/:id/complete
 PUT     /api/learning/topics/:id/mastery
 
-Modulo: auth
+Módulo: auth
 GET     /api/auth/status
 POST    /api/auth/setup
 POST    /api/auth/login
 POST    /api/auth/logout
 GET     /api/me
 
-Modulo: backup
+Módulo: backup
 GET     /api/backup
 POST    /api/backup/import
 
-Modulo: curriculum
+Módulo: curriculum
 GET     /api/curriculum/items
 POST    /api/curriculum/items
 GET     /api/curriculum/items/:id
@@ -804,20 +1186,20 @@ DELETE  /api/curriculum/items/:id
 POST    /api/curriculum/items/:id/notes
 DELETE  /api/curriculum/items/:id/notes/:pageId
 
-Modulo: curriculum-import
+Módulo: curriculum-import
 GET     /api/curriculum-import/sources
 POST    /api/curriculum-import/preview
 POST    /api/curriculum-import/commit
 GET     /api/curriculum-import/export.json
 GET     /api/curriculum-import/export.csv
 
-Modulo: dashboard
+Módulo: dashboard
 GET     /api/dashboard/stats
 POST    /api/dashboard/sessions
 PUT     /api/dashboard/goals
 POST    /api/dashboard/records
 
-Modulo: exercises
+Módulo: exercises
 GET     /api/exercises
 GET     /api/exercises/errors
 POST    /api/exercises
@@ -828,7 +1210,7 @@ GET     /api/exercises/:id/attempts
 POST    /api/exercises/:id/attempts
 POST    /api/exercises/attempts/:id/corrections
 
-Modulo: library
+Módulo: library
 GET     /api/pages
 GET     /api/pages/:id
 POST    /api/pages
@@ -838,20 +1220,21 @@ GET     /api/tags
 GET     /api/stats
 GET     /api/pages/:id/markdown
 
-Modulo: uploads
+Módulo: uploads
 POST    /api/uploads
 GET     /api/uploads/:id
 
-Erros costumam usar JSON {error: mensagem}.
-400: entrada invalida; 401: sem sessao; 403: origem nao autorizada;
-404: ausente/sem acesso; 409: conflito; 413: limite excedido; 429: limite de login.
-Rotas /api desconhecidas retornam JSON 404, sem cair no HTML da SPA.
+Erros normalmente usam JSON {error: mensagem}; o stream de IA usa eventos error
+depois de iniciado. Status usuais: 400 entrada, 401 sessão, 403 origem,
+404 inexistente/sem acesso, 409 conflito/OFF, 413 tamanho, 429 limite de login.
+API desconhecida retorna JSON 404, sem cair no HTML da SPA.
 
 ===============================================================================
-23. INVENTARIO DOS ARQUIVOS DO PROJETO
+24. INVENTÁRIO DOS ARQUIVOS DO PROJETO
 ===============================================================================
 
-Lista relativa a raiz; exclui dados privados, dependencias e resultados gerados.
+Caminhos relativos à raiz. Excluídos dados privados, dependências, Git,
+capturas, diretórios gerados e .env real. .env.example é apenas o modelo.
 
 .dockerignore
 .editorconfig
@@ -866,18 +1249,24 @@ README.md
 docker-compose.yml
 docs/ARCHITECTURE-V2.md
 docs/ASSESSMENTS.md
+docs/CATSTUDY-AI-FASE-2.md
+docs/CATSTUDY-AI.md
 docs/CHANGELOG-CURRICULUM.md
 docs/CHANGELOG-V2.md
 docs/CURRICULUM-IMPORT.md
 docs/CURRICULUM.md
 docs/DASHBOARD.md
+docs/ESTABILIZACAO.md
 docs/EXERCISES.md
 docs/MATRIZ-DE-ENSINO-modelo.csv
+docs/NAVEGACAO-URLS.md
+docs/UI-UX-2026-11-17.md
 docs/VALIDATION.md
 package-lock.json
 package.json
 scripts/verify-curriculum.mjs
 server/package.json
+server/src/ai.test.ts
 server/src/app.test.ts
 server/src/app.ts
 server/src/assessment.test.ts
@@ -896,6 +1285,12 @@ server/src/http/origin.ts
 server/src/http/types.ts
 server/src/index.ts
 server/src/migrations.test.ts
+server/src/modules/ai/ollama.ts
+server/src/modules/ai/repository.ts
+server/src/modules/ai/routes.ts
+server/src/modules/ai/service.ts
+server/src/modules/ai/types.ts
+server/src/modules/ai/validation.ts
 server/src/modules/assessment/backup.ts
 server/src/modules/assessment/routes.ts
 server/src/modules/assessment/service.ts
@@ -943,6 +1338,7 @@ server/src/persistence/migrations/003-exercises.ts
 server/src/persistence/migrations/004-assessment.ts
 server/src/persistence/migrations/005-dashboard.ts
 server/src/persistence/migrations/006-curriculum-import.ts
+server/src/persistence/migrations/007-ai.ts
 server/src/persistence/migrations/index.ts
 server/src/persistence/migrations/types.ts
 server/src/version.ts
@@ -954,11 +1350,23 @@ web/public/favicon.svg
 web/public/manifest.webmanifest
 web/src/App.tsx
 web/src/EditorPane.tsx
+web/src/EditorPaneImpl.tsx
 web/src/api.ts
 web/src/clean.css
 web/src/components/AppSidebar.tsx
+web/src/components/AsyncFeature.tsx
+web/src/components/DetailsPanel.tsx
+web/src/components/Dialog.tsx
+web/src/components/LoadingState.tsx
 web/src/components/Logo.tsx
+web/src/components/SidebarTools.tsx
 web/src/components/icons.ts
+web/src/components/useMobileDrawer.ts
+web/src/features/ai/AIContext.tsx
+web/src/features/ai/AIPanel.tsx
+web/src/features/ai/ai.css
+web/src/features/ai/contextBudget.test.ts
+web/src/features/ai/contextBudget.ts
 web/src/features/assessment/Learning.tsx
 web/src/features/auth/Login.tsx
 web/src/features/curriculum-import/Importer.tsx
@@ -976,10 +1384,13 @@ web/src/features/dashboard/dashboard.css
 web/src/features/exercises/Exercises.tsx
 web/src/features/library/PageTree.tsx
 web/src/features/library/presentation.ts
+web/src/features/library/saveQueue.test.ts
+web/src/features/library/saveQueue.ts
 web/src/main.tsx
 web/src/styles.css
+web/src/tokens.css
 web/src/types.ts
 web/tsconfig.json
 web/vite.config.ts
 
-FIM DO PANORAMA DO PROJETO
+FIM DO CONTEXTO ATUAL DO PROJETO

@@ -1,4 +1,4 @@
-# Ambiente local — V2 alpha.2
+# Ambiente local — 2.0.0-alpha.6
 
 No desenvolvimento (`NODE_ENV` diferente de `production`), uma origem configurada em loopback também aceita `localhost`, `127.0.0.1` e `[::1]`, no mesmo protocolo e na porta configurada ou na porta da API. Assim, o login funciona pelo Vite em `localhost:5173` ou `127.0.0.1:5173`, e pelo build servido na porta 8787. Outras portas e hosts continuam bloqueados. Em produção, `PUBLIC_ORIGIN` precisa corresponder exatamente ao endereço público de acesso.
 
@@ -27,7 +27,11 @@ npm run build
 npm audit
 ```
 
-TypeScript, os 22 testes de conteúdo/API/migrações e o build passaram após os ajustes. A interface respondeu HTTP 200 e o proxy `/api` respondeu às consultas de saúde e de primeiro acesso com SQLite. O currículo foi validado em navegador desktop e celular com uma conta temporária; os testes de API incluem upload e restauração.
+TypeScript, build, 41 testes de servidor e quatro testes de fila/contexto do frontend
+foram aprovados nas revisões recentes. A verificação de navegador usa conta, banco
+e servidor temporários, em 1440×1000 e 390×844, incluindo os módulos existentes e
+a IA com um servidor Ollama simulado. Uma inferência real depende do ambiente
+escolhido pelo operador e não foi validada nesta máquina.
 
 ## Build local
 
@@ -44,4 +48,8 @@ Para executar sem Vite, altere `PUBLIC_ORIGIN` no `.env` para `http://localhost:
 
 ## Base V2
 
-Veja [arquitetura e plano](docs/ARCHITECTURE-V2.md), [backup antes da migração e comandos PowerShell](docs/VALIDATION.md) e [relatório de arquivos](docs/CHANGELOG-V2.md). `npm run db:migrate` aplica a baseline SQLite aditiva; a inicialização do servidor também executa migrações pendentes. Currículo e plano de ensino já estão implementados; veja [manual e API](docs/CURRICULUM.md). Exercícios avaliativos, correções e agenda de revisões ainda são futuros.
+`npm run db:migrate` e a inicialização do servidor aplicam as migrações pendentes
+até a 007, preservando os dados existentes. Currículo, exercícios, avaliações,
+revisões, dashboard, importador CSV e Fase 1 de IA estão implementados.
+Consulte [backup antes da migração](docs/VALIDATION.md), [currículo](docs/CURRICULUM.md),
+[IA opcional](docs/CATSTUDY-AI.md) e [correções recentes](docs/ESTABILIZACAO.md).

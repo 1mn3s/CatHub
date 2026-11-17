@@ -162,7 +162,10 @@ export function CurriculumWorkspace({
   const tags = [...new Set(items.flatMap((item) => item.tags))].sort((a, b) => a.localeCompare(b))
   async function open(id: string | null) {
     const request = ++navigation.current
-    if (!(await guard.current()) || request !== navigation.current) return
+    if (!(await guard.current()) || request !== navigation.current) {
+      if (request === navigation.current) setBusy(false)
+      return
+    }
     if (!id) setSection('overview')
     setBusy(true)
     try {
@@ -171,13 +174,17 @@ export function CurriculumWorkspace({
         selectedId.current = id
         setSelected(detail)
         setSidebar(false)
-        setExpanded(
-          (previous) =>
-            new Set([...previous, ...crumbs.map((item) => item.id), ...(id ? [id] : [])])
-        )
+        const ancestors: string[] = []
+        let node = detail ? byId.get(detail.id) : undefined
+        while (node) {
+          ancestors.push(node.id)
+          node = node.parentId ? byId.get(node.parentId) : undefined
+        }
+        setExpanded((previous) => new Set([...previous, ...ancestors]))
       }
     } catch (error) {
-      notify(error instanceof Error ? error.message : 'Falha ao abrir conteúdo')
+      if (request === navigation.current)
+        notify(error instanceof Error ? error.message : 'Falha ao abrir conteúdo')
     } finally {
       if (request === navigation.current) setBusy(false)
     }
@@ -318,6 +325,7 @@ export function CurriculumWorkspace({
   return (
     <div className="app-shell curr-shell">
       <AppSidebar
+        onOpen={() => setSidebar(true)}
         active="curriculum"
         open={sidebar}
         onClose={() => setSidebar(false)}
@@ -333,6 +341,7 @@ export function CurriculumWorkspace({
         <div className="curr-search">
           <Search size={16} />
           <input
+            data-global-search
             aria-label="Buscar no currículo"
             placeholder="Buscar título, texto ou tag…"
             value={filters.search}
@@ -483,6 +492,8 @@ export function CurriculumWorkspace({
             type="button"
             className="icon-btn curr-mobile"
             aria-label="Abrir menu"
+            aria-controls="app-sidebar"
+            aria-expanded={sidebar}
             onClick={() => setSidebar(true)}
           >
             <Menu size={20} />
@@ -526,7 +537,7 @@ export function CurriculumWorkspace({
             </button>
           </div>
         </header>
-        <main className="curr-main" aria-busy={busy || loading}>
+        <main id="main-content" tabIndex={-1} className="curr-main" aria-busy={busy || loading}>
           {!selected ? (
             <div className="curr-content">
               <div className="curr-kicker">FORMAÇÃO CONTÍNUA</div>

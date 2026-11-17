@@ -10,37 +10,8 @@
   font-synthesis: none;
   text-rendering: optimizeLegibility;
   -webkit-font-smoothing: antialiased;
-  --bg: #14181f;
-  --sidebar: #181d25;
-  --surface: #1c222c;
-  --surface2: #232b36;
-  --surface3: #2b3542;
-  --text: #edf0f5;
-  --muted: #a1adbd;
-  --subtle: #8b98aa;
-  --border: #303a47;
-  --accent: #80c9b6;
-  --accent-dim: rgba(128, 201, 182, 0.1);
-  --orange: #f3bd77;
-  --danger: #f58b90;
-  --shadow: 0 12px 36px rgba(0, 0, 0, 0.18);
 }
-:root[data-theme='light'] {
-  --bg: #f7f8fa;
-  --sidebar: #ffffff;
-  --surface: #ffffff;
-  --surface2: #f3f5f7;
-  --surface3: #eaf0f2;
-  --text: #202b36;
-  --muted: #5e6c7b;
-  --subtle: #6c7b8b;
-  --border: #e3e8ed;
-  --accent: #277966;
-  --accent-dim: rgba(39, 121, 102, 0.08);
-  --orange: #9d631a;
-  --danger: #b53348;
-  --shadow: 0 8px 32px rgba(31, 58, 80, 0.07);
-}
+
 *,
 *::before,
 *::after {
@@ -1259,16 +1230,6 @@ a {
   place-items: center;
   background: transparent;
   padding: 3px;
-}
-.modal-backdrop {
-  position: fixed;
-  z-index: 40;
-  inset: 0;
-  background: rgba(1, 8, 18, 0.73);
-  display: grid;
-  place-items: center;
-  padding: 22px;
-  backdrop-filter: blur(3px);
 }
 .settings-modal {
   width: min(560px, 100%);

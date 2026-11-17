@@ -6,7 +6,12 @@ import { Hono } from 'hono'
 import { serveStatic } from '@hono/node-server/serve-static'
 import { join } from 'node:path'
 import { existsSync, readFileSync } from 'node:fs'
-import { PROJECT_DIR } from './config.js'
+import { PROJECT_DIR, config } from './config.js'
+import { localSecurity } from './http/local-security.js'
+import { resolveLocalProfile } from './modules/auth/local-profile.js'
+import { db } from './persistence/connection.js'
+import { seedPages } from './modules/library/service.js'
+import { seedAreas } from './modules/curriculum/default-areas.js'
 import { AppError } from './http/errors.js'
 import { APP_VERSION } from './version.js'
 import type { AppEnv } from './http/types.js'
@@ -16,10 +21,23 @@ import { libraryRoutes } from './modules/library/routes.js'
 import { uploadRoutes } from './modules/uploads/routes.js'
 import { backupRoutes } from './modules/backup/routes.js'
 import { curriculumRoutes } from './modules/curriculum/routes.js'
+import { aiRoutes } from './modules/ai/routes.js'
 
 // Construir a aplicação não abre uma porta. Testes usam app.request().
 export function createApp() {
   const app = new Hono<AppEnv>()
+  if (config.personalLocal) {
+    app.use('*', localSecurity())
+    const profile = resolveLocalProfile(db, config.localOwnerId, (id) => {
+      seedPages(id)
+      seedAreas(db, id)
+    })
+    app.use('/api/*', async (c, next) => {
+      c.set('userId', profile.id)
+      c.set('username', profile.username)
+      await next()
+    })
+  }
   app.onError((err, c) => {
     if (err instanceof AppError) return c.json({ error: err.message }, err.status)
     console.error('[api]', err.message)
@@ -46,6 +64,7 @@ export function createApp() {
   app.route('/api', assessmentRoutes())
   app.route('/api', dashboardRoutes())
   app.route('/api', curriculumImportRoutes())
+  app.route('/api', aiRoutes())
   app.all('/api/*', (c) => c.json({ error: 'Rota não encontrada' }, 404))
   const webDist = join(PROJECT_DIR, 'web/dist')
   if (existsSync(webDist)) {

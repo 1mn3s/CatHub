@@ -9,6 +9,11 @@ import { SESSION_COOKIE } from './session.js'
 export function authRoutes() {
   const routes = new Hono<AppEnv>()
   const login = createLoginService()
+  routes.use('/auth/*', async (c, next) => {
+    if (config.personalLocal && c.req.path !== '/api/auth/status')
+      return c.json({ error: 'Autenticação por sessão desativada em PERSONAL_LOCAL.' }, 409)
+    await next()
+  })
   function authCookie(c: Parameters<typeof setCookie>[0], token: string) {
     setCookie(c, SESSION_COOKIE, token, {
       httpOnly: true,
@@ -19,6 +24,12 @@ export function authRoutes() {
     })
   }
   routes.get('/auth/status', (c) => {
+    if (config.personalLocal)
+      return c.json({
+        mode: 'PERSONAL_LOCAL',
+        setupNeeded: false,
+        user: { id: c.get('userId'), username: c.get('username') }
+      })
     const token = getCookie(c, SESSION_COOKIE),
       session = token ? getSession(token) : null
     return c.json({

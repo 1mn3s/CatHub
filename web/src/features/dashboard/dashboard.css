@@ -5,56 +5,6 @@
   color: var(--text);
   overflow: hidden;
 }
-.dash-sidebar {
-  width: 245px;
-  flex-shrink: 0;
-  background: var(--sidebar);
-  border-right: 1px solid var(--border);
-  padding: 24px 12px;
-  transition: width 0.15s;
-  overflow: auto;
-}
-.dash-brand {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  padding: 6px 10px 30px;
-  color: var(--accent);
-}
-.dash-nav {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  background: transparent;
-  color: var(--muted);
-  text-align: left;
-  width: 100%;
-  padding: 13px 12px;
-  border-radius: 8px;
-  font-size: 12px;
-  margin-bottom: 6px;
-}
-.dash-nav svg {
-  flex-shrink: 0;
-  width: 20px;
-}
-.dash-nav.active,
-.dash-nav:hover {
-  background: var(--accent-dim);
-  color: var(--accent);
-}
-.is-collapsed .dash-sidebar {
-  width: 68px;
-  padding-left: 8px;
-  padding-right: 8px;
-}
-.is-collapsed .dash-sidebar span,
-.is-collapsed .dash-brand strong {
-  display: none;
-}
-.is-collapsed .dash-brand {
-  padding-left: 12px;
-}
 .dash-workspace {
   flex: 1;
   min-width: 0;
@@ -289,25 +239,11 @@
   margin-top: 12px;
 }
 @media (max-width: 1200px) {
-  .dash-sidebar {
-    width: 200px;
-  }
   .dash-agenda {
     grid-template-columns: repeat(4, minmax(0, 1fr));
   }
 }
 @media (max-width: 840px) {
-  .dash-sidebar {
-    width: 65px;
-    padding: 20px 7px;
-  }
-  .dash-sidebar span,
-  .dash-brand strong {
-    display: none;
-  }
-  .dash-brand {
-    padding-left: 12px;
-  }
   .dash-charts {
     grid-template-columns: 1fr;
   }
@@ -326,16 +262,6 @@
   }
 }
 @media (max-width: 480px) {
-  .dash-sidebar {
-    width: 54px;
-    padding: 18px 3px;
-  }
-  .is-collapsed .dash-sidebar {
-    width: 54px;
-  }
-  .dash-nav {
-    padding: 12px;
-  }
   .dash-main {
     padding: 25px 12px 40px;
   }
@@ -363,36 +289,5 @@
   }
   .dash-form label {
     min-width: 100%;
-  }
-}
-
-.dash-nav-shade {
-  display: none;
-}
-@media (max-width: 840px) {
-  .dash-shell:not(.is-collapsed) .dash-sidebar {
-    position: fixed;
-    z-index: 22;
-    inset: 0 auto 0 0;
-    width: 235px;
-  }
-  .dash-shell:not(.is-collapsed) .dash-sidebar span,
-  .dash-shell:not(.is-collapsed) .dash-brand strong {
-    display: inline;
-  }
-  .dash-shell:not(.is-collapsed) .dash-workspace {
-    margin-left: 65px;
-  }
-  .dash-nav-shade {
-    display: block;
-    position: fixed;
-    inset: 0;
-    background: rgba(0, 0, 0, 0.45);
-    z-index: 21;
-  }
-}
-@media (max-width: 480px) {
-  .dash-shell:not(.is-collapsed) .dash-workspace {
-    margin-left: 54px;
   }
 }

@@ -11,9 +11,12 @@
     "dev": "concurrently -n API,WEB -c cyan,green \"npm run dev -w server\" \"npm run dev -w web\"",
     "build": "npm run build -w web && npm run build -w server",
     "start": "npm run start -w server",
+    "start:local": "node scripts/start-personal-local.mjs",
     "typecheck": "npm run typecheck -w web && npm run typecheck -w server",
-    "test": "npm run test -w server",
-    "test:browser": "npm run build && node scripts/verify-curriculum.mjs",
+    "test": "npm run test -w server && npm run test:web",
+    "test:web": "node --import tsx --test web/src/features/library/saveQueue.test.ts web/src/features/ai/contextBudget.test.ts",
+    "test:browser": "npm run build && node scripts/verify-curriculum.mjs && node scripts/verify-personal-local.mjs && node scripts/verify-model-manager.mjs",
+    "backup:local": "node scripts/backup-local.mjs",
     "db:migrate": "npm run db:migrate -w server"
   },
   "devDependencies": {

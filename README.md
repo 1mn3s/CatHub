@@ -2,13 +2,29 @@
 
 Uma plataforma **self-hosted**, privada e pessoal para notas de estudo, páginas em árvore, editor rico, imagens, tags e exportação. Inspirada em Notion/Trilium, construída com **React + TypeScript + Vite**, **Tiptap**, **Hono + Node.js** e **SQLite**.
 
+Interface atual: **Biblioteca como home**, menu lateral compartilhado entre Biblioteca,
+Plano de ensino e Painel, temas claro/escuro, atalhos documentados no menu e editor
+carregado sob demanda. As mudanças, testes e limitações estão em
+[Refinamento de UI/UX](docs/UI-UX-2026-11-17.md); URLs diretas estão somente
+[planejadas](docs/NAVEGACAO-URLS.md).
+
+**CatStudy AI — Fase 1:** painel opcional com OFF por padrão, Ollama em endpoint
+aprovado, streaming/cancelamento e prévia de ações sobre seleção. BROWSER e
+EXTERNAL continuam indisponíveis. Veja [configuração, privacidade e limites de
+validação](docs/CATSTUDY-AI.md) e o [plano da Fase 2](docs/CATSTUDY-AI-FASE-2.md).
+O backup principal permanece V6; preferências/histórico de IA usam exportação separada.
+
+**Gerenciador de modelos — Etapa B:** disponível em Configurações → IA · Modelos,
+com catálogo revisado, download confirmado, progresso/cancelamento, modelo padrão
+e exclusão confirmada. Veja [funcionalidades, testes e limites](docs/MODELOS-OLLAMA.md).
+
 > Estado: **2.0.0-alpha.6 — Importador de currículo CSV**. Biblioteca V1 preservada. Hierarquia de áreas, disciplinas, cursos/trilhas, módulos, aulas e tópicos/atividades com edição rica, progresso e backup V2. Exercícios e correções já estão disponíveis; avaliações e revisão espaçada também estão disponíveis. Veja [manual e API](docs/ASSESSMENTS.md). Veja [manual e API do currículo](docs/CURRICULUM.md), [arquitetura V2](docs/ARCHITECTURE-V2.md) e [validação PowerShell](docs/VALIDATION.md).
 
 ## Recursos implementados
 
 - **Importador de currículo:** CSV UTF-8 da MATRIZ DE ENSINO, prévia, validação, IDs externos, proteção de alterações locais, transação e exportações CSV/JSON. [Manual e mapeamento](docs/CURRICULUM-IMPORT.md).
 
-- **Dashboard:** indicadores e seis gráficos a partir do SQLite, estudos do dia, agenda de revisões, metas mensais, horas registradas, prioridades e registros de projetos/certificações. O painel anterior permanece acessível. [Metodologia e API](docs/DASHBOARD.md).
+- **Dashboard:** indicadores e seis gráficos a partir do SQLite, estudos do dia, agenda de revisões, metas mensais, horas registradas, prioridades e registros de projetos/certificações. Acessível pelo menu; a Biblioteca permanece como home. [Metodologia e API](docs/DASHBOARD.md).
 
 - **Avaliações e revisão espaçada:** simulados, snapshots, prazo opcional, notas objetivas/manuais, histórico e revisão D+1/7/30/90 configurável. [Manual](docs/ASSESSMENTS.md).
 
@@ -28,6 +44,11 @@ Uma plataforma **self-hosted**, privada e pessoal para notas de estudo, páginas
 - **Páginas iniciais:** Bem-vindo, Programação, Infraestrutura, Redes, IoT, Português, Matemática, Inglês, Alemão, Japonês, Certificações.
 
 ## Requisitos
+
+Para uso somente neste computador, sem login: `npm run backup:local`,
+`npm run build` e `npm run start:local`. Abra `http://127.0.0.1:8787`.
+O modo PERSONAL_LOCAL preserva o proprietário existente e recusa acesso de rede.
+Veja [configuração, segurança e relatório da Etapa A](docs/PERSONAL-LOCAL.md).
 
 - **Node.js 22.12+** e npm 10+, ou Docker com Docker Compose.
 - Aproximadamente 1 GB livre para projeto + dependências + seus arquivos; o consumo efetivo depende dos anexos e logs.
@@ -145,23 +166,27 @@ Guarde cópias criptografadas em outro dispositivo. O diretório `data/` contém
 | `GET /api/stats`                            | Estatísticas da biblioteca                                  |
 | `/api/curriculum/items`                     | Currículo: [contratos completos](docs/CURRICULUM.md)        |
 
-## Limitações honestas da V1
+## Limitações atuais
 
 - Não é um clone integral de Notion nem Trilium. Não inclui blocos com arrastar-e-soltar, backlinks, Kanban, histórico de versões, comentários colaborativos, banco de dados de Notion ou colaboração multiusuário.
-- **Correções** nesta versão são anotadas como texto e imagens dentro da página. Um módulo específico de exercícios, respostas, gabaritos e revisões será feito na V2.
+- Exercícios, correções, avaliações e revisão espaçada já estão implementados. Questões abertas exigem correção manual; sugestões de correção por IA ainda pertencem à Fase 2 planejada.
 - Uploads de imagens não são excluídos automaticamente quando uma imagem é retirada de uma nota. Uma futura limpeza de arquivos órfãos será útil.
 - Markdown de páginas com imagens contém URLs internas `/api/uploads/...`; para transferência completa use backup JSON ou a pasta `data/`.
 - Não há sync offline nem aplicativo Android nativo.
 - Busca é por texto, não semântica por IA.
-- Ainda não há importador automático da planilha de 540 tópicos.
-- TypeScript, build, 22 testes de conteúdo/API/migrações e a verificação de navegador desktop/celular passaram no Windows com Node.js 24.18.1. Linux/Node 22 e Docker ainda precisam de validação própria.
+- O importador da matriz está disponível por CSV UTF-8; não abre arquivos XLSX diretamente.
+- URLs diretas, FTS5/RAG, embeddings e modelos no navegador continuam planejados. A IA local exige Ollama configurado pelo operador; testes automatizados usam um servidor compatível simulado.
+- A validação inclui typecheck, build, 52 testes de servidor, quatro testes de fila/contexto do frontend e navegador desktop/celular no Windows, incluindo PERSONAL_LOCAL e gerenciador de modelos. Linux/Node 22 e Docker ainda precisam de validação própria.
 
 ## Próximas etapas recomendadas
 
 1. Validar a base V2 na sua máquina: `npm ci`, `npm run typecheck`, `npm test`, `npm run build`; conferir os fluxos visuais da biblioteca.
 2. Subir no homelab em ambiente privado, configurar backup e HTTPS.
-3. Evoluir exercícios com gabaritos, correções, avaliações e agenda de revisões sobre o currículo existente, conforme o [plano incremental](docs/ARCHITECTURE-V2.md).
+3. Validar um Ollama real no hardware escolhido antes de iniciar a [Fase 2 de IA](docs/CATSTUDY-AI-FASE-2.md).
 4. Adicionar offline-first no navegador e sincronização entre dispositivos, com tratamento de conflitos.
+
+Veja a [revisão de estabilidade e pendências](docs/ESTABILIZACAO.md) para as correções
+mais recentes de salvamento, navegação, exportação e interface de IA.
 
 ## Licença
 

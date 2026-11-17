@@ -1,0 +1,119 @@
+.models-modal {
+  width: min(760px, calc(100vw - 32px));
+  max-height: calc(100dvh - 32px);
+  padding: 24px;
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  background: var(--surface);
+  color: var(--text);
+  overflow-y: auto;
+}
+.models-modal h3 {
+  margin: 0 0 12px;
+}
+.models-modal > .modal-heading {
+  position: sticky;
+  top: -24px;
+  z-index: 1;
+  padding-block: 12px;
+  background: var(--surface);
+  border-bottom: 1px solid var(--border);
+}
+.models-modal p {
+  line-height: 1.6;
+}
+.models-section {
+  padding-block: 20px;
+  border-bottom: 1px solid var(--border);
+}
+.models-section > label {
+  display: grid;
+  gap: 8px;
+  margin-block: 12px;
+}
+.models-section input:not([type='checkbox']),
+.models-section select {
+  width: 100%;
+  box-sizing: border-box;
+  min-height: 40px;
+  padding: 8px 12px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--text);
+}
+.models-section > .ai-check {
+  display: flex;
+  align-items: flex-start;
+}
+.models-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.models-list {
+  list-style: none;
+  margin: 12px 0;
+  padding: 0;
+}
+.models-list li {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 14px 0;
+  border-bottom: 1px solid var(--border);
+}
+.models-list li > div:first-child {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.models-list small {
+  display: block;
+  margin-top: 6px;
+  color: var(--muted);
+}
+.models-location {
+  padding: 12px;
+  border-radius: 8px;
+  background: var(--surface2);
+  overflow-wrap: anywhere;
+}
+.models-error {
+  color: var(--danger);
+}
+.models-progress progress {
+  width: 100%;
+}
+.model-confirm {
+  width: min(520px, calc(100vw - 32px));
+  padding: 24px;
+  box-sizing: border-box;
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  background: var(--surface);
+  color: var(--text);
+}
+.model-confirm p {
+  overflow-wrap: anywhere;
+  line-height: 1.6;
+}
+.model-confirm .ai-check {
+  display: flex;
+  gap: 10px;
+  margin-block: 16px;
+}
+@media (max-width: 600px) {
+  .models-modal > .modal-heading {
+    top: -16px;
+  }
+  .models-modal {
+    padding: 16px;
+    box-sizing: border-box;
+  }
+  .models-list li {
+    flex-direction: column;
+  }
+}

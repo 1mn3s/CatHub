@@ -10,6 +10,8 @@ services:
       DATA_DIR: '/app/data'
       PUBLIC_ORIGIN: '${PUBLIC_ORIGIN:-http://localhost:8787}'
       COOKIE_SECURE: '${COOKIE_SECURE:-false}'
+      CATSTUDY_AI_ENDPOINTS: '${CATSTUDY_AI_ENDPOINTS:-http://127.0.0.1:11434}'
+      CATSTUDY_AI_TIMEOUT_MS: '${CATSTUDY_AI_TIMEOUT_MS:-60000}'
     ports:
       - '${BIND_ADDRESS:-127.0.0.1}:8787:8787'
     volumes:

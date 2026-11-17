@@ -1,6 +1,9 @@
 # Dashboard — 2.0.0-alpha.5
 
-O novo dashboard abre após o login. **Biblioteca e painel anterior** preserva o painel V1/V2 como referência; **Visão geral** na biblioteca volta ao novo dashboard. Links de disciplinas e aulas abrem diretamente o item correspondente no currículo. A sidebar pode ser recolhida e, no celular, expandida como painel sobreposto.
+A Biblioteca abre após o login. O Painel de aprendizagem é acessado pelo AppSidebar
+compartilhado, com os mesmos três links e largura desktop de 274 px. No celular,
+o menu abre como painel sobreposto. Links de disciplinas e aulas abrem o item
+correspondente no currículo, com seus ancestrais expandidos na árvore.
 
 Não há dados de demonstração na aplicação, progresso aleatório ou metas gravadas automaticamente. As capturas e o teste de navegador usam exclusivamente uma conta temporária. O dashboard real consulta o proprietário autenticado no SQLite.
 

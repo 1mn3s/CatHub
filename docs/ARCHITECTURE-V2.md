@@ -1,5 +1,12 @@
 # LM Study Hub — base V2
 
+> Registro histórico da refatoração alpha.1/alpha.2. As versões, contagens de testes
+> e etapas futuras descritas abaixo retratam aquela entrega. Exercícios, avaliações,
+> revisão espaçada, painel, importador e a Fase 1 de IA já estão implementados na
+> base atual. Consulte [README](../README.md), [CatStudy AI](CATSTUDY-AI.md) e
+> [estabilização](ESTABILIZACAO.md) para o estado vigente. Não reutilize a numeração
+> de migrações proposta neste registro; as migrações publicadas chegam à 007.
+
 Versão atual: **2.0.0-alpha.2**. Currículo e plano de ensino implementado sobre a base modular alpha.1. A biblioteca V1 continua operacional. O contrato, esquema e comportamento do novo módulo estão em [CURRICULUM.md](CURRICULUM.md).
 
 ## Diagnóstico da V1
