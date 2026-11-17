@@ -120,6 +120,27 @@ test('PERSONAL_LOCAL: real socket, no login, OFF, Host/Origin/LAN/rebinding and 
     assert.equal((await request('/api/ai/settings')).status, 200)
     assert.equal((await (await request('/api/ai/settings')).json()).settings.mode, 'OFF')
     assert.equal((await request('/api/ai/models')).status, 409)
+    // Cat Chat shares the internal local owner, without a session or Study-history coupling.
+    assert.equal((await (await request('/api/chat/settings')).json()).settings.mode, 'OFF')
+    const chatSettings = await request('/api/chat/settings', {
+      method: 'PUT', headers: { origin: base, 'content-type': 'application/json' },
+      body: JSON.stringify({ mode: 'OFF', persistenceEnabled: true })
+    })
+    assert.equal(chatSettings.status, 200)
+    const chatCreated = await request('/api/chat/conversations', {
+      method: 'POST', headers: { origin: base, 'content-type': 'application/json' },
+      body: JSON.stringify({ title: 'Local chat', storage: 'persistent' })
+    })
+    assert.equal(chatCreated.status, 201)
+    const chatId = (await chatCreated.json()).conversation.id
+    const savedMessage = await request(`/api/chat/conversations/${chatId}/messages`, {
+      method: 'POST', headers: { origin: base, 'content-type': 'application/json' },
+      body: JSON.stringify({ content: 'Local message' })
+    })
+    assert.equal(savedMessage.status, 201)
+    assert.equal((await (await request(`/api/chat/conversations/${chatId}/messages`)).json()).total, 1)
+    assert.equal((await (await request('/api/chat/export')).json()).conversations.length, 1)
+    assert.equal(chatCreated.headers.get('set-cookie'), null)
     for (const path of ['/api/auth/setup', '/api/auth/login', '/api/auth/logout']) {
       const response = await request(path, { method: 'POST', headers: { origin: base } })
       assert.equal(response.status, 409)

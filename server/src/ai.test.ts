@@ -32,8 +32,8 @@ test('007 aditiva: banco V6 existente e banco novo, sem alteração de conteúdo
         )
       }
       const before = existing ? db.prepare('SELECT * FROM pages').all() : []
-      migrate(db)
-      migrate(db)
+      migrate(db, migrations.slice(0, 7))
+      migrate(db, migrations.slice(0, 7))
       assert.deepEqual(db.prepare('SELECT * FROM pages').all(), before)
       assert.equal((db.prepare('SELECT COUNT(*) n FROM ai_settings').get() as { n: number }).n, 0)
       assert.equal(

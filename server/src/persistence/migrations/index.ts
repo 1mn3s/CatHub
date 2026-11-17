@@ -1,5 +1,6 @@
 import { curriculumImport } from './006-curriculum-import.js'
 import { ai } from './007-ai.js'
+import { chat } from './008-chat.js'
 import { dashboard } from './005-dashboard.js'
 import { assessment } from './004-assessment.js'
 import type Database from 'better-sqlite3'
@@ -15,7 +16,8 @@ export const migrations: readonly Migration[] = [
   assessment,
   dashboard,
   curriculumImport,
-  ai
+  ai,
+  chat
 ]
 
 export function migrate(db: Database.Database, steps: readonly Migration[] = migrations) {

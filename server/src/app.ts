@@ -22,6 +22,7 @@ import { uploadRoutes } from './modules/uploads/routes.js'
 import { backupRoutes } from './modules/backup/routes.js'
 import { curriculumRoutes } from './modules/curriculum/routes.js'
 import { aiRoutes } from './modules/ai/routes.js'
+import { chatRoutes } from './modules/chat/routes.js'
 
 // Construir a aplicação não abre uma porta. Testes usam app.request().
 export function createApp() {
@@ -65,6 +66,7 @@ export function createApp() {
   app.route('/api', dashboardRoutes())
   app.route('/api', curriculumImportRoutes())
   app.route('/api', aiRoutes())
+  app.route('/api', chatRoutes())
   app.all('/api/*', (c) => c.json({ error: 'Rota não encontrada' }, 404))
   const webDist = join(PROJECT_DIR, 'web/dist')
   if (existsSync(webDist)) {
