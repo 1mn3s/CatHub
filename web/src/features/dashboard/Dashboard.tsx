@@ -3,6 +3,7 @@ import { Menu, Sun, Moon, RefreshCw } from 'lucide-react'
 import { AppSidebar, SidebarProfile } from '../../components/AppSidebar'
 import { api } from '../../api'
 import { Chart } from './Chart'
+import { DonutChart } from './DonutChart'
 import './dashboard.css'
 type Props = {
   username: string
@@ -59,21 +60,26 @@ export function Dashboard({ username, theme, onTheme, onLegacy, onCurriculum }: 
   const n = (v: number | null | undefined) =>
     v == null ? '—' : v.toLocaleString('pt-BR', { maximumFractionDigits: 1 })
   const c = data?.counts
-  const metrics = c
+  // Keep the important numbers visible; secondary indicators remain available on demand.
+  const summaryMetrics = c
+    ? [
+        ['Horas realizadas registradas', c.performedHours],
+        ['Tópicos dominados', c.mastered],
+        ['Acertos entre avaliadas (%)', c.accuracy],
+        ['Revisões pendentes', c.reviewsPending],
+        ['Cursos', c.courses],
+        ['Tópicos', c.topics]
+      ]
+    : []
+  const detailMetrics = c
     ? [
         ['Disciplinas', c.subjects],
-        ['Cursos', c.courses],
         ['Módulos', c.modules],
-        ['Tópicos', c.topics],
-        ['Dominados', c.mastered],
         ['Estudando', c.studying],
         ['Pendentes (inclui revisar/pausa)', c.pending],
         ['Horas planejadas', c.plannedHours],
-        ['Horas realizadas registradas', c.performedHours],
         ['Respostas registradas', c.answered],
-        ['Acertos entre avaliadas (%)', c.accuracy],
         ['Questões com erros no histórico', c.incorrectQuestions],
-        ['Revisões pendentes', c.reviewsPending],
         ['Revisões atrasadas', c.reviewsOverdue],
         ['Projetos cadastrados', data.records.filter((r: any) => r.kind === 'project').length],
         [
@@ -167,13 +173,24 @@ export function Dashboard({ username, theme, onTheme, onLegacy, onCurriculum }: 
           {data && (
             <>
               <div className="dash-metrics">
-                {metrics.map(([label, value]) => (
+                {summaryMetrics.map(([label, value]) => (
                   <article className="dash-metric" key={String(label)}>
                     <span>{label}</span>
                     <strong>{n(value as number)}</strong>
                   </article>
                 ))}
               </div>
+              <details className="dash-metrics-more">
+                <summary>Ver todos os indicadores</summary>
+                <div className="dash-metrics dash-metrics-detail">
+                  {detailMetrics.map(([label, value]) => (
+                    <article className="dash-metric" key={String(label)}>
+                      <span>{label}</span>
+                      <strong>{n(value as number)}</strong>
+                    </article>
+                  ))}
+                </div>
+              </details>
               <section className="dash-surface">
                 <h2>Estudos do dia</h2>
                 <p>
@@ -216,9 +233,9 @@ export function Dashboard({ username, theme, onTheme, onLegacy, onCurriculum }: 
                   }))}
                   empty="Nenhuma resposta avaliada neste período."
                 />
-                <Chart
+                <DonutChart
                   title="Tempo registrado por disciplina"
-                  unit=" h"
+                  unit="h"
                   rows={data.distribution.map((r: any) => ({
                     label: r.title,
                     value: r.hours
