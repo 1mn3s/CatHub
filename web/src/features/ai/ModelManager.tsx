@@ -2,8 +2,6 @@ import { useEffect, useRef, useState } from 'react'
 import { Download, RefreshCw, Square, Trash2, X } from 'lucide-react'
 import { api } from '../../api'
 import { Dialog } from '../../components/Dialog'
-import { useAI } from './AIContext'
-import type { Info } from './AIContext'
 import './models.css'
 
 type CatalogModel = {
@@ -19,25 +17,29 @@ type Runtime = {
   models: { name: string; size: number }[]
   running: { name: string; size: number }[]
 }
+type Info = {
+  settings: { mode: string; endpoint: string; model: string; consent: boolean }
+  endpoints: string[]
+}
 type Progress = { status: string; total: number; completed: number; percent: number | null }
 const bytes = (value: number) => {
   const unit = value >= 1e9 ? 'GB' : value >= 1e6 ? 'MB' : value >= 1000 ? 'KB' : 'B'
   const divisor = unit === 'GB' ? 1e9 : unit === 'MB' ? 1e6 : unit === 'KB' ? 1000 : 1
   return `${(value / divisor).toLocaleString('pt-BR', { maximumFractionDigits: 1 })} ${unit}`
 }
-export function ModelManager({ onClose }: { onClose: () => void }) {
-  const ai = useAI()
+export function ModelManager({ onClose, scope = 'study', onChanged }: { onClose: () => void; scope?: 'study' | 'chat'; onChanged?: () => Promise<unknown> }) {
+  const prefix = scope === 'chat' ? '/chat' : '/ai'
+  async function refreshOwner() {
+    await onChanged?.()
+  }
   const [info, setInfo] = useState<Info | null>(null)
   const [runtime, setRuntime] = useState<Runtime | null>(null)
   const [catalog, setCatalog] = useState<CatalogModel[]>([])
   const [query, setQuery] = useState(''),
     [model, setModel] = useState('')
-  const [endpoint, setEndpoint] = useState(''),
-    [consent, setConsent] = useState(false)
   const [busy, setBusy] = useState(''),
     [error, setError] = useState(''),
     [notice, setNotice] = useState('')
-  const [disabling, setDisabling] = useState(false)
   const [confirmation, setConfirmation] = useState<'pull' | 'delete' | null>(null)
   const [space, setSpace] = useState(false),
     [origin, setOrigin] = useState(false)
@@ -49,7 +51,7 @@ export function ModelManager({ onClose }: { onClose: () => void }) {
     if (!current) return
     current.controller.abort()
     if (current.id)
-      void api('/ai/models/pull/cancel', {
+      void api(`${prefix}/models/pull/cancel`, {
         method: 'POST',
         body: JSON.stringify({ requestId: current.id })
       }).catch(() => {})
@@ -58,14 +60,12 @@ export function ModelManager({ onClose }: { onClose: () => void }) {
     mounted.current = true
     const controller = new AbortController()
     void Promise.all([
-      api<Info>('/ai/settings', { signal: controller.signal }),
-      api<{ models: CatalogModel[] }>('/ai/models/catalog', { signal: controller.signal })
+      api<Info>(`${prefix}/settings`, { signal: controller.signal }),
+      api<{ models: CatalogModel[] }>(`${prefix}/models/catalog`, { signal: controller.signal })
     ])
       .then(([settings, data]) => {
         if (controller.signal.aborted) return
         setInfo(settings)
-        setEndpoint(settings.settings.endpoint || settings.endpoints[0] || '')
-        setConsent(settings.settings.consent)
         setCatalog(data.models)
       })
       .catch((error) => {
@@ -78,7 +78,7 @@ export function ModelManager({ onClose }: { onClose: () => void }) {
     }
   }, [])
   async function work(label: string, task: (signal: AbortSignal) => Promise<void>, id?: string) {
-    if (operation.current || disabling) return
+    if (operation.current) return
     const controller = new AbortController()
     operation.current = { controller, id }
     setBusy(label)
@@ -101,12 +101,12 @@ export function ModelManager({ onClose }: { onClose: () => void }) {
     }
   }
   async function settings(signal?: AbortSignal) {
-    const data = await api<Info>('/ai/settings', { signal })
+    const data = await api<Info>(`${prefix}/settings`, { signal })
     if (mounted.current && !signal?.aborted) setInfo(data)
     return data
   }
   async function probe(signal: AbortSignal) {
-    const data = await api<Runtime>('/ai/models/runtime', { signal })
+    const data = await api<Runtime>(`${prefix}/models/runtime`, { signal })
     if (mounted.current && !signal.aborted) setRuntime(data)
   }
   const enabled = info?.settings.mode === 'LOCAL_SERVER' && info.settings.consent
@@ -114,7 +114,7 @@ export function ModelManager({ onClose }: { onClose: () => void }) {
   const source =
     selected?.source || `https://ollama.com/library/${encodeURIComponent(model.split(':')[0])}`
   async function pull(signal: AbortSignal, id: string) {
-    const response = await fetch('/api/ai/models/pull', {
+    const response = await fetch(`/api${prefix}/models/pull`, {
       method: 'POST',
       credentials: 'same-origin',
       signal,
@@ -161,7 +161,7 @@ export function ModelManager({ onClose }: { onClose: () => void }) {
     <Dialog labelledBy="models-title" className="models-modal" onClose={onClose}>
       <header className="modal-heading">
         <div>
-          <h2 id="models-title">IA · Modelos</h2>
+          <h2 id="models-title">{scope === 'chat' ? 'Cat Chat · Modelos' : 'IA · Modelos'}</h2>
           <p>Configurações do runtime Ollama</p>
         </div>
         <button type="button" className="icon-btn" aria-label="Fechar modelos" onClick={onClose}>
@@ -170,7 +170,7 @@ export function ModelManager({ onClose }: { onClose: () => void }) {
       </header>
       <p className="models-location">
         Os modelos ficam no dispositivo que executa{' '}
-        <strong>{info?.settings.endpoint || endpoint || 'o runtime'}</strong>, não necessariamente
+        <strong>{info?.settings.endpoint || 'o runtime'}</strong>, não necessariamente
         neste navegador. Nenhum modelo é baixado ou carregado ao abrir esta tela.
       </p>
       {error && (
@@ -188,94 +188,11 @@ export function ModelManager({ onClose }: { onClose: () => void }) {
             <p>
               Estado: <strong>{enabled ? 'LOCAL_SERVER' : 'OFF · IA desligada'}</strong>
             </p>
-            <label>
-              Endpoint aprovado
-              <select
-                aria-label="Runtime aprovado"
-                value={endpoint}
-                disabled={!!busy}
-                onChange={(event) => {
-                  setEndpoint(event.target.value)
-                  setConsent(false)
-                  setRuntime(null)
-                }}
-              >
-                {info.endpoints.map((value) => (
-                  <option key={value}>{value}</option>
-                ))}
-              </select>
-            </label>
-            <label className="ai-check">
-              <input
-                type="checkbox"
-                checked={consent}
-                disabled={!!busy}
-                onChange={(event) => setConsent(event.target.checked)}
-              />
-              Autorizo este runtime e confirmei OLLAMA_NO_CLOUD=1 no processo Ollama.
-            </label>
-            <div className="models-actions">
-              <button
-                className="btn secondary"
-                disabled={!!busy || !consent || !endpoint}
-                onClick={() =>
-                  void work('save', async (signal) => {
-                    await ai.save({
-                      ...info.settings,
-                      mode: 'LOCAL_SERVER',
-                      endpoint,
-                      consent: true,
-                      model: endpoint === info.settings.endpoint ? info.settings.model : ''
-                    })
-                    await settings(signal)
-                    setRuntime(null)
-                  })
-                }
-              >
-                Salvar runtime
-              </button>
-              <button
-                className="btn secondary"
-                disabled={!!busy || !enabled}
-                onClick={() => void work('probe', probe)}
-              >
-                <RefreshCw size={15} /> Verificar runtime
-              </button>
-              <button
-                className="btn quiet"
-                disabled={!enabled || busy === 'save' || disabling}
-                onClick={() => {
-                  setDisabling(true)
-                  abort()
-                  void ai
-                    .save({
-                      mode: 'OFF',
-                      endpoint: '',
-                      model: '',
-                      consent: false,
-                      historyEnabled: false
-                    })
-                    .then(() => settings())
-                    .then(() => {
-                      if (mounted.current) {
-                        setRuntime(null)
-                        setConsent(false)
-                        setNotice(
-                          'Toda a IA foi desligada. Downloads deste usuário foram cancelados.'
-                        )
-                      }
-                    })
-                    .catch((error) => {
-                      if (mounted.current) setError(error.message)
-                    })
-                    .finally(() => {
-                      if (mounted.current) setDisabling(false)
-                    })
-                }}
-              >
-                Desligar toda a IA
-              </button>
-            </div>
+            <p>{info.settings.endpoint || 'Nenhum runtime autorizado. Configure o provedor nas preferências de IA do Hub.'}</p>
+            <button className="btn secondary" disabled={!!busy || !enabled}
+              onClick={() => void work('probe', probe)}>
+              <RefreshCw size={15} /> Verificar runtime
+            </button>
             {runtime && (
               <p role="status">
                 Ollama {runtime.version} disponível em {runtime.endpoint}.
@@ -308,13 +225,13 @@ export function ModelManager({ onClose }: { onClose: () => void }) {
                           disabled={!!busy || info.settings.model === item.name}
                           onClick={() =>
                             void work('save', async (signal) => {
-                              await api('/ai/models/default', {
+                              await api(`${prefix}/models/default`, {
                                 method: 'PUT',
                                 signal,
                                 body: JSON.stringify({ model: item.name })
                               })
                               await settings(signal)
-                              await ai.refresh()
+                              await refreshOwner()
                               if (mounted.current)
                                 setNotice('Modelo padrão salvo. Nenhuma inferência foi iniciada.')
                             })
@@ -512,13 +429,13 @@ export function ModelManager({ onClose }: { onClose: () => void }) {
                   void work('pull', (signal) => pull(signal, id), id)
                 } else
                   void work('delete', async (signal) => {
-                    await api('/ai/models', {
+                    await api(`${prefix}/models`, {
                       method: 'DELETE',
                       signal,
                       body: JSON.stringify({ model, confirm: true })
                     })
                     await settings(signal)
-                    await ai.refresh()
+                    await refreshOwner()
                     await probe(signal)
                     if (mounted.current) setNotice('Modelo excluído do runtime.')
                   })

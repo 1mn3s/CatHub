@@ -113,8 +113,11 @@ try {
     await manager.getByRole('button', { name: 'Verificar runtime', exact: true }).isDisabled(),
     true
   )
-  await manager.getByLabel('Autorizo este runtime', { exact: false }).check()
-  await manager.getByRole('button', { name: 'Salvar runtime', exact: true }).click()
+  await page.keyboard.press('Escape')
+  await settings.getByLabel('Modo de IA', { exact: true }).selectOption('LOCAL_SERVER')
+  await settings.getByRole('checkbox', { name: /Autorizo o envio ao servidor pr/ }).check()
+  await settings.getByRole('button', { name: 'Salvar configuração de IA', exact: true }).click()
+  await settings.getByRole('button', { name: 'IA · Modelos', exact: true }).click()
   await manager.getByText('LOCAL_SERVER', { exact: true }).waitFor()
   assert.equal(calls, 0)
   await manager.getByRole('button', { name: 'Verificar runtime', exact: true }).click()
@@ -159,7 +162,10 @@ try {
   await manager.getByRole('button', { name: 'Verificar runtime', exact: true }).click()
   await manager.getByRole('alert').waitFor()
   failed = false
-  await manager.getByRole('button', { name: 'Desligar toda a IA' }).click()
+  await page.keyboard.press('Escape')
+  await settings.getByLabel('Modo de IA', { exact: true }).selectOption('OFF')
+  await settings.getByRole('button', { name: 'Salvar configuração de IA', exact: true }).click()
+  await settings.getByRole('button', { name: 'IA · Modelos', exact: true }).click()
   await manager.getByText('OFF · IA desligada', { exact: true }).waitFor()
   const before = calls
   await page.keyboard.press('Escape')

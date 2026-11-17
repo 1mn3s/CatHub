@@ -3,12 +3,12 @@ import type { ReactNode } from 'react'
 import { api, download } from '../../api'
 import { AsyncFeature } from '../../components/AsyncFeature'
 import { useAI } from '../ai/AIContext'
+import { readChatEvents } from './stream'
 import type {
   ArchiveFilter,
   ChatMessage,
   ChatSettings,
   ChatSettingsInfo,
-  ChatStreamEvent,
   Conversation,
   ConversationPage,
   ConversationStorage,
@@ -38,8 +38,6 @@ type ChatContextValue = {
   setArchiveFilter: (filter: ArchiveFilter) => void
   draft: string
   setDraft: (value: string) => void
-  sendConsent: boolean
-  setSendConsent: (value: boolean) => void
   preferredStorage: ConversationStorage
   setPreferredStorage: (storage: ConversationStorage) => void
   busy: boolean
@@ -107,7 +105,6 @@ export function ChatProvider({
   const [searchQuery, setSearchQuery] = useState('')
   const [archiveFilter, setArchiveFilter] = useState<ArchiveFilter>('false')
   const [draft, setDraft] = useState('')
-  const [sendConsent, setSendConsent] = useState(false)
   const [preferredStorage, setPreferredStorage] = useState<ConversationStorage>('temporary')
   const [busy, setBusy] = useState(false)
   const [regenerating, setRegenerating] = useState(false)
@@ -125,6 +122,8 @@ export function ChatProvider({
     controller: AbortController
   } | null>(null)
   const initialized = useRef(false)
+  const settingsRevision = useRef(0)
+  const settingsEndpoint = useRef('')
   const activeIdRef = useRef<string | null>(null)
   activeIdRef.current = activeId
 
@@ -143,8 +142,12 @@ export function ChatProvider({
   )
 
   const refreshSettings = useCallback(async () => {
+    const revision = settingsRevision.current
     try {
       const data = await api<ChatSettingsInfo>('/chat/settings')
+      if (revision !== settingsRevision.current) return null
+      if (settingsEndpoint.current !== data.settings.endpoint) setInstalledModels([])
+      settingsEndpoint.current = data.settings.endpoint
       setInfo(data)
       setPreferredStorage(data.settings.persistenceEnabled ? 'persistent' : 'temporary')
       return data
@@ -246,6 +249,7 @@ export function ChatProvider({
 
   const saveSettings = useCallback(
     async (next: ChatSettings) => {
+      const revision = ++settingsRevision.current
       setWorking(true)
       setError('')
       try {
@@ -261,11 +265,13 @@ export function ChatProvider({
           method: 'PUT',
           body: JSON.stringify(payload)
         })
+        if (revision !== settingsRevision.current) return
+        if (settingsEndpoint.current !== updated.settings.endpoint) setInstalledModels([])
+        settingsEndpoint.current = updated.settings.endpoint
         setInfo(updated)
         setPreferredStorage(updated.settings.persistenceEnabled ? 'persistent' : 'temporary')
         if (updated.settings.mode === 'OFF') {
           setInstalledModels([])
-          setSendConsent(false)
           setStatus('Cat Chat em modo OFF. Nenhum provedor será contactado.')
         } else {
           setStatus('Configuração do Cat Chat salva.')
@@ -504,44 +510,16 @@ export function ChatProvider({
           throw new Error('Servidor sem suporte a streaming.')
         }
 
-        const reader = response.body.getReader()
-        const decoder = new TextDecoder()
-        let buffer = ''
-
-        try {
-          while (true) {
-            const chunk = await reader.read()
-            buffer += chunk.done
-              ? decoder.decode()
-              : decoder.decode(chunk.value, { stream: true })
-            const lines = buffer.split('\n')
-            buffer = lines.pop() || ''
-            if (chunk.done && buffer.trim()) {
-              lines.push(buffer)
-              buffer = ''
-            }
-            for (const line of lines) {
-              if (!line.trim()) continue
-              const event = JSON.parse(line) as ChatStreamEvent
-              if (activeOperation.current?.requestId !== requestId) return false
-              if (event.type === 'start') {
-                setOmittedMessages(event.omittedMessages)
-                setStatus(`Gerando com ${event.model}…`)
-              } else if (event.type === 'token') {
-                accumulated += event.text
-                setStreamingText(accumulated)
-                setStatus('Recebendo resposta em streaming…')
-              } else if (event.type === 'done') {
-                completedMessage = event.message
-              } else if (event.type === 'error') {
-                streamError = event.error || 'Geração interrompida.'
-              }
-            }
-            if (chunk.done) break
-          }
-        } finally {
-          await reader.cancel().catch(() => {})
-          reader.releaseLock()
+        for await (const event of readChatEvents(response)) {
+          if (activeOperation.current?.requestId !== requestId) return false
+          if (event.type === 'start') {
+            setOmittedMessages(event.omittedMessages)
+            setStatus(`Gerando com ${event.model}...`)
+          } else if (event.type === 'token') {
+            accumulated += event.text
+            setStreamingText(accumulated)
+          } else if (event.type === 'done') completedMessage = event.message
+          else if (event.type === 'error') streamError = event.error || 'Geração interrompida.'
         }
 
         if (activeOperation.current?.requestId !== requestId) return false
@@ -627,7 +605,7 @@ export function ChatProvider({
             }
           )
           setMessages((prev) => [...prev, res.message])
-          setDraft('')
+          setDraft((current) => current.trim() === content ? '' : current)
           await refreshConversations(searchQuery, archiveFilter)
           setStatus('Mensagem registrada na conversa (sem chamada de IA).')
           return true
@@ -641,10 +619,6 @@ export function ChatProvider({
 
       if (info?.settings.mode !== 'LOCAL_SERVER' || !info.settings.consent) {
         setError('Ative o modo LOCAL_SERVER nas configurações do Cat Chat antes de gerar.')
-        return false
-      }
-      if (!sendConsent) {
-        setError('Marque a autorização de envio para gerar a resposta.')
         return false
       }
 
@@ -682,14 +656,14 @@ export function ChatProvider({
         updatedAt: new Date().toISOString()
       }
       setMessages((prev) => [...prev, optimisticUser])
-      setDraft('')
-
-      return consumeStream(
+      const success = await consumeStream(
         targetConversation.id,
         `/chat/conversations/${targetConversation.id}/generate`,
         { requestId, consent: true, content },
         false
       )
+      if (success) setDraft((current) => current.trim() === content ? '' : current)
+      return success
     },
     [
       archiveFilter,
@@ -703,7 +677,6 @@ export function ChatProvider({
       refreshConversations,
       renameConversation,
       searchQuery,
-      sendConsent,
       setConversationModel,
       working
     ]
@@ -715,8 +688,9 @@ export function ChatProvider({
       setError('Ative o modo LOCAL_SERVER nas configurações do Cat Chat antes de gerar.')
       return false
     }
-    if (!sendConsent) {
-      setError('Marque a autorização de envio para gerar a resposta.')
+    const active = conversations.find((conversation) => conversation.id === activeIdRef.current)
+    if (!active?.model) {
+      setError('Selecione um modelo para esta conversa antes de gerar.')
       return false
     }
     const requestId = crypto.randomUUID()
@@ -726,7 +700,7 @@ export function ChatProvider({
       { requestId, consent: true },
       false
     )
-  }, [busy, consumeStream, info?.settings, sendConsent, working])
+  }, [busy, consumeStream, conversations, info?.settings, working])
 
   const regenerate = useCallback(async () => {
     if (busy || working || !activeIdRef.current) return false
@@ -734,12 +708,13 @@ export function ChatProvider({
       setError('Ative o modo LOCAL_SERVER nas configurações do Cat Chat antes de regenerar.')
       return false
     }
-    if (!sendConsent) {
-      setError('Marque a autorização de envio na caixa de mensagem para regenerar.')
-      return false
-    }
     if (messages.at(-1)?.role !== 'assistant') {
       setError('Apenas a última resposta do assistente pode ser regenerada.')
+      return false
+    }
+    const active = conversations.find((conversation) => conversation.id === activeIdRef.current)
+    if (!active?.model) {
+      setError('Selecione um modelo para esta conversa antes de gerar.')
       return false
     }
     const requestId = crypto.randomUUID()
@@ -749,7 +724,7 @@ export function ChatProvider({
       { requestId, consent: true },
       true
     )
-  }, [busy, consumeStream, info?.settings, messages, sendConsent, working])
+  }, [busy, consumeStream, conversations, info?.settings, messages, working])
 
   const exportConversation = useCallback(async (id: string, format: 'json' | 'markdown') => {
     setError('')
@@ -846,8 +821,6 @@ export function ChatProvider({
     setArchiveFilter,
     draft,
     setDraft,
-    sendConsent,
-    setSendConsent,
     preferredStorage,
     setPreferredStorage,
     busy,

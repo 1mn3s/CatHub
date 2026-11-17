@@ -1,0 +1,58 @@
+import { Hono } from 'hono'
+import { stream } from 'hono/streaming'
+import type { AppEnv } from '../../http/types.js'
+import { AppError } from '../../http/errors.js'
+import { AIError } from '../ai/types.js'
+import type { AISettings } from '../ai/types.js'
+import { requestId } from '../ai/validation.js'
+import { catalog } from '../ai/model-catalog.js'
+import type { ModelManager } from './model-manager.js'
+
+// Mounted inside each module's authenticated, Origin-checked, body-limited router.
+export function modelRoutes(manager: ModelManager, configure: (uid: string, value: AISettings) => unknown) {
+  const r = new Hono<AppEnv>()
+  const managed = async <T>(work: () => Promise<T>) => {
+    try { return await work() } catch (error) {
+      if (error instanceof AppError) throw error
+      throw new AppError(error instanceof AIError ? error.message : 'Não foi possível consultar o runtime local.', 409)
+    }
+  }
+  r.get('/models/catalog', (c) => c.json(catalog(c.req.query('q'))))
+  r.get('/models/runtime', async (c) => c.json(await managed(() => manager.runtime(c.get('userId'), c.req.raw.signal))))
+  r.put('/models/default', async (c) => {
+    const body = await c.req.json().catch(() => null)
+    const value = await managed(() => manager.chooseModel(c.get('userId'), body, c.req.raw.signal))
+    return c.json(configure(c.get('userId'), value))
+  })
+  r.delete('/models', async (c) => {
+    const body = await c.req.json().catch(() => null)
+    return c.json(await managed(() => manager.removeModel(c.get('userId'), body, c.req.raw.signal)))
+  })
+  r.post('/models/pull/cancel', async (c) => {
+    const body = await c.req.json().catch(() => null)
+    manager.cancelModels(c.get('userId'), requestId(body?.requestId))
+    return c.json({ ok: true })
+  })
+  r.post('/models/pull', async (c) => {
+    const operation = manager.pull(c.get('userId'), await c.req.json().catch(() => null))
+    c.req.raw.signal.addEventListener('abort', operation.cancel, { once: true })
+    if (c.req.raw.signal.aborted) operation.cancel()
+    c.header('Content-Type', 'application/x-ndjson; charset=utf-8')
+    c.header('X-Accel-Buffering', 'no')
+    return stream(c, async (output) => {
+      output.onAbort(operation.cancel)
+      try {
+        for await (const event of operation.output) await output.write(JSON.stringify(event) + '\n')
+        await output.write(JSON.stringify({ type: 'done' }) + '\n')
+      } catch (error) {
+        const cause = operation.signal.aborted ? operation.signal.reason : error
+        const safe = cause instanceof AIError ? cause : new AIError('UNAVAILABLE', 'Runtime local indisponível.')
+        if (!output.aborted) await output.write(JSON.stringify({ type: 'error', code: safe.code, error: safe.message }) + '\n')
+      } finally {
+        operation.cancel(); operation.dispose()
+        c.req.raw.signal.removeEventListener('abort', operation.cancel)
+      }
+    })
+  })
+  return r
+}

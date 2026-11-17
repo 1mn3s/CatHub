@@ -50,7 +50,7 @@ test('persistent chat survives SQLite close/reopen and a fresh process; temporar
     db.pragma('foreign_keys=ON'); migrate(db)
     db.prepare('INSERT INTO users VALUES(?,?,?,?)').run('u', 'restart', 'hash', 'date')
     const repo = new ChatRepository(db)
-    repo.configure('u', { mode: 'OFF', endpoint: '', model: '', consent: false, persistenceEnabled: true })
+    repo.configure('u', { mode: 'LOCAL_SERVER', endpoint: 'http://127.0.0.1:11434', model: 'local:model', consent: true, persistenceEnabled: true })
     const persistent = repo.create('u', 'Saved', 'local:model', 'persistent')
     const temp = repo.create('u', 'Ephemeral', '', 'temporary')
     repo.append('u', persistent.id, 'user', 'Stored question')
@@ -67,11 +67,13 @@ test('persistent chat survives SQLite close/reopen and a fresh process; temporar
       import { ChatRepository } from './server/src/modules/chat/repository.ts';
       const db = new Database(process.argv[1], { readonly: true });
       const repo = new ChatRepository(db);
-      process.stdout.write(JSON.stringify(repo.get('u', process.argv[2]).messages));
+      process.stdout.write(JSON.stringify({ messages: repo.get('u', process.argv[2]).messages, settings: repo.settings('u') }));
       db.close();
     `, path, persistent.id], { cwd: fileURLToPath(new URL('../../', import.meta.url)),
       encoding: 'utf8', windowsHide: true })
-    assert.equal(JSON.parse(output)[0].content, 'Stored question')
+    assert.equal(JSON.parse(output).messages[0].content, 'Stored question')
+    assert.equal(JSON.parse(output).settings.consent, true)
+    assert.equal(JSON.parse(output).settings.mode, 'LOCAL_SERVER')
   } finally {
     db.close()
     assert.ok(resolve(directory).startsWith(resolve(tmpdir()) + sep + 'cat-chat-restart-'))

@@ -1,5 +1,12 @@
 # Cat Chat V1 — contrato de backend
 
+Atualização: a interface foi adicionada pelo Antigravity e a
+[refatoração V1.1](CAT-CHAT-V1.1.md) centraliza configurações e permite gerenciar
+modelos com autorização própria do Chat, sem ativar CatStudy AI. O contrato de
+geração continua exigindo `consent:true`; Enviar/Regenerar são as ações explícitas
+que o fornecem depois da autorização salva, sem checkbox repetido no Chat.
+As seções de escopo e validação abaixo também registram a entrega original V1.
+
 ## Base e escopo
 
 Branch `feature/cat-chat-v1`, baseada na V3 validada `e0bd21d` da branch

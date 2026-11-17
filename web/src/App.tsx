@@ -52,7 +52,6 @@ import { Dialog } from './components/Dialog'
 import { LoadingState } from './components/LoadingState'
 import { DetailsPanel, NoteDetailsToggle } from './components/DetailsPanel'
 import { AIProvider } from './features/ai/AIContext'
-import { ModelManagerLauncher } from './features/ai/ModelManagerLauncher'
 import { ChatProvider, useCatChat } from './features/chat/ChatContext'
 
 const loadDashboard = () =>
@@ -67,6 +66,8 @@ const loadCatChat = () =>
   import('./features/chat/CatChatWorkspace').then((module) => ({
     default: module.CatChatWorkspace
   }))
+
+const loadAISettings = () => import('./features/ai/AIPanel').then((module) => ({ default: module.AISettingsSection }))
 
 const loadChatSettings = () =>
   import('./features/chat/ChatPrimitives').then((module) => ({
@@ -1016,7 +1017,7 @@ export default function App() {
   }
   return (
     <WorkspaceLayout>
-      <AIProvider key={user.id}>
+      <AIProvider key={user.id} onOpenSettings={() => setSettings(true)}>
         <ChatProvider
           onEnterExpanded={() => {
             setMobileSidebar(false)
@@ -1093,9 +1094,17 @@ export default function App() {
               </button>
             </div>
             <section className="settings-block">
-              <h3>Cat Chat / Inteligência artificial</h3>
+              <h3>Inteligência artificial</h3>
+              <AsyncFeature loader={loadAISettings} label="Preferências do CatStudy AI">
+                {(AISettingsSection) => <AISettingsSection />}
+              </AsyncFeature>
+              <AsyncFeature loader={loadChatSettings} label="Provedor do Cat Chat">
+                {(ChatSettingsSection) => <ChatSettingsSection section="provider" />}
+              </AsyncFeature>
+            </section>
+            <section className="settings-block">
+              <h3>Cat Chat</h3>
               <div className="settings-ai-actions">
-                <ModelManagerLauncher />
                 <button
                   type="button"
                   className="btn secondary"

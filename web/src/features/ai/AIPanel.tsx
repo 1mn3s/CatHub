@@ -40,10 +40,17 @@ function describeRequest(value: string) {
     return value
   }
 }
-export function AIPanel() {
+export function AIPanel({ settingsOnly = false }: { settingsOnly?: boolean }) {
   const ai = useAI(),
     titleId = useId()
   const { prompt, setPrompt } = ai
+  const loaded = useRef(false)
+  useEffect(() => {
+    if (settingsOnly && !loaded.current) {
+      loaded.current = true
+      void ai.refresh().catch(() => ai.setError('Falha ao carregar configuração.'))
+    }
+  }, [settingsOnly, ai])
   const mounted = useRef(true)
   useEffect(() => {
     mounted.current = true
@@ -79,8 +86,8 @@ export function AIPanel() {
     setDraft(ai.info.settings)
     setModels([])
     setSendConsent(false)
-    setConfigOpen(ai.info.settings.mode === 'OFF' || !ai.info.settings.model)
-  }, [ai.info])
+    setConfigOpen(settingsOnly || ai.info.settings.mode === 'OFF' || !ai.info.settings.model)
+  }, [ai.info, settingsOnly])
   useEffect(() => {
     setSendConsent(false)
     setConfirmApply(false)
@@ -98,48 +105,7 @@ export function AIPanel() {
     }
   }
   const enabled = ai.info?.settings.mode === 'LOCAL_SERVER'
-  const content = (
-    <>
-      <header className="ai-heading">
-        <div>
-          <Bot size={20} aria-hidden="true" />
-          <h2 id={titleId}>CatStudy AI</h2>
-        </div>
-        <div className="ai-header-actions">
-          {ai.busy && (
-            <button
-              type="button"
-              className="icon-btn"
-              aria-label="Interromper geração"
-              onClick={ai.cancel}
-            >
-              <Square size={16} />
-            </button>
-          )}
-          <button
-            type="button"
-            className="icon-btn"
-            aria-label="Recolher CatStudy AI"
-            onClick={() => ai.setOpen(false)}
-          >
-            <X size={18} />
-          </button>
-        </div>
-      </header>
-      <div className="ai-panel-scroll">
-        <p className={`ai-location ${enabled ? 'is-local' : ''}`}>
-          <span />
-          {!ai.info
-            ? 'Consultando configuração…'
-            : enabled
-              ? `Ollama no servidor próprio · ${ai.info?.settings.model || 'modelo não selecionado'}`
-              : 'OFF · IA desligada'}
-        </p>
-        <p className="ai-disclaimer">
-          Respostas geradas podem conter erros. A Fase 1 não pesquisa notas nem verifica fontes. Só
-          o conteúdo autorizado abaixo será enviado.
-        </p>
-        {!ai.info && !ai.error && <p role="status">Carregando preferências…</p>}
+  const configuration = (<>
         <details
           open={configOpen}
           onToggle={(event) => setConfigOpen(event.currentTarget.open)}
@@ -284,7 +250,53 @@ export function AIPanel() {
             salvar novamente. Desligar cancela a geração; não apaga histórico já salvo.
           </p>
         </details>
-        <ModelManagerLauncher />
+
+<ModelManagerLauncher onChanged={ai.refresh} /></>)
+  const content = (
+    <>
+      <header className="ai-heading">
+        <div>
+          <Bot size={20} aria-hidden="true" />
+          <h2 id={titleId}>CatStudy AI</h2>
+        </div>
+        <div className="ai-header-actions">
+          {ai.busy && (
+            <button
+              type="button"
+              className="icon-btn"
+              aria-label="Interromper geração"
+              onClick={ai.cancel}
+            >
+              <Square size={16} />
+            </button>
+          )}
+          <button
+            type="button"
+            className="icon-btn"
+            aria-label="Recolher CatStudy AI"
+            onClick={() => ai.setOpen(false)}
+          >
+            <X size={18} />
+          </button>
+        </div>
+      </header>
+      <div className="ai-panel-scroll">
+        <p className={`ai-location ${enabled ? 'is-local' : ''}`}>
+          <span />
+          {!ai.info
+            ? 'Consultando configuração…'
+            : enabled
+              ? `Ollama no servidor próprio · ${ai.info?.settings.model || 'modelo não selecionado'}`
+              : 'OFF · IA desligada'}
+        </p>
+        <p className="ai-disclaimer">
+          Respostas geradas podem conter erros. A Fase 1 não pesquisa notas nem verifica fontes. Só
+          o conteúdo autorizado abaixo será enviado.
+        </p>
+        {!ai.info && !ai.error && <p role="status">Carregando preferências…</p>}
+        <button type="button" className="btn secondary" onClick={ai.openSettings}>
+          Configurar CatStudy AI
+        </button>
         <div className="ai-data-actions">
           <button
             type="button"
@@ -491,6 +503,7 @@ export function AIPanel() {
       </div>
     </>
   )
+  if (settingsOnly) return configuration
   return mobile ? (
     <Dialog
       labelledBy={titleId}
@@ -510,3 +523,5 @@ export function AIPanel() {
 }
 
 export { AIPanel as AssistantPanel }
+
+export function AISettingsSection() { return <AIPanel settingsOnly /> }

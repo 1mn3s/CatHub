@@ -6,6 +6,7 @@ import { db } from '../../persistence/connection.js'
 import { ChatRepository } from './repository.js'
 import { ChatService } from './service.js'
 import * as v from './validation.js'
+import { modelRoutes } from '../runtime/routes.js'
 
 // One service per process: concurrency/cancellation and temporary threads span HTTP requests.
 const chat = new ChatService(new ChatRepository(db))
@@ -21,6 +22,9 @@ export function chatRoutes(service = chat) {
   r.get('/chat/settings', (c) => c.json(service.settings(c.get('userId'))))
   r.get('/chat/models', async (c) => c.json({ models: await service.models(c.get('userId'), c.req.raw.signal) }))
   r.put('/chat/settings', async (c) => c.json(service.configure(c.get('userId'), await c.req.json().catch(() => null))))
+  r.route('/chat', modelRoutes(service.modelManager, (uid, value) => service.configure(uid, {
+    ...service.settings(uid).settings, model: value.model
+  })))
   r.get('/chat/export', (c) => {
     c.header('Content-Disposition', 'attachment; filename="cat-chat-backup.json"')
     return c.json(service.exportAll(c.get('userId')))
