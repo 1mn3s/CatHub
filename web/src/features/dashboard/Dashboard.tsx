@@ -4,6 +4,7 @@ import { AppSidebar, SidebarProfile } from '../../components/AppSidebar'
 import { api } from '../../api'
 import { Chart } from './Chart'
 import { DonutChart } from './DonutChart'
+import { dashboardMetrics, formatNumber as n, percentage } from './presentation'
 import './dashboard.css'
 type Props = {
   username: string
@@ -57,37 +58,11 @@ export function Dashboard({ username, theme, onTheme, onLegacy, onCurriculum }: 
       setBusy(false)
     }
   }
-  const n = (v: number | null | undefined) =>
-    v == null ? '—' : v.toLocaleString('pt-BR', { maximumFractionDigits: 1 })
   const c = data?.counts
   // Keep the important numbers visible; secondary indicators remain available on demand.
-  const summaryMetrics = c
-    ? [
-        ['Horas realizadas registradas', c.performedHours],
-        ['Tópicos dominados', c.mastered],
-        ['Acertos entre avaliadas (%)', c.accuracy],
-        ['Revisões pendentes', c.reviewsPending],
-        ['Cursos', c.courses],
-        ['Tópicos', c.topics]
-      ]
-    : []
-  const detailMetrics = c
-    ? [
-        ['Disciplinas', c.subjects],
-        ['Módulos', c.modules],
-        ['Estudando', c.studying],
-        ['Pendentes (inclui revisar/pausa)', c.pending],
-        ['Horas planejadas', c.plannedHours],
-        ['Respostas registradas', c.answered],
-        ['Questões com erros no histórico', c.incorrectQuestions],
-        ['Revisões atrasadas', c.reviewsOverdue],
-        ['Projetos cadastrados', data.records.filter((r: any) => r.kind === 'project').length],
-        [
-          'Certificações declaradas',
-          data.records.filter((r: any) => r.kind === 'certification').length
-        ]
-      ]
-    : []
+  const { summary: summaryMetrics, detail: detailMetrics } = c
+    ? dashboardMetrics(c, data.records)
+    : { summary: [], detail: [] }
   const links = (rows: any[], id = 'id') =>
     rows.length ? (
       rows.map((r) => (
@@ -173,20 +148,20 @@ export function Dashboard({ username, theme, onTheme, onLegacy, onCurriculum }: 
           {data && (
             <>
               <div className="dash-metrics">
-                {summaryMetrics.map(([label, value]) => (
+                {summaryMetrics.map(({ label, value }) => (
                   <article className="dash-metric" key={String(label)}>
                     <span>{label}</span>
-                    <strong>{n(value as number)}</strong>
+                    <strong>{n(value)}</strong>
                   </article>
                 ))}
               </div>
               <details className="dash-metrics-more">
                 <summary>Ver todos os indicadores</summary>
                 <div className="dash-metrics dash-metrics-detail">
-                  {detailMetrics.map(([label, value]) => (
+                  {detailMetrics.map(({ label, value }) => (
                     <article className="dash-metric" key={String(label)}>
                       <span>{label}</span>
-                      <strong>{n(value as number)}</strong>
+                      <strong>{n(value)}</strong>
                     </article>
                   ))}
                 </div>
@@ -212,7 +187,7 @@ export function Dashboard({ username, theme, onTheme, onLegacy, onCurriculum }: 
                   unit="%"
                   rows={data.areas.map((r: any) => ({
                     label: r.title,
-                    value: r.total ? (100 * r.mastered) / r.total : null
+                    value: percentage(r.mastered, r.total)
                   }))}
                   empty="Nenhum tópico dominado registrado. Áreas sem tópicos não possuem percentual."
                 />

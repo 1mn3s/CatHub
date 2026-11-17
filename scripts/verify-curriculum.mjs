@@ -592,6 +592,7 @@ try {
     .click()
   await page.getByLabel('Título do registro', { exact: true }).fill('Projeto registrado no teste')
   await page.getByRole('button', { name: 'Adicionar registro', exact: true }).click()
+  await page.getByText('Ver todos os indicadores', { exact: true }).click()
   await page
     .locator('.dash-metric')
     .filter({ hasText: 'Projetos cadastrados' })

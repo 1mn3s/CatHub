@@ -1,17 +1,9 @@
-type Row = { label: string; value: number | null }
+import { donutData, formatNumber, nonNegative } from './presentation'
+import type { ChartRow } from './presentation'
 
-const palette = [
-  'var(--accent)',
-  '#547dab',
-  '#b87843',
-  '#8b6db2',
-  '#548d9c',
-  '#b95d7d',
-  '#929aa5'
-]
+const palette = ['var(--accent)', '#547dab', '#b87843', '#8b6db2', '#548d9c', '#b95d7d', '#929aa5']
 
-const format = (value: number) =>
-  value.toLocaleString('pt-BR', { maximumFractionDigits: 1 })
+const format = (value: number) => (value > 0 && value < 0.01 ? '<0,01' : formatNumber(value, 2))
 
 /** A compact breakdown chart for mutually exclusive parts of one total. */
 export function DonutChart({
@@ -20,33 +12,39 @@ export function DonutChart({
   unit = ''
 }: {
   title: string
-  rows: Row[]
+  rows: ChartRow[]
   unit?: string
 }) {
-  const positive = rows
-    .filter((row): row is { label: string; value: number } =>
-      typeof row.value === 'number' && Number.isFinite(row.value) && row.value > 0
-    )
-    .sort((a, b) => b.value - a.value)
-  const visible = positive.slice(0, 6)
-  const other = positive.slice(6).reduce((sum, row) => sum + row.value, 0)
-  if (other > 0) visible.push({ label: 'Outros', value: other })
-  const total = positive.reduce((sum, row) => sum + row.value, 0)
+  const { total, segments: visible } = donutData(rows)
   const circumference = 2 * Math.PI * 54
   let offset = 0
 
   return (
     <section className="dash-surface">
       <h2>{title}</h2>
-      {total === 0 ? (
-        <p className="dash-empty">Nenhuma hora registrada por disciplina.</p>
+      {total === null || total === 0 ? (
+        <p className="dash-empty">
+          {total === null
+            ? 'Total fora do intervalo suportado. Consulte os registros na tabela.'
+            : 'Nenhuma hora registrada por disciplina.'}
+        </p>
       ) : (
         <div className="dash-donut-layout">
           <div className="dash-donut-figure">
             <svg viewBox="0 0 144 144" aria-hidden="true" focusable="false">
-              <circle cx="72" cy="72" r="54" fill="none" stroke="var(--surface3)" strokeWidth="22" />
+              <circle
+                cx="72"
+                cy="72"
+                r="54"
+                fill="none"
+                stroke="var(--surface3)"
+                strokeWidth="22"
+              />
               {visible.map((row, index) => {
-                const length = (row.value / total) * circumference
+                const length = Math.max(
+                  0,
+                  Math.min(circumference - offset, (row.value / total) * circumference)
+                )
                 const start = offset
                 offset += length
                 return (
@@ -66,16 +64,26 @@ export function DonutChart({
               })}
             </svg>
             <div className="dash-donut-center">
-              <strong>{format(total)} {unit}</strong>
+              <strong>
+                {format(total)} {unit}
+              </strong>
               <span>Total</span>
             </div>
           </div>
           <ul className="dash-donut-legend" aria-label="Distribuição por disciplina">
             {visible.map((row, index) => (
               <li key={row.label + index}>
-                <span className="dash-donut-swatch" style={{ background: palette[index % palette.length] }} />
+                <span
+                  className="dash-donut-swatch"
+                  style={{ background: palette[index % palette.length] }}
+                />
                 <span className="dash-donut-name">{row.label}</span>
-                <strong>{format((100 * row.value) / total)}%</strong>
+                <strong>
+                  {(row.value / total) * 100 < 0.1
+                    ? '<0,1'
+                    : formatNumber((row.value / total) * 100)}
+                  %
+                </strong>
               </li>
             ))}
           </ul>
@@ -85,16 +93,22 @@ export function DonutChart({
         <summary>Tabela de dados acessível</summary>
         <table>
           <caption>{title}</caption>
-          <thead><tr><th scope="col">Disciplina</th><th scope="col">Horas</th></tr></thead>
+          <thead>
+            <tr>
+              <th scope="col">Disciplina</th>
+              <th scope="col">Horas</th>
+            </tr>
+          </thead>
           <tbody>
             {rows.map((row, index) => (
               <tr key={row.label + index}>
                 <th scope="row">{row.label}</th>
-                <td>{row.value === null ? 'Sem registro' : format(row.value)}</td>
+                <td>{nonNegative(row.value) ? format(row.value) : 'Sem registro válido'}</td>
               </tr>
             ))}
           </tbody>
         </table>
+        {!rows.length && <p className="dash-empty">Nenhuma disciplina com tempo registrado.</p>}
       </details>
     </section>
   )
