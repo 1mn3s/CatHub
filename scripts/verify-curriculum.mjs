@@ -199,6 +199,7 @@ try {
   await page.getByRole('button', { name: 'Recolher CatStudy AI', exact: true }).click()
   async function enableAI() {
     await page.getByRole('button', { name: 'Abrir CatStudy AI', exact: true }).click()
+    await page.getByRole('button', { name: 'Configurar CatStudy AI', exact: true }).click()
     await page.getByLabel('Modo de IA', { exact: true }).selectOption('LOCAL_SERVER')
     assert.equal(
       await page
@@ -222,6 +223,7 @@ try {
       .click()
     await page.getByLabel('Modelo instalado', { exact: true }).selectOption('fixture:tiny')
     await page.getByRole('button', { name: 'Salvar configuração de IA', exact: true }).click()
+      await page.getByRole('button', { name: 'Fechar configurações', exact: true }).click()
     await page.getByText('Ollama no servidor próprio · fixture:tiny', { exact: true }).waitFor()
   }
   const readNavigation = () =>
@@ -552,9 +554,10 @@ try {
   await page.getByRole('dialog', { name: 'CatStudy AI', exact: true }).waitFor({ state: 'hidden' })
   await page.setViewportSize({ width: 1440, height: 1000 })
   await page.getByRole('button', { name: 'Abrir CatStudy AI', exact: true }).click()
-  await page.getByText('Configuração e privacidade', { exact: true }).click()
+  await page.getByRole('button', { name: 'Configurar CatStudy AI', exact: true }).click()
   await page.getByRole('checkbox', { name: /Guardar histórico de IA/ }).check()
   await page.getByRole('button', { name: 'Salvar configuração de IA', exact: true }).click()
+  await page.getByRole('button', { name: 'Fechar configurações', exact: true }).click()
   await page
     .getByLabel('Mensagem ou instrução adicional', { exact: true })
     .fill('Pergunta com histórico autorizado')
@@ -589,9 +592,10 @@ try {
     (response) => response.url() === preferenceURL && response.request().method() === 'GET'
   )
   await page.getByRole('button', { name: 'Abrir CatStudy AI', exact: true }).click()
-  await page.getByText('Configuração e privacidade', { exact: true }).click()
+  await page.getByRole('button', { name: 'Configurar CatStudy AI', exact: true }).click()
   await page.getByLabel('Modo de IA', { exact: true }).selectOption('OFF')
   await page.getByRole('button', { name: 'Salvar configuração de IA', exact: true }).click()
+  await page.getByRole('button', { name: 'Fechar configurações', exact: true }).click()
   await page.getByText('OFF · IA desligada', { exact: true }).waitFor()
   const callsAfterOFF = aiCalls
   releasePreferences()

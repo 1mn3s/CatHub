@@ -24,6 +24,9 @@ let lastPayload = null
 
 const aiFixture = createHTTPServer(async (req, res) => {
   aiCalls++
+  if (aiBehavior === 'http') { res.writeHead(500).end('PRIVATE_PROVIDER_ERROR'); return }
+  if (req.url === '/api/version') { res.end(JSON.stringify({ version: 'fixture-chat' })); return }
+  if (req.url === '/api/ps') { res.end(JSON.stringify({ models: [] })); return }
   if (req.url === '/api/tags') {
     res.setHeader('content-type', 'application/json')
     res.end(
@@ -184,24 +187,38 @@ try {
   await settingsDialog
     .getByRole('checkbox', { name: /Autorizo o Cat Chat a usar o runtime local/ })
     .check()
-  await settingsDialog
-    .getByRole('checkbox', { name: /Habilitar armazenamento persistente/ })
-    .check()
   await settingsDialog.getByRole('button', { name: 'Salvar configuração do Cat Chat' }).click()
   await settingsDialog.getByRole('button', { name: 'Listar modelos do Cat Chat' }).click()
   await settingsDialog.getByLabel('Modelo padrão do Cat Chat').selectOption('fixture:one')
   await settingsDialog.getByRole('button', { name: 'Salvar configuração do Cat Chat' }).click()
-  await settingsDialog.getByText('LOCAL · fixture:one').waitFor()
+  await settingsDialog.getByText('LOCAL · fixture:one').first().waitFor()
+  await settingsDialog.getByRole('checkbox', { name: /Habilitar armazenamento persistente/ }).check()
+  await settingsDialog.getByRole('button', { name: 'Salvar persistência do Cat Chat' }).click()
+  const beforeManager = aiCalls
+  await settingsDialog.getByRole('button', { name: 'Cat Chat · Modelos', exact: true }).click()
+  const chatManager = page.getByRole('dialog', { name: 'Cat Chat · Modelos', exact: true })
+  await chatManager.getByText('LOCAL_SERVER', { exact: true }).waitFor()
+  assert.equal(aiCalls, beforeManager, 'Opening manager must not contact runtime')
+  await chatManager.getByRole('button', { name: 'Verificar runtime', exact: true }).click()
+  await chatManager.getByText('fixture:one', { exact: true }).waitFor()
+  assert.equal((await (await fetch(`${base}/api/ai/settings`)).json()).settings.mode, 'OFF')
+  await page.keyboard.press('Escape')
+  await chatManager.waitFor({ state: 'hidden' })
+
   await page.keyboard.press('Escape')
   await settingsDialog.waitFor({ state: 'hidden' })
 
   // Create a new persistent conversation in lateral mode and generate a streaming response
   await lateralPanel.getByRole('button', { name: 'Nova conversa no Cat Chat' }).click()
-  assert.equal(await lateralPanel.getByLabel('Modelo da conversa').inputValue(), 'fixture:one')
+  await page.waitForFunction(() => document.querySelector('.cat-chat-lateral select[aria-label="Modelo da conversa"]')?.value === 'fixture:one')
+  await lateralPanel.getByLabel('Modelo da conversa').selectOption('')
+  await lateralPanel.getByLabel('Mensagem do Cat Chat').fill('No model must not send')
+  await lateralPanel.getByText('Nenhum modelo selecionado.', { exact: true }).waitFor()
+  assert.equal(await lateralPanel.getByRole('button', { name: 'Enviar e gerar' }).isDisabled(), true)
+  await lateralPanel.getByLabel('Modelo da conversa').selectOption('fixture:one')
+
   await lateralPanel.getByLabel('Mensagem do Cat Chat').fill('Explique energia e integrais')
-  await lateralPanel
-    .getByRole('checkbox', { name: /Autorizo enviar as mensagens desta conversa/ })
-    .check()
+  assert.equal(await lateralPanel.locator('.chat-inline-consent').count(), 0)
   await lateralPanel.getByRole('button', { name: 'Enviar e gerar' }).click()
   await lateralPanel.locator('.chat-thread-list').getByText('Resposta (fixture:one)').waitFor()
 
@@ -239,7 +256,18 @@ try {
   // 4. Switch conversation model to fixture:two and regenerate last response
   await page.locator('.cat-chat-topbar').getByLabel('Modelo da conversa').selectOption('fixture:two')
   await page.getByRole('button', { name: 'Regenerar resposta' }).click()
-  await page.locator('.chat-thread-list').getByText('Resposta (fixture:two)').waitFor()
+  await page.locator('.chat-thread-list').getByText('Resposta (fixture:two)').last().waitFor()
+
+  // Provider failure keeps the draft and saved user message; retry is an explicit action.
+  aiBehavior = 'http'
+  await page.getByLabel('Mensagem do Cat Chat').fill('Draft preserved after provider failure')
+  await page.getByRole('button', { name: 'Enviar e gerar', exact: true }).click()
+  await page.locator('.chat-error-line').waitFor()
+  assert.equal(await page.getByLabel('Mensagem do Cat Chat').inputValue(), 'Draft preserved after provider failure')
+  assert.doesNotMatch(await page.locator('.chat-error-line').innerText(), /PRIVATE_PROVIDER_ERROR/)
+  aiBehavior = 'ok'
+  await page.getByRole('button', { name: 'Gerar resposta para esta mensagem', exact: true }).click()
+  await page.getByText('Resposta concluída e registrada.', { exact: true }).waitFor()
 
   // 5. Test streaming cancellation
   aiBehavior = 'slow'
@@ -331,15 +359,31 @@ try {
 
   // 8. Reload and verify persistent history survives reload, opening via main sidebar navigation
   await page.setViewportSize({ width: 1440, height: 1000 })
+  const beforeReload = aiCalls
   await page.reload()
   await page.getByRole('heading', { name: 'Sua biblioteca', exact: true }).waitFor()
   await page.locator('.app-navigation').getByRole('button', { name: 'Cat Chat', exact: true }).click()
   await page.getByRole('heading', { name: 'Estudo de Cálculo e IA', exact: true }).waitFor()
-  await page.locator('.chat-thread-list').getByText('Resposta (fixture:two)').waitFor()
+  await page.locator('.chat-thread-list').getByText('Resposta (fixture:two)').last().waitFor()
+
+  assert.equal(aiCalls, beforeReload, 'Reload/navigation must not auto-send or probe runtime')
 
   // Delete temporary conversation from the sidebar list
   page.once('dialog', (d) => d.accept())
   await page.getByRole('button', { name: /Excluir Lembrete manual/ }).click()
+
+  // Revoking the saved provider grant leaves manual chat available and sends nothing to Ollama.
+  await page.getByRole('button', { name: 'Configurações', exact: true }).last().click()
+  await settingsDialog.getByLabel('Modo do Cat Chat').selectOption('OFF')
+  await settingsDialog.getByRole('button', { name: 'Salvar configuração do Cat Chat', exact: true }).click()
+  await settingsDialog.getByText('OFF · IA desligada', { exact: true }).waitFor()
+  await page.getByRole('button', { name: 'Fechar configurações', exact: true }).click()
+  const callsAfterRevocation = aiCalls
+  await page.getByLabel('Mensagem do Cat Chat').fill('Manual after revocation')
+  await page.getByRole('button', { name: 'Registrar mensagem manual', exact: true }).click()
+  await page.locator('.chat-thread-list').getByText('Manual after revocation', { exact: true }).waitFor()
+  assert.equal(aiCalls, callsAfterRevocation)
+  assert.equal((await (await fetch(`${base}/api/chat/settings`)).json()).settings.mode, 'OFF')
 
   assert.deepEqual(errors, [])
   console.log(

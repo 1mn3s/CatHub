@@ -23,6 +23,7 @@ export type Action = 'correct' | 'summarize' | 'explain' | 'translate'
 export type Selection = { text: string; action: Action; apply: (text: string) => boolean }
 type Context = {
   open: boolean
+  openSettings: () => void
   setOpen: (open: boolean) => void
   info: Info | null
   error: string
@@ -52,7 +53,7 @@ export function useAI() {
   if (!value) throw new Error('AIProvider ausente')
   return value
 }
-export function AIProvider({ children }: { children: ReactNode }) {
+export function AIProvider({ children, onOpenSettings }: { children: ReactNode; onOpenSettings?: () => void }) {
   const [open, setOpenState] = useState(false),
     [info, setInfo] = useState<Info | null>(null)
   const [error, setError] = useState(''),
@@ -256,6 +257,7 @@ export function AIProvider({ children }: { children: ReactNode }) {
     contextNotice = error instanceof Error ? error.message : 'Revise o tamanho do contexto.'
   }
   const value: Context = {
+    openSettings: () => onOpenSettings?.(),
     open,
     prompt,
     setPrompt,

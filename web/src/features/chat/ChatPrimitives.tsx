@@ -98,7 +98,7 @@ export function ChatModelSelector({ compact = false }: { compact?: boolean }) {
   )
 }
 
-export function ChatSettingsSection() {
+export function ChatSettingsSection({ section = 'persistence' }: { section?: 'provider' | 'persistence' }) {
   const chat = useCatChat()
   const [draft, setDraft] = useState<ChatSettings>(defaultSettings)
 
@@ -106,7 +106,7 @@ export function ChatSettingsSection() {
     if (!chat.info) {
       void chat.refreshSettings()
     }
-  }, [chat])
+  }, [chat.info, chat.refreshSettings])
 
   useEffect(() => {
     if (!chat.info) return
@@ -128,7 +128,7 @@ export function ChatSettingsSection() {
     <div className="chat-settings-section">
       <div className="chat-settings-header">
         <div>
-          <h4>Cat Chat · IA e Privacidade</h4>
+          <h4>{section === 'provider' ? 'Cat Chat · Provedor' : 'Cat Chat · Persistência'}</h4>
           <p className="chat-privacy-note">
             <ShieldCheck size={14} /> Configuração independente do Cat Study. Só envia mensagens da
             própria conversa ao runtime local aprovado.
@@ -147,10 +147,12 @@ export function ChatSettingsSection() {
         className="chat-settings-form"
         onSubmit={(e) => {
           e.preventDefault()
-          void chat.saveSettings(draft)
+          void chat.saveSettings(section === 'provider'
+            ? { ...draft, persistenceEnabled: chat.info!.settings.persistenceEnabled }
+            : { ...chat.info!.settings, persistenceEnabled: draft.persistenceEnabled }).catch(() => {})
         }}
       >
-        <div className="chat-settings-grid">
+        {section === 'provider' && <div className="chat-settings-grid">
           <label>
             Modo do Cat Chat
             <select
@@ -220,9 +222,9 @@ export function ChatSettingsSection() {
               </label>
             </>
           )}
-        </div>
+        </div>}
 
-        {draft.mode === 'LOCAL_SERVER' && (
+        {section === 'provider' && draft.mode === 'LOCAL_SERVER' && (
           <label className="ai-check">
             <input
               type="checkbox"
@@ -235,7 +237,7 @@ export function ChatSettingsSection() {
           </label>
         )}
 
-        <label className="ai-check">
+        {section === 'persistence' && <label className="ai-check">
           <input
             type="checkbox"
             checked={draft.persistenceEnabled}
@@ -243,7 +245,7 @@ export function ChatSettingsSection() {
             onChange={(e) => setDraft({ ...draft, persistenceEnabled: e.target.checked })}
           />
           Habilitar armazenamento persistente de conversas no SQLite deste servidor (opt-in).
-        </label>
+        </label>}
 
         <div className="chat-settings-actions">
           <button
@@ -253,13 +255,13 @@ export function ChatSettingsSection() {
               chat.working ||
               chat.busy ||
               !chat.info ||
-              (draft.mode === 'LOCAL_SERVER' && (!draft.endpoint || !draft.consent))
+              (section === 'provider' && draft.mode === 'LOCAL_SERVER' && (!draft.endpoint || !draft.consent))
             }
           >
-            Salvar configuração do Cat Chat
+            {section === 'provider' ? 'Salvar configuração do Cat Chat' : 'Salvar persistência do Cat Chat'}
           </button>
 
-          {enabled && draft.mode === 'LOCAL_SERVER' && (
+          {section === 'provider' && enabled && draft.mode === 'LOCAL_SERVER' && (
             <button
               type="button"
               className="btn secondary"
@@ -277,18 +279,19 @@ export function ChatSettingsSection() {
             </button>
           )}
 
-          <ModelManagerLauncher />
+          {section === 'provider' && <ModelManagerLauncher scope="chat" onChanged={chat.refreshSettings} />}
 
-          <button
+          {section === 'persistence' && <button
             type="button"
             className="btn secondary"
             disabled={chat.working || chat.busy}
             onClick={() => void chat.exportAllPersistent()}
           >
             <Download size={15} /> Exportar backup do chat
-          </button>
+          </button>}
         </div>
 
+        {chat.error && <p role="alert">{chat.error}</p>}
         {chat.working && (
           <p role="status" className="chat-working-indicator">
             <LoaderCircle size={14} /> Processando solicitação…
@@ -400,12 +403,8 @@ export function ChatThreadView({ compact = false }: { compact?: boolean }) {
                     <button
                       type="button"
                       className="chat-action-link"
-                      disabled={!chat.sendConsent || chat.working}
-                      title={
-                        chat.sendConsent
-                          ? 'Regenerar esta resposta'
-                          : 'Marque a autorização de envio abaixo para regenerar'
-                      }
+                      disabled={chat.working || !chat.activeConversation?.model}
+                      title="Regenerar esta resposta com o provedor autorizado"
                       onClick={() => void chat.regenerate()}
                     >
                       <RotateCcw size={13} /> Regenerar resposta
@@ -415,7 +414,7 @@ export function ChatThreadView({ compact = false }: { compact?: boolean }) {
                     <button
                       type="button"
                       className="chat-action-link"
-                      disabled={!chat.sendConsent || chat.working}
+                      disabled={chat.working || !chat.activeConversation?.model}
                       onClick={() => void chat.retryLastUserMessage()}
                     >
                       <Send size={13} /> Gerar resposta para esta mensagem
@@ -460,7 +459,7 @@ export function ChatComposer({ compact = false }: { compact?: boolean }) {
   const inputId = useId()
   const enabled = chat.info?.settings.mode === 'LOCAL_SERVER' && chat.info.settings.consent
   const isArchived = Boolean(chat.activeConversation?.archived)
-  const activeModel = chat.activeConversation?.model || chat.info?.settings.model || ''
+  const activeModel = chat.activeConversation ? chat.activeConversation.model : (chat.info?.settings.model || '')
 
   return (
     <form
@@ -474,9 +473,9 @@ export function ChatComposer({ compact = false }: { compact?: boolean }) {
         }
       }}
     >
-      {!enabled && (
+      {(!enabled || !activeModel) && (
         <div className="chat-off-discrete">
-          <span>Nenhuma IA ativa. Continue em modo manual ou</span>
+          <span>{enabled ? 'Nenhum modelo selecionado.' : 'Nenhuma IA ativa. Continue em modo manual ou'}</span>
           <button type="button" className="chat-inline-link" onClick={chat.openSettings}>
             escolha um modelo
           </button>
@@ -509,7 +508,7 @@ export function ChatComposer({ compact = false }: { compact?: boolean }) {
           onKeyDown={(e) => {
             if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
               e.preventDefault()
-              if (enabled && chat.sendConsent && activeModel && chat.draft.trim()) {
+              if (enabled && activeModel && chat.draft.trim()) {
                 void chat.sendMessage('generate')
               } else if (!enabled && chat.draft.trim()) {
                 void chat.sendMessage('manual')
@@ -527,22 +526,9 @@ export function ChatComposer({ compact = false }: { compact?: boolean }) {
 
         <div className="chat-composer-bar">
           <div className="chat-composer-bar-left">
-            {enabled ? (
-              <label className="chat-inline-consent">
-                <input
-                  type="checkbox"
-                  checked={chat.sendConsent}
-                  disabled={chat.busy || isArchived}
-                  onChange={(e) => chat.setSendConsent(e.target.checked)}
-                />
-                <span>
-                  Autorizo enviar as mensagens desta conversa para{' '}
-                  {chat.info?.settings.endpoint || 'o servidor local'}
-                </span>
-              </label>
-            ) : (
-              <span className="chat-manual-hint">Modo manual · Sem chamada externa</span>
-            )}
+            <span className="chat-manual-hint">
+              {enabled ? `Enviar para ${chat.info?.settings.endpoint}` : 'Modo manual · Sem chamada externa'}
+            </span>
           </div>
 
           <div className="chat-composer-buttons">
@@ -573,7 +559,6 @@ export function ChatComposer({ compact = false }: { compact?: boolean }) {
                     chat.working ||
                     isArchived ||
                     !chat.draft.trim() ||
-                    !chat.sendConsent ||
                     !activeModel
                   }
                 >
