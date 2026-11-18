@@ -314,8 +314,8 @@ export function HuggingFaceCatalog({
           onChange={(event) => setNetworkConsent(event.target.checked)} />
         Autorizo consultas de metadados públicos ao Hugging Face nesta tela, sem ativar IA.
       </label>
-      {!canInstall && <p className="models-disabled-hint">Catálogo disponível com IA desligada.
-        Para instalar, configure e autorize o runtime deste módulo.</p>}
+      {!canInstall && <p className="models-disabled-hint">O catálogo pode ser explorado sem inferência.
+        Para instalar, autorize e verifique o runtime deste módulo e sua compatibilidade.</p>}
 
       <div className="hf-catalog-workspace">
         <div className="hf-results-column">

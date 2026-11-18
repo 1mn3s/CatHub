@@ -5,6 +5,7 @@ import { AIError } from '../ai/types.js'
 import { ndjson, OllamaAdapter } from '../ai/ollama.js'
 import { huggingFace, hfReference, selectionInput } from './hugging-face.js'
 import { estimateHardware, hardwareProfile } from './hardware.js'
+import { RuntimeConnectionError, runtimeCheck } from './connection.js'
 
 export function supportsHuggingFace(version: string) {
   const match = version.match(/^(\d+)\.(\d+)\.(\d+)$/)
@@ -45,7 +46,8 @@ export function createModelManager(scope: string, permissions: {
       await response.body?.cancel()
       throw new AIError(
         'PROVIDER',
-        'Ollama recusou a operação. Confira conexão, modelo e espaço no runtime.'
+        'Ollama recusou a operação. Confira conexão, modelo e espaço no runtime.',
+        response.status
       )
     }
     return response
@@ -64,7 +66,7 @@ export function createModelManager(scope: string, permissions: {
         chunks.push(value)
       }
       const data = JSON.parse(Buffer.concat(chunks).toString('utf8'))
-      if (!data || typeof data !== 'object' || Array.isArray(data)) throw Error('Invalid JSON')
+      if (!data || typeof data !== 'object' || Array.isArray(data)) throw new AIError('PROTOCOL', 'Metadados inválidos.')
       return data as Record<string, unknown>
     } finally {
       await reader.cancel().catch(() => {})
@@ -92,30 +94,51 @@ export function createModelManager(scope: string, permissions: {
     return data as Record<string, unknown>
   }
   async function runtime(uid: string, signal: AbortSignal) {
-    const value = configured(uid)
-    const combined = AbortSignal.any([signal, AbortSignal.timeout(Math.min(timeout(), 10000))])
-    const [version, models, running] = await Promise.all([
-      call(value.endpoint, '/api/version', combined).then(json),
-      new OllamaAdapter().models(value.endpoint, combined),
-      call(value.endpoint, '/api/ps', combined).then(json)
-    ])
-    if (
-      typeof version.version !== 'string' ||
-      version.version.length > 80 ||
-      !Array.isArray(running.models) ||
-      running.models.length > 256
-    )
-      throw new AIError('PROTOCOL', 'Metadados inválidos do runtime.')
+    const settings = permissions.readSettings(uid)
+    if (settings.mode !== 'LOCAL_SERVER' || !settings.consent) throw new RuntimeConnectionError('AI_OFF')
+    let endpoint: string
+    try { endpoint = approvedEndpoint(settings.endpoint) } catch { throw new RuntimeConnectionError('ENDPOINT_UNAUTHORIZED') }
+    const value = { ...settings, endpoint }
+    const controller = new AbortController()
+    const combined = AbortSignal.any([signal, controller.signal, AbortSignal.timeout(Math.min(timeout(), 10000))])
+    let version: Record<string, unknown>, models, running: Record<string, unknown>
+    try {
+      version = await runtimeCheck('/api/version', combined, async () => {
+        const data = await json(await call(endpoint, '/api/version', combined))
+        if (typeof data.version !== 'string' || data.version.length > 80 ||
+            !/^\d+\.\d+\.\d+(?:-[a-zA-Z0-9.-]+)?$/.test(data.version))
+          throw new AIError('PROTOCOL', 'Invalid version')
+        if (data.version.includes('-')) throw new RuntimeConnectionError('VERSION_INCOMPATIBLE', '/api/version')
+        return data
+      })
+      ;[models, running] = await Promise.all([
+        runtimeCheck('/api/tags', combined, () => new OllamaAdapter().models(endpoint, combined, true)),
+        runtimeCheck('/api/ps', combined, async () => {
+          const data = await json(await call(endpoint, '/api/ps', combined))
+          if (!Array.isArray(data.models) || data.models.length > 256 || data.models.some((item) =>
+            !item || typeof item !== 'object' || typeof item.name !== 'string' || item.name.length > 160 ||
+            !/^[a-zA-Z0-9][a-zA-Z0-9_.:/-]*$/.test(item.name) ||
+            typeof item.size !== 'number' || !Number.isSafeInteger(item.size) || item.size < 0))
+            throw new AIError('PROTOCOL', 'Invalid running models')
+          return data
+        })
+      ])
+      const current = configured(uid)
+      if (current.endpoint !== endpoint) throw new RuntimeConnectionError('ENDPOINT_UNAUTHORIZED')
+    } finally { controller.abort() }
     return {
       endpoint: value.endpoint,
       version: version.version,
-      huggingFaceSupported: supportsHuggingFace(version.version),
+      connection: 'connected',
+      compatibility: supportsHuggingFace(version.version as string) ? null
+        : { code: 'VERSION_INCOMPATIBLE', path: '/api/version', message: '/api/version: esta versão não atende à baseline 0.30.0+ para instalar modelos HF; Library permanece disponível.' },
+      huggingFaceSupported: supportsHuggingFace(version.version as string),
       huggingFaceBaseline: '0.30.0',
       models: models.map((model) => ({ ...model, runtime: 'ollama', identifier: model.name,
         origin: model.name.startsWith('hf.co/') ? 'hugging-face' : 'unknown',
         quantization: model.name.match(/((?:I?Q)\d[A-Z0-9_]*|BF16|F16|F32)(?:\.gguf)?$/i)?.[1] ?? null,
         executionEndpoint: value.endpoint })),
-      running: running.models.flatMap((item: Record<string, unknown> | null) => {
+      running: (running.models as Record<string, unknown>[]).flatMap((item: Record<string, unknown> | null) => {
         if (
           !item ||
           typeof item.name !== 'string' ||
@@ -192,12 +215,13 @@ export function createModelManager(scope: string, permissions: {
     async function* output() {
       const layers = new Map<string, { total: number; completed: number }>()
       try {
+        const available = await runtime(uid, controller.signal)
+        if (available.endpoint !== value.endpoint) throw new RuntimeConnectionError('ENDPOINT_UNAUTHORIZED')
         if (selection) {
           const verified = await huggingFace.verify(uid, selection, controller.signal)
           const current = configured(uid)
           if (current.endpoint !== value.endpoint) throw new AppError('O runtime mudou; revise a seleção', 409)
-          const version = await json(await call(value.endpoint, '/api/version', controller.signal))
-          if (typeof version.version !== 'string' || !supportsHuggingFace(version.version))
+          if (!available.huggingFaceSupported)
             throw new AppError('Hugging Face requer baseline Ollama estável 0.30.0+ nesta integração', 409)
           if (estimateHardware(verified.file.size, profile).diskSufficient === false)
             throw new AppError('Espaço informado no dispositivo do runtime é insuficiente', 409)

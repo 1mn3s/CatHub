@@ -59,7 +59,7 @@ const instructions = {
 }
 export class OllamaAdapter implements ProviderAdapter {
   readonly id = 'ollama'
-  async models(endpoint: string, signal: AbortSignal): Promise<Model[]> {
+  async models(endpoint: string, signal: AbortSignal, strict = false): Promise<Model[]> {
     const response = await fetch(`${endpoint}/api/tags`, {
       signal,
       redirect: 'error',
@@ -67,7 +67,7 @@ export class OllamaAdapter implements ProviderAdapter {
     })
     if (!response.ok) {
       await response.body?.cancel()
-      throw new AIError('UNAVAILABLE', 'Ollama indisponível ao consultar modelos.')
+      throw new AIError('UNAVAILABLE', 'Ollama indisponível ao consultar modelos.', response.status)
     }
     if (!response.body) throw new AIError('DISCONNECTED', 'Lista de modelos vazia.')
     const reader = response.body.getReader(),
@@ -94,8 +94,15 @@ export class OllamaAdapter implements ProviderAdapter {
     if (!Array.isArray(data?.models) || data.models.length > 256)
       throw new AIError('PROTOCOL', 'Lista de modelos inválida.')
     return data.models.flatMap((item: unknown) => {
-      if (!item || typeof item !== 'object') return []
+      if (!item || typeof item !== 'object') {
+        if (strict) throw new AIError('PROTOCOL', 'Lista de modelos inválida.')
+        return []
+      }
       const m = item as Record<string, unknown>
+      if (strict && (typeof m.name !== 'string' || m.name.length > 160 ||
+          !/^[a-zA-Z0-9][a-zA-Z0-9_.:/-]*$/.test(m.name) || typeof m.size !== 'number' ||
+          !Number.isSafeInteger(m.size) || m.size <= 0))
+        throw new AIError('PROTOCOL', 'Lista de modelos inválida.')
       if (
         typeof m.name !== 'string' ||
         m.name.length > 160 ||

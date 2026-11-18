@@ -2,7 +2,7 @@ import { Cpu, Trash2 } from 'lucide-react'
 import { compatibilityTone, estimateClientHardware, formatBytes, inferModelMetadata } from './modelCatalogUtils'
 
 export type RuntimeModel = { name: string; size: number; origin?: string; quantization?: string | null; executionEndpoint?: string }
-export type Runtime = { endpoint: string; version: string; huggingFaceSupported?: boolean; models: RuntimeModel[]; running: { name: string; size: number }[] }
+export type Runtime = { endpoint: string; version: string; huggingFaceSupported?: boolean; compatibility?: { code: string; path: string; message: string } | null; models: RuntimeModel[]; running: { name: string; size: number }[] }
 
 export function InstalledModels({ runtime, defaultModel, endpoint, busy, hwProfile, onChoose, onDelete }: {
   runtime: Runtime | null; defaultModel: string; endpoint: string; busy: boolean
