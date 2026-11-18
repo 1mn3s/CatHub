@@ -1,5 +1,15 @@
 # Changelog — Cat Hub
 
+## Em revisão — Cat Chat universal — 2026-11-18
+
+- Prompt geral do Cat Chat separado das ações educacionais do Cat Study AI.
+- Perfis por proprietário/runtime/modelo: thinking por capacidades reais,
+  contexto com turnos completos, recursos manuais e retenção opt-in limitada.
+- Cópia de mensagens e seleção sem markup de ícones, preservando texto legítimo.
+- Migração aditiva 009 para perfis; backup pré-009 necessário para rollback.
+- Testes com fixtures e qwen3:0.6b instalado; precisão factual do modelo pequeno
+  permanece limitada. Veja [implementação e limites](docs/CAT-CHAT-UNIVERSAL.md).
+
 ## RC1 em preparação — 2026-11-18
 
 Integração ainda em revisão; não é um release publicado. O identificador de

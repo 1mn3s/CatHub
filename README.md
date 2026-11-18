@@ -1,6 +1,10 @@
 # Cat Hub · RC1 em preparação
 
 Aplicação principal com Cat Study (biblioteca e estudos) e Cat Chat (conversas).
+O [Cat Chat de propósito geral](docs/CAT-CHAT-UNIVERSAL.md) separa o prompt das
+ações educacionais do Cat Study AI, com perfis por modelo para raciocínio,
+contexto e retenção de memória. Migração aditiva 009; preserve backup pré-009
+antes de atualizar uma instalação real.
 Veja a [revisão integrada e plano de integração RC1](docs/RC1.md) e o
 [changelog](CHANGELOG.md). A versão RC só deve ser promovida após revisão dos PRs;
 os identificadores legados de backup e diretórios continuam compatíveis.
