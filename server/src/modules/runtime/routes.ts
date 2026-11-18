@@ -9,6 +9,7 @@ import { catalog } from '../ai/model-catalog.js'
 import type { ModelManager } from './model-manager.js'
 import { huggingFace, repositoryId } from './hugging-face.js'
 import { estimateHardware, hardwareProfile } from './hardware.js'
+import { RuntimeConnectionError } from './connection.js'
 
 // Mounted inside each module's authenticated, Origin-checked, body-limited router.
 export function modelRoutes(manager: ModelManager, configure: (uid: string, value: AISettings) => unknown) {
@@ -42,7 +43,14 @@ export function modelRoutes(manager: ModelManager, configure: (uid: string, valu
         files: details.files.map((file) => ({ ...file, estimate: estimateHardware(file.size, profile) })) })
     })
   }
-  r.get('/models/runtime', async (c) => c.json(await managed(() => manager.runtime(c.get('userId'), c.req.raw.signal))))
+  r.get('/models/runtime', async (c) => {
+    try { return c.json(await manager.runtime(c.get('userId'), c.req.raw.signal)) }
+    catch (error) {
+      if (!(error instanceof RuntimeConnectionError)) throw error
+      return c.json({ error: error.message, code: error.code, path: error.path,
+        ...(error.httpStatus ? { httpStatus: error.httpStatus } : {}) }, 409)
+    }
+  })
   r.put('/models/default', async (c) => {
     const body = await c.req.json().catch(() => null)
     const value = await managed(() => manager.chooseModel(c.get('userId'), body, c.req.raw.signal))

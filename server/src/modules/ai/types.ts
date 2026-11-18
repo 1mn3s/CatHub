@@ -24,7 +24,8 @@ export interface ProviderAdapter {
 export class AIError extends Error {
   constructor(
     readonly code: string,
-    message: string
+    message: string,
+    readonly httpStatus?: number
   ) {
     super(message)
   }

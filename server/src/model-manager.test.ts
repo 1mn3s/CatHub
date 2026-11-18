@@ -41,7 +41,7 @@ test('Model manager: privacy, lifecycle, progress, cancel, runtime errors and co
       return
     }
     if (req.url === '/api/version') {
-      res.end(JSON.stringify({ version: 'fixture-1' }))
+      res.end(JSON.stringify({ version: '0.30.0' }))
       return
     }
     if (req.url === '/api/ps') {
@@ -192,7 +192,7 @@ test('Model manager: privacy, lifecycle, progress, cancel, runtime errors and co
       async () => {
         const state = await (await request('/models/runtime')).json()
         assert.equal(state.endpoint, endpoint)
-        assert.equal(state.version, 'fixture-1')
+        assert.equal(state.version, '0.30.0')
         const response = await request('/models/pull', 'POST', pullInput())
         const events = (await response.text())
           .trim()
