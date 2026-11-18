@@ -1,0 +1,296 @@
+{
+  "id": "bartowski/Hermes-3-Llama-3.2-3B-GGUF",
+  "sha": "aa0b91e1dd59f2fb0d9bf8cda7e167b86b8655a2",
+  "private": false,
+  "gated": false,
+  "pipeline_tag": "text-generation",
+  "cardData": {
+    "license": "llama3"
+  },
+  "gguf": {
+    "architecture": "llama",
+    "chat_template": "{% if not add_generation_prompt is defined %}{% set add_generation_prompt = false %}{% endif %}{% for message in messages %}{{'<|im_start|>' + message['role'] + '\n' + message['content'] + '<|im_end|>' + '\n'}}{% endfor %}{% if add_generation_prompt %}{{ '<|im_start|>assistant\n' }}{% endif %}"
+  },
+  "siblings": [
+    {
+      "rfilename": ".gitattributes",
+      "blobId": "b70813260b80ce25b4b7f5049c573b538eaf0939",
+      "size": 3396
+    },
+    {
+      "rfilename": "Hermes-3-Llama-3.2-3B-IQ2_M.gguf",
+      "blobId": "e649aefc11663fc8ef884fe88a1d6549f6fe523f",
+      "size": 1229028448,
+      "lfs": {
+        "sha256": "e5d1f19cc18628852e6395c3900833590303fab980a2107617c80f9852540892",
+        "size": 1229028448,
+        "pointerSize": 135
+      }
+    },
+    {
+      "rfilename": "Hermes-3-Llama-3.2-3B-IQ3_M.gguf",
+      "blobId": "026140a29bd8950ca697060b63a7a7b08760f488",
+      "size": 1599665248,
+      "lfs": {
+        "sha256": "3fb40a2b4a2b892353a8b0b54f43ba25153821fdafd3c43f513ff4cb7654ca8e",
+        "size": 1599665248,
+        "pointerSize": 135
+      }
+    },
+    {
+      "rfilename": "Hermes-3-Llama-3.2-3B-IQ3_XS.gguf",
+      "blobId": "b4f32e96b394c875434b76b1ebb635aa5ad1de8a",
+      "size": 1476785248,
+      "lfs": {
+        "sha256": "9214c7c50ba1f61e84425e2745c6a199252bc790bc67e915b318ceb63f9767ba",
+        "size": 1476785248,
+        "pointerSize": 135
+      }
+    },
+    {
+      "rfilename": "Hermes-3-Llama-3.2-3B-IQ4_NL.gguf",
+      "blobId": "ca434728479c52356b3bb6aefc8523cddfe04c62",
+      "size": 1917187168,
+      "lfs": {
+        "sha256": "679946c654c767f8a9296ee8867a3bcc96c31e224592927c03192d0cbae0ecc9",
+        "size": 1917187168,
+        "pointerSize": 135
+      }
+    },
+    {
+      "rfilename": "Hermes-3-Llama-3.2-3B-IQ4_XS.gguf",
+      "blobId": "2b4e1ec7254a249ddcab3a149caacde10dce7d9b",
+      "size": 1829106784,
+      "lfs": {
+        "sha256": "e1daec0783d9194aedf2bf2782723da25e189727b807484c4ff97a9407fa732f",
+        "size": 1829106784,
+        "pointerSize": 135
+      }
+    },
+    {
+      "rfilename": "Hermes-3-Llama-3.2-3B-Q2_K.gguf",
+      "blobId": "2d50a82c2ac41e8c1a3df8f87cee5df8fef3e526",
+      "size": 1363932256,
+      "lfs": {
+        "sha256": "46269dd79e283b8e13ad770ae7ac929b18652342a53cfd0edce26a2907b58998",
+        "size": 1363932256,
+        "pointerSize": 135
+      }
+    },
+    {
+      "rfilename": "Hermes-3-Llama-3.2-3B-Q2_K_L.gguf",
+      "blobId": "38857207c3603b12526f4a16eb9e68eb9d002b41",
+      "size": 1459354720,
+      "lfs": {
+        "sha256": "6c8167b37fe150cc2e3987db4b46eed1e2544b7662ac7841505d269a14735857",
+        "size": 1459354720,
+        "pointerSize": 135
+      }
+    },
+    {
+      "rfilename": "Hermes-3-Llama-3.2-3B-Q3_K_L.gguf",
+      "blobId": "7a4f3add4c3994f26af4067b0ab9c91a35f5c73d",
+      "size": 1815344224,
+      "lfs": {
+        "sha256": "5810310572ad1d0ee4e1a2500811af727547eed0cb9769d594a5499d6532ce26",
+        "size": 1815344224,
+        "pointerSize": 135
+      }
+    },
+    {
+      "rfilename": "Hermes-3-Llama-3.2-3B-Q3_K_M.gguf",
+      "blobId": "bc0ec9754e3c870895ca57f42c657ea7686a2749",
+      "size": 1687155808,
+      "lfs": {
+        "sha256": "886e1fb4bc5089ab8cc1ce6a482286d581b8ef1172c17ba830ff996c7f9396e6",
+        "size": 1687155808,
+        "pointerSize": 135
+      }
+    },
+    {
+      "rfilename": "Hermes-3-Llama-3.2-3B-Q3_K_S.gguf",
+      "blobId": "1d1a5b7618e8feaaa4cef938cfa2858a58e3ea0b",
+      "size": 1542845536,
+      "lfs": {
+        "sha256": "c2945d023969e871c42aed05b7d9f6d3cd4d1823fa1dad20a82b772e1e5793e0",
+        "size": 1542845536,
+        "pointerSize": 135
+      }
+    },
+    {
+      "rfilename": "Hermes-3-Llama-3.2-3B-Q3_K_XL.gguf",
+      "blobId": "f7108a6af04367ada91b7b5b5f62b4640e70a834",
+      "size": 1910766688,
+      "lfs": {
+        "sha256": "2df5f0173c88a9c0faf2ecc669a0c1fe46df0afd2e0b96dbc70a332c609d33f6",
+        "size": 1910766688,
+        "pointerSize": 135
+      }
+    },
+    {
+      "rfilename": "Hermes-3-Llama-3.2-3B-Q4_0.gguf",
+      "blobId": "c5fbdaaced1e50299ad78706980fcae67b7e02a8",
+      "size": 1921905760,
+      "lfs": {
+        "sha256": "d66ec3570e14ca312795979c6361a409f40470695374c0923eab0f314b07db2c",
+        "size": 1921905760,
+        "pointerSize": 135
+      }
+    },
+    {
+      "rfilename": "Hermes-3-Llama-3.2-3B-Q4_0_4_4.gguf",
+      "blobId": "e31e4ebd28ce724de29d5d44028a881396228a4e",
+      "size": 1917187168,
+      "lfs": {
+        "sha256": "3196e4bac753e24ed736984870142c44385bafe1ababdfc7819087fd0c6f56aa",
+        "size": 1917187168,
+        "pointerSize": 135
+      }
+    },
+    {
+      "rfilename": "Hermes-3-Llama-3.2-3B-Q4_0_4_8.gguf",
+      "blobId": "a45a05aa122018ab5bf02fca8d3826e16968e3cf",
+      "size": 1917187168,
+      "lfs": {
+        "sha256": "d3212435ee52d674989b26b26db2cabfa41171973ed8f237ca90c2487cfe6bf5",
+        "size": 1917187168,
+        "pointerSize": 135
+      }
+    },
+    {
+      "rfilename": "Hermes-3-Llama-3.2-3B-Q4_0_8_8.gguf",
+      "blobId": "3b7ad6644b2466bf4ef3605c2d97657c7c83402f",
+      "size": 1917187168,
+      "lfs": {
+        "sha256": "45e9eb72476621885d8ba7268afa3caf6995099b5b145d07a266f8b5ee1db868",
+        "size": 1917187168,
+        "pointerSize": 135
+      }
+    },
+    {
+      "rfilename": "Hermes-3-Llama-3.2-3B-Q4_K_L.gguf",
+      "blobId": "49f7ea3e2d43a7a8b7ee19c5eb4d3c44fab21369",
+      "size": 2114796640,
+      "lfs": {
+        "sha256": "2c0f9bbcb9bd3b9f64e81c8a9a4a510b245abbebef57cdb7fd1733c766cb7019",
+        "size": 2114796640,
+        "pointerSize": 135
+      }
+    },
+    {
+      "rfilename": "Hermes-3-Llama-3.2-3B-Q4_K_M.gguf",
+      "blobId": "99ae2284c990139be4a0c95b501b9bc2f504fa01",
+      "size": 2019374176,
+      "lfs": {
+        "sha256": "2e220a14ba4328fee38cf36c2c068261560f999fadb5725ce5c6d977cb5126b5",
+        "size": 2019374176,
+        "pointerSize": 135
+      }
+    },
+    {
+      "rfilename": "Hermes-3-Llama-3.2-3B-Q4_K_S.gguf",
+      "blobId": "15f3796f7772a90fd6574286f339cdd79a85d4b1",
+      "size": 1928197216,
+      "lfs": {
+        "sha256": "f4e4860180f794477dea689b31cd627adde5a3b15c8468833384c574260f5631",
+        "size": 1928197216,
+        "pointerSize": 135
+      }
+    },
+    {
+      "rfilename": "Hermes-3-Llama-3.2-3B-Q5_K_L.gguf",
+      "blobId": "05cc59e8a6ba3014ae642a7e4ea29a8ada2275b2",
+      "size": 2417572960,
+      "lfs": {
+        "sha256": "7db944acb36d50afeb5657dd86809b48adc7dd913e809f89906baa220bd73b5b",
+        "size": 2417572960,
+        "pointerSize": 135
+      }
+    },
+    {
+      "rfilename": "Hermes-3-Llama-3.2-3B-Q5_K_M.gguf",
+      "blobId": "177762966867d9ed82e847dc4f946dd291750915",
+      "size": 2322150496,
+      "lfs": {
+        "sha256": "b471208f075f354fc69b43476b027015f36812530fbc5f67ae279533cfae2bd6",
+        "size": 2322150496,
+        "pointerSize": 135
+      }
+    },
+    {
+      "rfilename": "Hermes-3-Llama-3.2-3B-Q5_K_S.gguf",
+      "blobId": "caa7f06ee11396f845f6c2168d285be7c8474744",
+      "size": 2269508704,
+      "lfs": {
+        "sha256": "72d04af2cd3e868e3bf4a6e0157f99b9a53751b830d7f8f48570529e81b3740b",
+        "size": 2269508704,
+        "pointerSize": 135
+      }
+    },
+    {
+      "rfilename": "Hermes-3-Llama-3.2-3B-Q6_K.gguf",
+      "blobId": "5e5bcf0cef452729eca976e683073703bceb7dfb",
+      "size": 2643850336,
+      "lfs": {
+        "sha256": "4a732cb878231bf3bc1b3ab061406b7f325228a86927353d27a1f6c2320fdef1",
+        "size": 2643850336,
+        "pointerSize": 135
+      }
+    },
+    {
+      "rfilename": "Hermes-3-Llama-3.2-3B-Q6_K_L.gguf",
+      "blobId": "1cf7a49412278405700a8644c68e2f3e4aa745f0",
+      "size": 2739272800,
+      "lfs": {
+        "sha256": "a9509b6d47029c37c743b4f92f1696f352ba69862d9d4d82c48ca44cc91a0c13",
+        "size": 2739272800,
+        "pointerSize": 135
+      }
+    },
+    {
+      "rfilename": "Hermes-3-Llama-3.2-3B-Q8_0.gguf",
+      "blobId": "ffa9ab28a22f716540831c8e28a51ff8864d2706",
+      "size": 3421895776,
+      "lfs": {
+        "sha256": "02f64bb9488e37d741c207da6931fef188918be38e93124905d31edf3afcc1cc",
+        "size": 3421895776,
+        "pointerSize": 135
+      }
+    },
+    {
+      "rfilename": "Hermes-3-Llama-3.2-3B-f16.gguf",
+      "blobId": "c604e45782c8cc06775732212f91553aa0fe577f",
+      "size": 6433684576,
+      "lfs": {
+        "sha256": "2e6e0e80a6c6a3e4d19b103bfbe72062f6461c9e3bfc104c82734491a381c536",
+        "size": 6433684576,
+        "pointerSize": 135
+      }
+    },
+    {
+      "rfilename": "Hermes-3-Llama-3.2-3B-f32.gguf",
+      "blobId": "f6ff9b41853bcdd58616f3b8618a87ab9b8883f1",
+      "size": 12858833728,
+      "lfs": {
+        "sha256": "7c567d20b7e3660dceeb04cdbb7ad57f038676fdfa531fae77757dee2e59e1f0",
+        "size": 12858833728,
+        "pointerSize": 136
+      }
+    },
+    {
+      "rfilename": "Hermes-3-Llama-3.2-3B.imatrix",
+      "blobId": "84274ff785697ee14d856206225d53f2841bb8e5",
+      "size": 2988390,
+      "lfs": {
+        "sha256": "b9f489b22429ff8856f72b0a176bc803870e27c5b4a6f909ca9996eeade9b630",
+        "size": 2988390,
+        "pointerSize": 132
+      }
+    },
+    {
+      "rfilename": "README.md",
+      "blobId": "21e9280ad1b3c5300db092b6765eaa1fc6b40920",
+      "size": 14932
+    }
+  ]
+}

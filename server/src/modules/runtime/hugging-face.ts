@@ -6,7 +6,7 @@ export type HFFile = {
 }
 export type HFDetails = {
   repository: string; revision: string; license: string | null; gated: boolean; private: boolean
-  modelCard: string; architecture: string | null; formats: string[]; files: HFFile[]
+  modelCard: string; architecture: string | null; chatTemplateAvailable: boolean; formats: string[]; files: HFFile[]
 }
 export type HFSelection = { repository: string; revision: string; filename: string; sha256: string }
 const HOST = 'https://huggingface.co'
@@ -54,6 +54,7 @@ export function normalizeDetails(repository: string, input: unknown): HFDetails 
   const revision = typeof d.sha === 'string' && revisionPattern.test(d.sha) ? d.sha : ''
   const license = short(card.license, 80)?.trim() || null, architecture = short(gguf.architecture, 60)
   const gated = d.gated !== false, privateRepo = d.private !== false
+  const chatTemplateAvailable = typeof gguf.chat_template === 'string' && !!gguf.chat_template.trim()
   const siblings = d.siblings.map(record)
   const auxiliary = siblings.some((f) => typeof f.rfilename === 'string' && /^(template|system|params)$/i.test(f.rfilename))
   const formats = [...new Set(siblings.flatMap((f) => typeof f.rfilename === 'string'
@@ -68,7 +69,7 @@ export function normalizeDetails(repository: string, input: unknown): HFDetails 
     try { identifier = hfReference(repository, filename) } catch { reasons.push('filename_unsupported') }
     if (/-\d{5}-of-\d{5}|mmproj|adapter|lora|vae|diffusion|flux/i.test(filename)) reasons.push('not_single_chat_weights')
     if (!architecture || !architectures.has(architecture) || d.pipeline_tag !== 'text-generation' ||
-        typeof gguf.chat_template !== 'string' || !gguf.chat_template.trim()) reasons.push('chat_compatibility_unknown')
+        !chatTemplateAvailable) reasons.push('chat_compatibility_unknown')
     if (gated || privateRepo) reasons.push('restricted_repository')
     if (!license) reasons.push('license_missing')
     if (!revision || !sha256) reasons.push('unverified_revision_or_digest')
@@ -78,7 +79,7 @@ export function normalizeDetails(repository: string, input: unknown): HFDetails 
       installable: reasons.length === 0, reasons }
   })
   return { repository, revision, license, gated, private: privateRepo,
-    modelCard: `${HOST}/${repository}`, architecture, formats, files }
+    modelCard: `${HOST}/${repository}`, architecture, chatTemplateAvailable, formats, files }
 }
 
 /** Fixed public metadata host only. No tokens, weights, README HTML or arbitrary upstream URL. */

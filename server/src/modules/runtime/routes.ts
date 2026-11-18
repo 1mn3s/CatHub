@@ -22,7 +22,6 @@ export function modelRoutes(manager: ModelManager, configure: (uid: string, valu
   r.get('/models/catalog', (c) => c.json(catalog(c.req.query('q'))))
   for (const action of ['search', 'details'] as const) {
     r.post(`/models/hugging-face/${action}`, async (c) => {
-      const settings = manager.authorize(c.get('userId'))
       const body = await c.req.json().catch(() => null)
       if (!body || typeof body !== 'object' || Array.isArray(body) || body.networkConsent !== true ||
           Object.keys(body).some((key) => !(action === 'search'
@@ -34,9 +33,12 @@ export function modelRoutes(manager: ModelManager, configure: (uid: string, valu
           throw new AppError('Pesquisa inválida', 400)
         return c.json(await huggingFace.search(owner, body.query, body.author, c.req.raw.signal))
       }
-      const profile = hardwareProfile(body.hardware, settings.endpoint)
+      // Public metadata consent is independent of inference consent. Parent routers
+      // still authenticate the owner and enforce Origin/body limits.
+      const endpoint = manager.catalogEndpoint(c.get('userId'))
+      const profile = hardwareProfile(body.hardware, endpoint)
       const details = await huggingFace.details(owner, repositoryId(body.repository), c.req.raw.signal)
-      return c.json({ ...details, runtime: 'ollama', executionEndpoint: settings.endpoint,
+      return c.json({ ...details, runtime: 'ollama', executionEndpoint: endpoint,
         files: details.files.map((file) => ({ ...file, estimate: estimateHardware(file.size, profile) })) })
     })
   }
