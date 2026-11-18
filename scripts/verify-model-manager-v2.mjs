@@ -13,7 +13,10 @@ const repository = 'fixture/Tiny-Chat-GGUF', filename = 'Tiny-Q4_K_M.gguf'
 const identifier = `hf.co/${repository}:${filename}`
 const metadata = { id: repository, private: false, gated: false, sha: 'b'.repeat(40), pipeline_tag: 'text-generation',
   cardData: { license: 'apache-2.0' }, gguf: { architecture: 'llama', chat_template: '{{ messages }}' },
-  siblings: [{ rfilename: filename, size: 1024 ** 3, lfs: { sha256: 'a'.repeat(64) } }] }
+  siblings: [
+    { rfilename: 'Tiny-Q8_0.gguf', size: 2 * 1024 ** 3, lfs: { sha256: 'd'.repeat(64) } },
+    { rfilename: filename, size: 1024 ** 3, lfs: { sha256: 'a'.repeat(64) } }
+  ] }
 let hfCalls = 0, runtimeCalls = 0, pulls = 0, slow = false, failed = false
 const installed = new Map()
 const fixture = createServer(async (req, res) => {
@@ -79,8 +82,16 @@ try {
   await settings.getByRole('button', { name: 'Cat Chat · Modelos', exact: true }).click()
   const manager = page.getByRole('dialog', { name: 'Cat Chat · Modelos', exact: true })
   await manager.getByRole('button', { name: 'Hugging Face', exact: true }).click()
-  assert.equal(await manager.getByRole('button', { name: 'Pesquisar no Hugging Face', exact: true }).count(), 0)
+  const search = manager.getByRole('button', { name: 'Pesquisar no Hugging Face', exact: true })
+  await manager.getByLabel('Pesquisar Hugging Face', { exact: true }).fill('Tiny')
+  assert.equal(await search.isDisabled(), true)
   assert.equal(hfCalls, 0); assert.equal(runtimeCalls, 0)
+  await manager.getByLabel('Autorizo consultas de metadados públicos', { exact: false }).check()
+  await search.click()
+  await manager.getByRole('button', { name: `Detalhes de ${repository}`, exact: true }).click()
+  assert.equal(await manager.getByRole('button', { name: 'Selecionar GGUF', exact: true }).isDisabled(), true)
+  assert.equal(hfCalls, 2); assert.equal(runtimeCalls, 0); assert.equal(pulls, 0)
+  assert.equal((await (await fetch(base + '/api/chat/settings')).json()).settings.mode, 'OFF')
   await page.keyboard.press('Escape')
   await settings.getByLabel('Modo do Cat Chat').selectOption('LOCAL_SERVER')
   await settings.getByRole('checkbox', { name: /Autorizo o Cat Chat a usar/ }).check()
@@ -88,7 +99,7 @@ try {
   await settings.getByText('LOCAL · sem padrão', { exact: true }).waitFor()
   await settings.getByRole('button', { name: 'Cat Chat · Modelos', exact: true }).click()
   await manager.getByText('LOCAL_SERVER', { exact: true }).waitFor()
-  assert.equal(hfCalls, 0); assert.equal(runtimeCalls, 0)
+  assert.equal(hfCalls, 2); assert.equal(runtimeCalls, 0)
   await manager.getByRole('button', { name: 'Verificar runtime', exact: true }).click()
   await manager.getByText(`Ollama 0.30.0 disponível em ${endpoint}.`, { exact: true }).waitFor()
   // Verify filters (task, size, compatibility) and rich cards on Ollama Library tab
@@ -101,12 +112,22 @@ try {
   mkdirSync('artifacts', { recursive: true })
   await page.screenshot({ path: 'artifacts/model-manager-v2-desktop-ollama.png', fullPage: true })
   await manager.getByRole('button', { name: 'Hugging Face', exact: true }).click()
+  await manager.getByLabel('Autorizo consultas de metadados públicos', { exact: false }).check()
   await manager.getByLabel('RAM do runtime', { exact: true }).fill('8')
   await manager.getByLabel('VRAM do runtime').fill('4')
   await manager.getByLabel('Disco livre no runtime').fill('8')
   await manager.getByLabel('Pesquisar Hugging Face', { exact: true }).fill('Tiny')
   await manager.getByRole('button', { name: 'Pesquisar no Hugging Face', exact: true }).click()
+  await manager.getByRole('button', { name: `Detalhes de ${repository}`, exact: true }).waitFor()
+  await manager.getByLabel('Filtro por tamanho').selectOption('small')
+  await manager.getByLabel('Filtro por tarefa').selectOption('code')
+  assert.equal(await manager.getByRole('button', { name: `Detalhes de ${repository}`, exact: true }).count(), 0)
+  await manager.getByLabel('Filtro por tamanho').selectOption('all')
+  await manager.getByLabel('Filtro por tarefa').selectOption('all')
   await manager.getByRole('button', { name: `Detalhes de ${repository}`, exact: true }).click()
+  await manager.getByLabel('Arquivo GGUF', { exact: true }).selectOption(filename)
+  await manager.getByRole('button', { name: 'Atualizar estimativa e metadados', exact: true }).click()
+  assert.equal(await manager.getByLabel('Arquivo GGUF', { exact: true }).inputValue(), filename)
   await manager.getByText('Provavelmente adequado.', { exact: false }).waitFor()
   await page.screenshot({ path: 'artifacts/model-manager-v2-desktop-hf.png', fullPage: true })
   assert.equal(pulls, 0)
@@ -147,6 +168,14 @@ try {
   assert.equal(await manager.evaluate((e) => e.scrollWidth <= e.clientWidth), true)
   mkdirSync('artifacts', { recursive: true })
   await page.screenshot({ path: 'artifacts/model-manager-v2-mobile.png', fullPage: true })
+  for (const theme of ['light', 'dark']) {
+    await page.evaluate((value) => { document.documentElement.dataset.theme = value }, theme)
+    for (const width of [1440, 390]) {
+      await page.setViewportSize({ width, height: 844 })
+      assert.equal(await manager.evaluate((e) => e.scrollWidth <= e.clientWidth), true)
+      await page.screenshot({ path: `artifacts/model-manager-v2-${theme}-${width}.png`, fullPage: true })
+    }
+  }
   assert.deepEqual(errors, [])
   console.log('Model Manager V2 browser OK: OFF/no network, Chat grant/Study OFF, HF search/details/manual hardware, explicit exact-file pull, installed/default/delete/cancel, runtime failure and mobile.')
 } catch (error) {

@@ -1,5 +1,10 @@
 # Model Manager V2 — Hugging Face + Ollama
 
+> Registro da V2 original. A [estabilização V2.1](ESTABILIZACAO-MODEL-MANAGER-V2.md)
+> atualiza o consentimento do catálogo: metadados públicos podem ser pesquisados
+> com IA OFF mediante autorização explícita de rede, sem autorizar instalação ou
+> inferência. Também documenta a integração da interface do PR #5.
+
 ## Base, dependências e escopo
 
 Branch `feature/model-manager-v2`, baseada em `refactor/cat-chat-v1.1` no commit

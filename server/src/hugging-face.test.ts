@@ -3,12 +3,13 @@ import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { createServer } from 'node:http'
 import { once } from 'node:events'
-import { mkdtempSync, rmSync } from 'node:fs'
+import { mkdtempSync, rmSync, readFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve, sep } from 'node:path'
 import { HuggingFaceCatalog, normalizeDetails, hfReference, repositoryId, selectionInput } from './modules/runtime/hugging-face.js'
 import { estimateHardware, hardwareProfile } from './modules/runtime/hardware.js'
 import { supportsHuggingFace } from './modules/runtime/model-manager.js'
+import { ndjson } from './modules/ai/ollama.js'
 
 const repo = 'fixture/Tiny-Chat-GGUF', filename = 'Tiny-Q4_K_M.gguf', sha256 = 'a'.repeat(64), revision = 'b'.repeat(40)
 const identifier = hfReference(repo, filename)
@@ -18,6 +19,29 @@ const metadata = (repository = repo): any => ({ id: repository, sha: revision, p
   siblings: [{ rfilename: filename, size: 1024 ** 3, lfs: { sha256 } }] })
 const selection = { repository: repo, revision, filename, sha256 }
 const json = (value: unknown, status = 200) => new Response(JSON.stringify(value), { status, headers: { 'content-type': 'application/json' } })
+
+test('Hermes 3 public metadata snapshot accepts Q4_K_M without weakening validation', () => {
+  const snapshot = JSON.parse(readFileSync(new URL('./fixtures/hermes-3-hf-metadata.json', import.meta.url), 'utf8'))
+  const details = normalizeDetails(snapshot.id, snapshot)
+  const file = details.files.find((f) => f.quantization === 'Q4_K_M')!
+  assert.equal(details.license, 'llama3')
+  assert.equal(details.architecture, 'llama')
+  assert.equal(details.chatTemplateAvailable, true)
+  assert.equal(details.revision, 'aa0b91e1dd59f2fb0d9bf8cda7e167b86b8655a2')
+  assert.equal(file.installable, true)
+  assert.equal(file.size, 2019374176)
+  assert.equal(file.sha256, '2e220a14ba4328fee38cf36c2c068261560f999fadb5725ce5c6d977cb5126b5')
+  assert.equal(file.filename, 'Hermes-3-Llama-3.2-3B-Q4_K_M.gguf')
+  assert.deepEqual(file.reasons, [])
+  delete snapshot.gguf.chat_template
+  assert.ok(normalizeDetails(snapshot.id, snapshot).files.every((f) => !f.installable))
+})
+
+test('NDJSON limits a complete oversized line as well as partial buffers', async () => {
+  await assert.rejects(async () => {
+    for await (const _event of ndjson(new Response(JSON.stringify({ status: 'x'.repeat(64001) }) + '\n'), 8000000)) { /* drain */ }
+  }, /Bloco/)
+})
 
 test('HF metadata recognizes only conservative single-file conversational GGUF candidates', () => {
   const valid = normalizeDetails(repo, metadata())
@@ -115,7 +139,7 @@ test('HF network timeout/cancellation and changed commit/file selections fail cl
 test('Model Manager V2 API: OFF/isolation, explicit HF selection, shared Ollama pull/install/default/delete', async (t) => {
   const directory = mkdtempSync(join(tmpdir(), 'cat-hf-models-'))
   const originalFetch = globalThis.fetch
-  let hfCalls = 0, runtimeCalls = 0, pulls = 0, behavior = 'ok', version = '0.30.0'
+  let hfCalls = 0, runtimeCalls = 0, pulls = 0, behavior = 'ok', version = '0.30.0', inferenceCalls = 0
   let data = metadata(), lastPull: any
   const installed = new Map<string, number>()
   globalThis.fetch = async (url, options) => {
@@ -139,8 +163,16 @@ test('Model Manager V2 API: OFF/isolation, explicit HF selection, shared Ollama 
       res.setHeader('content-type', 'application/x-ndjson')
       res.write(JSON.stringify({ status: 'pulling layer', digest: 'sha256:' + sha256, total: 1000, completed: 100 }) + '\n')
       if (behavior === 'slow') return
-      installed.set(input.model, 1000)
+      if (behavior === 'error') { res.end(JSON.stringify({ error: 'SECRET-PROVIDER' }) + '\n'); return }
+      if (behavior !== 'missing-after-pull') installed.set(input.model, 1000)
       res.end(JSON.stringify({ status: 'success' }) + '\n'); return
+    }
+    if (req.url === '/api/chat') {
+      inferenceCalls++
+      assert.equal(input.model, identifier)
+      assert.equal(behavior, 'chat-authorized')
+      res.setHeader('content-type', 'application/x-ndjson')
+      res.end(JSON.stringify({ message: { content: 'Fixture answer after install' }, done: true }) + '\n'); return
     }
     if (req.url === '/api/delete') { installed.delete(input.model); res.end(); return }
     assert.fail('No inferencing or other runtime endpoints allowed in this fixture')
@@ -165,15 +197,21 @@ test('Model Manager V2 API: OFF/isolation, explicit HF selection, shared Ollama 
     cookie = setup.headers.get('set-cookie')!.split(';')[0]
     db.prepare('INSERT INTO users VALUES(?,?,?,?)').run('other', 'hf-other', 'hash', 'date')
     const other = `lmsh_session=${createSession('other')}`
-    await t.test('Chat OFF and unauthorized metadata/download requests never contact any upstream', async () => {
-      assert.equal((await request('/models/hugging-face/search', 'POST', { query: 'tiny', networkConsent: true })).status, 409)
+    await t.test('Chat OFF needs explicit network consent for metadata, and still blocks runtime operations', async () => {
+      assert.equal((await request('/models/hugging-face/search', 'POST', { query: 'tiny' })).status, 400)
       assert.equal((await request('/models/pull', 'POST', pullInput())).status, 409)
       assert.equal(hfCalls, 0); assert.equal(runtimeCalls, 0)
+      assert.equal((await request('/models/hugging-face/search', 'POST', { query: 'tiny', networkConsent: true }, '')).status, 401)
+      assert.equal((await request('/models/hugging-face/search', 'POST', { query: 'tiny', networkConsent: true })).status, 200)
+      assert.equal(hfCalls, 1); assert.equal(runtimeCalls, 0)
+      assert.equal((await request('/models/hugging-face/details', 'POST', { repository: repo, networkConsent: true })).status, 200)
+      assert.equal(runtimeCalls, 0)
+      assert.equal((await (await request('/settings', 'GET')).json()).settings.mode, 'OFF')
       await request('/settings', 'PUT', { mode: 'LOCAL_SERVER', endpoint, model: '', consent: true, persistenceEnabled: false })
       assert.equal((await request('/models/hugging-face/search', 'POST', { query: 'tiny' })).status, 400)
       assert.equal((await request('/models/hugging-face/search', 'POST', { query: 'tiny', networkConsent: true }, cookie, '')).status, 403)
       assert.equal((await request('/models/pull', 'POST', pullInput(), other)).status, 409)
-      assert.equal(hfCalls, 0)
+      assert.equal(hfCalls, 2)
     })
     await t.test('search/details return verified public file information without downloading weights', async () => {
       const search = await (await request('/models/hugging-face/search', 'POST', { query: 'fixture/Tiny', networkConsent: true })).json()
@@ -210,8 +248,30 @@ test('Model Manager V2 API: OFF/isolation, explicit HF selection, shared Ollama 
       assert.equal((await (await request('/settings', 'GET')).json()).settings.model, '')
       assert.equal((await request('/models/default', 'PUT', { model: identifier })).status, 200)
       assert.equal((await (await app.request('/api/ai/settings', { headers: { cookie } })).json()).settings.mode, 'OFF')
+      assert.equal(inferenceCalls, 0)
+      const thread = (await (await request('/conversations', 'POST', { title: 'Installed model fixture', storage: 'temporary', model: identifier })).json()).conversation
+      behavior = 'chat-authorized'
+      const answer = await (await request(`/conversations/${thread.id}/generate`, 'POST', {
+        requestId: randomUUID(), content: 'Explicit fixture inference', consent: true })).text()
+      assert.match(answer, /Fixture answer after install/)
+      assert.match(answer, /"type":"done"/)
+      assert.equal(inferenceCalls, 1)
+      behavior = 'ok'
       assert.equal((await request('/models', 'DELETE', { model: identifier, confirm: true })).status, 200)
       assert.equal(installed.size, 0)
+      const removed = await (await request(`/conversations/${thread.id}/generate`, 'POST', {
+        requestId: randomUUID(), content: 'Removed model', consent: true })).text()
+      assert.match(removed, /"code":"MODEL"/)
+      assert.equal(inferenceCalls, 1)
+      assert.equal((await (await request('/settings', 'GET')).json()).settings.model, '')
+    })
+    await t.test('provider failure, success without installed model and idle timeout never emit done', async () => {
+      for (const [mode, code] of [['error', 'PROVIDER'], ['missing-after-pull', 'INSTALLATION'], ['slow', 'TIMEOUT']]) {
+        behavior = mode
+        const result = await (await request('/models/pull', 'POST', pullInput())).text()
+        assert.ok(result.includes(`"code":"${code}"`), result)
+        assert.doesNotMatch(result, /SECRET-PROVIDER|"type":"done"/)
+      }
     })
     await t.test('HF download is cancellable and scope revocation leaves Study OFF', async () => {
       behavior = 'slow'

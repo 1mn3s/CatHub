@@ -29,6 +29,7 @@ export async function* ndjson(
       }
       for (const part of parts) {
         if (!part.trim()) continue
+        if (part.length > 64000) throw new AIError('LIMIT', 'Bloco de resposta excessivo.')
         let record: unknown
         try {
           record = JSON.parse(part)

@@ -4,6 +4,9 @@
 compatível com as regras conservadoras do Hub e download mediado pelo Ollama,
 com hardware manual do dispositivo do runtime. Nenhum download automático.
 [APIs, privacidade, testes e limites reais](docs/MODEL-MANAGER-V2.md).
+Na V2.1, o catálogo pode ser explorado com IA OFF mediante autorização explícita
+de rede, sem instalar ou executar modelos automaticamente. Veja a
+[estabilização, teste Hermes 3 e integração dos PRs](docs/ESTABILIZACAO-MODEL-MANAGER-V2.md).
 
 **Cat Chat V1.1:** módulo independente em `/api/chat`, com interface lateral e
 expandida, configurações centralizadas e gerenciamento de modelos autorizado

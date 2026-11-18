@@ -201,6 +201,8 @@ export function createModelManager(scope: string, permissions: {
             throw new AppError('Hugging Face requer baseline Ollama estável 0.30.0+ nesta integração', 409)
           if (estimateHardware(verified.file.size, profile).diskSufficient === false)
             throw new AppError('Espaço informado no dispositivo do runtime é insuficiente', 409)
+          if (configured(uid).endpoint !== value.endpoint)
+            throw new AppError('O runtime mudou; revise a seleção', 409)
         }
         controller.signal.throwIfAborted()
         const response = await call(value.endpoint, '/api/pull', controller.signal, 'POST', {
@@ -258,7 +260,7 @@ export function createModelManager(scope: string, permissions: {
             'DISCONNECTED',
             'Download interrompido antes da confirmação do runtime. Tente retomar.'
           )
-        if (selection) {
+        {
           const installed = await new OllamaAdapter().models(value.endpoint, controller.signal)
           if (!installed.some((item) => item.name.toLowerCase() === model.toLowerCase()))
             throw new AIError('INSTALLATION', 'O runtime concluiu o pull, mas não confirmou o modelo na lista de instalados.')
@@ -326,6 +328,7 @@ export function createModelManager(scope: string, permissions: {
     return { ...current, model }
   }
 
-  return { runtime, cancelModels, pull, removeModel, chooseModel, modelName, authorize: configured }
+  return { runtime, cancelModels, pull, removeModel, chooseModel, modelName, authorize: configured,
+    catalogEndpoint: (uid: string) => permissions.readSettings(uid).endpoint }
 }
 export type ModelManager = ReturnType<typeof createModelManager>
