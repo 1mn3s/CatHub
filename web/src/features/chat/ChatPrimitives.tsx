@@ -2,6 +2,7 @@ import { useEffect, useId, useRef, useState } from 'react'
 import {
   Bot,
   Cpu,
+  Copy,
   Download,
   LoaderCircle,
   MessageSquarePlus,
@@ -17,6 +18,10 @@ import { ModelManagerLauncher } from '../ai/ModelManagerLauncher'
 import { useCatChat } from './ChatContext'
 import { ChatMarkdown } from './ChatMarkdown'
 import type { ChatSettings } from './types'
+import { AsyncFeature } from '../../components/AsyncFeature'
+import { copyChatSelection } from './clipboard'
+
+const loadProfile = () => import('./ChatModelProfile').then((m) => ({ default: m.ChatModelProfile }))
 
 const defaultSettings: ChatSettings = {
   mode: 'OFF',
@@ -28,6 +33,7 @@ const defaultSettings: ChatSettings = {
 
 export function ChatModelSelector({ compact = false }: { compact?: boolean }) {
   const chat = useCatChat()
+  const [profileOpen, setProfileOpen] = useState(false)
   const active = chat.activeConversation
   const enabled = chat.info?.settings.mode === 'LOCAL_SERVER' && chat.info.settings.consent
   const currentModel = active ? active.model : (chat.info?.settings.model ?? '')
@@ -57,9 +63,9 @@ export function ChatModelSelector({ compact = false }: { compact?: boolean }) {
     )
   }
 
-  return (
+  return (<>
     <div className={`chat-model-bar ${compact ? 'is-compact' : ''}`}>
-      <span className="chat-status-dot is-online" aria-hidden="true" />
+      <span className="chat-status-dot is-off" aria-hidden="true" />
       <Cpu size={14} aria-hidden="true" />
       <label className="chat-model-label">
         <span className="sr-only">Modelo da conversa</span>
@@ -94,8 +100,30 @@ export function ChatModelSelector({ compact = false }: { compact?: boolean }) {
       >
         <RefreshCw size={13} />
       </button>
+      <button type="button" className="icon-btn sm" aria-label="Ajustar geração do modelo"
+        disabled={!currentModel || chat.busy || chat.working} onClick={() => setProfileOpen(true)}>
+        <Settings2 size={13} aria-hidden="true" />
+      </button>
     </div>
+    {profileOpen && <AsyncFeature loader={loadProfile} label="Perfil do modelo">
+      {(Profile) => <Profile key={`${chat.info?.settings.endpoint}:${currentModel}`} model={currentModel} onClose={() => setProfileOpen(false)} />}
+    </AsyncFeature>}
+    </>
   )
+}
+
+function CopyMessage({ content }: { content: string }) {
+  const chat = useCatChat(), [copied, setCopied] = useState(false)
+  useEffect(() => {
+    if (!copied) return
+    const timer = window.setTimeout(() => setCopied(false), 1800)
+    return () => window.clearTimeout(timer)
+  }, [copied])
+  return <button type="button" className="chat-action-link" aria-label="Copiar mensagem"
+    onClick={() => void navigator.clipboard.writeText(content).then(() => setCopied(true))
+      .catch(() => chat.setError('Não foi possível copiar a mensagem. Confira a permissão da área de transferência.'))}>
+    <Copy size={13} aria-hidden="true" focusable="false" /> {copied ? 'Copiado' : 'Copiar'}
+  </button>
 }
 
 export function ChatSettingsSection({ section = 'persistence' }: { section?: 'provider' | 'persistence' }) {
@@ -374,6 +402,7 @@ export function ChatThreadView({ compact = false }: { compact?: boolean }) {
       role="log"
       aria-live="polite"
       aria-label="Histórico de mensagens da conversa"
+      onCopy={copyChatSelection}
     >
       {chat.messageOffset > 0 && <button type="button" className="btn secondary"
         disabled={chat.loadingMessages || chat.busy}
@@ -408,7 +437,7 @@ export function ChatThreadView({ compact = false }: { compact?: boolean }) {
               {msg.role === 'assistant' && (
                 <header className="chat-msg-header">
                   <span className="chat-msg-author">
-                    <Bot size={14} />
+                    <Bot size={14} aria-hidden="true" focusable="false" />
                     <strong>Cat Chat</strong>
                   </span>
                   {msg.model && <span className="chat-msg-model">{msg.model}</span>}
@@ -419,8 +448,9 @@ export function ChatThreadView({ compact = false }: { compact?: boolean }) {
                 <ChatMarkdown content={msg.content} />
               </div>
 
-              {isLast && !chat.busy && !chat.activeConversation?.archived && (
-                <footer className="chat-msg-actions">
+              <footer className="chat-msg-actions">
+                <CopyMessage content={msg.content} />
+                {isLast && !chat.busy && !chat.activeConversation?.archived && <>
                   {msg.role === 'assistant' && enabled && (
                     <button
                       type="button"
@@ -442,8 +472,8 @@ export function ChatThreadView({ compact = false }: { compact?: boolean }) {
                       <Send size={13} /> Gerar resposta para esta mensagem
                     </button>
                   )}
-                </footer>
-              )}
+                </>}
+              </footer>
             </article>
           )
         })
@@ -453,7 +483,7 @@ export function ChatThreadView({ compact = false }: { compact?: boolean }) {
         <article className="chat-msg is-assistant is-streaming" aria-busy="true">
           <header className="chat-msg-header">
             <span className="chat-msg-author">
-              <Bot size={14} />
+              <Bot size={14} aria-hidden="true" focusable="false" />
               <strong>Cat Chat</strong>
             </span>
             {chat.activeConversation?.model && (

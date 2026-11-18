@@ -400,7 +400,7 @@ function CodeBlock({ language, code }: { language: string; code: string }) {
           onClick={() => void handleCopy()}
           aria-label="Copiar código"
         >
-          {copied ? <Check size={13} /> : <Copy size={13} />}
+          {copied ? <Check size={13} aria-hidden="true" focusable="false" /> : <Copy size={13} aria-hidden="true" focusable="false" />}
           <span>{copied ? 'Copiado' : 'Copiar'}</span>
         </button>
       </div>

@@ -27,6 +27,8 @@ const aiFixture = createHTTPServer(async (req, res) => {
   if (aiBehavior === 'http') { res.writeHead(500).end('PRIVATE_PROVIDER_ERROR'); return }
   if (req.url === '/api/version') { res.end(JSON.stringify({ version: '0.30.0' })); return }
   if (req.url === '/api/ps') { res.end(JSON.stringify({ models: [] })); return }
+  if (req.url === '/api/show') { req.resume(); res.end(JSON.stringify({ thinking: { values: [false, true], default: true },
+    model_info: { 'general.architecture': 'llama', 'llama.context_length': 4096 } })); return }
   if (req.url === '/api/tags') {
     res.setHeader('content-type', 'application/json')
     res.end(
