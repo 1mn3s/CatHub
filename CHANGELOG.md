@@ -1,5 +1,18 @@
 # Changelog — Cat Hub
 
+## Em revisão — Cat Chat V1.4 — 2026-11-18
+
+- Aside e opções compactas compartilham o ChatProvider e `/api/chat` existentes.
+- Preferências e conexão do Model Manager sincronizadas com lateral, expandido
+  e configurações globais; modelo padrão separado do modelo da conversa.
+- Salvar perfil/modelo padrão não interrompe geração em andamento; revogar
+  autorização ou persistência de conversa persistente continua cancelando.
+- Fixtures verificam continuidade, configuração, cópia e recuperação de conexão.
+  Diagnóstico com qwen3:0.6b confirmou transporte íntegro e erro factual do modelo.
+- Sem migrações novas ou alteração dos dados pessoais. Banco local inspecionado
+  ainda em 008; backup verificado obrigatório antes da aplicação da 009.
+- [Relatório e evidências](docs/CAT-CHAT-V1.4.md).
+
 ## Em revisão — Cat Chat universal — 2026-11-18
 
 - Prompt geral do Cat Chat separado das ações educacionais do Cat Study AI.

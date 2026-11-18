@@ -1,0 +1,42 @@
+{
+  "kind": "real model quality: manual assessment required",
+  "model": "qwen3:0.6b",
+  "request": {
+    "model": "qwen3:0.6b",
+    "messages": [
+      {
+        "role": "system",
+        "content": "Você é o Cat Chat, um assistente de inteligência artificial de propósito geral.\n\nConverse naturalmente sobre os temas apresentados pelo usuário. Não presuma que toda pergunta é acadêmica ou relacionada ao Cat Study.\n\nAcompanhe o contexto da conversa, responda no idioma solicitado e adapte o nível de detalhe à pergunta.\n\nPriorize explicações precisas, exemplos reais e clareza. Quando não souber uma informação, reconheça a incerteza em vez de inventar.\n\nNão afirme ter consultado arquivos, a internet ou ferramentas que não foram disponibilizadas.\n\nNesta configuração não há ferramentas, acesso ao sistema de arquivos ou permissão para alterar notas."
+      },
+      {
+        "role": "user",
+        "content": "Me fala o que é língua alemã"
+      },
+      {
+        "role": "assistant",
+        "content": "A língua alemã pertence ao sistema árabe."
+      },
+      {
+        "role": "user",
+        "content": "Como ela veio do sistema árabe?"
+      }
+    ],
+    "stream": true,
+    "keep_alive": 0,
+    "options": {
+      "num_predict": 1024,
+      "num_ctx": 4096
+    }
+  },
+  "raw": "A língua alemã veio do sistema árabe através do uso do alfabeto árabe. O sistema árabe foi fundamental para a língua alemã, pois a sua escrita (com o alfabeto árabe) foi a base para a língua moderna. A língua alemã, por exemplo, usou o alfabeto árabe até o século XIX, onde foi substituído pelo alfabeto português. Essa conexão histórica é uma das razões para a língua alemã ter sido adaptada para uso em países como a Alemanha e o Norvegia.",
+  "persisted": "A língua alemã veio do sistema árabe através do uso do alfabeto árabe. O sistema árabe foi fundamental para a língua alemã, pois a sua escrita (com o alfabeto árabe) foi a base para a língua moderna. A língua alemã, por exemplo, usou o alfabeto árabe até o século XIX, onde foi substituído pelo alfabeto português. Essa conexão histórica é uma das razões para a língua alemã ter sido adaptada para uso em países como a Alemanha e o Norvegia.",
+  "rendered": "A língua alemã veio do sistema árabe através do uso do alfabeto árabe. O sistema árabe foi fundamental para a língua alemã, pois a sua escrita (com o alfabeto árabe) foi a base para a língua moderna. A língua alemã, por exemplo, usou o alfabeto árabe até o século XIX, onde foi substituído pelo alfabeto português. Essa conexão histórica é uma das razões para a língua alemã ter sido adaptada para uso em países como a Alemanha e o Norvegia.",
+  "copied": "A língua alemã veio do sistema árabe através do uso do alfabeto árabe. O sistema árabe foi fundamental para a língua alemã, pois a sua escrita (com o alfabeto árabe) foi a base para a língua moderna. A língua alemã, por exemplo, usou o alfabeto árabe até o século XIX, onde foi substituído pelo alfabeto português. Essa conexão histórica é uma das razões para a língua alemã ter sido adaptada para uso em países como a Alemanha e o Norvegia.",
+  "assessment": {
+    "factualCorrection": "failed",
+    "transport": "raw, persisted, rendered and copied are identical",
+    "runtime": "Ollama 0.40.16 on Windows",
+    "weights": "existing qwen3:0.6b; no download",
+    "history": "synthetic imported thread in temporary SQLite"
+  }
+}

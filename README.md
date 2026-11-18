@@ -1,5 +1,9 @@
 # Cat Hub · RC1 em preparação
 
+**Cat Chat V1.4 em revisão:** aside com conversas, modelos e configurações,
+opções compactas no lateral e estado compartilhado de conexão e preferências.
+Veja [implementação, diagnóstico real e limites](docs/CAT-CHAT-V1.4.md).
+
 Aplicação principal com Cat Study (biblioteca e estudos) e Cat Chat (conversas).
 O [Cat Chat de propósito geral](docs/CAT-CHAT-UNIVERSAL.md) separa o prompt das
 ações educacionais do Cat Study AI, com perfis por modelo para raciocínio,
