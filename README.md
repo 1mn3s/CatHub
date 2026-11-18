@@ -1,5 +1,10 @@
 # CatStudy · Refatoração V3
 
+**Model Manager V2:** pesquisa pública Hugging Face, seleção explícita de GGUF
+compatível com as regras conservadoras do Hub e download mediado pelo Ollama,
+com hardware manual do dispositivo do runtime. Nenhum download automático.
+[APIs, privacidade, testes e limites reais](docs/MODEL-MANAGER-V2.md).
+
 **Cat Chat V1.1:** módulo independente em `/api/chat`, com interface lateral e
 expandida, configurações centralizadas e gerenciamento de modelos autorizado
 independentemente do CatStudy AI. Conversas

@@ -7,6 +7,8 @@ import type { AISettings } from '../ai/types.js'
 import { requestId } from '../ai/validation.js'
 import { catalog } from '../ai/model-catalog.js'
 import type { ModelManager } from './model-manager.js'
+import { huggingFace, repositoryId } from './hugging-face.js'
+import { estimateHardware, hardwareProfile } from './hardware.js'
 
 // Mounted inside each module's authenticated, Origin-checked, body-limited router.
 export function modelRoutes(manager: ModelManager, configure: (uid: string, value: AISettings) => unknown) {
@@ -18,6 +20,26 @@ export function modelRoutes(manager: ModelManager, configure: (uid: string, valu
     }
   }
   r.get('/models/catalog', (c) => c.json(catalog(c.req.query('q'))))
+  for (const action of ['search', 'details'] as const) {
+    r.post(`/models/hugging-face/${action}`, async (c) => {
+      const settings = manager.authorize(c.get('userId'))
+      const body = await c.req.json().catch(() => null)
+      if (!body || typeof body !== 'object' || Array.isArray(body) || body.networkConsent !== true ||
+          Object.keys(body).some((key) => !(action === 'search'
+            ? ['query', 'author', 'networkConsent'] : ['repository', 'hardware', 'networkConsent']).includes(key)))
+        throw new AppError('Autorize explicitamente a consulta pública ao Hugging Face', 400)
+      const owner = c.get('userId') // Internal module/user key never goes upstream.
+      if (action === 'search') {
+        if (typeof body.query !== 'string' || (body.author !== undefined && typeof body.author !== 'string'))
+          throw new AppError('Pesquisa inválida', 400)
+        return c.json(await huggingFace.search(owner, body.query, body.author, c.req.raw.signal))
+      }
+      const profile = hardwareProfile(body.hardware, settings.endpoint)
+      const details = await huggingFace.details(owner, repositoryId(body.repository), c.req.raw.signal)
+      return c.json({ ...details, runtime: 'ollama', executionEndpoint: settings.endpoint,
+        files: details.files.map((file) => ({ ...file, estimate: estimateHardware(file.size, profile) })) })
+    })
+  }
   r.get('/models/runtime', async (c) => c.json(await managed(() => manager.runtime(c.get('userId'), c.req.raw.signal))))
   r.put('/models/default', async (c) => {
     const body = await c.req.json().catch(() => null)
@@ -46,7 +68,8 @@ export function modelRoutes(manager: ModelManager, configure: (uid: string, valu
         await output.write(JSON.stringify({ type: 'done' }) + '\n')
       } catch (error) {
         const cause = operation.signal.aborted ? operation.signal.reason : error
-        const safe = cause instanceof AIError ? cause : new AIError('UNAVAILABLE', 'Runtime local indisponível.')
+        const safe = cause instanceof AIError ? cause : cause instanceof AppError
+          ? new AIError('VALIDATION', cause.message) : new AIError('UNAVAILABLE', 'Runtime local indisponível.')
         if (!output.aborted) await output.write(JSON.stringify({ type: 'error', code: safe.code, error: safe.message }) + '\n')
       } finally {
         operation.cancel(); operation.dispose()

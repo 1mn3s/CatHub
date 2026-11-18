@@ -2,6 +2,9 @@ import { useEffect, useRef, useState } from 'react'
 import { Download, RefreshCw, Square, Trash2, X } from 'lucide-react'
 import { api } from '../../api'
 import { Dialog } from '../../components/Dialog'
+import { AsyncFeature } from '../../components/AsyncFeature'
+import type { HFChoice, ManualHardware } from './HuggingFaceCatalog'
+const loadHF = () => import('./HuggingFaceCatalog').then((m) => ({ default: m.HuggingFaceCatalog }))
 import './models.css'
 
 type CatalogModel = {
@@ -14,7 +17,8 @@ type CatalogModel = {
 type Runtime = {
   endpoint: string
   version: string
-  models: { name: string; size: number }[]
+  huggingFaceSupported?: boolean
+  models: { name: string; size: number; origin?: string; quantization?: string | null; executionEndpoint?: string }[]
   running: { name: string; size: number }[]
 }
 type Info = {
@@ -34,6 +38,9 @@ export function ModelManager({ onClose, scope = 'study', onChanged }: { onClose:
   }
   const [info, setInfo] = useState<Info | null>(null)
   const [runtime, setRuntime] = useState<Runtime | null>(null)
+  const [modelSource, setModelSource] = useState<'ollama' | 'hugging-face' | 'installed'>('ollama')
+  const [hfChoice, setHFChoice] = useState<HFChoice | null>(null)
+  const [hardware, setHardware] = useState<ManualHardware | undefined>()
   const [catalog, setCatalog] = useState<CatalogModel[]>([])
   const [query, setQuery] = useState(''),
     [model, setModel] = useState('')
@@ -106,20 +113,22 @@ export function ModelManager({ onClose, scope = 'study', onChanged }: { onClose:
     return data
   }
   async function probe(signal: AbortSignal) {
+    setRuntime(null)
     const data = await api<Runtime>(`${prefix}/models/runtime`, { signal })
     if (mounted.current && !signal.aborted) setRuntime(data)
   }
   const enabled = info?.settings.mode === 'LOCAL_SERVER' && info.settings.consent
   const selected = catalog.find((item) => item.name === model)
   const source =
-    selected?.source || `https://ollama.com/library/${encodeURIComponent(model.split(':')[0])}`
+    (hfChoice?.identifier === model ? hfChoice.modelCard : selected?.source) || `https://ollama.com/library/${encodeURIComponent(model.split(':')[0])}`
   async function pull(signal: AbortSignal, id: string) {
     const response = await fetch(`/api${prefix}/models/pull`, {
       method: 'POST',
       credentials: 'same-origin',
       signal,
       headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ model, requestId: id, confirm: true, spaceConfirmed: true })
+      body: JSON.stringify({ model, requestId: id, confirm: true, spaceConfirmed: true,
+        ...(hfChoice?.identifier === model ? { source: 'hugging-face', selection: { repository: hfChoice.repository, revision: hfChoice.revision, filename: hfChoice.filename, sha256: hfChoice.sha256 }, hardware, networkConsent: true, licenseConfirmed: true } : {}) })
     })
     if (!response.ok)
       throw Error((await response.json().catch(() => ({}))).error || 'Download recusado.')
@@ -199,6 +208,19 @@ export function ModelManager({ onClose, scope = 'study', onChanged }: { onClose:
               </p>
             )}
           </section>
+          <nav className="models-actions" aria-label="Fontes de modelos">
+            <button type="button" className="btn secondary" aria-pressed={modelSource === 'ollama'} disabled={!!busy} onClick={() => setModelSource('ollama')}>Ollama Library</button>
+            <button type="button" className="btn secondary" aria-pressed={modelSource === 'hugging-face'} disabled={!!busy} onClick={() => setModelSource('hugging-face')}>Hugging Face</button>
+            <button type="button" className="btn secondary" aria-pressed={modelSource === 'installed'} disabled={!!busy} onClick={() => setModelSource('installed')}>Modelos instalados</button>
+          </nav>
+          {modelSource === 'hugging-face' && (enabled ? <>
+            <p>Baseline desta integração: Ollama estável 0.30.0+. Verifique o runtime; arquitetura/quantização podem ter limites adicionais.</p>
+            {runtime && !runtime.huggingFaceSupported && <p role="status">Versão do runtime não aprovada para Hugging Face nesta integração.</p>}
+            <AsyncFeature loader={loadHF} label="Catálogo Hugging Face">
+              {(HF) => <HF prefix={prefix} endpoint={info.settings.endpoint} busy={!!busy} work={work}
+                onSelect={(choice, profile) => { setHFChoice(choice); setHardware(profile); setModel(choice.identifier); setSpace(false); setOrigin(false); setConfirmation('pull') }} />}
+            </AsyncFeature>
+          </> : <p>Ative e autorize o provedor deste módulo nas configurações para consultar o Hugging Face.</p>)}
           <section className="models-section">
             <h3>Instalados e em execução</h3>
             {!runtime ? (
@@ -218,6 +240,8 @@ export function ModelManager({ onClose, scope = 'study', onChanged }: { onClose:
                             : 'Instalado'}
                           {info.settings.model === item.name ? ' · Padrão de conversa' : ''}
                         </small>
+                        <small>{item.origin === 'hugging-face' ? 'Referência Hugging Face' : 'Origem não identificada pela API'}
+                          {item.quantization ? ` · ${item.quantization}` : ''} · Ollama em {item.executionEndpoint || info.settings.endpoint}</small>
                       </div>
                       <div className="models-actions">
                         <button
@@ -260,7 +284,7 @@ export function ModelManager({ onClose, scope = 'study', onChanged }: { onClose:
               </>
             )}
           </section>
-          <section className="models-section">
+          {modelSource === 'ollama' && <section className="models-section">
             <h3>Catálogo revisado</h3>
             <p>
               Snapshot de 17/11/2026 da biblioteca oficial. Tamanhos aproximados; memória disponível
@@ -326,7 +350,7 @@ export function ModelManager({ onClose, scope = 'study', onChanged }: { onClose:
             >
               <Download size={15} /> Baixar ou retomar modelo
             </button>
-          </section>
+          </section>}
         </>
       )}
       {busy && (
@@ -370,13 +394,15 @@ export function ModelManager({ onClose, scope = 'study', onChanged }: { onClose:
               <p>
                 Origem:{' '}
                 <a href={source} target="_blank" rel="noreferrer">
-                  biblioteca oficial Ollama
+                  {hfChoice?.identifier === model ? 'model card no Hugging Face' : 'biblioteca oficial Ollama'}
                 </a>
                 . O runtime acessará a internet para baixar pesos; notas e mensagens não são
                 enviadas.
               </p>
               <p>
-                {selected
+                {hfChoice?.identifier === model
+                  ? `${hfChoice.size === null ? 'Tamanho desconhecido' : bytes(hfChoice.size)} de download estimado \u00b7 ${hfChoice.license} \u00b7 ${hfChoice.quantization}`
+                  : selected
                   ? `${bytes(selected.estimatedBytes)} estimados · ${selected.license}`
                   : 'Tamanho, licença e requisitos não disponíveis para este identificador. Verifique na origem antes de continuar.'}
               </p>

@@ -3,6 +3,13 @@ import type { AISettings } from '../ai/types.js'
 import { approvedEndpoint, requestId } from '../ai/validation.js'
 import { AIError } from '../ai/types.js'
 import { ndjson, OllamaAdapter } from '../ai/ollama.js'
+import { huggingFace, hfReference, selectionInput } from './hugging-face.js'
+import { estimateHardware, hardwareProfile } from './hardware.js'
+
+export function supportsHuggingFace(version: string) {
+  const match = version.match(/^(\d+)\.(\d+)\.(\d+)$/)
+  return !!match && (Number(match[1]) > 0 || Number(match[2]) >= 30)
+}
 
 const operations = new Map<string, { uid: string; scope: string; id: string; controller: AbortController }>()
 export function createModelManager(scope: string, permissions: {
@@ -102,7 +109,12 @@ export function createModelManager(scope: string, permissions: {
     return {
       endpoint: value.endpoint,
       version: version.version,
-      models,
+      huggingFaceSupported: supportsHuggingFace(version.version),
+      huggingFaceBaseline: '0.30.0',
+      models: models.map((model) => ({ ...model, runtime: 'ollama', identifier: model.name,
+        origin: model.name.startsWith('hf.co/') ? 'hugging-face' : 'unknown',
+        quantization: model.name.match(/((?:I?Q)\d[A-Z0-9_]*|BF16|F16|F32)(?:\.gguf)?$/i)?.[1] ?? null,
+        executionEndpoint: value.endpoint })),
       running: running.models.flatMap((item: Record<string, unknown> | null) => {
         if (
           !item ||
@@ -135,8 +147,14 @@ export function createModelManager(scope: string, permissions: {
   function pull(uid: string, data: unknown) {
     const value = configured(uid),
       body = input(data)
-    const model = modelName(body.model, true),
+    if (body.source !== undefined && body.source !== 'ollama' && body.source !== 'hugging-face')
+      throw new AppError('Origem de modelos inválida', 400)
+    const selection = body.source === 'hugging-face' ? selectionInput(body.selection) : null
+    const profile = selection ? hardwareProfile(body.hardware, value.endpoint) : undefined
+    const model = selection ? hfReference(selection.repository, selection.filename) : modelName(body.model, true),
       id = requestId(body.requestId)
+    if (selection && (body.model !== model || body.networkConsent !== true || body.licenseConfirmed !== true))
+      throw new AppError('Confirme explicitamente arquivo, consulta externa e licença Hugging Face', 400)
     if (body.confirm !== true || body.spaceConfirmed !== true)
       throw new AppError(
         'Confirme origem e espaço livre no dispositivo do runtime antes do download.',
@@ -174,6 +192,17 @@ export function createModelManager(scope: string, permissions: {
     async function* output() {
       const layers = new Map<string, { total: number; completed: number }>()
       try {
+        if (selection) {
+          const verified = await huggingFace.verify(uid, selection, controller.signal)
+          const current = configured(uid)
+          if (current.endpoint !== value.endpoint) throw new AppError('O runtime mudou; revise a seleção', 409)
+          const version = await json(await call(value.endpoint, '/api/version', controller.signal))
+          if (typeof version.version !== 'string' || !supportsHuggingFace(version.version))
+            throw new AppError('Hugging Face requer baseline Ollama estável 0.30.0+ nesta integração', 409)
+          if (estimateHardware(verified.file.size, profile).diskSufficient === false)
+            throw new AppError('Espaço informado no dispositivo do runtime é insuficiente', 409)
+        }
+        controller.signal.throwIfAborted()
         const response = await call(value.endpoint, '/api/pull', controller.signal, 'POST', {
           model,
           stream: true
@@ -229,6 +258,11 @@ export function createModelManager(scope: string, permissions: {
             'DISCONNECTED',
             'Download interrompido antes da confirmação do runtime. Tente retomar.'
           )
+        if (selection) {
+          const installed = await new OllamaAdapter().models(value.endpoint, controller.signal)
+          if (!installed.some((item) => item.name.toLowerCase() === model.toLowerCase()))
+            throw new AIError('INSTALLATION', 'O runtime concluiu o pull, mas não confirmou o modelo na lista de instalados.')
+        }
       } finally {
         dispose()
       }
@@ -292,6 +326,6 @@ export function createModelManager(scope: string, permissions: {
     return { ...current, model }
   }
 
-  return { runtime, cancelModels, pull, removeModel, chooseModel, modelName }
+  return { runtime, cancelModels, pull, removeModel, chooseModel, modelName, authorize: configured }
 }
 export type ModelManager = ReturnType<typeof createModelManager>
