@@ -1,7 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import {
   CheckCircle2,
-  Cpu,
   Download,
   ExternalLink,
   Filter,
@@ -10,7 +9,6 @@ import {
   RefreshCw,
   Search,
   Square,
-  Trash2,
   X
 } from 'lucide-react'
 import { api } from '../../api'
@@ -29,6 +27,8 @@ import type {
   SizeFilter,
   TaskFilter
 } from './modelCatalogUtils'
+import { InstalledModels } from './InstalledModels'
+import type { Runtime } from './InstalledModels'
 import './models.css'
 
 const loadHF = () =>
@@ -40,22 +40,6 @@ type CatalogModel = {
   license: string
   requirements: string
   source: string
-}
-
-type RuntimeModel = {
-  name: string
-  size: number
-  origin?: string
-  quantization?: string | null
-  executionEndpoint?: string
-}
-
-type Runtime = {
-  endpoint: string
-  version: string
-  huggingFaceSupported?: boolean
-  models: RuntimeModel[]
-  running: { name: string; size: number }[]
 }
 
 type Info = {
@@ -443,54 +427,49 @@ export function ModelManager({
             </div>
           </div>
 
-          {modelSource === 'hugging-face' &&
-            (enabled ? (
-              <>
-                <p className="models-baseline-note">
-                  Baseline desta integração: Ollama estável 0.30.0+. Verifique o runtime;
-                  arquitetura e quantização possuem validação conservadora.
-                </p>
-                {runtime && !runtime.huggingFaceSupported && (
-                  <p role="status" className="models-error">
-                    Versão do runtime não aprovada para Hugging Face nesta integração.
-                  </p>
-                )}
-                <AsyncFeature loader={loadHF} label="Catálogo Hugging Face">
-                  {(HF) => (
-                    <HF
-                      prefix={prefix}
-                      endpoint={info.settings.endpoint}
-                      busy={!!busy}
-                      work={work}
-                      ram={ram}
-                      setRam={setRam}
-                      vram={vram}
-                      setVram={setVram}
-                      disk={disk}
-                      setDisk={setDisk}
-                      gpu={gpu}
-                      setGpu={setGpu}
-                      taskFilter={taskFilter}
-                      sizeFilter={sizeFilter}
-                      compatibilityFilter={compatibilityFilter}
-                      onSelect={(choice, profile) => {
-                        setHFChoice(choice)
-                        setHardware(profile)
-                        setModel(choice.identifier)
-                        setSpace(false)
-                        setOrigin(false)
-                        setConfirmation('pull')
-                      }}
-                    />
-                  )}
-                </AsyncFeature>
-              </>
-            ) : (
-              <p className="models-disabled-hint">
-                Ative e autorize o provedor deste módulo nas configurações para consultar o Hugging
-                Face.
+          {modelSource === 'hugging-face' && (
+            <>
+              <p className="models-baseline-note">
+                Baseline desta integração: Ollama estável 0.30.0+. Verifique o runtime;
+                arquitetura e quantização possuem validação conservadora.
               </p>
-            ))}
+              {runtime && !runtime.huggingFaceSupported && (
+                <p role="status" className="models-error">
+                  Versão do runtime não aprovada para Hugging Face nesta integração.
+                </p>
+              )}
+              <AsyncFeature loader={loadHF} label="Catálogo Hugging Face">
+                {(HF) => (
+                  <HF
+                    prefix={prefix}
+                    endpoint={info.settings.endpoint}
+                    busy={!!busy}
+                    canInstall={!!enabled}
+                    work={work}
+                    ram={ram}
+                    setRam={setRam}
+                    vram={vram}
+                    setVram={setVram}
+                    disk={disk}
+                    setDisk={setDisk}
+                    gpu={gpu}
+                    setGpu={setGpu}
+                    taskFilter={taskFilter}
+                    sizeFilter={sizeFilter}
+                    compatibilityFilter={compatibilityFilter}
+                    onSelect={(choice, profile) => {
+                      setHFChoice(choice)
+                      setHardware(profile)
+                      setModel(choice.identifier)
+                      setSpace(false)
+                      setOrigin(false)
+                      setConfirmation('pull')
+                    }}
+                  />
+                )}
+              </AsyncFeature>
+            </>
+          )}
 
           {modelSource === 'ollama' && (
             <section className="models-section" aria-label="Catálogo Ollama Library">
@@ -713,122 +692,16 @@ export function ModelManager({
             </section>
           )}
 
-          <section className="models-section" aria-label="Modelos instalados no runtime">
-            <div className="models-installed-header">
-              <div>
-                <h3>Instalados e em execução</h3>
-                <p className="models-subtle">
-                  Modelos presentes no runtime local. Selecione um modelo instalado como padrão ou
-                  remova pesos não utilizados.
-                </p>
-              </div>
-            </div>
-
-            {!runtime ? (
-              <p className="models-empty-card">
-                Verifique o runtime para consultar os modelos, sem carregá-los.
-              </p>
-            ) : !runtime.models.length ? (
-              <p className="models-empty-card">Nenhum modelo local instalado.</p>
-            ) : (
-              <ul className="models-list model-cards-grid">
-                {runtime.models.map((item) => {
-                  const isRunning = runtime.running.some((active) => active.name === item.name)
-                  const isDefault = info.settings.model === item.name
-                  const meta = inferModelMetadata({
-                    identifier: item.name,
-                    origin: item.origin,
-                    quantization: item.quantization
-                  })
-                  const est = estimateClientHardware(item.size, hwProfile)
-                  const tone = compatibilityTone(est.classification)
-
-                  return (
-                    <li
-                      key={item.name}
-                      className={`model-card ${isDefault ? 'is-selected' : ''}`}
-                    >
-                      <div className="model-card-top">
-                        <div className="model-card-titles">
-                          <strong>{item.name}</strong>
-                          <span className="model-card-author">Autor: {meta.author}</span>
-                        </div>
-                        <span
-                          className={`model-origin-badge ${
-                            item.origin === 'hugging-face' ? 'is-hf' : 'is-ollama'
-                          }`}
-                        >
-                          {item.origin === 'hugging-face' ? 'Hugging Face' : 'Runtime Local'}
-                        </span>
-                      </div>
-
-                      <div className="model-card-specs">
-                        <span className="model-spec-pill">Tipo: {meta.modelType}</span>
-                        <span className="model-spec-pill">
-                          Quant: {item.quantization || meta.quantizationLabel}
-                        </span>
-                        <span className="model-spec-pill">Tamanho: {formatBytes(item.size)}</span>
-                        <span className="model-spec-pill">
-                          Estado: {isRunning ? 'Em execução' : 'Instalado'}
-                          {isDefault ? ' · Padrão de conversa' : ''}
-                        </span>
-                      </div>
-
-                      <small className="model-installed-provenance">
-                        {item.origin === 'hugging-face'
-                          ? 'Referência Hugging Face'
-                          : 'Origem não identificada pela API'}
-                        {item.quantization ? ` · ${item.quantization}` : ''} · Ollama em{' '}
-                        {item.executionEndpoint || info.settings.endpoint}
-                      </small>
-
-                      <div className="model-card-compat-row">
-                        <span className={`model-compat-badge is-${tone}`}>
-                          <Cpu size={12} /> {est.classification}
-                        </span>
-                      </div>
-
-                      <div className="models-actions model-card-actions">
-                        <button
-                          type="button"
-                          className="btn secondary sm-btn"
-                          disabled={!!busy || isDefault}
-                          onClick={() =>
-                            void work('save', async (signal) => {
-                              await api(`${prefix}/models/default`, {
-                                method: 'PUT',
-                                signal,
-                                body: JSON.stringify({ model: item.name })
-                              })
-                              await settings(signal)
-                              await refreshOwner()
-                              if (mounted.current)
-                                setNotice('Modelo padrão salvo. Nenhuma inferência foi iniciada.')
-                            })
-                          }
-                        >
-                          Usar como padrão
-                        </button>
-                        <button
-                          type="button"
-                          className="icon-btn sm"
-                          aria-label={`Excluir modelo ${item.name}`}
-                          disabled={!!busy || isRunning}
-                          onClick={() => {
-                            setModel(item.name)
-                            setOrigin(false)
-                            setConfirmation('delete')
-                          }}
-                        >
-                          <Trash2 size={15} />
-                        </button>
-                      </div>
-                    </li>
-                  )
-                })}
-              </ul>
-            )}
-          </section>
+          <InstalledModels runtime={runtime} defaultModel={info.settings.model}
+            endpoint={info.settings.endpoint} busy={!!busy} hwProfile={hwProfile}
+            onChoose={(name) => void work('save', async (signal) => {
+              await api(`${prefix}/models/default`, { method: 'PUT', signal,
+                body: JSON.stringify({ model: name }) })
+              await settings(signal)
+              await refreshOwner()
+              if (mounted.current) setNotice('Modelo padrão salvo. Nenhuma inferência foi iniciada.')
+            })}
+            onDelete={(name) => { setModel(name); setOrigin(false); setConfirmation('delete') }} />
         </>
       )}
 
@@ -914,7 +787,7 @@ export function ModelManager({
             <button
               type="button"
               className="btn primary"
-              disabled={!origin || (confirmation === 'pull' && !space) || !!busy}
+              disabled={!enabled || !origin || (confirmation === 'pull' && !space) || !!busy}
               onClick={() => {
                 const action = confirmation
                 setConfirmation(null)

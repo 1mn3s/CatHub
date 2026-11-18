@@ -54,6 +54,7 @@ type Details = {
   private: boolean
   modelCard: string
   architecture: string | null
+  chatTemplateAvailable: boolean
   formats: string[]
   files: Array<
     Omit<
@@ -78,6 +79,7 @@ export function HuggingFaceCatalog({
   prefix,
   endpoint,
   busy,
+  canInstall,
   work,
   ram,
   setRam,
@@ -95,6 +97,7 @@ export function HuggingFaceCatalog({
   prefix: string
   endpoint: string
   busy: boolean
+  canInstall: boolean
   work: (label: string, task: (signal: AbortSignal) => Promise<void>) => Promise<void>
   ram: string
   setRam: (v: string) => void
@@ -110,6 +113,7 @@ export function HuggingFaceCatalog({
   onSelect: (selection: HFChoice, hardware: ManualHardware) => void
 }) {
   const [query, setQuery] = useState('')
+  const [networkConsent, setNetworkConsent] = useState(false)
   const [author, setAuthor] = useState('')
   const [models, setModels] = useState<{ repository: string; modelCard: string }[]>([])
   const [details, setDetails] = useState<Details | null>(null)
@@ -131,12 +135,13 @@ export function HuggingFaceCatalog({
     const result = await api<Details>(`${prefix}/models/hugging-face/details`, {
       method: 'POST',
       signal,
-      body: JSON.stringify({ repository, hardware, networkConsent: true })
+      body: JSON.stringify({ repository, hardware, networkConsent })
     })
     if (signal.aborted) return
     setDetails(result)
     setEstimatedProfile(JSON.stringify(hardware))
-    setSelectedFile(result.files[0]?.filename ?? '')
+    setSelectedFile(details?.repository === repository && result.files.some((f) => f.filename === selectedFile)
+      ? selectedFile : result.files[0]?.filename ?? '')
   }
 
   function search() {
@@ -147,7 +152,7 @@ export function HuggingFaceCatalog({
         body: JSON.stringify({
           query,
           ...(author ? { author } : {}),
-          networkConsent: true
+          networkConsent
         })
       })
       if (!signal.aborted) {
@@ -174,7 +179,7 @@ export function HuggingFaceCatalog({
       (sizeFilter !== 'all' || compatibilityFilter !== 'all')
     ) {
       // Uninspected HF search cards don't fetch file sizes automatically until inspected
-      return true
+      return taskFilter === 'all' || meta.taskCategory === taskFilter
     }
 
     return matchesCatalogFilters(
@@ -203,7 +208,7 @@ export function HuggingFaceCatalog({
             if (event.key === 'Enter') {
               event.preventDefault()
               event.stopPropagation()
-              if (!busy && query.trim()) search()
+              if (!busy && networkConsent && query.trim()) search()
             }
           }}
         >
@@ -233,7 +238,7 @@ export function HuggingFaceCatalog({
           <button
             type="button"
             className="btn primary hf-search-submit"
-            disabled={busy || !query.trim()}
+            disabled={busy || !networkConsent || !query.trim()}
             onClick={search}
           >
             <Search size={15} /> Pesquisar no Hugging Face
@@ -304,6 +309,13 @@ export function HuggingFaceCatalog({
         Apenas repositórios públicos não gated com arquivos GGUF raiz verificados podem ser
         instalados.
       </p>
+      <label className="ai-check">
+        <input type="checkbox" checked={networkConsent} disabled={busy}
+          onChange={(event) => setNetworkConsent(event.target.checked)} />
+        Autorizo consultas de metadados públicos ao Hugging Face nesta tela, sem ativar IA.
+      </label>
+      {!canInstall && <p className="models-disabled-hint">Catálogo disponível com IA desligada.
+        Para instalar, configure e autorize o runtime deste módulo.</p>}
 
       <div className="hf-catalog-workspace">
         <div className="hf-results-column">
@@ -376,7 +388,7 @@ export function HuggingFaceCatalog({
                       <button
                         type="button"
                         className={`btn ${isInspected ? 'primary' : 'secondary'} sm-btn`}
-                        disabled={busy}
+                        disabled={busy || !networkConsent}
                         onClick={() =>
                           void work('hf-details', (signal) => open(item.repository, signal))
                         }
@@ -426,7 +438,15 @@ export function HuggingFaceCatalog({
               </div>
               <div>
                 <small>Revisão SHA-1</small>
-                <strong>{details.revision ? `${details.revision.slice(0, 10)}…` : 'ausente'}</strong>
+                <strong>{details.revision || 'ausente'}</strong>
+              </div>
+              <div>
+                <small>Chat template nos metadados</small>
+                <strong>{details.chatTemplateAvailable ? 'Disponível' : 'Ausente — compatibilidade desconhecida'}</strong>
+              </div>
+              <div>
+                <small>SHA-256 LFS do arquivo selecionado</small>
+                <strong>{file?.sha256 || 'ausente'}</strong>
               </div>
             </div>
 
@@ -507,7 +527,7 @@ export function HuggingFaceCatalog({
                   <button
                     type="button"
                     className="btn secondary"
-                    disabled={busy}
+                    disabled={busy || !networkConsent}
                     onClick={() =>
                       void work('hf-details', (signal) => open(details.repository, signal))
                     }
@@ -519,6 +539,8 @@ export function HuggingFaceCatalog({
                     className="btn primary"
                     disabled={
                       busy ||
+                      !canInstall ||
+                      !networkConsent ||
                       profileChanged ||
                       !file.installable ||
                       file.estimate.diskSufficient === false
