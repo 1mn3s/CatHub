@@ -91,6 +91,15 @@ try {
   assert.equal(hfCalls, 0); assert.equal(runtimeCalls, 0)
   await manager.getByRole('button', { name: 'Verificar runtime', exact: true }).click()
   await manager.getByText(`Ollama 0.30.0 disponível em ${endpoint}.`, { exact: true }).waitFor()
+  // Verify filters (task, size, compatibility) and rich cards on Ollama Library tab
+  assert.equal(await manager.getByLabel('Filtro por tarefa').inputValue(), 'all')
+  assert.equal(await manager.getByLabel('Filtro por tamanho').inputValue(), 'all')
+  assert.equal(await manager.getByLabel('Filtro de compatibilidade').inputValue(), 'all')
+  await manager.getByLabel('Filtro por tamanho').selectOption('small')
+  await manager.locator('.model-card').filter({ hasText: 'qwen3:0.6b' }).waitFor()
+  await manager.getByLabel('Filtro por tamanho').selectOption('all')
+  mkdirSync('artifacts', { recursive: true })
+  await page.screenshot({ path: 'artifacts/model-manager-v2-desktop-ollama.png', fullPage: true })
   await manager.getByRole('button', { name: 'Hugging Face', exact: true }).click()
   await manager.getByLabel('RAM do runtime', { exact: true }).fill('8')
   await manager.getByLabel('VRAM do runtime').fill('4')
@@ -99,6 +108,7 @@ try {
   await manager.getByRole('button', { name: 'Pesquisar no Hugging Face', exact: true }).click()
   await manager.getByRole('button', { name: `Detalhes de ${repository}`, exact: true }).click()
   await manager.getByText('Provavelmente adequado.', { exact: false }).waitFor()
+  await page.screenshot({ path: 'artifacts/model-manager-v2-desktop-hf.png', fullPage: true })
   assert.equal(pulls, 0)
   await manager.getByRole('button', { name: 'Selecionar GGUF', exact: true }).click()
   async function confirmDownload() {
