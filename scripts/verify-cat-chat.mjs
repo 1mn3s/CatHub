@@ -25,7 +25,7 @@ let lastPayload = null
 const aiFixture = createHTTPServer(async (req, res) => {
   aiCalls++
   if (aiBehavior === 'http') { res.writeHead(500).end('PRIVATE_PROVIDER_ERROR'); return }
-  if (req.url === '/api/version') { res.end(JSON.stringify({ version: 'fixture-chat' })); return }
+  if (req.url === '/api/version') { res.end(JSON.stringify({ version: '0.30.0' })); return }
   if (req.url === '/api/ps') { res.end(JSON.stringify({ models: [] })); return }
   if (req.url === '/api/tags') {
     res.setHeader('content-type', 'application/json')

@@ -21,7 +21,7 @@ const fixture = createServer(async (req, res) => {
     return
   }
   if (req.url === '/api/version') {
-    res.end(JSON.stringify({ version: 'fixture-1' }))
+    res.end(JSON.stringify({ version: '0.30.0' }))
     return
   }
   if (req.url === '/api/tags') {

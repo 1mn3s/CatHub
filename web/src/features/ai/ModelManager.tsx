@@ -65,6 +65,7 @@ export function ModelManager({
 
   const [info, setInfo] = useState<Info | null>(null)
   const [runtime, setRuntime] = useState<Runtime | null>(null)
+  const [connection, setConnection] = useState<'unverified' | 'checking' | 'connected' | 'unavailable'>('unverified')
   const [modelSource, setModelSource] = useState<'ollama' | 'hugging-face' | 'installed'>('ollama')
   const [hfChoice, setHFChoice] = useState<HFChoice | null>(null)
   const [hardware, setHardware] = useState<ManualHardware | undefined>()
@@ -106,6 +107,8 @@ export function ModelManager({
 
   useEffect(() => {
     mounted.current = true
+    setRuntime(null)
+    setConnection('unverified')
     const controller = new AbortController()
     void Promise.all([
       api<Info>(`${prefix}/settings`, { signal: controller.signal }),
@@ -136,6 +139,10 @@ export function ModelManager({
     try {
       await task(controller.signal)
     } catch (err) {
+      if (mounted.current && ['pull', 'save', 'delete'].includes(label) && !controller.signal.aborted) {
+        setRuntime(null)
+        setConnection((current) => current === 'unavailable' ? current : 'unverified')
+      }
       if (mounted.current)
         setError(
           controller.signal.aborted
@@ -152,17 +159,34 @@ export function ModelManager({
 
   async function settings(signal?: AbortSignal) {
     const data = await api<Info>(`${prefix}/settings`, { signal })
-    if (mounted.current && !signal?.aborted) setInfo(data)
+    if (mounted.current && !signal?.aborted) {
+      if (data.settings.endpoint !== info?.settings.endpoint || data.settings.mode !== info?.settings.mode ||
+          data.settings.consent !== info?.settings.consent) {
+        setRuntime(null)
+        setConnection('unverified')
+      }
+      setInfo(data)
+    }
     return data
   }
 
   async function probe(signal: AbortSignal) {
     setRuntime(null)
-    const data = await api<Runtime>(`${prefix}/models/runtime`, { signal })
-    if (mounted.current && !signal.aborted) setRuntime(data)
+    setConnection('checking')
+    try {
+      const data = await api<Runtime>(`${prefix}/models/runtime`, { signal })
+      if (mounted.current && !signal.aborted) { setRuntime(data); setConnection('connected') }
+    } catch (error) {
+      if (mounted.current) setConnection(signal.aborted ? 'unverified' : 'unavailable')
+      throw error
+    }
   }
 
   const enabled = info?.settings.mode === 'LOCAL_SERVER' && info.settings.consent
+  const connected = !!enabled && connection === 'connected' && runtime?.endpoint === info?.settings.endpoint
+  const connectionLabel = connection === 'checking' ? 'Verificando'
+    : connection === 'unavailable' ? 'Indisponível' : connected ? 'Conectado' : 'Não verificado'
+
   const selected = catalog.find((item) => item.name === model)
   const source =
     (hfChoice?.identifier === model ? hfChoice.modelCard : selected?.source) ||
@@ -271,15 +295,19 @@ export function ModelManager({
 
       <div className="models-runtime-banner">
         <div className="models-runtime-info">
-          <span className={`models-status-pill ${enabled ? 'is-online' : 'is-off'}`}>
-            Estado: <strong>{enabled ? 'LOCAL_SERVER' : 'OFF · IA desligada'}</strong>
+          <span className="models-status-pill is-off">
+            Configuração: <strong>{enabled ? 'LOCAL_SERVER' : 'OFF · IA desligada'}</strong>
+          </span>
+          <span role="status" aria-label="Conexão do runtime"
+            className={`models-status-pill ${connected ? 'is-online' : 'is-off'}`}>
+            Conexão: <strong>{connectionLabel}</strong>
           </span>
           <span className="models-endpoint-label">
             <HardDrive size={14} />{' '}
             {info?.settings.endpoint ||
               'Nenhum runtime autorizado. Configure o provedor nas preferências de IA do Hub.'}
           </span>
-          {runtime && (
+          {connected && runtime && (
             <span role="status" className="models-version-badge">
               Ollama {runtime.version} disponível em {runtime.endpoint}.
             </span>
@@ -295,6 +323,7 @@ export function ModelManager({
         </button>
       </div>
 
+      {connected && runtime?.compatibility && <p role="status" className="models-error">{runtime.compatibility.message}</p>}
       <p className="models-location">
         Os modelos ficam no dispositivo que executa{' '}
         <strong>{info?.settings.endpoint || 'o runtime'}</strong>, não necessariamente neste
@@ -444,7 +473,7 @@ export function ModelManager({
                     prefix={prefix}
                     endpoint={info.settings.endpoint}
                     busy={!!busy}
-                    canInstall={!!enabled}
+                    canInstall={connected && !!runtime?.huggingFaceSupported}
                     work={work}
                     ram={ram}
                     setRam={setRam}
@@ -645,7 +674,7 @@ export function ModelManager({
                       <button
                         type="button"
                         className="btn primary sm-btn"
-                        disabled={!!busy || !enabled}
+                        disabled={!!busy || !connected}
                         onClick={() => {
                           setHFChoice(null)
                           setModel(inspectedOllama.name)
@@ -679,7 +708,7 @@ export function ModelManager({
                 <button
                   type="button"
                   className="btn primary"
-                  disabled={!!busy || !enabled || !model.trim()}
+                  disabled={!!busy || !connected || !model.trim()}
                   onClick={() => {
                     setSpace(false)
                     setOrigin(false)
@@ -787,7 +816,7 @@ export function ModelManager({
             <button
               type="button"
               className="btn primary"
-              disabled={!enabled || !origin || (confirmation === 'pull' && !space) || !!busy}
+              disabled={!connected || !origin || (confirmation === 'pull' && !space) || !!busy}
               onClick={() => {
                 const action = confirmation
                 setConfirmation(null)
