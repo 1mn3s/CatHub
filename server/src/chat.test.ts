@@ -103,6 +103,8 @@ test('Cat Chat API: owner isolation, CRUD, opt-in, Ollama streaming, cancellatio
   const upstream = createServer(async (req, res) => {
     calls++
     if (behavior === 'http') { res.writeHead(500).end('PRIVATE PROVIDER ERROR'); return }
+    if (req.url === '/api/show') { req.resume(); res.end(JSON.stringify({ thinking: { values: [false, true], default: true },
+      model_info: { 'general.architecture': 'llama', 'llama.context_length': 4096 } })); return }
     if (req.url === '/api/tags') {
       res.end(JSON.stringify({ models: [{ name: 'fixture:one', size: 1000 }, { name: 'fixture:two', size: 1000 }] })); return
     }
@@ -154,6 +156,15 @@ test('Cat Chat API: owner isolation, CRUD, opt-in, Ollama streaming, cancellatio
       const settings = (await (await request('/chat/settings')).json()).settings
       assert.equal(settings.mode, 'OFF'); assert.equal(settings.persistenceEnabled, false)
       assert.equal((await request('/chat/models')).status, 409)
+      for (const [path, method, body] of [
+        ['/chat/models/profile', 'POST', { model: 'fixture:one' }],
+        ['/chat/models/profile', 'PUT', { model: 'fixture:one', profile: {} }],
+        ['/chat/models/unload', 'POST', { model: 'fixture:one', confirm: true }]
+      ] as const) {
+        assert.equal((await request(path, method, body, '')).status, 401)
+        assert.equal((await request(path, method, body, cookie, '')).status, 403)
+      }
+      assert.equal((await request('/chat/models/profile', 'POST', { model: 'fixture:one' })).status, 409)
       assert.equal((await request('/chat/conversations', 'POST', { storage: 'persistent' })).status, 409)
       temporary = (await (await request('/chat/conversations', 'POST', {})).json()).conversation.id
       assert.equal((await request(`/chat/conversations/${temporary}/generate`, 'POST', {
@@ -292,7 +303,7 @@ test('Cat Chat API: owner isolation, CRUD, opt-in, Ollama streaming, cancellatio
     await t.test('bounded context reports omissions and missing model fails without an answer', async () => {
       const bounded = (await (await request('/chat/conversations', 'POST', { model: 'fixture:one' })).json()).conversation.id
       for (let i = 0; i < 5; i++)
-        await request(`/chat/conversations/${bounded}/messages`, 'POST', { content: String(i) + 'a'.repeat(3999) })
+        await request(`/chat/conversations/${bounded}/messages`, 'POST', { content: String(i) + 'a'.repeat(599) })
       const result = await events(await request(`/chat/conversations/${bounded}/generate`, 'POST', { requestId: randomUUID(), consent: true }))
       assert.equal(result[0].omittedMessages, 2)
       assert.equal(result.at(-1).type, 'done')

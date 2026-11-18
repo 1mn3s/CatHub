@@ -5,11 +5,12 @@ import { AIError, MAX_RESPONSE } from '../ai/types.js'
 import type { AISettings, ProviderAdapter } from '../ai/types.js'
 import { ChatRepository } from './repository.js'
 import { MAX_MESSAGES } from './types.js'
-import type { ChatEvent, GenerationInput, Message, PageQuery } from './types.js'
+import type { ChatEvent, GenerationInput, PageQuery } from './types.js'
 import * as v from './validation.js'
 import { createModelManager } from '../runtime/model-manager.js'
 import { validateChatBackup } from './backup.js'
 import { runtimeCheck, RuntimeConnectionError } from '../runtime/connection.js'
+import { conversationContext, validateProfile, profileOptions } from './model-profile.js'
 
 export class ChatService {
   private active = new Map<string, { conversationId: string; requestId: string; controller: AbortController }>()
@@ -43,6 +44,49 @@ export class ChatService {
     this.active.get(uid)?.controller.abort(new AIError('CANCELLED', 'Chat configuration changed'))
     this.repo.configure(uid, settings)
     return this.settings(uid)
+  }
+  private async profileModel(uid: string, input: unknown, signal: AbortSignal) {
+    const data = v.object(input, ['model']), model = v.model(data.model)
+    if (!model) throw new AppError('Selecione um modelo instalado', 400)
+    const settings = this.modelManager.authorize(uid)
+    const combined = AbortSignal.any([signal, AbortSignal.timeout(10000)])
+    const models = await this.adapter.models(settings.endpoint, combined)
+    const installed = models.find((m) => m.name === model)
+    if (!installed) throw new AppError('Modelo não instalado neste runtime', 404)
+    if (!this.adapter.details) throw new AppError('Provedor não oferece metadados de capacidades', 409)
+    const details = await this.adapter.details(settings.endpoint, model, combined)
+    if (this.modelManager.authorize(uid).endpoint !== settings.endpoint) throw new AppError('O runtime mudou; consulte novamente', 409)
+    return { model, endpoint: settings.endpoint, size: installed.size, details }
+  }
+  async modelProfile(uid: string, input: unknown, signal: AbortSignal) {
+    try {
+      const value = await this.profileModel(uid, input, signal)
+      const profile = this.repo.modelProfile(uid, value.endpoint, value.model)
+      return { ...value, profile }
+    } catch (error) {
+      if (error instanceof AppError) throw error
+      throw new AppError('Não foi possível consultar /api/show. Confira o runtime e tente novamente.', 409)
+    }
+  }
+  async saveProfile(uid: string, input: unknown, signal: AbortSignal) {
+    const body = v.object(input, ['model', 'profile'])
+    const profile = validateProfile(body.profile)
+    const value = await this.modelProfile(uid, { model: body.model }, signal)
+    const estimate = profileOptions(profile, value.details, value.size)
+    this.active.get(uid)?.controller.abort(new AIError('CANCELLED', 'Perfil do modelo alterado'))
+    this.repo.saveModelProfile(uid, value.endpoint, value.model, profile)
+    return { ...value, profile, estimate }
+  }
+  async unloadModel(uid: string, input: unknown, signal: AbortSignal) {
+    const body = v.object(input, ['model', 'confirm'])
+    if (body.confirm !== true) throw new AppError('Confirme a liberação do modelo compartilhado', 400)
+    if (this.active.has(uid)) throw new AppError('Cancele a geração antes de liberar memória', 409)
+    const value = await this.modelProfile(uid, { model: body.model }, signal)
+    if (this.active.has(uid)) throw new AppError('Cancele a geração antes de liberar memória', 409)
+    if (!this.adapter.unload) throw new AppError('Provedor não suporta liberação explícita', 409)
+    try { await this.adapter.unload(value.endpoint, value.model, AbortSignal.any([signal, AbortSignal.timeout(10000)])) }
+    catch { throw new AppError('O Ollama não confirmou a liberação. Verifique o runtime.', 409) }
+    return { ok: true }
   }
   private unlocked(uid: string, id: string) {
     this.repo.get(uid, id)
@@ -109,15 +153,8 @@ export class ChatService {
     }
     if (history.at(-1)?.role !== 'user') throw new AppError('Save a user message first', 409)
     if (history.length >= MAX_MESSAGES) throw new AppError('Message limit (1000)', 409)
-    // Preserve the latest user message; include whole previous messages within the transport budget.
-    const context: Message[] = []
-    let chars = 0
-    for (let i = history.length - 1; i >= 0 && context.length < 12; i--) {
-      if (chars + history[i].content.length > 12000) break
-      context.unshift(history[i]); chars += history[i].content.length
-    }
-    // Do not send a detached assistant turn if its preceding user was omitted.
-    while (context[0]?.role === 'assistant') context.shift()
+    const profile = this.repo.modelProfile(uid, settings.endpoint, model)
+    const context = conversationContext(history, profile)
     const controller = new AbortController()
     this.active.set(uid, { conversationId: id, requestId: input.requestId, controller })
     const rawTimeout = Number(process.env.CATSTUDY_AI_TIMEOUT_MS || 60000)
@@ -138,8 +175,19 @@ export class ChatService {
           omittedMessages: history.length - context.length }
         const installed = await adapter.models(settings.endpoint, controller.signal)
         if (!installed.some((m) => m.name === model)) throw new AIError('MODEL', 'Local model is not installed or allowed')
+        let options
+        if (adapter.details) {
+          const details = await adapter.details(settings.endpoint, model, controller.signal)
+          try { options = profileOptions(profile, details, installed.find((m) => m.name === model)!.size).options }
+          catch (error) { throw new AIError('CONFIGURATION', error instanceof AppError ? error.message : 'Perfil incompatível com o modelo') }
+        } else {
+          if (profile.thinking !== 'auto' || profile.contextTokens > 4096 || profile.keepAliveSeconds > 0)
+            throw new AIError('CONFIGURATION', 'Provedor sem metadados para aplicar este perfil')
+          options = { contextTokens: profile.contextTokens, keepAliveSeconds: profile.keepAliveSeconds }
+        }
         for await (const token of adapter.generate(value, { requestId: input.requestId,
           action: 'chat', selection: '', language: 'português',
+          purpose: 'general-chat', runtimeOptions: options,
           messages: context.map(({ role, content }) => ({ role, content })) }, controller.signal)) {
           controller.signal.throwIfAborted()
           if (response.length + token.length > MAX_RESPONSE) throw new AIError('LIMIT', 'Answer exceeds 16000 characters')

@@ -24,6 +24,9 @@ export function chatRoutes(service = chat) {
   r.get('/chat/settings', (c) => c.json(service.settings(c.get('userId'))))
   r.get('/chat/models', async (c) => c.json({ models: await service.models(c.get('userId'), c.req.raw.signal) }))
   r.put('/chat/settings', async (c) => c.json(service.configure(c.get('userId'), await c.req.json().catch(() => null))))
+  r.post('/chat/models/profile', async (c) => c.json(await service.modelProfile(c.get('userId'), await c.req.json().catch(() => null), c.req.raw.signal)))
+  r.put('/chat/models/profile', async (c) => c.json(await service.saveProfile(c.get('userId'), await c.req.json().catch(() => null), c.req.raw.signal)))
+  r.post('/chat/models/unload', async (c) => c.json(await service.unloadModel(c.get('userId'), await c.req.json().catch(() => null), c.req.raw.signal)))
   r.route('/chat', modelRoutes(service.modelManager, (uid, value) => service.configure(uid, {
     ...service.settings(uid).settings, model: value.model
   })))

@@ -155,6 +155,7 @@ test('Model Manager V2 API: OFF/isolation, explicit HF selection, shared Ollama 
     runtimeCalls++
     if (req.url === '/api/version') { res.end(JSON.stringify({ version })); return }
     if (req.url === '/api/ps') { res.end(JSON.stringify({ models: [] })); return }
+    if (req.url === '/api/show') { req.resume(); res.end(JSON.stringify({ model_info: { 'general.architecture': 'llama', 'llama.context_length': 4096 } })); return }
     if (req.url === '/api/tags') { res.end(JSON.stringify({ models: [...installed].map(([name, size]) => ({ name, size })) })); return }
     let body = ''; for await (const part of req) body += part
     const input = JSON.parse(body)

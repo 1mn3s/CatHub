@@ -4,6 +4,8 @@ import { AppError } from '../../http/errors.js'
 import type { ChatSettings, Conversation, Message, PageQuery, Thread } from './types.js'
 import { MAX_MESSAGES } from './types.js'
 import type { ImportedConversation } from './backup.js'
+import { defaultProfile, validateProfile } from './model-profile.js'
+import type { ModelProfile } from './model-profile.js'
 
 const conversationColumns = `id,title,model,archived,created_at AS createdAt,updated_at AS updatedAt`
 const messageColumns = `id,conversation_id AS conversationId,position,role,content,model,
@@ -32,6 +34,19 @@ export class ChatRepository {
       DO UPDATE SET mode=excluded.mode,endpoint=excluded.endpoint,model=excluded.model,
       consent=excluded.consent,persistence_enabled=excluded.persistence_enabled,updated_at=excluded.updated_at`)
       .run(uid, value.mode, value.endpoint, value.model, +value.consent, +value.persistenceEnabled, new Date().toISOString())
+  }
+  modelProfile(uid: string, endpoint: string, model: string): ModelProfile {
+    const row = this.db.prepare('SELECT settings_json FROM chat_model_profiles WHERE user_id=? AND endpoint=? AND model=?')
+      .get(uid, endpoint, model) as { settings_json: string } | undefined
+    return row ? validateProfile(JSON.parse(row.settings_json)) : defaultProfile()
+  }
+  saveModelProfile(uid: string, endpoint: string, model: string, profile: ModelProfile) {
+    const count = this.db.prepare('SELECT COUNT(*) n FROM chat_model_profiles WHERE user_id=?').get(uid) as { n: number }
+    const existing = this.db.prepare('SELECT 1 FROM chat_model_profiles WHERE user_id=? AND endpoint=? AND model=?').get(uid, endpoint, model)
+    if (!existing && count.n >= 256) throw new AppError('Limite de perfis por proprietário atingido', 429)
+    this.db.prepare(`INSERT INTO chat_model_profiles VALUES(?,?,?,?,?) ON CONFLICT(user_id,endpoint,model)
+      DO UPDATE SET settings_json=excluded.settings_json,updated_at=excluded.updated_at`)
+      .run(uid, endpoint, model, JSON.stringify(profile), new Date().toISOString())
   }
   create(uid: string, title: string, model: string, storage: Conversation['storage']) {
     this.prune()
