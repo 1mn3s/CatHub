@@ -1,4 +1,9 @@
-# CatStudy · Refatoração V3
+# Cat Hub · RC1 em preparação
+
+Aplicação principal com Cat Study (biblioteca e estudos) e Cat Chat (conversas).
+Veja a [revisão integrada e plano de integração RC1](docs/RC1.md) e o
+[changelog](CHANGELOG.md). A versão RC só deve ser promovida após revisão dos PRs;
+os identificadores legados de backup e diretórios continuam compatíveis.
 
 **Model Manager V2:** pesquisa pública Hugging Face, seleção explícita de GGUF
 compatível com as regras conservadoras do Hub e download mediado pelo Ollama,
@@ -20,10 +25,10 @@ aos dados do Cat Study. Veja o [contrato de API](docs/CAT-CHAT-V1.md) e a
 
 Um segundo cérebro pessoal **local-first**, leve, modular e self-hosted para notas de estudo, páginas em árvore, editor rico, imagens, tags e exportação. Construído com **React + TypeScript + Vite**, **Tiptap**, **Hono + Node.js** e **SQLite**. Os dados ficam na instalação escolhida; local-first aqui ainda não significa trabalho offline com sincronização entre dispositivos.
 
-Esta etapa entrega a refatoração do dashboard e do shell compartilhado entre
+A refatoração V3 entregou o dashboard e o shell compartilhado entre
 Biblioteca, Plano de ensino e Painel: laterais recolhíveis e redimensionáveis no
 desktop, navegação móvel e seis indicadores principais com dez sob demanda.
-Nenhuma funcionalidade nova de IA foi implementada nesta etapa.
+Essa refatoração não incluiu funcionalidades novas de IA.
 Veja [entrega, bundle, testes e limitações](docs/REFATORACAO-V3.md).
 
 A evolução separa **CatStudy Core** (biblioteca, notas/editor, documentos/anexos,
