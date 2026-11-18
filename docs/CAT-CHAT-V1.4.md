@@ -2,6 +2,7 @@
 
 Base: `fix/cat-chat-universal`, `a9a84f8`, PR #9. Branch desta revisão:
 `fix/cat-chat-v1.4-aside`. Depende da cadeia de PRs anterior; não houve merge.
+[PR #10 em rascunho](https://github.com/1mn3s/Catstudy/pull/10), sobre o PR #9.
 A árvore inicial estava limpa e o remoto da base coincidiu após fetch.
 O trabalho de layout do Antigravity foi preservado, com controles funcionais
 adicionados ao sidebar existente e CSS novo restrito ao aside/diálogo.
@@ -100,7 +101,7 @@ código anterior à 009 exige restaurar backup compatível.
 - `npm run typecheck`: passou.
 - `npm test`: 113 testes de servidor e 14 de frontend passaram.
 - `npm run build`: passou.
-- Navegador: suítes existentes preservadas e nova suíte V1.4 cobre configuração
+- `npm run test:browser`: nove suítes passaram. A nova suíte V1.4 cobre configuração
   no aside/lateral/global, reflexão no expandido, modelo por conversa e troca,
   perfil salvo refletido no aside, conexão compartilhada com Model Manager,
   falha de version/recuperação, histórico ordenado, rascunho, cópia, temas e mobile.
@@ -119,7 +120,7 @@ Bundle, kB bruto/gzip; base registrada no relatório do PR #9:
 | --- | --- | --- |
 | Entrada principal | 306,40 / 96,04 | 309,10 / 96,88 |
 | ChatPrimitives | 23,52 / 7,31 | 23,85 / 7,48 |
-| ModelManager | 25,25 / 8,33 | 25,71 / 8,48 |
+| ModelManager | 25,25 / 8,33 | 25,72 / 8,48 |
 | ChatAside lazy | — | 4,52 / 1,70 |
 | CatChatLateral | 3,59 / 1,33 | 3,73 / 1,34 |
 | Editor compartilhado | 420,43 / 133,64 | 420,43 / 133,64 |
