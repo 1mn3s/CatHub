@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import type { Dispatch, SetStateAction } from 'react'
 import {
   CheckCircle2,
   Download,
@@ -28,7 +29,7 @@ import type {
   TaskFilter
 } from './modelCatalogUtils'
 import { InstalledModels } from './InstalledModels'
-import type { Runtime } from './InstalledModels'
+import type { Runtime, RuntimeStatus } from './InstalledModels'
 import './models.css'
 
 const loadHF = () =>
@@ -49,23 +50,32 @@ type Info = {
 
 type Progress = { status: string; total: number; completed: number; percent: number | null }
 
-export function ModelManager({
-  onClose,
-  scope = 'study',
-  onChanged
-}: {
+export type ModelManagerProps = {
   onClose: () => void
   scope?: 'study' | 'chat'
   onChanged?: () => Promise<unknown>
-}) {
+  runtimeController?: { state: RuntimeStatus; setState: Dispatch<SetStateAction<RuntimeStatus>> }
+  settingsController?: { info: Info | null; refresh: () => Promise<Info | null> }
+}
+
+export function ModelManager({
+  onClose,
+  scope = 'study',
+  onChanged,
+  runtimeController,
+  settingsController
+}: ModelManagerProps) {
+
   const prefix = scope === 'chat' ? '/chat' : '/ai'
   async function refreshOwner() {
     await onChanged?.()
   }
 
-  const [info, setInfo] = useState<Info | null>(null)
-  const [runtime, setRuntime] = useState<Runtime | null>(null)
-  const [connection, setConnection] = useState<'unverified' | 'checking' | 'connected' | 'unavailable'>('unverified')
+  const [localInfo, setInfo] = useState<Info | null>(null)
+  const info = settingsController ? settingsController.info : localInfo
+  const [localRuntimeStatus, setLocalRuntimeStatus] = useState<RuntimeStatus>({ runtime: null, connection: 'unverified' })
+  const { runtime, connection } = runtimeController?.state ?? localRuntimeStatus
+  const setRuntimeStatus = runtimeController?.setState ?? setLocalRuntimeStatus
   const [modelSource, setModelSource] = useState<'ollama' | 'hugging-face' | 'installed'>('ollama')
   const [hfChoice, setHFChoice] = useState<HFChoice | null>(null)
   const [hardware, setHardware] = useState<ManualHardware | undefined>()
@@ -107,16 +117,15 @@ export function ModelManager({
 
   useEffect(() => {
     mounted.current = true
-    setRuntime(null)
-    setConnection('unverified')
+    if (!runtimeController) setRuntimeStatus({ runtime: null, connection: 'unverified' })
     const controller = new AbortController()
     void Promise.all([
-      api<Info>(`${prefix}/settings`, { signal: controller.signal }),
+      settingsController ? settingsController.refresh() : api<Info>(`${prefix}/settings`, { signal: controller.signal }),
       api<{ models: CatalogModel[] }>(`${prefix}/models/catalog`, { signal: controller.signal })
     ])
       .then(([settingsData, catalogData]) => {
         if (controller.signal.aborted) return
-        setInfo(settingsData)
+        if (!settingsController) setInfo(settingsData)
         setCatalog(catalogData.models)
       })
       .catch((err) => {
@@ -140,8 +149,7 @@ export function ModelManager({
       await task(controller.signal)
     } catch (err) {
       if (mounted.current && ['pull', 'save', 'delete'].includes(label) && !controller.signal.aborted) {
-        setRuntime(null)
-        setConnection((current) => current === 'unavailable' ? current : 'unverified')
+        setRuntimeStatus((current) => ({ ...current, runtime: null, connection: current.connection === 'unavailable' ? 'unavailable' : 'unverified' }))
       }
       if (mounted.current)
         setError(
@@ -158,26 +166,26 @@ export function ModelManager({
   }
 
   async function settings(signal?: AbortSignal) {
-    const data = await api<Info>(`${prefix}/settings`, { signal })
+    const data = settingsController ? await settingsController.refresh() : await api<Info>(`${prefix}/settings`, { signal })
+    if (!data) throw Error('Não foi possível atualizar as configurações do módulo.')
     if (mounted.current && !signal?.aborted) {
       if (data.settings.endpoint !== info?.settings.endpoint || data.settings.mode !== info?.settings.mode ||
           data.settings.consent !== info?.settings.consent) {
-        setRuntime(null)
-        setConnection('unverified')
+        setRuntimeStatus({ runtime: null, connection: 'unverified' })
       }
-      setInfo(data)
+      if (!settingsController) setInfo(data)
     }
     return data
   }
 
   async function probe(signal: AbortSignal) {
-    setRuntime(null)
-    setConnection('checking')
+    setRuntimeStatus({ runtime: null, connection: 'checking' })
     try {
       const data = await api<Runtime>(`${prefix}/models/runtime`, { signal })
-      if (mounted.current && !signal.aborted) { setRuntime(data); setConnection('connected') }
+      if (mounted.current && !signal.aborted) setRuntimeStatus({ runtime: data, connection: 'connected' })
     } catch (error) {
-      if (mounted.current) setConnection(signal.aborted ? 'unverified' : 'unavailable')
+      if (mounted.current) setRuntimeStatus({ runtime: null, connection: signal.aborted ? 'unverified' : 'unavailable',
+        error: error instanceof Error ? error.message : 'Falha ao verificar o runtime.' })
       throw error
     }
   }
@@ -260,6 +268,7 @@ export function ModelManager({
     if (mounted.current && !signal.aborted)
       setNotice('Download concluído pelo runtime. Selecione o modelo padrão quando desejar.')
     await probe(signal)
+    await refreshOwner()
   }
 
   const filteredOllamaCatalog = catalog.filter((item) => {

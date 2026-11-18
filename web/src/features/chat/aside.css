@@ -1,0 +1,9 @@
+.chat-aside-panel { min-width: 0; padding: 12px; display: grid; gap: 12px; overflow-wrap: anywhere; }
+.chat-aside-panel dl { margin: 0; display: grid; gap: 6px; }
+.chat-aside-panel dt { color: var(--muted); font-size: var(--font-xs); }
+.chat-aside-panel dd { margin: 0; overflow-wrap: anywhere; }
+.chat-aside-panel label { min-width: 0; }
+.chat-aside-panel input:not([type=checkbox]), .chat-aside-panel select { min-width: 0; max-width: 100%; box-sizing: border-box; }
+.chat-aside-panel .chat-settings-grid { grid-template-columns: minmax(0, 1fr); }
+.chat-preferences-dialog { box-sizing: border-box; width: min(560px, calc(100vw - 24px)); max-height: calc(100dvh - 24px); overflow: auto;
+  padding: 20px; border: 1px solid var(--border); border-radius: 16px; background: var(--surface); color: var(--text); }

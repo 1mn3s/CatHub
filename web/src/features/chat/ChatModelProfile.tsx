@@ -3,18 +3,18 @@ import { api } from '../../api'
 import { Dialog } from '../../components/Dialog'
 import './model-profile.css'
 
-type Profile = { thinking: 'auto' | 'on' | 'off'; thinkingLevel: string | null; contextTokens: number
+export type Profile = { thinking: 'auto' | 'on' | 'off'; thinkingLevel: string | null; contextTokens: number
   maxMessages: number; maxInputChars: number; keepAliveSeconds: number
   ramGiB: number | null; vramGiB: number | null; resourcesConfirmed: boolean }
-type Info = { model: string; endpoint: string; size: number; profile: Profile
+export type ModelProfileInfo = { model: string; endpoint: string; size: number; profile: Profile
   details: { thinkingValues: (boolean | string)[]; thinkingDefault: boolean | string | null; contextLength: number | null } }
 
-export function ChatModelProfile({ model, onClose }: { model: string; onClose: () => void }) {
-  const [info, setInfo] = useState<Info | null>(null), [profile, setProfile] = useState<Profile | null>(null)
+export function ChatModelProfile({ model, onClose, onSaved }: { model: string; onClose: () => void; onSaved?: (info: ModelProfileInfo) => void }) {
+  const [info, setInfo] = useState<ModelProfileInfo | null>(null), [profile, setProfile] = useState<Profile | null>(null)
   const [error, setError] = useState(''), [notice, setNotice] = useState(''), [busy, setBusy] = useState(false)
   useEffect(() => {
     const controller = new AbortController()
-    void api<Info>('/chat/models/profile', { method: 'POST', signal: controller.signal, body: JSON.stringify({ model }) })
+    void api<ModelProfileInfo>('/chat/models/profile', { method: 'POST', signal: controller.signal, body: JSON.stringify({ model }) })
       .then((data) => { if (!controller.signal.aborted) { setInfo(data); setProfile(data.profile) } })
       .catch((e) => { if (!controller.signal.aborted) setError(e.message) })
     return () => controller.abort()
@@ -22,7 +22,8 @@ export function ChatModelProfile({ model, onClose }: { model: string; onClose: (
   async function save() {
     setBusy(true); setError(''); setNotice('')
     try {
-      const result = await api<{ estimate: { estimatedMemoryBytes: number | null } }>('/chat/models/profile', { method: 'PUT', body: JSON.stringify({ model, profile }) })
+      const result = await api<ModelProfileInfo & { estimate: { estimatedMemoryBytes: number | null } }>('/chat/models/profile', { method: 'PUT', body: JSON.stringify({ model, profile }) })
+      setInfo(result); onSaved?.(result)
       setNotice(`Perfil salvo para este modelo e runtime. Será aplicado no próximo envio. Memória estimada: ${result.estimate.estimatedMemoryBytes === null
         ? 'cache desconhecido' : `${(result.estimate.estimatedMemoryBytes / 1024 ** 3).toFixed(2)} GiB`}; não é uma medição nem garantia.`)
     } catch (e) { setError(e instanceof Error ? e.message : 'Falha ao salvar perfil.') }

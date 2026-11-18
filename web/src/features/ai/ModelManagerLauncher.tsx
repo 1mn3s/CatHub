@@ -1,8 +1,9 @@
 import { useState } from 'react'
 import { AsyncFeature } from '../../components/AsyncFeature'
+import type { ModelManagerProps } from './ModelManager'
 
 const load = () => import('./ModelManager').then((module) => ({ default: module.ModelManager }))
-export function ModelManagerLauncher({ scope = 'study', onChanged }: { scope?: 'study' | 'chat'; onChanged?: () => Promise<unknown> }) {
+export function ModelManagerLauncher({ scope = 'study', onChanged, runtimeController, settingsController }: Omit<ModelManagerProps, 'onClose'>) {
   const [open, setOpen] = useState(false)
   return (
     <>
@@ -16,7 +17,8 @@ export function ModelManagerLauncher({ scope = 'study', onChanged }: { scope?: '
           exitLabel="Fechar gerenciador"
           onExit={() => setOpen(false)}
         >
-          {(Manager) => <Manager scope={scope} onChanged={onChanged} onClose={() => setOpen(false)} />}
+          {(Manager) => <Manager scope={scope} onChanged={onChanged} runtimeController={runtimeController}
+            settingsController={settingsController} onClose={() => setOpen(false)} />}
         </AsyncFeature>
       )}
     </>

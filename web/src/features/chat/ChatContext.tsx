@@ -1,5 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react'
-import type { ReactNode } from 'react'
+import type { ReactNode, Dispatch, SetStateAction } from 'react'
+import type { Runtime, RuntimeStatus } from '../ai/InstalledModels'
+import type { ModelProfileInfo } from './ChatModelProfile'
 import { api, download } from '../../api'
 import { AsyncFeature } from '../../components/AsyncFeature'
 import { useAI } from '../ai/AIContext'
@@ -25,6 +27,19 @@ type ChatContextValue = {
   collapseToLateral: () => void
   exitExpanded: () => void
   openSettings: () => void
+  asideView: 'conversations' | 'models' | 'settings'
+  setAsideView: (view: 'conversations' | 'models' | 'settings') => void
+  preferencesOpen: boolean
+  openChatPreferences: () => void
+  closeChatPreferences: () => void
+  runtimeStatus: RuntimeStatus
+  updateRuntimeStatus: Dispatch<SetStateAction<RuntimeStatus>>
+  probeRuntime: () => Promise<void>
+  profileInfo: ModelProfileInfo | null
+  profileRevision: number
+  loadModelProfile: (model: string) => Promise<void>
+  acceptProfile: (info: ModelProfileInfo) => void
+  refreshAfterModelChange: () => Promise<unknown>
   info: ChatSettingsInfo | null
   installedModels: { name: string; size: number }[]
   conversations: Conversation[]
@@ -82,6 +97,7 @@ const ChatContext = createContext<ChatContextValue | null>(null)
 
 const loadLateral = () =>
   import('./CatChatLateral').then((m) => ({ default: m.CatChatLateral }))
+const loadPreferences = () => import('./ChatAside').then((m) => ({ default: m.CompactChatPreferences }))
 
 export function useCatChat() {
   const ctx = useContext(ChatContext)
@@ -102,6 +118,14 @@ export function ChatProvider({
   const [lateralOpen, setLateralOpen] = useState(false)
   const [expandedOpen, setExpandedOpen] = useState(false)
   const [info, setInfo] = useState<ChatSettingsInfo | null>(null)
+  const infoRef = useRef<ChatSettingsInfo | null>(null)
+  const [asideView, setAsideView] = useState<'conversations' | 'models' | 'settings'>('conversations')
+  const [preferencesOpen, setPreferencesOpen] = useState(false)
+  const [runtimeStatus, setRuntimeStatus] = useState<RuntimeStatus>({ runtime: null, connection: 'unverified' })
+  const [profileInfo, setProfileInfo] = useState<ModelProfileInfo | null>(null)
+  const [profileRevision, setProfileRevision] = useState(0)
+  const profileRequest = useRef(0), settingsRequest = useRef(0)
+  const runtimeRequest = useRef<AbortController | null>(null)
   const [installedModels, setInstalledModels] = useState<{ name: string; size: number }[]>([])
   const [conversations, setConversations] = useState<Conversation[]>([])
   const [totalConversations, setTotalConversations] = useState(0)
@@ -148,25 +172,80 @@ export function ChatProvider({
   useEffect(
     () => () => {
       activeOperation.current?.controller.abort()
+      runtimeRequest.current?.abort()
     },
     []
   )
 
+  const applyConfiguration = useCallback((data: ChatSettingsInfo) => {
+    const previous = infoRef.current
+    const changed = previous?.settings.endpoint !== data.settings.endpoint || previous?.settings.mode !== data.settings.mode ||
+      previous?.settings.consent !== data.settings.consent
+    if (changed) {
+      runtimeRequest.current?.abort()
+      setInstalledModels([]); setRuntimeStatus({ runtime: null, connection: 'unverified' })
+      profileRequest.current++; setProfileInfo(null)
+    }
+    infoRef.current = data
+    setInfo((current) => JSON.stringify(current) === JSON.stringify(data) ? current : data)
+    if (previous?.settings.persistenceEnabled !== data.settings.persistenceEnabled)
+      setPreferredStorage(data.settings.persistenceEnabled ? 'persistent' : 'temporary')
+  }, [])
+  const updateRuntimeStatus = useCallback<Dispatch<SetStateAction<RuntimeStatus>>>((next) => {
+    setRuntimeStatus((current) => {
+      const value = typeof next === 'function' ? next(current) : next, cfg = infoRef.current?.settings
+      if (cfg?.mode !== 'LOCAL_SERVER' || !cfg.consent || (value.runtime && cfg.endpoint !== value.runtime.endpoint))
+        return { runtime: null, connection: 'unverified' }
+      return value
+    })
+  }, [])
+  useEffect(() => {
+    if (runtimeStatus.connection === 'connected' && runtimeStatus.runtime) setInstalledModels(runtimeStatus.runtime.models)
+    else if (runtimeStatus.connection === 'unavailable') setInstalledModels([])
+  }, [runtimeStatus])
+  const probeRuntime = useCallback(async () => {
+    const controller = new AbortController()
+    runtimeRequest.current?.abort(); runtimeRequest.current = controller
+    updateRuntimeStatus({ runtime: null, connection: 'checking' })
+    try {
+      const data = await api<Runtime>('/chat/models/runtime', { signal: controller.signal })
+      if (!controller.signal.aborted) updateRuntimeStatus({ runtime: data, connection: 'connected' })
+    } catch (error) {
+      if (!controller.signal.aborted) updateRuntimeStatus({ runtime: null, connection: 'unavailable', error: error instanceof Error ? error.message : 'Falha ao verificar conexão.' })
+    } finally { if (runtimeRequest.current === controller) runtimeRequest.current = null }
+  }, [updateRuntimeStatus])
+  const loadModelProfile = useCallback(async (model: string) => {
+    const revision = ++profileRequest.current, endpoint = infoRef.current?.settings.endpoint
+    try {
+      const value = await api<ModelProfileInfo>('/chat/models/profile', { method: 'POST', body: JSON.stringify({ model }) })
+      if (revision === profileRequest.current && endpoint === infoRef.current?.settings.endpoint) setProfileInfo(value)
+    } catch (error) {
+      if (revision === profileRequest.current) { setProfileInfo(null); setError(error instanceof Error ? error.message : 'Falha ao validar perfil do modelo.') }
+    }
+  }, [])
+  const acceptProfile = useCallback((value: ModelProfileInfo) => {
+    profileRequest.current++
+    if (value.endpoint === infoRef.current?.settings.endpoint) setProfileInfo(value)
+    setProfileRevision((v) => v + 1)
+  }, [])
   const refreshSettings = useCallback(async () => {
     const revision = settingsRevision.current
+    const request = ++settingsRequest.current
     try {
       const data = await api<ChatSettingsInfo>('/chat/settings')
-      if (revision !== settingsRevision.current) return null
-      if (settingsEndpoint.current !== data.settings.endpoint) setInstalledModels([])
+      if (revision !== settingsRevision.current || request !== settingsRequest.current) return null
       settingsEndpoint.current = data.settings.endpoint
-      setInfo(data)
-      setPreferredStorage(data.settings.persistenceEnabled ? 'persistent' : 'temporary')
+      applyConfiguration(data)
       return data
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Não foi possível carregar a configuração do Cat Chat.')
       return null
     }
-  }, [])
+  }, [applyConfiguration])
+  const refreshAfterModelChange = useCallback(async () => {
+    setProfileInfo(null); setProfileRevision((v) => v + 1)
+    return refreshSettings()
+  }, [refreshSettings])
 
   const loadMessages = useCallback(async (conversationId: string) => {
     const revision = ++messageRevision.current
@@ -303,10 +382,15 @@ export function ChatProvider({
   const saveSettings = useCallback(
     async (next: ChatSettings) => {
       const revision = ++settingsRevision.current
+      settingsRequest.current++
       setWorking(true)
       setError('')
       try {
-        if (activeOperation.current) cancel()
+        const previous = infoRef.current?.settings
+        const running = activeOperation.current
+        const thread = conversations.find((c) => c.id === running?.conversationId) ?? selectedConversation
+        const authorizationChanged = previous?.mode !== next.mode || previous?.endpoint !== next.endpoint || previous?.consent !== next.consent
+        if (running && (authorizationChanged || (previous?.persistenceEnabled && !next.persistenceEnabled && thread?.storage === 'persistent'))) cancel()
         const payload: ChatSettings = {
           mode: next.mode,
           endpoint: next.mode === 'OFF' ? '' : next.endpoint,
@@ -319,10 +403,8 @@ export function ChatProvider({
           body: JSON.stringify(payload)
         })
         if (revision !== settingsRevision.current) return
-        if (settingsEndpoint.current !== updated.settings.endpoint) setInstalledModels([])
         settingsEndpoint.current = updated.settings.endpoint
-        setInfo(updated)
-        setPreferredStorage(updated.settings.persistenceEnabled ? 'persistent' : 'temporary')
+        applyConfiguration(updated)
         if (updated.settings.mode === 'OFF') {
           setInstalledModels([])
           setStatus('Cat Chat em modo OFF. Nenhum provedor será contactado.')
@@ -336,7 +418,7 @@ export function ChatProvider({
         setWorking(false)
       }
     },
-    [cancel]
+    [cancel, applyConfiguration, conversations, selectedConversation]
   )
 
   const probeModels = useCallback(async () => {
@@ -887,6 +969,10 @@ export function ChatProvider({
     void refreshSettings()
     onOpenSettings?.()
   }, [onOpenSettings, refreshSettings])
+  const openChatPreferences = useCallback(() => {
+    setAsideView('settings'); setPreferencesOpen(true); void refreshSettings()
+  }, [refreshSettings])
+  const closeChatPreferences = useCallback(() => setPreferencesOpen(false), [])
 
   const activeConversation = conversations.find((c) => c.id === activeId)
     ?? (selectedConversation?.id === activeId ? selectedConversation : null)
@@ -901,6 +987,19 @@ export function ChatProvider({
     collapseToLateral,
     exitExpanded,
     openSettings,
+    asideView,
+    setAsideView,
+    preferencesOpen,
+    openChatPreferences,
+    closeChatPreferences,
+    runtimeStatus,
+    updateRuntimeStatus,
+    probeRuntime,
+    profileInfo,
+    profileRevision,
+    loadModelProfile,
+    acceptProfile,
+    refreshAfterModelChange,
     info,
     installedModels,
     conversations,
@@ -953,6 +1052,9 @@ export function ChatProvider({
   return (
     <ChatContext.Provider value={value}>
       {children}
+      {preferencesOpen && <AsyncFeature loader={loadPreferences} label="Opções do Cat Chat">
+        {(Preferences) => <Preferences />}
+      </AsyncFeature>}
       {lateralOpen && !expandedOpen && (
         <AsyncFeature loader={loadLateral} label="Cat Chat">
           {(Lateral) => <Lateral />}
