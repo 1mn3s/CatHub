@@ -28,6 +28,7 @@ import {
 import { useCatChat } from './ChatContext'
 import {
   ChatComposer,
+  ChatConversationPagination,
   ChatModelSelector,
   ChatThreadView
 } from './ChatPrimitives'
@@ -273,6 +274,7 @@ export function CatChatWorkspace({
             </div>
           )}
         </div>
+        <ChatConversationPagination />
       </PrimarySidebar>
 
       <Workspace className="cat-chat-workspace">

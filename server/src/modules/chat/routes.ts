@@ -7,13 +7,15 @@ import { ChatRepository } from './repository.js'
 import { ChatService } from './service.js'
 import * as v from './validation.js'
 import { modelRoutes } from '../runtime/routes.js'
+import { CHAT_BACKUP_BYTES } from './backup.js'
+import { AppError } from '../../http/errors.js'
 
 // One service per process: concurrency/cancellation and temporary threads span HTTP requests.
 const chat = new ChatService(new ChatRepository(db))
 export function chatRoutes(service = chat) {
   const r = new Hono<AppEnv>()
-  r.use('/chat/*', bodyLimit({ maxSize: 24000,
-    onError: (c) => c.json({ error: 'Chat body exceeds 24000 bytes' }, 413) }))
+  r.use('/chat/*', (c, next) => bodyLimit({ maxSize: c.req.path === '/api/chat/import' ? CHAT_BACKUP_BYTES : 24000,
+    onError: (c) => c.json({ error: 'Arquivo ou requisição do Cat Chat acima do limite', }, 413) })(c, next))
   r.use('/chat/*', async (c, next) => {
     if (!['GET', 'HEAD'].includes(c.req.method) && !c.req.header('origin'))
       return c.json({ error: 'Origin required' }, 403)
@@ -28,6 +30,10 @@ export function chatRoutes(service = chat) {
   r.get('/chat/export', (c) => {
     c.header('Content-Disposition', 'attachment; filename="cat-chat-backup.json"')
     return c.json(service.exportAll(c.get('userId')))
+  })
+  r.post('/chat/import', async (c) => {
+    const input = await c.req.json().catch(() => { throw new AppError('JSON de backup inválido', 400) })
+    return c.json(service.importAll(c.get('userId'), input))
   })
   r.get('/chat/conversations', (c) => c.json(service.list(c.get('userId'), v.pagination(c.req.query()))))
   r.post('/chat/conversations', async (c) =>

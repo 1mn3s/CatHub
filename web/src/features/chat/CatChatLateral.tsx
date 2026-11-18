@@ -12,6 +12,7 @@ import { PanelResizer } from '../../components/WorkspaceLayout'
 import { useCatChat } from './ChatContext'
 import {
   ChatComposer,
+  ChatConversationPagination,
   ChatModelSelector,
   ChatThreadView
 } from './ChatPrimitives'
@@ -82,7 +83,10 @@ export function CatChatLateral() {
                 if (e.target.value) void chat.selectConversation(e.target.value)
               }}
             >
-              {!chat.conversations.length && <option value="">Nova conversa</option>}
+              {chat.activeConversation && !chat.conversations.some((c) => c.id === chat.activeId) && (
+                <option value={chat.activeConversation.id}>{chat.activeConversation.title} · selecionada fora do filtro</option>
+              )}
+              {!chat.conversations.length && !chat.activeConversation && <option value="">Nova conversa</option>}
               {chat.conversations.map((conv) => (
                 <option key={conv.id} value={conv.id}>
                   {conv.title}
@@ -121,6 +125,7 @@ export function CatChatLateral() {
           )}
         </div>
 
+        <ChatConversationPagination />
         <ChatModelSelector compact />
       </div>
 

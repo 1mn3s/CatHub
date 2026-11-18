@@ -860,7 +860,7 @@ export default function App() {
                   <ArrowRight size={18} />
                 </button>
                 <footer className="page-footer">
-                  LM Study Hub · Sua base de conhecimento, suas regras.
+                  Cat Hub · Sua base de conhecimento, suas regras.
                 </footer>
               </div>
             </main>
@@ -1127,10 +1127,11 @@ export default function App() {
                 </p>
               )}
               <h3>
-                <Download size={18} /> Backup completo
+                <Download size={18} /> Backup do Cat Study (V6)
               </h3>
               <p>
-                Exporte suas páginas, currículo, vínculos e imagens em um arquivo JSON. Para mais de
+                Exporte suas páginas, currículo, vínculos e imagens em um arquivo JSON. As conversas
+                usam o backup separado do Cat Chat. Para mais de
                 40 MB de imagens, copie também o diretório <code>data/</code> no servidor.
               </p>
               <button className="btn secondary" disabled={backupBusy} onClick={() => void backup()}>

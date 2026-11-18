@@ -39,13 +39,16 @@ export function exportBackup(uid: string) {
       413
     )
   const uploads = files
-    .filter((f) => existsSync(join(UPLOAD_DIR, f.stored_name)))
-    .map((f) => ({
-      id: f.id,
-      originalName: f.original_name,
-      mime: f.mime,
-      base64: readFileSync(join(UPLOAD_DIR, f.stored_name)).toString('base64')
-    }))
+    .map((f) => {
+      if (!existsSync(join(UPLOAD_DIR, f.stored_name)))
+        throw new AppError('Backup não exportado: há imagem indisponível. Verifique os anexos e preserve uma cópia do diretório de dados.', 409)
+      return {
+        id: f.id,
+        originalName: f.original_name,
+        mime: f.mime,
+        base64: readFileSync(join(UPLOAD_DIR, f.stored_name)).toString('base64')
+      }
+    })
   const payload = {
     format: 'lm-study-hub-backup',
     version: 6,

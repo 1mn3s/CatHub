@@ -65,7 +65,7 @@ export const seedPages = (userId: string) => {
       }
     ]
   }
-  const home = createPage(userId, 'Bem-vindo ao LM Study Hub', null, content, ['Início'])
+  const home = createPage(userId, 'Bem-vindo ao Cat Hub', null, content, ['Início'])
   const sections = [
     'Programação',
     'Infraestrutura',

@@ -101,6 +101,7 @@ export function ChatModelSelector({ compact = false }: { compact?: boolean }) {
 export function ChatSettingsSection({ section = 'persistence' }: { section?: 'provider' | 'persistence' }) {
   const chat = useCatChat()
   const [draft, setDraft] = useState<ChatSettings>(defaultSettings)
+  const importRef = useRef<HTMLInputElement>(null)
 
   useEffect(() => {
     if (!chat.info) {
@@ -289,9 +290,22 @@ export function ChatSettingsSection({ section = 'persistence' }: { section?: 'pr
           >
             <Download size={15} /> Exportar backup do chat
           </button>}
+          {section === 'persistence' && <>
+            <button type="button" className="btn secondary"
+              disabled={chat.working || chat.busy || !chat.info?.settings.persistenceEnabled}
+              onClick={() => importRef.current?.click()}>Importar backup do Cat Chat</button>
+            <input ref={importRef} type="file" accept=".json,application/json" hidden
+              aria-label="Arquivo de backup do Cat Chat" onChange={(event) => {
+                const file = event.target.files?.[0]
+                event.target.value = ''
+                if (file && confirm('Adicionar as conversas deste arquivo ao Cat Chat persistente? Novos IDs serão criados; nada será substituído. Importações repetidas criam cópias.'))
+                  void chat.importPersistent(file)
+              }} />
+          </>}
         </div>
 
         {chat.error && <p role="alert">{chat.error}</p>}
+        {section === 'persistence' && chat.status && <p role="status">{chat.status}</p>}
         {chat.working && (
           <p role="status" className="chat-working-indicator">
             <LoaderCircle size={14} /> Processando solicitação…
@@ -306,12 +320,16 @@ export function ChatThreadView({ compact = false }: { compact?: boolean }) {
   const chat = useCatChat()
   const endRef = useRef<HTMLDivElement>(null)
   const enabled = chat.info?.settings.mode === 'LOCAL_SERVER' && chat.info.settings.consent
+  const previousFirst = useRef({ id: chat.activeId, position: 0 })
 
   useEffect(() => {
-    endRef.current?.scrollIntoView({ block: 'nearest' })
-  }, [chat.messages.length, chat.streamingText])
+    const position = chat.messages[0]?.position ?? 0
+    const earlier = previousFirst.current.id === chat.activeId && position < previousFirst.current.position
+    previousFirst.current = { id: chat.activeId, position }
+    if (!earlier) endRef.current?.scrollIntoView({ block: 'nearest' })
+  }, [chat.activeId, chat.messages, chat.streamingText])
 
-  if (chat.loadingMessages) {
+  if (chat.loadingMessages && !chat.messages.length) {
     return (
       <div className="chat-thread-empty" role="status">
         <LoaderCircle size={18} /> Carregando conversa…
@@ -327,7 +345,7 @@ export function ChatThreadView({ compact = false }: { compact?: boolean }) {
           <h2>Como posso ajudar hoje?</h2>
           <p>
             {enabled
-              ? `Conectado ao modelo local ${chat.info?.settings.model || 'selecionado'}. Envie uma mensagem para começar.`
+              ? `Modelo local configurado: ${chat.info?.settings.model || 'nenhum selecionado'}. A conexão será conferida ao enviar; use o gerenciador para verificar o runtime.`
               : 'Nenhuma IA ativa. Continue em modo manual ou escolha um modelo.'}
           </p>
           <div className="chat-empty-actions">
@@ -357,6 +375,10 @@ export function ChatThreadView({ compact = false }: { compact?: boolean }) {
       aria-live="polite"
       aria-label="Histórico de mensagens da conversa"
     >
+      {chat.messageOffset > 0 && <button type="button" className="btn secondary"
+        disabled={chat.loadingMessages || chat.busy}
+        onClick={() => void chat.loadEarlierMessages()}>Carregar mensagens anteriores ({chat.messageOffset})</button>}
+      {chat.totalMessages > 100 && <p role="status">{chat.messages.length} de {chat.totalMessages} mensagens carregadas.</p>}
       {chat.omittedMessages > 0 && (
         <div className="chat-omitted-banner" role="status">
           {chat.omittedMessages} mensagem(ns) anterior(es) omitida(s) pelo limite de contexto.
@@ -452,6 +474,16 @@ export function ChatThreadView({ compact = false }: { compact?: boolean }) {
       <div ref={endRef} />
     </div>
   )
+}
+
+export function ChatConversationPagination() {
+  const chat = useCatChat()
+  return chat.conversations.length < chat.totalConversations ? (
+    <button type="button" className="btn secondary" disabled={chat.loadingList || chat.busy || chat.working}
+      onClick={() => void chat.loadMoreConversations()}>
+      Carregar mais conversas ({chat.conversations.length} de {chat.totalConversations})
+    </button>
+  ) : null
 }
 
 export function ChatComposer({ compact = false }: { compact?: boolean }) {

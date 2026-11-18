@@ -18,7 +18,8 @@ export function text(value: unknown, max: number, name: string) {
 }
 export function model(value: unknown) {
   if (typeof value !== 'string' || value.length > 160 ||
-      (value !== '' && !/^[a-zA-Z0-9][a-zA-Z0-9_.:/-]*$/.test(value)) || /cloud/i.test(value))
+      (value !== '' && !/^[a-zA-Z0-9][a-zA-Z0-9_.:/-]*$/.test(value)) ||
+      value.includes('://') || value.includes('..') || /cloud/i.test(value))
     throw new AppError('Invalid local model', 400)
   return value
 }

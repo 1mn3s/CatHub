@@ -29,6 +29,10 @@ type ChatContextValue = {
   installedModels: { name: string; size: number }[]
   conversations: Conversation[]
   totalConversations: number
+  totalMessages: number
+  messageOffset: number
+  loadMoreConversations: () => Promise<void>
+  loadEarlierMessages: () => Promise<void>
   activeId: string | null
   activeConversation: Conversation | null
   messages: ChatMessage[]
@@ -71,6 +75,7 @@ type ChatContextValue = {
   cancel: () => void
   exportConversation: (id: string, format: 'json' | 'markdown') => Promise<void>
   exportAllPersistent: () => Promise<void>
+  importPersistent: (file: File) => Promise<void>
 }
 
 const ChatContext = createContext<ChatContextValue | null>(null)
@@ -101,6 +106,12 @@ export function ChatProvider({
   const [conversations, setConversations] = useState<Conversation[]>([])
   const [totalConversations, setTotalConversations] = useState(0)
   const [activeId, setActiveId] = useState<string | null>(null)
+  const [selectedConversation, setSelectedConversation] = useState<Conversation | null>(null)
+  const [totalMessages, setTotalMessages] = useState(0)
+  const [messageOffset, setMessageOffset] = useState(0)
+  const listRevision = useRef(0)
+  const listedFilters = useRef('')
+  const messageRevision = useRef(0)
   const [messages, setMessages] = useState<ChatMessage[]>([])
   const [searchQuery, setSearchQuery] = useState('')
   const [archiveFilter, setArchiveFilter] = useState<ArchiveFilter>('false')
@@ -158,22 +169,25 @@ export function ChatProvider({
   }, [])
 
   const loadMessages = useCallback(async (conversationId: string) => {
+    const revision = ++messageRevision.current
     setLoadingMessages(true)
     try {
-      const page = await api<MessagePage>(
-        `/chat/conversations/${conversationId}/messages?limit=100&offset=0`
-      )
-      if (activeIdRef.current === conversationId) {
+      let page = await api<MessagePage>(`/chat/conversations/${conversationId}/messages?limit=100&offset=0`)
+      if (page.total > 100) page = await api<MessagePage>(
+        `/chat/conversations/${conversationId}/messages?limit=100&offset=${Math.max(0, page.total - 100)}`)
+      if (activeIdRef.current === conversationId && revision === messageRevision.current) {
         setMessages(page.messages)
+        setTotalMessages(page.total)
+        setMessageOffset(page.offset)
       }
       return page.messages
     } catch (e) {
-      if (activeIdRef.current === conversationId) {
+      if (activeIdRef.current === conversationId && revision === messageRevision.current) {
         setError(e instanceof Error ? e.message : 'Falha ao carregar mensagens.')
       }
       return []
     } finally {
-      if (activeIdRef.current === conversationId) {
+      if (activeIdRef.current === conversationId && revision === messageRevision.current) {
         setLoadingMessages(false)
       }
     }
@@ -181,6 +195,8 @@ export function ChatProvider({
 
   const refreshConversations = useCallback(
     async (q = searchQuery, archived = archiveFilter) => {
+      const revision = ++listRevision.current
+      listedFilters.current = JSON.stringify([q.trim().slice(0, 200), archived])
       setLoadingList(true)
       try {
         const params = new URLSearchParams({
@@ -191,18 +207,50 @@ export function ChatProvider({
         const trimmed = q.trim().slice(0, 200)
         if (trimmed) params.set('q', trimmed)
         const data = await api<ConversationPage>(`/chat/conversations?${params.toString()}`)
+        if (revision !== listRevision.current) return []
         setConversations(data.conversations)
         setTotalConversations(data.total)
         return data.conversations
       } catch (e) {
-        setError(e instanceof Error ? e.message : 'Falha ao listar conversas.')
+        if (revision === listRevision.current) setError(e instanceof Error ? e.message : 'Falha ao listar conversas.')
         return []
       } finally {
-        setLoadingList(false)
+        if (revision === listRevision.current) setLoadingList(false)
       }
     },
     [searchQuery, archiveFilter]
   )
+
+  const loadMoreConversations = useCallback(async () => {
+    if (loadingList || conversations.length >= totalConversations) return
+    const revision = listRevision.current
+    setLoadingList(true)
+    try {
+      const params = new URLSearchParams({ limit: '50', offset: String(conversations.length),
+        archived: archiveFilter, q: searchQuery.trim().slice(0, 200) })
+      const page = await api<ConversationPage>(`/chat/conversations?${params}`)
+      if (revision !== listRevision.current) return
+      setConversations((current) => [...current, ...page.conversations.filter((c) => !current.some((item) => item.id === c.id))])
+      setTotalConversations(page.total)
+    } catch (error) { if (revision === listRevision.current) setError(error instanceof Error ? error.message : 'Falha na paginação.') }
+    finally { if (revision === listRevision.current) setLoadingList(false) }
+  }, [archiveFilter, conversations, loadingList, searchQuery, totalConversations])
+
+  const loadEarlierMessages = useCallback(async () => {
+    const id = activeIdRef.current
+    if (!id || loadingMessages || messageOffset === 0) return
+    const revision = messageRevision.current
+    setLoadingMessages(true)
+    try {
+      const offset = Math.max(0, messageOffset - 100)
+      const page = await api<MessagePage>(`/chat/conversations/${id}/messages?limit=${messageOffset - offset}&offset=${offset}`)
+      if (activeIdRef.current !== id || revision !== messageRevision.current) return
+      setMessages((current) => [...page.messages, ...current.filter((m) => !page.messages.some((old) => old.id === m.id))])
+      setMessageOffset(page.offset)
+      setTotalMessages(page.total)
+    } catch (error) { if (activeIdRef.current === id) setError(error instanceof Error ? error.message : 'Falha na paginação.') }
+    finally { if (activeIdRef.current === id && revision === messageRevision.current) setLoadingMessages(false) }
+  }, [loadingMessages, messageOffset])
 
   const isVisible = lateralOpen || expandedOpen
 
@@ -215,6 +263,7 @@ export function ChatProvider({
         if (list.length > 0 && !activeIdRef.current) {
           activeIdRef.current = list[0].id
           setActiveId(list[0].id)
+          setSelectedConversation(list[0])
           await loadMessages(list[0].id)
         }
       })()
@@ -222,7 +271,11 @@ export function ChatProvider({
   }, [isVisible, refreshSettings, refreshConversations, loadMessages])
 
   useEffect(() => {
-    if (!initialized.current || !isVisible) return
+    if (!isVisible) { listedFilters.current = ''; return }
+    if (!initialized.current) return
+    // Initialization already requested these filters. A second delayed first-page
+    // reload could otherwise discard a page the user has just loaded.
+    if (listedFilters.current === JSON.stringify([searchQuery.trim().slice(0, 200), archiveFilter])) return
     const timer = window.setTimeout(() => {
       void refreshConversations(searchQuery, archiveFilter)
     }, 180)
@@ -287,10 +340,14 @@ export function ChatProvider({
   )
 
   const probeModels = useCallback(async () => {
+    const revision = settingsRevision.current
+    const endpoint = settingsEndpoint.current
     setWorking(true)
     setError('')
+    setStatus('')
     try {
       const res = await api<{ models: { name: string; size: number }[] }>('/chat/models')
+      if (revision !== settingsRevision.current || endpoint !== settingsEndpoint.current) return []
       setInstalledModels(res.models)
       if (!res.models.length) {
         setError('Nenhum modelo local encontrado no runtime. Use IA · Modelos para baixar um modelo.')
@@ -299,6 +356,8 @@ export function ChatProvider({
       }
       return res.models.map((m) => m.name)
     } catch (e) {
+      if (revision !== settingsRevision.current || endpoint !== settingsEndpoint.current) return []
+      setInstalledModels([])
       const msg = e instanceof Error ? e.message : 'Não foi possível listar modelos locais.'
       setError(msg)
       return []
@@ -312,13 +371,15 @@ export function ChatProvider({
       if (activeOperation.current && activeOperation.current.conversationId !== id) {
         cancel()
       }
+      if (activeIdRef.current !== id) { setMessages([]); setMessageOffset(0); setTotalMessages(0) }
       activeIdRef.current = id
       setActiveId(id)
+      setSelectedConversation(conversations.find((c) => c.id === id) ?? null)
       setError('')
       setStatus('')
       await loadMessages(id)
     },
-    [cancel, loadMessages]
+    [cancel, loadMessages, conversations]
   )
 
   const createConversation = useCallback(
@@ -343,11 +404,16 @@ export function ChatProvider({
           body: JSON.stringify(body)
         })
         const created = res.conversation
+        setSearchQuery('')
+        setArchiveFilter('false')
         setConversations((prev) => [created, ...prev.filter((c) => c.id !== created.id)])
         setTotalConversations((prev) => prev + 1)
         activeIdRef.current = created.id
         setActiveId(created.id)
+        setSelectedConversation(created)
         setMessages([])
+        setTotalMessages(0)
+        setMessageOffset(0)
         setStatus(
           created.storage === 'persistent'
             ? 'Nova conversa persistente criada.'
@@ -378,6 +444,7 @@ export function ChatProvider({
         body: JSON.stringify({ title: clean })
       })
       setConversations((prev) => prev.map((c) => (c.id === id ? res.conversation : c)))
+      setSelectedConversation((current) => current?.id === id ? res.conversation : current)
       setStatus('Conversa renomeada.')
       return true
     } catch (e) {
@@ -397,6 +464,7 @@ export function ChatProvider({
         body: JSON.stringify({ model })
       })
       setConversations((prev) => prev.map((c) => (c.id === id ? res.conversation : c)))
+      setSelectedConversation((current) => current?.id === id ? res.conversation : current)
       setStatus(model ? `Modelo da conversa alterado para ${model}.` : 'Modelo removido da conversa.')
       return true
     } catch (e) {
@@ -417,6 +485,7 @@ export function ChatProvider({
           body: JSON.stringify({ archived })
         })
         setConversations((prev) => prev.map((c) => (c.id === id ? res.conversation : c)))
+        setSelectedConversation((current) => current?.id === id ? res.conversation : current)
         await refreshConversations(searchQuery, archiveFilter)
         setStatus(archived ? 'Conversa arquivada.' : 'Conversa reativada.')
         return true
@@ -450,10 +519,13 @@ export function ChatProvider({
           const next = remaining[0]?.id ?? null
           activeIdRef.current = next
           setActiveId(next)
+          setSelectedConversation(remaining[0] ?? null)
           if (next) {
             await loadMessages(next)
           } else {
             setMessages([])
+            setMessageOffset(0)
+            setTotalMessages(0)
           }
         }
         setStatus('Conversa excluída definitivamente.')
@@ -584,8 +656,8 @@ export function ChatProvider({
       const effectiveMode =
         mode ?? (info?.settings.mode === 'LOCAL_SERVER' ? 'generate' : 'manual')
 
-      let targetConversation =
-        conversations.find((c) => c.id === activeIdRef.current) ?? null
+      let targetConversation = conversations.find((c) => c.id === activeIdRef.current)
+        ?? (selectedConversation?.id === activeIdRef.current ? selectedConversation : null)
 
       if (!targetConversation) {
         const autoTitle = content.replace(/\s+/g, ' ').slice(0, 48)
@@ -605,6 +677,7 @@ export function ChatProvider({
             }
           )
           setMessages((prev) => [...prev, res.message])
+          setTotalMessages((current) => current + 1)
           setDraft((current) => current.trim() === content ? '' : current)
           await refreshConversations(searchQuery, archiveFilter)
           setStatus('Mensagem registrada na conversa (sem chamada de IA).')
@@ -670,6 +743,7 @@ export function ChatProvider({
       busy,
       consumeStream,
       conversations,
+      selectedConversation,
       createConversation,
       draft,
       info?.settings,
@@ -689,6 +763,7 @@ export function ChatProvider({
       return false
     }
     const active = conversations.find((conversation) => conversation.id === activeIdRef.current)
+      ?? (selectedConversation?.id === activeIdRef.current ? selectedConversation : null)
     if (!active?.model) {
       setError('Selecione um modelo para esta conversa antes de gerar.')
       return false
@@ -700,7 +775,7 @@ export function ChatProvider({
       { requestId, consent: true },
       false
     )
-  }, [busy, consumeStream, conversations, info?.settings, working])
+  }, [busy, consumeStream, conversations, selectedConversation, info?.settings, working])
 
   const regenerate = useCallback(async () => {
     if (busy || working || !activeIdRef.current) return false
@@ -713,6 +788,7 @@ export function ChatProvider({
       return false
     }
     const active = conversations.find((conversation) => conversation.id === activeIdRef.current)
+      ?? (selectedConversation?.id === activeIdRef.current ? selectedConversation : null)
     if (!active?.model) {
       setError('Selecione um modelo para esta conversa antes de gerar.')
       return false
@@ -724,7 +800,7 @@ export function ChatProvider({
       { requestId, consent: true },
       true
     )
-  }, [busy, consumeStream, conversations, info?.settings, messages, working])
+  }, [busy, consumeStream, conversations, selectedConversation, info?.settings, messages, working])
 
   const exportConversation = useCallback(async (id: string, format: 'json' | 'markdown') => {
     setError('')
@@ -746,6 +822,22 @@ export function ChatProvider({
       setError(e instanceof Error ? e.message : 'Falha ao exportar backup do chat.')
     }
   }, [])
+
+  const importPersistent = useCallback(async (file: File) => {
+    if (busy || working) return
+    setWorking(true)
+    setError('')
+    try {
+      if (file.size > 64 * 1024 * 1024) throw new Error('Backup do Cat Chat excede 64 MiB.')
+      const text = await file.text()
+      JSON.parse(text) // Fail before submitting invalid JSON; server validates every field.
+      const result = await api<{ importedConversations: number; importedMessages: number }>('/chat/import', {
+        method: 'POST', body: text })
+      await refreshConversations(searchQuery, archiveFilter)
+      setStatus(`Importação concluída: ${result.importedConversations} conversa(s), ${result.importedMessages} mensagem(ns). Dados anteriores preservados.`)
+    } catch (error) { setError(error instanceof Error ? error.message : 'Falha ao importar backup do Cat Chat.') }
+    finally { setWorking(false) }
+  }, [archiveFilter, busy, refreshConversations, searchQuery, working])
 
   const openLateral = useCallback(() => {
     ai.setOpen(false)
@@ -796,7 +888,8 @@ export function ChatProvider({
     onOpenSettings?.()
   }, [onOpenSettings, refreshSettings])
 
-  const activeConversation = conversations.find((c) => c.id === activeId) ?? null
+  const activeConversation = conversations.find((c) => c.id === activeId)
+    ?? (selectedConversation?.id === activeId ? selectedConversation : null)
 
   const value: ChatContextValue = {
     lateralOpen,
@@ -812,6 +905,10 @@ export function ChatProvider({
     installedModels,
     conversations,
     totalConversations,
+    totalMessages,
+    messageOffset,
+    loadMoreConversations,
+    loadEarlierMessages,
     activeId,
     activeConversation,
     messages,
@@ -849,7 +946,8 @@ export function ChatProvider({
     regenerate,
     cancel,
     exportConversation,
-    exportAllPersistent
+    exportAllPersistent,
+    importPersistent
   }
 
   return (
