@@ -55,7 +55,7 @@ export function createApp() {
     )
   })
   app.use('/api/*', apiMiddleware)
-  app.get('/api/health', (c) => c.json({ ok: true, app: 'LM Study Hub', version: APP_VERSION }))
+  app.get('/api/health', (c) => c.json({ ok: true, app: 'Cat Hub', version: APP_VERSION }))
   app.route('/api', authRoutes())
   app.route('/api', libraryRoutes())
   app.route('/api', uploadRoutes())
