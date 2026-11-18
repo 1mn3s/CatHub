@@ -8,6 +8,8 @@ import { MAX_MESSAGES } from './types.js'
 import type { ChatEvent, GenerationInput, Message, PageQuery } from './types.js'
 import * as v from './validation.js'
 import { createModelManager } from '../runtime/model-manager.js'
+import { validateChatBackup } from './backup.js'
+import { runtimeCheck, RuntimeConnectionError } from '../runtime/connection.js'
 
 export class ChatService {
   private active = new Map<string, { conversationId: string; requestId: string; controller: AbortController }>()
@@ -29,9 +31,10 @@ export class ChatService {
     approvedEndpoint(settings.endpoint)
     const deadline = AbortSignal.timeout(10000)
     try {
-      return await this.adapter.models(settings.endpoint, AbortSignal.any([signal, deadline]))
-    } catch {
-      throw new AppError('Unable to list local models', 409)
+      const combined = AbortSignal.any([signal, deadline])
+      return await runtimeCheck('/api/tags', combined, () => this.adapter.models(settings.endpoint, combined))
+    } catch (error) {
+      throw new AppError(error instanceof RuntimeConnectionError ? error.message : 'Não foi possível listar os modelos do Ollama. Verifique o runtime no gerenciador.', 409)
     }
   }
   configure(uid: string, input: unknown) {
@@ -169,5 +172,12 @@ export class ChatService {
   exportAll(uid: string) {
     return { format: 'cat-chat-backup', version: 1, exportedAt: new Date().toISOString(),
       conversations: this.repo.exportPersistent(uid) }
+  }
+  importAll(uid: string, input: unknown) {
+    if (!this.repo.settings(uid).persistenceEnabled)
+      throw new AppError('Ative explicitamente a persistência do Cat Chat antes de importar', 409)
+    if (this.active.has(uid)) throw new AppError('Aguarde ou cancele a geração antes de importar', 409)
+    const rows = validateChatBackup(input)
+    return this.repo.importPersistent(uid, rows)
   }
 }

@@ -3,6 +3,7 @@ import type Database from 'better-sqlite3'
 import { AppError } from '../../http/errors.js'
 import type { ChatSettings, Conversation, Message, PageQuery, Thread } from './types.js'
 import { MAX_MESSAGES } from './types.js'
+import type { ImportedConversation } from './backup.js'
 
 const conversationColumns = `id,title,model,archived,created_at AS createdAt,updated_at AS updatedAt`
 const messageColumns = `id,conversation_id AS conversationId,position,role,content,model,
@@ -137,5 +138,30 @@ export class ChatRepository {
     const rows = this.db.prepare('SELECT id FROM chat_conversations WHERE user_id=? ORDER BY created_at,id')
       .all(uid) as { id: string }[]
     return rows.map(({ id }) => { const t = this.get(uid, id); return { ...t.conversation, messages: t.messages } })
+  }
+  importPersistent(uid: string, rows: ImportedConversation[]) {
+    return this.db.transaction(() => {
+      const existing = this.db.prepare(`SELECT COUNT(*) AS count FROM chat_conversations WHERE user_id=?`).get(uid) as { count: number }
+      const totals = this.db.prepare(`SELECT COUNT(*) AS count,COALESCE(SUM(length(content)),0) AS size
+        FROM chat_messages WHERE user_id=?`).get(uid) as { count: number; size: number }
+      const messages = rows.flatMap((c) => c.messages)
+      if (existing.count + rows.length > 1000 || totals.count + messages.length > 10000 ||
+          totals.size + messages.reduce((sum, m) => sum + Array.from(m.content).length, 0) > 10000000)
+        throw new AppError('Importação excede a capacidade exportável do Cat Chat; nenhum registro foi importado', 413)
+      const mapping: { originalId: string; id: string }[] = []
+      let importedMessages = 0
+      const insertConversation = this.db.prepare('INSERT INTO chat_conversations VALUES(?,?,?,?,?,?,?)')
+      const insertMessage = this.db.prepare('INSERT INTO chat_messages VALUES(?,?,?,?,?,?,?,?,?)')
+      for (const c of rows) {
+        const id = randomUUID()
+        mapping.push({ originalId: c.id, id })
+        insertConversation.run(id, uid, c.title, c.model, +c.archived, c.createdAt, c.updatedAt)
+        for (const m of c.messages) {
+          insertMessage.run(randomUUID(), id, uid, m.position, m.role, m.content, m.model, m.createdAt, m.updatedAt)
+          importedMessages++
+        }
+      }
+      return { ok: true, importedConversations: rows.length, importedMessages, mapping }
+    })()
   }
 }

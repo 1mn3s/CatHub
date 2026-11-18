@@ -2,6 +2,7 @@ import { Hono } from 'hono'
 import type { AppEnv } from '../../http/types.js'
 import { AppError } from '../../http/errors.js'
 import { exportBackup, importBackup } from './service.js'
+import { bodyLimit } from 'hono/body-limit'
 
 export function backupRoutes() {
   const routes = new Hono<AppEnv>()
@@ -14,7 +15,8 @@ export function backupRoutes() {
     )
     return c.body(JSON.stringify(payload, null, 2))
   })
-  routes.post('/backup/import', async (c) => {
+  routes.post('/backup/import', bodyLimit({ maxSize: 60 * 1024 * 1024,
+    onError: (c) => c.json({ error: 'Backup excede 60 MB' }, 413) }), async (c) => {
     if (Number(c.req.header('content-length') || 0) > 60 * 1024 * 1024)
       throw new AppError('Backup excede 60 MB', 413)
     const text = await c.req.text()
