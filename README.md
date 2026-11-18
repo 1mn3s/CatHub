@@ -7,6 +7,8 @@ com hardware manual do dispositivo do runtime. Nenhum download automático.
 Na V2.1, o catálogo pode ser explorado com IA OFF mediante autorização explícita
 de rede, sem instalar ou executar modelos automaticamente. Veja a
 [estabilização, teste Hermes 3 e integração dos PRs](docs/ESTABILIZACAO-MODEL-MANAGER-V2.md).
+O gerenciador separa configuração e conexão do Ollama, com diagnóstico por rota:
+[estados, erros e verificação segura](docs/DIAGNOSTICO-CONEXAO-OLLAMA.md).
 
 **Cat Chat V1.1:** módulo independente em `/api/chat`, com interface lateral e
 expandida, configurações centralizadas e gerenciamento de modelos autorizado
