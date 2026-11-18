@@ -268,3 +268,31 @@ antiga ao mesmo tempo que uma falha atual.
 - [Ollama: API pull](https://docs.ollama.com/api/pull.md): POST /api/pull e progresso.
 - [Ollama 0.30 e GGUF](https://ollama.com/blog/improved-performance-and-model-support-with-gguf):
   referência para a baseline conservadora escolhida, sem promessa de compatibilidade universal.
+
+## Entrega Visual Frontend — Catálogo e Cards V2 (Antigravity)
+
+Branch: `feature/model-manager-v2-ui`, baseada em `feature/model-manager-v2` (`b3565e4`).
+
+- **Escopo estrito preservado:** interface disponível exclusivamente em
+  `Configurações > Inteligência artificial > Modelos` (`IA · Modelos` e
+  `Cat Chat · Modelos`), sem catálogo dentro da conversa, sem alterar o backend
+  do Codex e sem modificar `WorkspaceLayout.tsx`.
+- **Layout e filtros:** busca no topo, abas `Ollama Library`, `Hugging Face` e
+  `Modelos instalados`, filtros por **tarefa**, **tamanho** e **compatibilidade
+  estimada** (alimentada pelo perfil manual de hardware do runtime).
+- **Cards de Modelo e Painel de Detalhes:** cada card apresenta Nome, Autor,
+  Tipo, Quantização, Tamanho, Licença, Compatibilidade estimada, Origem e ação
+  de instalação/detalhes/padrão/exclusão. Na inspeção, o painel de detalhes fica
+  lado a lado no desktop e empilhado no mobile (`<= 840 px`), sem overflow
+  horizontal.
+- **Testes e bundle:**
+  - `npm run typecheck`: web e servidor aprovados (0 erros).
+  - `npm test`: **81 testes de servidor + 14 de frontend (`95 aprovados`)**,
+    incluindo `modelCatalogUtils.test.ts`.
+  - `npm run build` e `npm run test:browser`: **6 suítes de navegador aprovadas**
+    (`verify-curriculum.mjs`, `verify-personal-local.mjs`,
+    `verify-model-manager.mjs`, `verify-dashboard.mjs`, `verify-cat-chat.mjs` e
+    `verify-model-manager-v2.mjs`).
+  - Entrada principal mantida em `303,70 kB / 95,17 kB gzip`; `ModelManager`
+    (`24,29 kB / 8,00 kB gzip`), `HuggingFaceCatalog` (`10,40 kB / 3,59 kB gzip`)
+    e `ModelManager.css` (`11,76 kB / 2,27 kB gzip`) carregados sob demanda.
