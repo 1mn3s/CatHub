@@ -1,3 +1,4 @@
+import { KnowledgeDialog } from './features/library/KnowledgeDialog'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import {
@@ -67,7 +68,8 @@ const loadCatChat = () =>
     default: module.CatChatWorkspace
   }))
 
-const loadAISettings = () => import('./features/ai/AIPanel').then((module) => ({ default: module.AISettingsSection }))
+const loadAISettings = () =>
+  import('./features/ai/AIPanel').then((module) => ({ default: module.AISettingsSection }))
 
 const loadChatSettings = () =>
   import('./features/chat/ChatPrimitives').then((module) => ({
@@ -163,6 +165,9 @@ export default function App() {
   )
   const [tagText, setTagText] = useState(''),
     [restoreBusy, setRestoreBusy] = useState(false)
+  const [knowledge, setKnowledge] = useState<'history' | 'trash' | null>(null)
+  const versions = useRef(new Map<string, string>())
+  const [editorGeneration, setEditorGeneration] = useState(0)
   const [backupBusy, setBackupBusy] = useState(false)
   const activeId = useRef<string | null>(null),
     importRef = useRef<HTMLInputElement>(null)
@@ -228,10 +233,11 @@ export default function App() {
         (
           await api<{ page: Page }>(`/pages/${id}`, {
             method: 'PATCH',
-            body: JSON.stringify(partial)
+            body: JSON.stringify({ ...partial, expectedUpdatedAt: versions.current.get(id) })
           })
         ).page,
-      saved: (id, result, newer) =>
+      saved: (id, result, newer) => {
+        versions.current.set(id, result.updatedAt)
         setPages((previous) =>
           previous.map((page) =>
             page.id === id
@@ -246,7 +252,8 @@ export default function App() {
                 }
               : page
           )
-        ),
+        )
+      },
       state: (id, state) => {
         if (activeId.current === id) setSaveState(state)
       },
@@ -292,6 +299,7 @@ export default function App() {
     try {
       const p = await api<{ page: Page }>(`/pages/${id}`)
       if (request !== pageRequest.current) return
+      versions.current.set(id, p.page.updatedAt)
       setCurrent(p.page)
       setTagText(p.page.tags.join(', '))
     } catch (e) {
@@ -324,6 +332,7 @@ export default function App() {
       pageRequest.current++
       activeId.current = r.page.id
       setSelected(r.page.id)
+      versions.current.set(r.page.id, r.page.updatedAt)
       setCurrent(r.page)
       setTagText('')
       setSaveState('saved')
@@ -349,21 +358,24 @@ export default function App() {
     if (!current) return
     if (
       !confirm(
-        `Excluir "${current.title}"? As subpáginas serão movidas para a raiz. Esta ação não pode ser desfeita.`
+        `Excluir "${current.title}"? A pagina e suas subpaginas irao para a lixeira e poderao ser restauradas.`
       )
     )
       return
     const id = current.id
     try {
       if (!(await flush(id))) return
-      await api(`/pages/${id}`, { method: 'DELETE' })
+      await api(`/pages/${id}`, {
+        method: 'DELETE',
+        headers: { 'If-Match': versions.current.get(id)! }
+      })
       saves.current!.forget(id)
       pageRequest.current++
       activeId.current = null
       setSelected(null)
       setCurrent(null)
       await refreshList()
-      message('Página excluída. As subpáginas foram preservadas.')
+      message('Pagina e subpaginas enviadas a lixeira.')
     } catch (e) {
       message(e instanceof Error ? e.message : 'Falha ao excluir')
     }
@@ -580,6 +592,9 @@ export default function App() {
           </div>
           <div className="sidebar-section-title">
             <span>MINHA BIBLIOTECA</span>
+            <button className="icon-btn sm" title="Lixeira" onClick={() => setKnowledge('trash')}>
+              <Trash2 size={16} />
+            </button>
             <button className="icon-btn sm" title="Nova página" onClick={() => void addPage()}>
               <Plus size={18} />
             </button>
@@ -898,7 +913,7 @@ export default function App() {
                       )}
                     </div>
                     <EditorPane
-                      key={current.id}
+                      key={`${current.id}:${editorGeneration}`}
                       content={current.content}
                       onError={message}
                       onChange={(doc: NoteDoc) => updatePage({ content: doc })}
@@ -1000,6 +1015,16 @@ export default function App() {
                     </button>
                   </div>
                   <div className="right-section delete-area">
+                    <button
+                      className="option-line"
+                      onClick={() => {
+                        void (async () => {
+                          if (current && (await flush(current.id))) setKnowledge('history')
+                        })()
+                      }}
+                    >
+                      Histórico da página
+                    </button>
                     <button className="option-line danger" onClick={() => void removePage()}>
                       <Trash2 size={17} /> Excluir página
                     </button>
@@ -1060,145 +1085,167 @@ export default function App() {
               })()
             }}
           />
-        {alert && !settings && (
-          <div role="status" className="toast">
-            <AlertCircle size={19} />
-            <span>{alert}</span>
-            <button aria-label="Fechar aviso" onClick={() => setAlert('')}>
-              <X size={15} />
-            </button>
-          </div>
-        )}
-        {settings && (
-          <Dialog
-            className="settings-modal"
-            labelledBy="settings-title"
-            busy={restoreBusy}
-            onClose={() => setSettings(false)}
-          >
-            <div className="modal-heading">
-              <span className="modal-icon">
-                <Settings2 size={21} />
-              </span>
-              <div>
-                <h2 id="settings-title">Configurações e dados</h2>
-                <p>Sua biblioteca, sempre sob seu controle.</p>
-              </div>
-              <button
-                className="icon-btn"
-                aria-label="Fechar configurações"
-                disabled={restoreBusy}
-                onClick={() => setSettings(false)}
-              >
-                <X size={19} />
+          {alert && !settings && (
+            <div role="status" className="toast">
+              <AlertCircle size={19} />
+              <span>{alert}</span>
+              <button aria-label="Fechar aviso" onClick={() => setAlert('')}>
+                <X size={15} />
               </button>
             </div>
-            <section className="settings-block">
-              <h3>Inteligência artificial</h3>
-              <AsyncFeature loader={loadAISettings} label="Preferências do CatStudy AI">
-                {(AISettingsSection) => <AISettingsSection />}
-              </AsyncFeature>
-              <AsyncFeature loader={loadChatSettings} label="Provedor do Cat Chat">
-                {(ChatSettingsSection) => <ChatSettingsSection section="provider" />}
-              </AsyncFeature>
-            </section>
-            <section className="settings-block">
-              <h3>Cat Chat</h3>
-              <div className="settings-ai-actions">
+          )}
+          {knowledge && (
+            <KnowledgeDialog
+              page={knowledge === 'history' ? current : null}
+              onClose={() => setKnowledge(null)}
+              onChanged={async () => {
+                await refreshList()
+                if (current) {
+                  const r = await api<{ page: Page }>(`/pages/${current.id}`)
+                  versions.current.set(r.page.id, r.page.updatedAt)
+                  setCurrent(r.page)
+                  setTagText(r.page.tags.join(', '))
+                  setEditorGeneration((v) => v + 1)
+                }
+              }}
+            />
+          )}
+          {settings && (
+            <Dialog
+              className="settings-modal"
+              labelledBy="settings-title"
+              busy={restoreBusy}
+              onClose={() => setSettings(false)}
+            >
+              <div className="modal-heading">
+                <span className="modal-icon">
+                  <Settings2 size={21} />
+                </span>
+                <div>
+                  <h2 id="settings-title">Configurações e dados</h2>
+                  <p>Sua biblioteca, sempre sob seu controle.</p>
+                </div>
                 <button
-                  type="button"
-                  className="btn secondary"
-                  aria-expanded={chatSettingsOpen}
-                  onClick={() => setChatSettingsOpen((v) => !v)}
+                  className="icon-btn"
+                  aria-label="Fechar configurações"
+                  disabled={restoreBusy}
+                  onClick={() => setSettings(false)}
                 >
-                  {chatSettingsOpen ? 'Ocultar configuração do Cat Chat' : 'Configurar Cat Chat / IA'}
+                  <X size={19} />
                 </button>
               </div>
-              {chatSettingsOpen && (
-                <AsyncFeature loader={loadChatSettings} label="Configuração do Cat Chat">
-                  {(ChatSettingsSection) => <ChatSettingsSection />}
+              <section className="settings-block">
+                <h3>Inteligência artificial</h3>
+                <AsyncFeature loader={loadAISettings} label="Preferências do CatStudy AI">
+                  {(AISettingsSection) => <AISettingsSection />}
                 </AsyncFeature>
-              )}
-            </section>
-            <section className="settings-block">
-              {alert && (
-                <p role="status" className="settings-feedback">
-                  {alert}
+                <AsyncFeature loader={loadChatSettings} label="Provedor do Cat Chat">
+                  {(ChatSettingsSection) => <ChatSettingsSection section="provider" />}
+                </AsyncFeature>
+              </section>
+              <section className="settings-block">
+                <h3>Cat Chat</h3>
+                <div className="settings-ai-actions">
+                  <button
+                    type="button"
+                    className="btn secondary"
+                    aria-expanded={chatSettingsOpen}
+                    onClick={() => setChatSettingsOpen((v) => !v)}
+                  >
+                    {chatSettingsOpen
+                      ? 'Ocultar configuração do Cat Chat'
+                      : 'Configurar Cat Chat / IA'}
+                  </button>
+                </div>
+                {chatSettingsOpen && (
+                  <AsyncFeature loader={loadChatSettings} label="Configuração do Cat Chat">
+                    {(ChatSettingsSection) => <ChatSettingsSection />}
+                  </AsyncFeature>
+                )}
+              </section>
+              <section className="settings-block">
+                {alert && (
+                  <p role="status" className="settings-feedback">
+                    {alert}
+                  </p>
+                )}
+                <h3>
+                  <Download size={18} /> Backup do Cat Study (V6)
+                </h3>
+                <p>
+                  Exporte suas páginas, currículo, vínculos e imagens em um arquivo JSON. As
+                  conversas usam o backup separado do Cat Chat. Para mais de 40 MB de imagens, copie
+                  também o diretório <code>data/</code> no servidor.
                 </p>
-              )}
-              <h3>
-                <Download size={18} /> Backup do Cat Study (V6)
-              </h3>
-              <p>
-                Exporte suas páginas, currículo, vínculos e imagens em um arquivo JSON. As conversas
-                usam o backup separado do Cat Chat. Para mais de
-                40 MB de imagens, copie também o diretório <code>data/</code> no servidor.
-              </p>
-              <button className="btn secondary" disabled={backupBusy} onClick={() => void backup()}>
-                <Download size={17} /> {backupBusy ? 'Preparando backup…' : 'Exportar backup'}
-              </button>
-            </section>
-            <section className="settings-block">
-              <h3>
-                <Upload size={18} /> Importar backup
-              </h3>
-              <p>
-                A importação adiciona as páginas do arquivo e preserva as que já existem. Ela pode
-                criar cópias de conteúdos antigos.
-              </p>
-              <button
-                className="btn secondary"
-                disabled={restoreBusy}
-                onClick={() => importRef.current?.click()}
-              >
-                <Upload size={17} /> {restoreBusy ? 'Importando…' : 'Selecionar backup JSON'}
-              </button>
-              <input
-                ref={importRef}
-                hidden
-                type="file"
-                accept="application/json,.json"
-                onChange={(e) => {
-                  const file = e.target.files?.[0]
-                  if (file) void importBackup(file)
-                  e.target.value = ''
-                }}
-              />
-            </section>
-            <section className="settings-block">
-              <h3>
-                <Sun size={18} /> Aparência
-              </h3>
-              <div className="theme-choices">
                 <button
-                  className={`btn ${theme === 'dark' ? 'primary' : 'secondary'}`}
-                  aria-pressed={theme === 'dark'}
-                  onClick={() => setTheme('dark')}
+                  className="btn secondary"
+                  disabled={backupBusy}
+                  onClick={() => void backup()}
                 >
-                  <Moon size={16} /> Escuro
+                  <Download size={17} /> {backupBusy ? 'Preparando backup…' : 'Exportar backup'}
                 </button>
+              </section>
+              <section className="settings-block">
+                <h3>
+                  <Upload size={18} /> Importar backup
+                </h3>
+                <p>
+                  A importação adiciona as páginas do arquivo e preserva as que já existem. Ela pode
+                  criar cópias de conteúdos antigos.
+                </p>
                 <button
-                  className={`btn ${theme === 'light' ? 'primary' : 'secondary'}`}
-                  aria-pressed={theme === 'light'}
-                  onClick={() => setTheme('light')}
+                  className="btn secondary"
+                  disabled={restoreBusy}
+                  onClick={() => importRef.current?.click()}
                 >
-                  <Sun size={16} /> Claro
+                  <Upload size={17} /> {restoreBusy ? 'Importando…' : 'Selecionar backup JSON'}
                 </button>
+                <input
+                  ref={importRef}
+                  hidden
+                  type="file"
+                  accept="application/json,.json"
+                  onChange={(e) => {
+                    const file = e.target.files?.[0]
+                    if (file) void importBackup(file)
+                    e.target.value = ''
+                  }}
+                />
+              </section>
+              <section className="settings-block">
+                <h3>
+                  <Sun size={18} /> Aparência
+                </h3>
+                <div className="theme-choices">
+                  <button
+                    className={`btn ${theme === 'dark' ? 'primary' : 'secondary'}`}
+                    aria-pressed={theme === 'dark'}
+                    onClick={() => setTheme('dark')}
+                  >
+                    <Moon size={16} /> Escuro
+                  </button>
+                  <button
+                    className={`btn ${theme === 'light' ? 'primary' : 'secondary'}`}
+                    aria-pressed={theme === 'light'}
+                    onClick={() => setTheme('light')}
+                  >
+                    <Sun size={16} /> Claro
+                  </button>
+                </div>
+              </section>
+              <div className="modal-bottom">
+                <span>
+                  {auth.mode === 'PERSONAL_LOCAL' ? 'Modo pessoal local · ' : 'Conectado como '}
+                  <strong>{user.username}</strong>
+                </span>
+                {auth.mode !== 'PERSONAL_LOCAL' && (
+                  <button className="btn quiet" onClick={() => void logout()}>
+                    <LogOut size={16} /> Sair
+                  </button>
+                )}
               </div>
-            </section>
-            <div className="modal-bottom">
-              <span>
-                {auth.mode === 'PERSONAL_LOCAL' ? 'Modo pessoal local · ' : 'Conectado como '}
-                <strong>{user.username}</strong>
-              </span>
-              {auth.mode !== 'PERSONAL_LOCAL' && (
-                <button className="btn quiet" onClick={() => void logout()}>
-                  <LogOut size={16} /> Sair
-                </button>
-              )}
-            </div>
-          </Dialog>
-        )}
+            </Dialog>
+          )}
         </ChatProvider>
       </AIProvider>
     </WorkspaceLayout>

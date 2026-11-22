@@ -3,7 +3,8 @@ import { AppError } from '../../http/errors.js'
 // O formato V1 continua aceito. Os itens são sanitizados pelo serviço antes de persistir.
 export type LegacyBackup = {
   format: 'lm-study-hub-backup'
-  version: 1 | 2 | 3 | 4 | 5 | 6
+  version: 1 | 2 | 3 | 4 | 5 | 6 | 7
+  knowledge?: unknown
   pages: any[]
   uploads: any[]
   curriculum?: unknown[]
@@ -15,12 +16,12 @@ export type LegacyBackup = {
 export function validateBackup(input: unknown): asserts input is LegacyBackup {
   const data = input as Partial<LegacyBackup> | null
   if (
-    (data?.version === 6 &&
-      (!data.curriculumImport || typeof data.curriculumImport !== 'object')) ||
+    (Number(data?.version) >= 6 &&
+      (!data?.curriculumImport || typeof data?.curriculumImport !== 'object')) ||
     (Number(data?.version) >= 5 && (!data?.dashboard || typeof data?.dashboard !== 'object')) ||
     (Number(data?.version) >= 4 && (!data?.learning || typeof data?.learning !== 'object')) ||
     data?.format !== 'lm-study-hub-backup' ||
-    ![1, 2, 3, 4, 5, 6].includes(data?.version as number) ||
+    ![1, 2, 3, 4, 5, 6, 7].includes(data?.version as number) ||
     !Array.isArray(data.pages) ||
     !Array.isArray(data.uploads) ||
     data.pages.length > 10_000 ||

@@ -140,7 +140,7 @@ test('dashboard: SQL agregado, estados vazios, notas parciais, tempo, isolamento
       })
     )
     const backup = b.exportBackup('u')
-    assert.equal(backup.version, 6)
+    assert.equal(backup.version, 7)
     b.importBackup('u', backup)
     stats = d.stats('u')
     assert.equal(stats.records.length, 4)

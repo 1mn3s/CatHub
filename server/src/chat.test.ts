@@ -326,7 +326,7 @@ test('Cat Chat API: owner isolation, CRUD, opt-in, Ollama streaming, cancellatio
       assert.equal(backup.format, 'cat-chat-backup'); assert.equal(backup.conversations.length, 1)
       assert.doesNotMatch(JSON.stringify(backup), /STUDY_SECRET|EPHEMERAL_TEXT/)
       const study = await (await request('/backup')).json()
-      assert.equal(study.version, 6); assert.equal(study.chat, undefined)
+      assert.equal(study.version, 7); assert.equal(study.chat, undefined)
       assert.doesNotMatch(JSON.stringify(study), /searchable zebra|Cancel this|EPHEMERAL_TEXT/)
       for (const id of [persistent, temporary]) {
         assert.equal((await request(`/chat/conversations/${id}`, 'DELETE')).status, 200)

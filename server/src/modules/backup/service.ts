@@ -1,8 +1,11 @@
+import { allPages, revisions, db } from '../knowledge/repository.js'
+import { trashList } from '../knowledge/service.js'
 import { exportImportMetadata, importImportMetadata } from '../curriculum-import/backup.js'
 import { exportDashboard, importDashboard } from '../dashboard/backup.js'
 import { exportLearning, importLearning } from '../assessment/backup.js'
 import { exportExercises, importExercises } from '../exercises/service.js'
-import { randomUUID } from 'node:crypto'
+import { plainText } from '../../content.js'
+import { createHash, randomUUID } from 'node:crypto'
 import { join } from 'node:path'
 import { existsSync, readFileSync, writeFileSync, unlinkSync } from 'node:fs'
 import { UPLOAD_DIR } from '../../config.js'
@@ -16,7 +19,7 @@ import { validateBackup } from './validation.js'
 import { exportCurriculum, prepareCurriculum, insertCurriculum } from '../curriculum/backup.js'
 
 export function exportBackup(uid: string) {
-  const pages = listPages(uid).map((p) => ({
+  const pages = allPages(uid).map((p) => ({
     id: p.id,
     parentId: p.parent_id,
     title: p.title,
@@ -38,20 +41,30 @@ export function exportBackup(uid: string) {
       'Mais de 40 MB de imagens. Faça backup manual do diretório data/; exportação ZIP será adicionada em uma versão futura.',
       413
     )
-  const uploads = files
-    .map((f) => {
-      if (!existsSync(join(UPLOAD_DIR, f.stored_name)))
-        throw new AppError('Backup não exportado: há imagem indisponível. Verifique os anexos e preserve uma cópia do diretório de dados.', 409)
-      return {
-        id: f.id,
-        originalName: f.original_name,
-        mime: f.mime,
-        base64: readFileSync(join(UPLOAD_DIR, f.stored_name)).toString('base64')
-      }
-    })
+  const uploads = files.map((f) => {
+    if (!existsSync(join(UPLOAD_DIR, f.stored_name)))
+      throw new AppError(
+        'Backup não exportado: há imagem indisponível. Verifique os anexos e preserve uma cópia do diretório de dados.',
+        409
+      )
+    return {
+      id: f.id,
+      originalName: f.original_name,
+      mime: f.mime,
+      base64: readFileSync(join(UPLOAD_DIR, f.stored_name)).toString('base64')
+    }
+  })
   const payload = {
     format: 'lm-study-hub-backup',
-    version: 6,
+    version: 7,
+    knowledge: {
+      trash: trashList(uid).map((p) => ({
+        pageId: p.id,
+        batchId: p.batch_id,
+        deletedAt: p.deleted_at
+      })),
+      revisions: allPages(uid).flatMap((p) => revisions(uid, p.id))
+    },
     exportedAt: now(),
     pages,
     uploads,
@@ -141,6 +154,69 @@ export function importBackup(uid: string, input: unknown) {
     const curriculum =
       input.version >= 2 ? prepareCurriculum(input.curriculum, pageIds, uploadIds) : []
     insertBackup(uid, uploadRecords, pageRecords, () => {
+      if (input.version === 7) {
+        const k = input.knowledge as { trash: any[]; revisions: any[] }
+        if (
+          !k ||
+          !Array.isArray(k.trash) ||
+          !Array.isArray(k.revisions) ||
+          k.revisions.length > 300000
+        )
+          throw new AppError('Histórico inválido', 400)
+        const counts = new Map<string, number>()
+        const revisionBytes = new Map<string,number>()
+        for (const r of [...k.revisions].reverse()) {
+          const pid = pageIds.get(r.page_id)
+          if (!pid || typeof r.snapshot_json !== 'string' || typeof r.created_at !== 'string')
+            throw new AppError('Revisão inválida', 400)
+          counts.set(pid, (counts.get(pid) || 0) + 1)
+          if (counts.get(pid)! > 30) throw new AppError('Retenção inválida', 400)
+          const snap = JSON.parse(r.snapshot_json)
+          let json = JSON.stringify(normalizeDoc(JSON.parse(snap.content_json)))
+          for (const [oldId, newId] of uploadIds)
+            json = json.replaceAll(`/api/uploads/${oldId}`, `/api/uploads/${newId}`)
+          const content = JSON.parse(json)
+          const saved = JSON.stringify({
+            title: cleanTitle(snap.title) || 'Sem título',
+            content_json: json,
+            plain_text: plainText(content),
+            tags_json: JSON.stringify(cleanTags(JSON.parse(snap.tags_json))),
+            pinned: snap.pinned ? 1 : 0
+          })
+          revisionBytes.set(pid,(revisionBytes.get(pid)||0)+Buffer.byteLength(saved))
+          if(revisionBytes.get(pid)!>8*1024*1024)throw new AppError('Historico excede limite por pagina',400)
+          db.prepare('INSERT INTO page_revisions VALUES(?,?,?,?,?,?,?)').run(
+            randomUUID(),
+            pid,
+            uid,
+            'imported',
+            saved,
+            createHash('sha256').update(saved).digest('hex'),
+            r.created_at
+          )
+        }
+        const batches = new Map<string, string>()
+        for (const t of k.trash) {
+          const pid = pageIds.get(t.pageId)
+          if (!pid || typeof t.batchId !== 'string' || typeof t.deletedAt !== 'string')
+            throw new AppError('Lixeira inválida', 400)
+          if (!batches.has(t.batchId)) batches.set(t.batchId, randomUUID())
+          db.prepare('INSERT INTO page_trash VALUES(?,?,?,?)').run(
+            pid,
+            uid,
+            batches.get(t.batchId),
+            t.deletedAt
+          )
+        }
+        // An active descendant of a deleted page would be unreachable.
+        for (const p of pageRecords)
+          if (
+            p.parentId &&
+            db.prepare('SELECT 1 FROM page_trash WHERE page_id=?').get(p.parentId) &&
+            !db.prepare('SELECT 1 FROM page_trash WHERE page_id=?').get(p.id)
+          )
+            throw new AppError('Lixeira inconsistente', 400)
+      }
       insertCurriculum(uid, curriculum)
       const contexts = new Map(curriculum.map((item) => [item.originalId, item.id]))
       const exerciseIds = importExercises(uid, input.exercises || [], contexts, uploadIds)

@@ -148,7 +148,7 @@ test('avaliações: pontuação, snapshots, prazo, evidências, repetição e re
     assert.equal(failed.next_due, s.plus(today, 1))
     assert.equal(s.dashboard('u').evolution[0].points.length, 3)
     const backup = b.exportBackup('u')
-    assert.equal(backup.version, 6)
+    assert.equal(backup.version, 7)
     b.importBackup('u', backup)
     assert.equal(s.templates('u').length, 4)
     assert.equal(s.dashboard('u').history.length, 6)

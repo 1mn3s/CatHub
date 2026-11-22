@@ -1,3 +1,4 @@
+import { knowledgeRoutes } from './modules/knowledge/routes.js'
 import { curriculumImportRoutes } from './modules/curriculum-import/routes.js'
 import { dashboardRoutes } from './modules/dashboard/routes.js'
 import { exerciseRoutes } from './modules/exercises/routes.js'
@@ -57,6 +58,7 @@ export function createApp() {
   app.use('/api/*', apiMiddleware)
   app.get('/api/health', (c) => c.json({ ok: true, app: 'Cat Hub', version: APP_VERSION }))
   app.route('/api', authRoutes())
+  app.route('/api', knowledgeRoutes())
   app.route('/api', libraryRoutes())
   app.route('/api', uploadRoutes())
   app.route('/api', backupRoutes())

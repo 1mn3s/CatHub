@@ -151,7 +151,7 @@ test('contratos V1 após modularização, com SQLite e arquivos temporários', a
     })
     await t.test('backup V2 restaura hierarquia, tags e imagens com IDs novos', async () => {
       const backup = await request('/backup').then((r) => r.json())
-      assert.equal(backup.version, 6)
+      assert.equal(backup.version, 7)
       assert.equal(backup.uploads.length, 1)
       const imported = await request('/backup/import', 'POST', backup)
       assert.equal(imported.status, 200)
@@ -193,7 +193,9 @@ test('contratos V1 após modularização, com SQLite e arquivos temporários', a
       assert.equal((await request('/pages/private', 'PATCH', { title: 'Changed' })).status, 404)
       assert.equal((await request('/pages/private', 'DELETE')).status, 404)
       assert.equal((await request(`/pages/${parentId}`, 'DELETE')).status, 200)
-      assert.equal((await request(`/pages/${childId}`).then((r) => r.json())).page.parentId, null)
+      assert.equal((await request(`/pages/${childId}`)).status, 404)
+      assert.equal((await request(`/trash/${parentId}/restore`, 'POST')).status, 200)
+      assert.equal((await request(`/pages/${childId}`).then((r) => r.json())).page.parentId, parentId)
     })
     await t.test('logout invalida sessão; login recupera biblioteca', async () => {
       assert.equal((await request('/auth/logout', 'POST')).status, 200)

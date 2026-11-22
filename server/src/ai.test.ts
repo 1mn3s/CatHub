@@ -309,7 +309,7 @@ test('IA Fase 1: consentimento, OFF, SSRF, streaming, erros, isolamento e cancel
       assert.deepEqual(db.prepare('SELECT * FROM topic_overrides').all(), overridesBefore)
       assert.equal((await request(`/pages/${note.id}`, 'GET', undefined, secondCookie)).status, 404)
       const backup = await (await request('/backup')).json()
-      assert.equal(backup.version, 6)
+      assert.equal(backup.version, 7)
       assert.equal('ai' in backup, false)
       for (let version = 1; version <= 6; version++) {
         const legacy: Record<string, unknown> = { ...backup, version }

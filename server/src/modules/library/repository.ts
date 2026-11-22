@@ -37,10 +37,10 @@ export const parsePage = (p: PageRow) => ({
   updatedAt: p.updated_at
 })
 export const getPage = (id: string, userId: string) =>
-  db.prepare('SELECT * FROM pages WHERE id=? AND user_id=?').get(id, userId) as PageRow | undefined
+  db.prepare('SELECT * FROM pages WHERE id=? AND user_id=? AND NOT EXISTS (SELECT 1 FROM page_trash WHERE page_id=pages.id)').get(id, userId) as PageRow | undefined
 export const listPages = (userId: string) =>
   db
-    .prepare('SELECT * FROM pages WHERE user_id=? ORDER BY pinned DESC, updated_at DESC')
+    .prepare('SELECT * FROM pages WHERE user_id=? AND NOT EXISTS (SELECT 1 FROM page_trash WHERE page_id=pages.id) ORDER BY pinned DESC, updated_at DESC')
     .all(userId) as PageRow[]
 export const createPage = (
   userId: string,

@@ -436,7 +436,7 @@ test('currículo completo: contratos, segurança, movimentos, progresso e recupe
       async () => {
         const backup = await request('/backup').then((r) => r.json()),
           before = await list()
-        assert.equal(backup.version, 6)
+        assert.equal(backup.version, 7)
         assert.equal(backup.curriculum.length, before.length)
         const imported = await request('/backup/import', 'POST', backup)
         assert.equal(imported.status, 200, await imported.clone().text())
