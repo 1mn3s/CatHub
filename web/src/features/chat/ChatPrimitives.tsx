@@ -14,7 +14,7 @@ import {
   Sparkles,
   Square
 } from 'lucide-react'
-import { ModelManagerLauncher } from '../ai/ModelManagerLauncher'
+import { ChatModelManagerLauncher } from './ChatModelManagerLauncher'
 import { useCatChat } from './ChatContext'
 import { ChatMarkdown } from './ChatMarkdown'
 import type { ChatSettings } from './types'
@@ -106,7 +106,8 @@ export function ChatModelSelector({ compact = false }: { compact?: boolean }) {
       </button>
     </div>
     {profileOpen && <AsyncFeature loader={loadProfile} label="Perfil do modelo">
-      {(Profile) => <Profile key={`${chat.info?.settings.endpoint}:${currentModel}`} model={currentModel} onClose={() => setProfileOpen(false)} />}
+      {(Profile) => <Profile key={`${chat.info?.settings.endpoint}:${currentModel}`} model={currentModel}
+        onSaved={chat.acceptProfile} onClose={() => setProfileOpen(false)} />}
     </AsyncFeature>}
     </>
   )
@@ -163,7 +164,7 @@ export function ChatSettingsSection({ section = 'persistence' }: { section?: 'pr
             própria conversa ao runtime local aprovado.
           </p>
         </div>
-        <small className={`chat-mode-pill ${enabled ? 'is-online' : 'is-off'}`}>
+        <small className="chat-mode-pill is-off">
           {!chat.info
             ? 'Carregando…'
             : enabled
@@ -308,7 +309,7 @@ export function ChatSettingsSection({ section = 'persistence' }: { section?: 'pr
             </button>
           )}
 
-          {section === 'provider' && <ModelManagerLauncher scope="chat" onChanged={chat.refreshSettings} />}
+          {section === 'provider' && <ChatModelManagerLauncher />}
 
           {section === 'persistence' && <button
             type="button"

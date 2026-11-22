@@ -13,7 +13,7 @@ import { runtimeCheck, RuntimeConnectionError } from '../runtime/connection.js'
 import { conversationContext, validateProfile, profileOptions } from './model-profile.js'
 
 export class ChatService {
-  private active = new Map<string, { conversationId: string; requestId: string; controller: AbortController }>()
+  private active = new Map<string, { conversationId: string; requestId: string; controller: AbortController; storage: 'temporary' | 'persistent' }>()
   readonly modelManager
   constructor(private repo: ChatRepository, private adapter: ProviderAdapter = new OllamaAdapter()) {
     this.modelManager = createModelManager('chat', {
@@ -40,8 +40,13 @@ export class ChatService {
   }
   configure(uid: string, input: unknown) {
     const settings = v.settings(input)
-    this.modelManager.cancelModels(uid)
-    this.active.get(uid)?.controller.abort(new AIError('CANCELLED', 'Chat configuration changed'))
+    const previous = this.repo.settings(uid)
+    const authorizationChanged = previous.mode !== settings.mode || previous.endpoint !== settings.endpoint || previous.consent !== settings.consent
+    const active = this.active.get(uid)
+    const persistenceRevoked = previous.persistenceEnabled && !settings.persistenceEnabled && active?.storage === 'persistent'
+    if (authorizationChanged) this.modelManager.cancelModels(uid)
+    if (authorizationChanged || persistenceRevoked)
+      active?.controller.abort(new AIError('CANCELLED', 'Autorização/configuração do Chat alterada'))
     this.repo.configure(uid, settings)
     return this.settings(uid)
   }
@@ -73,7 +78,8 @@ export class ChatService {
     const profile = validateProfile(body.profile)
     const value = await this.modelProfile(uid, { model: body.model }, signal)
     const estimate = profileOptions(profile, value.details, value.size)
-    this.active.get(uid)?.controller.abort(new AIError('CANCELLED', 'Perfil do modelo alterado'))
+    // In-flight generations keep their captured profile. A saved preference
+    // applies on the next send; it is not a revocation of runtime consent.
     this.repo.saveModelProfile(uid, value.endpoint, value.model, profile)
     return { ...value, profile, estimate }
   }
@@ -156,7 +162,7 @@ export class ChatService {
     const profile = this.repo.modelProfile(uid, settings.endpoint, model)
     const context = conversationContext(history, profile)
     const controller = new AbortController()
-    this.active.set(uid, { conversationId: id, requestId: input.requestId, controller })
+    this.active.set(uid, { conversationId: id, requestId: input.requestId, controller, storage: thread.conversation.storage })
     const rawTimeout = Number(process.env.CATSTUDY_AI_TIMEOUT_MS || 60000)
     const timeout = Number.isFinite(rawTimeout) ? Math.max(50, Math.min(rawTimeout, 120000)) : 60000
     const timer = setTimeout(() => controller.abort(new AIError('TIMEOUT', 'Generation timed out')), timeout)

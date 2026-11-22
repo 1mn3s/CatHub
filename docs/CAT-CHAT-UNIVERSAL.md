@@ -133,7 +133,8 @@ Origin e limite de corpo do Chat:
   capacidades resumidas; requer modo LOCAL_SERVER consentido e modelo instalado.
 - PUT `/api/chat/models/profile` — `{ model, profile }`: valida esquema, capacidade,
   recursos e modelo/host; persiste somente para esse proprietário. Perfil contém
-  todos os campos da tabela acima. Alteração aborta geração ativa do mesmo proprietário.
+  todos os campos da tabela acima. Na V1.4, salvar o perfil vale para o próximo
+  envio, preservando a geração atual. Revogar autorização continua cancelando.
 - POST `/api/chat/models/unload` — `{ model, confirm: true }`: liberação explícita;
   recusa durante geração ativa do proprietário. Não exclui pesos nem threads.
 

@@ -33,6 +33,7 @@ import {
   ChatThreadView
 } from './ChatPrimitives'
 import type { ArchiveFilter } from './types'
+import { ChatAsideNavigation, ChatAsidePanel } from './ChatAside'
 import '../ai/ai.css'
 import './chat.css'
 
@@ -117,6 +118,8 @@ export function CatChatWorkspace({
           />
         }
       >
+        <ChatAsideNavigation />
+        {chat.asideView === 'conversations' ? <>
         <div className="chat-sidebar-top">
           <button
             type="button"
@@ -275,6 +278,7 @@ export function CatChatWorkspace({
           )}
         </div>
         <ChatConversationPagination />
+        </> : <ChatAsidePanel />}
       </PrimarySidebar>
 
       <Workspace className="cat-chat-workspace">

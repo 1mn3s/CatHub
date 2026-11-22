@@ -3,6 +3,7 @@ import {
   Maximize2,
   MessageSquare,
   Plus,
+  Settings2,
   Square,
   Trash2,
   X
@@ -39,6 +40,9 @@ export function CatChatLateral() {
           <h2 id={titleId}>Cat Chat</h2>
         </div>
         <div className="ai-header-actions">
+          <button type="button" className="icon-btn" aria-label="Opções do Cat Chat" title="Opções do Cat Chat" onClick={chat.openChatPreferences}>
+            <Settings2 size={16} aria-hidden="true" />
+          </button>
           {chat.busy && (
             <button
               type="button"
