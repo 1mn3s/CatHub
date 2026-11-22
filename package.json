@@ -15,7 +15,7 @@
     "typecheck": "npm run typecheck -w web && npm run typecheck -w server",
     "test": "npm run test -w server && npm run test:web",
     "test:web": "tsx --tsconfig web/tsconfig.json --test web/src/features/library/saveQueue.test.ts web/src/features/ai/contextBudget.test.ts web/src/features/dashboard/presentation.test.ts web/src/features/chat/ChatMarkdown.test.ts web/src/features/chat/stream.test.ts web/src/features/ai/modelCatalogUtils.test.ts",
-    "test:browser": "npm run build && node scripts/verify-curriculum.mjs && node scripts/verify-personal-local.mjs && node scripts/verify-model-manager.mjs && node scripts/verify-dashboard.mjs && node scripts/verify-cat-chat.mjs && node scripts/verify-model-manager-v2.mjs && node scripts/verify-rc1.mjs && node scripts/verify-chat-universal.mjs && node scripts/verify-chat-v14.mjs",
+    "test:browser": "npm run build && node scripts/verify-curriculum.mjs && node scripts/verify-personal-local.mjs && node scripts/verify-model-manager.mjs && node scripts/verify-dashboard.mjs && node scripts/verify-cat-chat.mjs && node scripts/verify-model-manager-v2.mjs && node scripts/verify-rc1.mjs && node scripts/verify-chat-universal.mjs && node scripts/verify-chat-v14.mjs && node scripts/verify-knowledge-core.mjs",
     "backup:local": "node scripts/backup-local.mjs",
     "db:migrate": "npm run db:migrate -w server"
   },

@@ -1,3 +1,5 @@
+import { db, snapshot } from '../knowledge/repository.js'
+import { expected, trashPage } from '../knowledge/service.js'
 import {
   createPage,
   emptyDoc,
@@ -105,39 +107,47 @@ export function addPage(userId: string, input: unknown) {
   return parsePage(createPage(userId, cleanTitle(data.title) || 'Sem título', parentId))
 }
 export function editPage(id: string, userId: string, input: unknown) {
-  const existing = requirePage(id, userId),
-    data = pageInput(input)
-  const title = 'title' in data ? cleanTitle(data.title) : existing.title
-  if (!title) throw new AppError('Título obrigatório', 400)
-  const parentId =
-    'parentId' in data
-      ? typeof data.parentId === 'string'
-        ? data.parentId
-        : null
-      : existing.parent_id
-  validateHierarchy(id, parentId, (ancestor) => getPage(ancestor, userId)?.parent_id)
-  let content, plain
-  try {
-    content = 'content' in data ? normalizeDoc(data.content) : JSON.parse(existing.content_json)
-    plain = 'content' in data ? plainText(content) : existing.plain_text
-  } catch {
-    throw new AppError('Conteúdo não suportado ou excede o limite', 400)
-  }
-  updatePageRow({
-    ...existing,
-    parent_id: parentId,
-    title,
-    content_json: JSON.stringify(content),
-    plain_text: plain,
-    tags_json: 'tags' in data ? JSON.stringify(cleanTags(data.tags)) : existing.tags_json,
-    pinned: 'pinned' in data ? (data.pinned === true ? 1 : 0) : existing.pinned,
-    updated_at: now()
-  })
-  return parsePage(requirePage(id, userId))
+  return db
+    .transaction(() => {
+      const existing = requirePage(id, userId),
+        data = pageInput(input)
+      if ('expectedUpdatedAt' in data) expected(existing.updated_at, data.expectedUpdatedAt)
+      snapshot(existing, 'periodic')
+      const title = 'title' in data ? cleanTitle(data.title) : existing.title
+      if (!title) throw new AppError('Título obrigatório', 400)
+      const parentId =
+        'parentId' in data
+          ? typeof data.parentId === 'string'
+            ? data.parentId
+            : null
+          : existing.parent_id
+      validateHierarchy(id, parentId, (ancestor) => getPage(ancestor, userId)?.parent_id)
+      let content, plain
+      try {
+        content = 'content' in data ? normalizeDoc(data.content) : JSON.parse(existing.content_json)
+        plain = 'content' in data ? plainText(content) : existing.plain_text
+      } catch {
+        throw new AppError('Conteúdo não suportado ou excede o limite', 400)
+      }
+      updatePageRow({
+        ...existing,
+        parent_id: parentId,
+        title,
+        content_json: JSON.stringify(content),
+        plain_text: plain,
+        tags_json: 'tags' in data ? JSON.stringify(cleanTags(data.tags)) : existing.tags_json,
+        pinned: 'pinned' in data ? (data.pinned === true ? 1 : 0) : existing.pinned,
+        updated_at: new Date(
+          Math.max(Date.now(), Date.parse(existing.updated_at) + 1)
+        ).toISOString()
+      })
+      return parsePage(requirePage(id, userId))
+    })
+    .immediate()
 }
 export function removePage(id: string, userId: string) {
   requirePage(id, userId)
-  deletePageRow(id, userId)
+  trashPage(userId, id)
 }
 export function libraryTags(userId: string) {
   const tags = new Map<string, number>()

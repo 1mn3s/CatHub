@@ -122,7 +122,7 @@ test('RC1 chat recovery: additive atomic import, limits, isolation, persistence 
     })
     await t.test('V6 remains independent and missing uploads no longer silently disappear from export', async () => {
       const study = await (await request('/backup')).json()
-      assert.equal(study.version, 6); assert.equal(study.format, 'lm-study-hub-backup')
+      assert.equal(study.version, 7); assert.equal(study.format, 'lm-study-hub-backup')
       assert.equal(study.conversations, undefined)
       const before = repo.get(owner, sourceId)
       assert.equal((await request('/backup/import', 'POST', study)).status, 200)

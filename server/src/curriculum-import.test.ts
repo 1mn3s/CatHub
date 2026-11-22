@@ -205,7 +205,7 @@ test('importação: prévia, idempotência, conflitos, transação, 540 tópicos
     assert.ok(s.exportTreeCSV('u').includes('ID externo'))
     assert.ok(s.exportTreeCSV('u').includes('ação, revisão'))
     const backup = b.exportBackup('u')
-    assert.equal(backup.version, 6)
+    assert.equal(backup.version, 7)
     b.importBackup('w', backup)
     assert.equal(s.preview('w', 'matrix', csv).summary.ignored, 1)
     b.importBackup('u', backup)

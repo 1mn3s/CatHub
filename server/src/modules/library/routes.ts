@@ -1,10 +1,10 @@
+import { trashPage } from '../knowledge/service.js'
 import { Hono } from 'hono'
 import type { AppEnv } from '../../http/types.js'
 import { parsePage } from './repository.js'
 import {
   addPage,
   editPage,
-  removePage,
   requirePage,
   searchPages,
   libraryTags,
@@ -29,7 +29,7 @@ export function libraryRoutes() {
     })
   )
   routes.delete('/pages/:id', (c) => {
-    removePage(c.req.param('id'), c.get('userId'))
+    trashPage(c.get('userId'), c.req.param('id'), c.req.header('If-Match'))
     return c.json({ ok: true })
   })
   routes.get('/tags', (c) => c.json({ tags: libraryTags(c.get('userId')) }))

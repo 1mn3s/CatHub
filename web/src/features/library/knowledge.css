@@ -1,0 +1,45 @@
+.knowledge-dialog {
+  width: min(1000px, 94vw);
+  padding: 24px;
+  max-height: 90dvh;
+  overflow: auto;
+}
+.knowledge-list {
+  max-height: 220px;
+  overflow: auto;
+  margin: 16px 0;
+}
+.knowledge-compare {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 20px;
+}
+.knowledge-compare section {
+  min-width: 0;
+}
+.knowledge-compare pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  max-height: 40vh;
+  overflow: auto;
+  font: inherit;
+}
+.knowledge-trash-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  margin: 16px 0;
+}
+.knowledge-trash-row span {
+  flex: 1;
+  min-width: 140px;
+}
+@media (max-width: 640px) {
+  .knowledge-compare {
+    grid-template-columns: 1fr;
+  }
+  .knowledge-dialog {
+    padding: 16px;
+  }
+}
