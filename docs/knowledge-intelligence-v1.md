@@ -8,7 +8,7 @@ Implementação local-first, com cinco PRs encadeados sobre Knowledge Core V1:
 | B — Web Clipper com pareamento | feature/knowledge-clipper-v1 | [#13](https://github.com/1mn3s/Catstudy/pull/13) | [B](knowledge-intelligence-B.md) |
 | C — PDF, OCR e FTS5 | feature/knowledge-ocr-search-v1 | [#14](https://github.com/1mn3s/Catstudy/pull/14) | [C](knowledge-intelligence-C.md) |
 | D — MCP autenticado de leitura | feature/knowledge-mcp-v1 | [#15](https://github.com/1mn3s/Catstudy/pull/15) | [D](knowledge-intelligence-D.md) |
-| E — Chat com fontes selecionadas | feature/knowledge-chat-sources-v1 | PR separado | [E](knowledge-intelligence-E.md) |
+| E — Chat com fontes selecionadas | feature/knowledge-chat-sources-v1 | [#16](https://github.com/1mn3s/Catstudy/pull/16) | [E](knowledge-intelligence-E.md) |
 
 ## Uso
 
