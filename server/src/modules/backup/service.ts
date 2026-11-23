@@ -1,3 +1,4 @@
+import { allDocuments } from '../knowledge-ingest/repository.js'
 import { allPages, revisions, db } from '../knowledge/repository.js'
 import { trashList } from '../knowledge/service.js'
 import { exportImportMetadata, importImportMetadata } from '../curriculum-import/backup.js'
@@ -18,7 +19,8 @@ import { insertBackup } from './repository.js'
 import { validateBackup } from './validation.js'
 import { exportCurriculum, prepareCurriculum, insertCurriculum } from '../curriculum/backup.js'
 
-export function exportBackup(uid: string) {
+export function exportBackup(uid: string, bundle = false) {
+  if(!bundle && allDocuments(uid).length)throw new AppError('Documentos presentes. Exporte o pacote completo em Conhecimento > Backup com arquivos.',409)
   const pages = allPages(uid).map((p) => ({
     id: p.id,
     parentId: p.parent_id,
@@ -79,7 +81,7 @@ export function exportBackup(uid: string) {
   return payload
 }
 
-export function importBackup(uid: string, input: unknown) {
+export function importBackup(uid: string, input: unknown, afterImport?: (maps:{pageIds:Map<string,string>;uploadIds:Map<string,string>})=>void) {
   validateBackup(input)
   const pageIds = new Map<string, string>(),
     uploadIds = new Map<string, string>(),
@@ -223,6 +225,7 @@ export function importBackup(uid: string, input: unknown) {
       importLearning(uid, input.learning, contexts, exerciseIds, uploadIds)
       importDashboard(uid, input.dashboard, contexts)
       importImportMetadata(uid, input.curriculumImport, contexts)
+      afterImport?.({pageIds,uploadIds})
     })
     return {
       ok: true,

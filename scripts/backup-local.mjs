@@ -35,6 +35,8 @@ const db = new Database(join(source, 'study-hub.sqlite'), { readonly: true, file
 try {
   const uploads = join(source, 'uploads')
   const before = files(uploads).map((path) => ({ path, sha256: hash(join(uploads, path)) }))
+  const knowledgeDir = join(source, 'knowledge-files')
+  const knowledgeFiles = files(knowledgeDir).map((path) => ({ path, sha256: hash(join(knowledgeDir,path)) }))
   await db.backup(join(target, 'study-hub.sqlite'))
   for (const entry of before) {
     const destination = join(target, 'uploads', entry.path)
@@ -45,6 +47,13 @@ try {
   const after = files(uploads).map((path) => ({ path, sha256: hash(join(uploads, path)) }))
   if (JSON.stringify(before) !== JSON.stringify(after))
     throw Error('Uploads changed; repeat backup')
+  for (const entry of knowledgeFiles) {
+    const destination = join(target,'knowledge-files',entry.path)
+    mkdirSync(dirname(destination),{recursive:true})
+    copyFileSync(join(knowledgeDir,entry.path),destination)
+    if(hash(destination)!==entry.sha256)throw Error('Knowledge file changed during backup')
+  }
+  if(JSON.stringify(knowledgeFiles)!==JSON.stringify(files(knowledgeDir).map(path=>({path,sha256:hash(join(knowledgeDir,path))}))))throw Error('Knowledge files changed; repeat backup')
   const copy = new Database(join(target, 'study-hub.sqlite'), { readonly: true })
   try {
     if (copy.pragma('integrity_check', { simple: true }) !== 'ok')
@@ -60,6 +69,7 @@ try {
         createdAt: new Date().toISOString(),
         database: { path: 'study-hub.sqlite', sha256: hash(join(target, 'study-hub.sqlite')) },
         uploads: before,
+        knowledgeFiles,
         integrity: 'ok'
       },
       null,

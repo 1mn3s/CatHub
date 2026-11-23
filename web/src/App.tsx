@@ -55,6 +55,8 @@ import { DetailsPanel, NoteDetailsToggle } from './components/DetailsPanel'
 import { AIProvider } from './features/ai/AIContext'
 import { ChatProvider, useCatChat } from './features/chat/ChatContext'
 
+const loadKnowledge = () => import('./features/knowledge/KnowledgeWorkspace').then(m=>({default:m.KnowledgeWorkspace}))
+
 const loadDashboard = () =>
   import('./features/dashboard/Dashboard').then((module) => ({ default: module.Dashboard }))
 
@@ -165,6 +167,7 @@ export default function App() {
   )
   const [tagText, setTagText] = useState(''),
     [restoreBusy, setRestoreBusy] = useState(false)
+  const [intelligence,setIntelligence]=useState(false)
   const [knowledge, setKnowledge] = useState<'history' | 'trash' | null>(null)
   const versions = useRef(new Map<string, string>())
   const [editorGeneration, setEditorGeneration] = useState(0)
@@ -591,7 +594,7 @@ export default function App() {
             )}
           </div>
           <div className="sidebar-section-title">
-            <span>MINHA BIBLIOTECA</span>
+            <span>MINHA BIBLIOTECA</span><button className="icon-btn sm" title="Conhecimento" onClick={()=>setIntelligence(true)}><FileText size={16}/></button>
             <button className="icon-btn sm" title="Lixeira" onClick={() => setKnowledge('trash')}>
               <Trash2 size={16} />
             </button>
@@ -1094,6 +1097,7 @@ export default function App() {
               </button>
             </div>
           )}
+          {intelligence && <AsyncFeature loader={loadKnowledge} label="Conhecimento">{(KnowledgeWorkspace)=><KnowledgeWorkspace onClose={()=>setIntelligence(false)}/>}</AsyncFeature>}
           {knowledge && (
             <KnowledgeDialog
               page={knowledge === 'history' ? current : null}
