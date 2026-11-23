@@ -8,12 +8,13 @@ import { allowedOrigin } from './origin.js'
 
 const publicOrigin = config.publicOrigin
 export const apiMiddleware: MiddlewareHandler<AppEnv> = async (c, next) => {
+  const maxRequest = c.req.path === '/api/knowledge/backup/import' ? 256 * 1024 * 1024 : 65 * 1024 * 1024
   c.header('Cache-Control', 'no-store')
   c.header('X-Content-Type-Options', 'nosniff')
   c.header('Referrer-Policy', 'same-origin')
   // The global socket/Host/Origin guard has already run in PERSONAL_LOCAL.
   if (config.personalLocal) {
-    if (Number(c.req.header('content-length') || 0) > 65 * 1024 * 1024)
+    if (Number(c.req.header('content-length') || 0) > maxRequest)
       return c.json({ error: 'Requisição muito grande' }, 413)
     return next()
   }
@@ -36,7 +37,7 @@ export const apiMiddleware: MiddlewareHandler<AppEnv> = async (c, next) => {
           403
         )
     }
-    if (Number(c.req.header('content-length') || 0) > 65 * 1024 * 1024)
+    if (Number(c.req.header('content-length') || 0) > maxRequest)
       return c.json({ error: 'Requisição muito grande' }, 413)
   }
   if (

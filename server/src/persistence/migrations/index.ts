@@ -1,4 +1,5 @@
 import { knowledgeCore } from './010-knowledge-core.js'
+import { knowledgeIngest } from './011-knowledge-ingest.js'
 import { curriculumImport } from './006-curriculum-import.js'
 import { ai } from './007-ai.js'
 import { chat } from './008-chat.js'
@@ -21,7 +22,8 @@ export const migrations: readonly Migration[] = [
   ai,
   chat,
   chatModelProfiles,
-  knowledgeCore
+  knowledgeCore,
+  knowledgeIngest
 ]
 
 export function migrate(db: Database.Database, steps: readonly Migration[] = migrations) {
