@@ -1529,3 +1529,5 @@ a {
     min-height: 0;
   }
 }
+
+input::file-selector-button{font:inherit;border:1px solid var(--border);border-radius:var(--radius-sm);padding:6px 10px;background:var(--surface2);color:var(--text);cursor:pointer}option,optgroup{font-family:var(--font-ui)}

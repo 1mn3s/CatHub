@@ -1,3 +1,4 @@
+import {importedSources} from '../knowledge-sources/contracts.js'
 import { AppError } from '../../http/errors.js'
 import type { Conversation, Message } from './types.js'
 import { MAX_MESSAGES } from './types.js'
@@ -13,7 +14,7 @@ function timestamp(value: unknown): string {
 }
 export function validateChatBackup(input: unknown): ImportedConversation[] {
   const envelope = v.object(input, ['format', 'version', 'exportedAt', 'conversations', 'conversation', 'messages'])
-  if (envelope.version !== 1) throw fail()
+  if (envelope.version !== 1 && envelope.version !== 2) throw fail()
   timestamp(envelope.exportedAt)
   let rows: unknown[]
   if (envelope.format === 'cat-chat-backup' && Array.isArray(envelope.conversations) &&
@@ -34,7 +35,7 @@ export function validateChatBackup(input: unknown): ImportedConversation[] {
     const createdAt = timestamp(c.createdAt), updatedAt = timestamp(c.updatedAt)
     if (createdAt > updatedAt) throw fail()
     const messages = c.messages.map((row, index): Message => {
-      const m = v.object(row, ['id', 'conversationId', 'position', 'role', 'content', 'model', 'createdAt', 'updatedAt'])
+      const m = v.object(row, ['id', 'conversationId', 'position', 'role', 'content', 'model', 'createdAt', 'updatedAt', 'sources'])
       const mid = v.identifier(m.id)
       if (messageIds.has(mid) || m.conversationId !== id || m.position !== index + 1 ||
           (m.role !== 'user' && m.role !== 'assistant')) throw fail()
@@ -44,7 +45,7 @@ export function validateChatBackup(input: unknown): ImportedConversation[] {
       const mc = timestamp(m.createdAt), mu = timestamp(m.updatedAt)
       if (mc > mu || mc < createdAt || mu > updatedAt) throw fail()
       return { id: mid, conversationId: id, position: index + 1, role: m.role, content,
-        model: v.model(m.model), createdAt: mc, updatedAt: mu }
+        model: v.model(m.model), createdAt: mc, updatedAt: mu, ...(m.sources===undefined?{}:{sources:importedSources(m.sources)}) }
     })
     return { id, title: v.text(c.title, 160, 'title'), model: v.model(c.model), archived: c.archived,
       storage: c.storage as Conversation['storage'], createdAt, updatedAt, messages }

@@ -27,7 +27,7 @@ export async function verifyBytes(bytes:Buffer,claimed?:string){
  if(value.includes('\0')||/[\x01-\x08\x0b\x0e-\x1f]/.test(value)||/^\s*(?:<!doctype|<html|<script|<svg)/i.test(value)||claimed&& !['text/plain','text/markdown','application/octet-stream'].includes(claimed))throw new AppError('Arquivo de texto invalido',400)
  return 'text/plain'
 }
-export function requireDocument(uid:string,id:string,includeTrash=false){const d=r.document(uid,id);if(!d||(!includeTrash&&!r.documents(uid).some(p=>p.id===id)))throw new AppError('Documento nao encontrado',404);return d}
+export function requireDocument(uid:string,id:string,includeTrash=false){const d=includeTrash?r.document(uid,id):r.visibleDocument(uid,id);if(!d)throw new AppError('Documento nao encontrado',404);return d}
 export function readDocumentFile(uid:string,id:string){const d=requireDocument(uid,id);if(!d.file_id)throw new AppError('Documento sem arquivo',404);const f=r.file(uid,d.file_id);if(!f)throw new AppError('Arquivo nao encontrado',404);let bytes;try{bytes=readFileSync(filePath(f.id))}catch{throw new AppError('Arquivo ausente: restaure um backup',409)}if(bytes.length!==f.size||hash(bytes)!==f.sha256)throw new AppError('Falha de integridade do arquivo',409);return {bytes,...f}}
 export function link(uid:string,id:string,pageIds:unknown){requireDocument(uid,id,true);if(!Array.isArray(pageIds)||pageIds.length>100||pageIds.some(p=>typeof p!=='string'||!getPage(p,uid)))throw new AppError('Destino invalido ou nao autorizado',400);r.db.transaction(()=>{r.db.prepare('DELETE FROM knowledge_links WHERE document_id=?').run(id);for(const pid of new Set(pageIds))r.db.prepare('INSERT INTO knowledge_links VALUES(?,?)').run(id,pid)})()}
 export async function ingest(uid:string,input:unknown,upload?:File){
@@ -38,6 +38,7 @@ export async function ingest(uid:string,input:unknown,upload?:File){
  let bytes:Buffer|undefined,mime='',content='',fileRecord:r.FileRow|undefined
  if(upload){if(upload.size>MAX_FILE)throw new AppError('Limite de 20 MiB',413);bytes=Buffer.from(await upload.arrayBuffer());mime=await verifyBytes(bytes,upload.type);kind=mime==='application/pdf'?'pdf':mime.startsWith('image/')?'image':'text';if(kind==='text')content=bytes.toString('utf8')}
  else {if(['pdf','image','text'].includes(kind))throw new AppError('Selecione um arquivo',400);content=text(b.content??'',1000000);if(b.html!==undefined){const html=text(b.html,1000000);content=sanitize(html,{allowedTags:[],allowedAttributes:{}})}if(kind==='bookmark'&&!source)throw new AppError('Bookmark exige URL',400);if(kind!=='bookmark'&&!content)throw new AppError('Conteudo vazio',400)}
+ if(content.length>1000000)throw new AppError('Texto excede um milhao de caracteres',413)
  const sha=hash(bytes??`${kind}\n${source}\n${content}`),existing=r.db.prepare('SELECT * FROM knowledge_documents WHERE user_id=? AND kind=? AND sha256=?').get(uid,kind,sha) as r.DocumentRow|undefined
  if(existing){if(existing.deleted_at)throw new AppError('Duplicata na lixeira: restaure antes de importar',409);if(b.pageIds){const old=r.links(existing.id);link(uid,existing.id,[...new Set([...old,...b.pageIds as string[]])])}return {document:r.publicDocument(existing),duplicate:true}}
  let staged=false
@@ -53,4 +54,15 @@ export async function ingest(uid:string,input:unknown,upload?:File){
  }catch(e){if(staged&&fileRecord)try{unlinkSync(filePath(fileRecord.id))}catch{}throw e}
 }
 export function trashDocument(uid:string,id:string,restore=false){const d=requireDocument(uid,id,true);r.db.prepare('UPDATE knowledge_documents SET deleted_at=?,updated_at=? WHERE id=? AND user_id=?').run(restore?null:new Date().toISOString(),new Date().toISOString(),d.id,uid)}
-export function purgeDocument(uid:string,id:string,confirmation:unknown){const d=requireDocument(uid,id,true);if(!d.deleted_at||confirmation!=='EXCLUIR')throw new AppError('Envie a lixeira e confirme EXCLUIR',400);if(r.links(id).length)throw new AppError('Documento referenciado por paginas; remova os vinculos antes',409);r.db.transaction(()=>{r.db.prepare('DELETE FROM knowledge_documents WHERE id=? AND user_id=?').run(id,uid);if(d.file_id&&!r.db.prepare('SELECT 1 FROM knowledge_documents WHERE file_id=?').get(d.file_id)){r.db.prepare('DELETE FROM knowledge_files WHERE id=? AND user_id=?').run(d.file_id,uid)}})();if(d.file_id&&!r.file(uid,d.file_id))try{unlinkSync(filePath(d.file_id))}catch{}}
+export function purgeDocument(uid:string,id:string,confirmation:unknown){
+ let fileId:string|null=null
+ r.db.transaction(()=>{
+  const d=requireDocument(uid,id,true)
+  if(!d.deleted_at||confirmation!=='EXCLUIR')throw new AppError('Envie a lixeira e confirme EXCLUIR',400)
+  if(r.links(id).length)throw new AppError('Documento referenciado por paginas; remova os vinculos antes',409)
+  fileId=d.file_id
+  r.db.prepare('DELETE FROM knowledge_documents WHERE id=? AND user_id=?').run(id,uid)
+  if(fileId&&!r.db.prepare('SELECT 1 FROM knowledge_documents WHERE file_id=?').get(fileId))r.db.prepare('DELETE FROM knowledge_files WHERE id=? AND user_id=?').run(fileId,uid)
+ }).immediate()
+ if(fileId&&!r.file(uid,fileId))try{unlinkSync(filePath(fileId))}catch{}
+}
