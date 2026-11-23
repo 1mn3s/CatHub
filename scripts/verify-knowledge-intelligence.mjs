@@ -1,3 +1,5 @@
+import {Client} from '@modelcontextprotocol/sdk/client/index.js'
+import {StreamableHTTPClientTransport} from '@modelcontextprotocol/sdk/client/streamableHttp.js'
 import {captureDOM} from '../extensions/cat-clipper/core.js'
 import assert from 'node:assert/strict'
 import { chromium } from 'playwright'
@@ -64,6 +66,21 @@ try {
  assert.ok(families.every(f=>f.includes('Inter')),families.join(','))
  await page.setViewportSize({width:390,height:844})
  assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth))
+ assert.equal((await fetch(base+'/mcp',{method:'POST',headers:{'content-type':'application/json'},body:'{}'})).status,404)
+ const {pages}=await api('/pages')
+ await api('/knowledge/mcp','POST',{confirm:true,enabled:true})
+ const mcpGrant=await api('/knowledge/mcp/credentials','POST',{confirm:true,resources:['note:'+pages[0].id]})
+ const client=new Client({name:'cat-test-client',version:'1.0.0'})
+ const transport=new StreamableHTTPClientTransport(new URL(base+'/mcp'),{requestInit:{headers:{Authorization:'Bearer '+mcpGrant.token}}})
+ await client.connect(transport)
+ const tools=await client.listTools();assert.equal(tools.tools.length,7)
+ const notes=await client.callTool({name:'list_notes',arguments:{}})
+ assert.equal(JSON.parse(notes.content[0].text).total,1)
+ const outside=await client.callTool({name:'get_note',arguments:{id:pages[1].id}});assert.equal(outside.isError,true)
+ await api('/knowledge/credentials/'+mcpGrant.id,'DELETE')
+ await assert.rejects(()=>client.callTool({name:'list_notes',arguments:{}}))
+ await client.close()
+ await api('/knowledge/mcp','POST',{confirm:true,enabled:false})
  const origin='chrome-extension://'+'a'.repeat(32)
  const credential=await api('/knowledge/credentials','POST',{confirm:true,scopes:['capture:write'],origin})
  await page.setContent('<article><h1>Article fixture</h1><p>Safe article</p><script type="application/json">evil content</script></article>')
