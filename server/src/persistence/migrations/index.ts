@@ -1,3 +1,4 @@
+import { knowledgeMcp } from './014-knowledge-mcp.js'
 import { knowledgeSearch } from './013-knowledge-search.js'
 import { knowledgeAccess } from './012-knowledge-access.js'
 import { knowledgeCore } from './010-knowledge-core.js'
@@ -27,7 +28,8 @@ export const migrations: readonly Migration[] = [
   knowledgeCore,
   knowledgeIngest,
   knowledgeAccess,
-  knowledgeSearch
+  knowledgeSearch,
+  knowledgeMcp
 ]
 
 export function migrate(db: Database.Database, steps: readonly Migration[] = migrations) {

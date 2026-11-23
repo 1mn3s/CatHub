@@ -1,3 +1,4 @@
+import { McpControls } from './McpControls'
 import { ProcessingControls } from './ProcessingControls'
 import {KnowledgeSearch} from './KnowledgeSearch'
 import { CapturePairing } from './CapturePairing'
@@ -24,6 +25,7 @@ export function KnowledgeWorkspace({onClose}:{onClose:()=>void}){
   {selected&&<section className="knowledge-detail"><h3>{selected.title}</h3><p>{selected.kind} · {selected.text_origin||'Texto ainda não extraído'}</p><p>{selected.description}</p>{selected.error&&<p role="alert">{selected.error}</p>}{selected.url&&<a href={selected.url} target="_blank" rel="noreferrer">Origem</a>}<pre>{selected.extracted_text||'Processamento pendente'}</pre>{selected.file_id&&<button className="btn" onClick={()=>void run(()=>download(`/knowledge/documents/${selected.id}/file`,selected.title))}>Baixar original</button>}<button className="btn" onClick={()=>setSelected(null)}>Fechar documento</button></section>}
   <ProcessingControls document={selected} onChanged={async()=>{await load();if(selected)setSelected((await api<{document:KnowledgeDocument}>(`/knowledge/documents/${selected.id}`)).document)}}/>
   <KnowledgeSearch onOpen={hit=>{if(hit.kind==='note'){window.dispatchEvent(new CustomEvent('cat-open-note',{detail:hit.id}));onClose()}else void run(async()=>setSelected((await api<{document:KnowledgeDocument}>(`/knowledge/documents/${hit.id}`)).document))}}/>
+  <McpControls/>
   <CapturePairing/>
   <section><h3>Backup com arquivos</h3><p>Inclui biblioteca, documentos e arquivos em um pacote com manifesto.</p><button className="btn" disabled={busy} onClick={()=>void run(()=>download('/knowledge/backup','cat-knowledge.tar'))}>Exportar pacote</button><label>Restaurar pacote<input type="file" accept=".tar" disabled={busy} onChange={e=>{const f=e.target.files?.[0];if(f&&confirm('Importar uma cópia deste pacote sem substituir os dados atuais?'))void run(()=>api('/knowledge/backup/import',{method:'POST',headers:{'Content-Type':'application/x-tar'},body:f}));e.target.value=''}}/></label></section>
  </Dialog>

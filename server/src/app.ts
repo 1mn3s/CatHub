@@ -1,3 +1,4 @@
+import { mcpRoutes,mcpSettingsRoutes } from './modules/knowledge-mcp/routes.js'
 import { searchRoutes } from './modules/knowledge-search/routes.js'
 import { processingRoutes } from './modules/knowledge-processing/routes.js'
 import { credentialRoutes,captureRoutes } from './modules/knowledge-access/routes.js'
@@ -33,6 +34,7 @@ import { chatRoutes } from './modules/chat/routes.js'
 export function createApp() {
   const app = new Hono<AppEnv>()
   app.route('/capture-api',captureRoutes())
+  app.route('/mcp',mcpRoutes())
   if (config.personalLocal) {
     app.use('*', localSecurity())
     const profile = resolveLocalProfile(db, config.localOwnerId, (id) => {
@@ -68,6 +70,7 @@ export function createApp() {
   app.route('/api', searchRoutes())
   app.route('/api', ingestRoutes())
   app.route('/api', credentialRoutes())
+  app.route('/api', mcpSettingsRoutes())
   app.route('/api', libraryRoutes())
   app.route('/api', uploadRoutes())
   app.route('/api', backupRoutes())
