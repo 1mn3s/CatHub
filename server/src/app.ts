@@ -1,3 +1,5 @@
+import { searchRoutes } from './modules/knowledge-search/routes.js'
+import { processingRoutes } from './modules/knowledge-processing/routes.js'
 import { credentialRoutes,captureRoutes } from './modules/knowledge-access/routes.js'
 import { knowledgeRoutes } from './modules/knowledge/routes.js'
 import { ingestRoutes } from './modules/knowledge-ingest/routes.js'
@@ -62,6 +64,8 @@ export function createApp() {
   app.get('/api/health', (c) => c.json({ ok: true, app: 'Cat Hub', version: APP_VERSION }))
   app.route('/api', authRoutes())
   app.route('/api', knowledgeRoutes())
+  app.route('/api', processingRoutes())
+  app.route('/api', searchRoutes())
   app.route('/api', ingestRoutes())
   app.route('/api', credentialRoutes())
   app.route('/api', libraryRoutes())

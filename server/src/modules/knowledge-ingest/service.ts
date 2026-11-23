@@ -13,7 +13,7 @@ export const MAX_FILE=20*1024*1024
 export const hash=(b:Uint8Array|string)=>createHash('sha256').update(b).digest('hex')
 export const filePath=(id:string)=>{if(!/^[a-f0-9-]{36}$/.test(id))throw new AppError('Invalid file ID',400);return join(FILE_DIR,id)}
 export function text(v:unknown,max:number,required=false){if(typeof v!=='string'||v.length>max||v.includes('\0')||(required&&!v.trim()))throw new AppError('Invalid document metadata',400);return v.trim()}
-export function url(v:unknown){if(!v)return '';const u=new URL(text(v,2048));if(!['http:','https:'].includes(u.protocol)||u.username||u.password)throw new AppError('Use an http(s) URL without credentials',400);u.hash='';return u.href}
+export function url(v:unknown){if(!v)return '';let u:URL;try{u=new URL(text(v,2048))}catch{throw new AppError('URL invalida',400)}if(!['http:','https:'].includes(u.protocol)||u.username||u.password)throw new AppError('Use an http(s) URL without credentials',400);u.hash='';return u.href}
 export async function verifyBytes(bytes:Buffer,claimed?:string){
  if(!bytes.length||bytes.length>MAX_FILE)throw new AppError('Arquivo vazio ou maior que 20 MiB',413)
  let detected;try{detected=await fileTypeFromBuffer(bytes)}catch{throw new AppError('Arquivo invalido',400)}
