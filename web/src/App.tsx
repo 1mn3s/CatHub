@@ -314,6 +314,7 @@ export default function App() {
       if (request === pageRequest.current) setLoadingPage(false)
     }
   }
+  useEffect(()=>{const open=(e:Event)=>{const id=(e as CustomEvent<string>).detail;if(typeof id==='string')void openPage(id)};window.addEventListener('cat-open-note',open);return()=>window.removeEventListener('cat-open-note',open)},[selected])
   const goHome = async () => {
     if (!(await saves.current!.flushAll())) return
     pageRequest.current++
