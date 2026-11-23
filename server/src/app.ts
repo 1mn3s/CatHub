@@ -1,3 +1,4 @@
+import { sourcesRoutes } from './modules/knowledge-sources/routes.js'
 import { mcpRoutes,mcpSettingsRoutes } from './modules/knowledge-mcp/routes.js'
 import { searchRoutes } from './modules/knowledge-search/routes.js'
 import { processingRoutes } from './modules/knowledge-processing/routes.js'
@@ -68,6 +69,7 @@ export function createApp() {
   app.route('/api', knowledgeRoutes())
   app.route('/api', processingRoutes())
   app.route('/api', searchRoutes())
+  app.route('/api', sourcesRoutes())
   app.route('/api', ingestRoutes())
   app.route('/api', credentialRoutes())
   app.route('/api', mcpSettingsRoutes())

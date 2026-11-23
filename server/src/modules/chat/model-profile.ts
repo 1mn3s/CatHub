@@ -56,9 +56,9 @@ export function profileOptions(profile: ModelProfile, details: ModelDetails, mod
 
 // UTF-8 bytes provide a conservative proxy for byte-token vocabularies. This is
 // not a tokenizer: reserve system/output space and never cut a message or turn.
-export function conversationContext(history: Message[], profile: ModelProfile) {
+export function conversationContext(history: Message[], profile: ModelProfile, reservedBytes = 0) {
   const outputTokens = Math.min(1024, Math.floor(profile.contextTokens / 4))
-  const budget = profile.contextTokens - outputTokens - Buffer.byteLength(GENERAL_CHAT_PROMPT, 'utf8') - 256
+  const budget = profile.contextTokens - outputTokens - Buffer.byteLength(GENERAL_CHAT_PROMPT, 'utf8') - 256 - reservedBytes
   const context: Message[] = []
   let used = 0, chars = 0, end = history.length
   while (end > 0) {

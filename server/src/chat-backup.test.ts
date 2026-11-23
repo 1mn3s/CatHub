@@ -71,7 +71,7 @@ test('RC1 chat recovery: additive atomic import, limits, isolation, persistence 
     await t.test('invalid schemas, duplicate IDs, references, model URLs, positions and bounds leave no rows', async () => {
       const before = db.prepare('SELECT COUNT(*) n FROM chat_conversations').get()
       for (const mutate of [
-        (b: any) => { b.version = 2 }, (b: any) => { b.settings = { consent: true } },
+        (b: any) => { b.version = 999 }, (b: any) => { b.settings = { consent: true } },
         (b: any) => { b.conversations.push(b.conversations[0]) },
         (b: any) => { b.conversations[0].user_id = owner },
         (b: any) => { b.conversations[0].model = 'https://evil.test/model' },

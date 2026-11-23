@@ -1,3 +1,5 @@
+export type SourceReference={key:string;id:string;kind:'note'|'document';title:string;excerpt:string;hash:string;href:string;cited:boolean;imported?:boolean}
+export type SourcePreview={sources:SourceReference[];approval:string;expiresAt:number;characters:number}
 export type ChatMode = 'OFF' | 'LOCAL_SERVER'
 
 export type ChatSettings = {
@@ -28,6 +30,7 @@ export type Conversation = {
 }
 
 export type ChatMessage = {
+  sources?:SourceReference[]
   id: string
   conversationId: string
   position: number

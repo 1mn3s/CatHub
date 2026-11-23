@@ -1,3 +1,4 @@
+import {approved} from '../knowledge-sources/service.js'
 import { Hono } from 'hono'
 import { bodyLimit } from 'hono/body-limit'
 import { stream } from 'hono/streaming'
@@ -11,7 +12,7 @@ import { CHAT_BACKUP_BYTES } from './backup.js'
 import { AppError } from '../../http/errors.js'
 
 // One service per process: concurrency/cancellation and temporary threads span HTTP requests.
-const chat = new ChatService(new ChatRepository(db))
+const chat = new ChatService(new ChatRepository(db),undefined,{approved})
 export function chatRoutes(service = chat) {
   const r = new Hono<AppEnv>()
   r.use('/chat/*', (c, next) => bodyLimit({ maxSize: c.req.path === '/api/chat/import' ? CHAT_BACKUP_BYTES : 24000,

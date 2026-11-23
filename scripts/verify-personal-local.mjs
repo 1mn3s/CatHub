@@ -89,7 +89,7 @@ try {
     await page.locator('.home-content-grid').waitFor()
     assert.equal(await page.getByRole('button', { name: 'Entrar', exact: true }).count(), 0)
     assert.equal((await context.cookies()).length, 0)
-    assert.ok(await page.getByText('Nota preservada', { exact: true }).count())
+    await page.getByText('Nota preservada', { exact: true }).first().waitFor()
     if (viewport.width === 1440) {
       assert.equal(Math.round((await page.locator('.sidebar').boundingBox()).width), 274)
       await page.getByRole('button', { name: 'Configurações', exact: true }).last().click()

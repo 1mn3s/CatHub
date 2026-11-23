@@ -10,6 +10,8 @@ export type Message = { role: 'user' | 'assistant'; content: string }
 export type Model = { name: string; size: number }
 export type Action = 'chat' | 'correct' | 'summarize' | 'explain' | 'translate'
 export type ChatInput = {
+  sourceContext?: string
+  sourceGuard?: string
   requestId: string
   messages: Message[]
   action: Action

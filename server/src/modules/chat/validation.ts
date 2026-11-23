@@ -57,9 +57,10 @@ export function message(input: unknown) {
   return text(data.content, 4000, 'content')
 }
 export function generation(input: unknown, regenerate = false): GenerationInput {
-  const data = object(input, regenerate ? ['requestId', 'consent'] : ['requestId', 'consent', 'content'])
+  const data = object(input, regenerate ? ['requestId', 'consent', 'sourceApproval'] : ['requestId', 'consent', 'content', 'sourceApproval'])
   if (data.consent !== true) throw new AppError('Explicit send consent required', 400)
   return { requestId: requestId(data.requestId), consent: true,
+    ...(data.sourceApproval===undefined?{}:{sourceApproval:text(data.sourceApproval,10000,'source approval')}),
     ...(data.content === undefined ? {} : { content: text(data.content, 4000, 'content') }) }
 }
 export function pagination(query: Record<string, string>, search = true): PageQuery {
