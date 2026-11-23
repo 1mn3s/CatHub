@@ -1,3 +1,4 @@
+import { credentialRoutes,captureRoutes } from './modules/knowledge-access/routes.js'
 import { knowledgeRoutes } from './modules/knowledge/routes.js'
 import { ingestRoutes } from './modules/knowledge-ingest/routes.js'
 import { curriculumImportRoutes } from './modules/curriculum-import/routes.js'
@@ -29,6 +30,7 @@ import { chatRoutes } from './modules/chat/routes.js'
 // Construir a aplicação não abre uma porta. Testes usam app.request().
 export function createApp() {
   const app = new Hono<AppEnv>()
+  app.route('/capture-api',captureRoutes())
   if (config.personalLocal) {
     app.use('*', localSecurity())
     const profile = resolveLocalProfile(db, config.localOwnerId, (id) => {
@@ -61,6 +63,7 @@ export function createApp() {
   app.route('/api', authRoutes())
   app.route('/api', knowledgeRoutes())
   app.route('/api', ingestRoutes())
+  app.route('/api', credentialRoutes())
   app.route('/api', libraryRoutes())
   app.route('/api', uploadRoutes())
   app.route('/api', backupRoutes())

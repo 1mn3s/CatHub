@@ -1,3 +1,4 @@
+import {captureDOM} from '../extensions/cat-clipper/core.js'
 import assert from 'node:assert/strict'
 import { chromium } from 'playwright'
 import { createServer } from 'node:http'
@@ -60,5 +61,20 @@ try {
  assert.ok(families.every(f=>f.includes('Inter')),families.join(','))
  await page.setViewportSize({width:390,height:844})
  assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth))
+ const origin='chrome-extension://'+'a'.repeat(32)
+ const credential=await api('/knowledge/credentials','POST',{confirm:true,scopes:['capture:write'],origin})
+ await page.setContent('<article><h1>Article fixture</h1><p>Safe article</p><script type="application/json">evil content</script></article>')
+ const captured=await page.evaluate(captureDOM,'article')
+ assert.ok(captured.content.includes('Safe article'));assert.ok(!captured.content.includes('evil content'))
+ const headers={origin,authorization:'Bearer '+credential.token,'content-type':'application/json'}
+ const capturedBody={kind:'article',title:'Clipper fixture',url:'https://example.com/fixture',content:captured.content}
+ const saved=await fetch(base+'/capture-api',{method:'POST',headers,body:JSON.stringify(capturedBody)})
+ assert.equal(saved.status,200)
+ const duplicate=await fetch(base+'/capture-api',{method:'POST',headers,body:JSON.stringify(capturedBody)})
+ assert.equal((await duplicate.json()).duplicate,true)
+ const denied=await fetch(base+'/capture-api',{method:'POST',headers:{...headers,authorization:'Bearer invalid'},body:JSON.stringify(capturedBody)})
+ assert.equal(denied.status,401)
+ await api('/knowledge/credentials/'+credential.id,'DELETE')
+ assert.equal((await fetch(base+'/capture-api',{method:'POST',headers,body:JSON.stringify(capturedBody)})).status,403)
  console.log('Knowledge Intelligence browser: lazy documents, capture, local Inter fonts and mobile passed')
 }finally{await browser?.close();server.kill();if(server.exitCode===null)await once(server,'exit').catch(()=>{});rmSync(directory,{recursive:true,force:true})}
