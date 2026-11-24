@@ -3,6 +3,7 @@ import { db } from '../../persistence/connection.js'
 import { AppError } from '../../http/errors.js'
 import { object } from '../curriculum/validation.js'
 import { settings, day, plus } from '../assessment/service.js'
+import { localDay } from '../local-workspace/model.js'
 const all = (sql: string, ...args: any[]) => db.prepare(sql).all(...args) as any[]
 const one = (sql: string, ...args: any[]) => db.prepare(sql).get(...args) as any
 const fail = (text: string): never => {
@@ -83,11 +84,19 @@ export function record(user: string, input: unknown) {
 const ancestry = `WITH RECURSIVE ancestry(node_id,ancestor_id) AS (
  SELECT id,id FROM curriculum_items WHERE user_id=@user
  UNION ALL SELECT a.node_id,c.parent_id FROM ancestry a JOIN curriculum_items c ON c.id=a.ancestor_id WHERE c.parent_id IS NOT NULL AND c.user_id=@user)`
-export function stats(user: string) {
+export function stats(user: string, timezoneOverride?: string) {
+  if (timezoneOverride) {
+    try {
+      if (timezoneOverride.length > 100) throw Error('timezone')
+      new Intl.DateTimeFormat('en', { timeZone: timezoneOverride }).format()
+    } catch {
+      throw new AppError('Fuso horário inválido', 400)
+    }
+  }
   return db
     .transaction(() => {
-      const timezone = settings(user).timezone,
-        today = day(user),
+      const timezone = timezoneOverride || settings(user).timezone,
+        today = timezoneOverride ? localDay(Date.now(), timezoneOverride) : day(user),
         month = today.slice(0, 7),
         from = plus(today, -29),
         start = new Date(today + 'T12:00:00Z'),
@@ -211,6 +220,24 @@ export function stats(user: string) {
         areas,
         weekly,
         accuracy,
+        exerciseProgress: {
+          completed: one(
+            `SELECT COUNT(DISTINCT a.exercise_id) count FROM exercise_attempts a WHERE a.user_id=? AND (a.result<>'manual' OR EXISTS(SELECT 1 FROM exercise_corrections c WHERE c.attempt_id=a.id))`,
+            user
+          ).count,
+          daily: all(
+            `SELECT dashboard_day(a.created_at) date,COUNT(*) count FROM exercise_attempts a WHERE a.user_id=? AND (a.result<>'manual' OR EXISTS(SELECT 1 FROM exercise_corrections c WHERE c.attempt_id=a.id)) GROUP BY date ORDER BY date`,
+            user
+          ),
+          records: all(
+            `SELECT a.id,a.exercise_id,a.created_at,a.seconds,a.result,e.context_id,json_extract(r.data_json,'$.title') title,dashboard_day(a.created_at) date FROM exercise_attempts a JOIN exercises e ON e.id=a.exercise_id JOIN exercise_revisions r ON r.id=a.revision_id WHERE a.user_id=? AND (a.result<>'manual' OR EXISTS(SELECT 1 FROM exercise_corrections c WHERE c.attempt_id=a.id)) ORDER BY a.created_at DESC`,
+            user
+          ),
+          pending: all(
+            `SELECT e.id,e.context_id,json_extract(r.data_json,'$.title') title FROM exercises e JOIN exercise_revisions r ON r.id=(SELECT id FROM exercise_revisions WHERE exercise_id=e.id ORDER BY rowid DESC LIMIT 1) WHERE e.user_id=? AND e.archived=0 AND NOT EXISTS(SELECT 1 FROM exercise_attempts a WHERE a.exercise_id=e.id) ORDER BY e.created_at DESC LIMIT 20`,
+            user
+          )
+        },
         distribution,
         activity,
         agenda,

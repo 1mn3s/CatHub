@@ -84,6 +84,12 @@ test('dashboard: SQL agregado, estados vazios, notas parciais, tempo, isolamento
     assert.equal(stats.counts.studying, 1)
     assert.equal(stats.counts.plannedHours, 3)
     assert.equal(stats.counts.answered, 3)
+    assert.equal(stats.exerciseProgress.completed, 1)
+    assert.equal(stats.exerciseProgress.records.length, 2)
+    assert.equal(
+      stats.exerciseProgress.daily.reduce((sum: number, row: any) => sum + row.count, 0),
+      2
+    )
     assert.equal(stats.counts.accuracy, 50)
     assert.equal(stats.counts.pendingCorrections, 1)
     assert.equal(stats.counts.incorrectQuestions, 1)

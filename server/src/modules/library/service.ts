@@ -102,7 +102,13 @@ export function addPage(userId: string, input: unknown) {
   const data = pageInput(input)
   const parentId = typeof data.parentId === 'string' ? data.parentId : null
   if (parentId && !getPage(parentId, userId)) throw new AppError('Página-mãe não encontrada', 400)
-  return parsePage(createPage(userId, cleanTitle(data.title) || 'Sem título', parentId))
+  let content: unknown = emptyDoc()
+  try {
+    if ('content' in data) content = normalizeDoc(data.content)
+  } catch {
+    throw new AppError('Conteúdo não suportado ou excede o limite', 400)
+  }
+  return parsePage(createPage(userId, cleanTitle(data.title) || 'Sem título', parentId, content))
 }
 export function editPage(id: string, userId: string, input: unknown) {
   const existing = requirePage(id, userId),

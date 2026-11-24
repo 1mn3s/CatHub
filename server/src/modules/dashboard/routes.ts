@@ -11,7 +11,7 @@ export function dashboardRoutes() {
       onError: (c) => c.json({ error: 'Corpo muito grande' }, 413)
     })
   )
-  r.get('/dashboard/stats', (c) => c.json(s.stats(c.get('userId'))))
+  r.get('/dashboard/stats', (c) => c.json(s.stats(c.get('userId'), c.req.query('timezone'))))
   r.post('/dashboard/sessions', async (c) =>
     c.json(s.session(c.get('userId'), await c.req.json().catch(() => null)), 201)
   )
