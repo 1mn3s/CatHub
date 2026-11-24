@@ -159,7 +159,6 @@ export function CurriculumWorkspace({
   const subjects = items.filter((item) => item.kind === 'subject').sort(sortItems)
   const topicCount = items.filter((item) => item.kind === 'topic').length,
     mastered = items.filter((item) => item.kind === 'topic' && item.status === 'mastered').length
-  const tags = [...new Set(items.flatMap((item) => item.tags))].sort((a, b) => a.localeCompare(b))
   async function open(id: string | null) {
     const request = ++navigation.current
     if (!(await guard.current()) || request !== navigation.current) {
@@ -413,22 +412,6 @@ export function CurriculumWorkspace({
                 {Object.entries(difficulties).map(([value, label]) => (
                   <option key={value} value={value}>
                     {label}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <label>
-              Tag
-              <select
-                value={filters.tag}
-                onChange={(event) =>
-                  setFilters((previous) => ({ ...previous, tag: event.target.value }))
-                }
-              >
-                <option value="">Todas</option>
-                {tags.map((tag) => (
-                  <option key={tag} value={tag}>
-                    {tag}
                   </option>
                 ))}
               </select>

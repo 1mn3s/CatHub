@@ -15,7 +15,6 @@ import {
   CheckCircle2,
   AlertCircle,
   Clock3,
-  Tags,
   Paperclip,
   ArrowRight,
   Download,
@@ -77,8 +76,8 @@ export default function App() {
     [current, setCurrent] = useState<Page | null>(null),
     [selected, setSelected] = useState<string | null>(null)
   const [query, setQuery] = useState(''),
-    [searchResults, setSearchResults] = useState<PageMeta[]>([]),
-    [tagFilter, setTagFilter] = useState('')
+    [searchResults, setSearchResults] = useState<PageMeta[]>([])
+  const [favoritesOnly, setFavoritesOnly] = useState(false)
   const [searchBusy, setSearchBusy] = useState(false)
   const [collapsed, setCollapsed] = useState<Set<string>>(new Set()),
     [saveState, setSaveState] = useState<SaveStatus>('saved')
@@ -86,14 +85,13 @@ export default function App() {
     [loadingPage, setLoadingPage] = useState(false),
     [stats, setStats] = useState<Stats>(defaultStats)
   const [settings, setSettings] = useState(false),
-    [showRight, setShowRight] = useState(true),
+    [showRight, setShowRight] = useState(false),
     [mobileSidebar, setMobileSidebar] = useState(false),
     [mobileDetails, setMobileDetails] = useState(false)
   const [theme, setTheme] = useState<'dark' | 'light'>(() =>
     localStorage.getItem('lm-study-theme') === 'dark' ? 'dark' : 'light'
   )
-  const [tagText, setTagText] = useState(''),
-    [restoreBusy, setRestoreBusy] = useState(false)
+  const [restoreBusy, setRestoreBusy] = useState(false)
   const [backupBusy, setBackupBusy] = useState(false)
   const activeId = useRef<string | null>(null),
     importRef = useRef<HTMLInputElement>(null)
@@ -224,7 +222,6 @@ export default function App() {
       const p = await api<{ page: Page }>(`/pages/${id}`)
       if (request !== pageRequest.current) return
       setCurrent(p.page)
-      setTagText(p.page.tags.join(', '))
     } catch (e) {
       if (request !== pageRequest.current) return
       message(e instanceof Error ? e.message : 'Página não carregada')
@@ -256,7 +253,6 @@ export default function App() {
       activeId.current = r.page.id
       setSelected(r.page.id)
       setCurrent(r.page)
-      setTagText('')
       setSaveState('saved')
       setMobileSidebar(false)
       setMobileDetails(false)
@@ -358,15 +354,11 @@ export default function App() {
   }
   const filtered = useMemo(() => {
     const src = query.trim() ? searchResults : pages
-    return tagFilter ? src.filter((p) => p.tags.includes(tagFilter)) : src
-  }, [query, searchResults, pages, tagFilter])
+    return favoritesOnly ? src.filter((p) => p.pinned) : src
+  }, [query, searchResults, pages, favoritesOnly])
   const roots = filtered
     .filter((p) => !p.parentId || !filtered.some((x) => x.id === p.parentId))
     .sort((a, b) => Number(b.pinned) - Number(a.pinned) || a.title.localeCompare(b.title))
-  const tags = useMemo(
-    () => [...new Set(pages.flatMap((p) => p.tags))].sort((a, b) => a.localeCompare(b)),
-    [pages]
-  )
   const recent = useMemo(
     () => [...pages].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)).slice(0, 6),
     [pages]
@@ -504,8 +496,15 @@ export default function App() {
               </button>
             )}
           </div>
+          <button
+            className={`nav-item ${favoritesOnly ? 'active' : ''}`}
+            aria-pressed={favoritesOnly}
+            onClick={() => setFavoritesOnly((value) => !value)}
+          >
+            <Pin size={17} /> Favoritos
+          </button>
           <div className="sidebar-section-title">
-            <span>MINHA BIBLIOTECA</span>
+            <span>{favoritesOnly ? 'FAVORITOS' : 'MINHA BIBLIOTECA'}</span>
             <button className="icon-btn sm" title="Nova página" onClick={() => void addPage()}>
               <Plus size={18} />
             </button>
@@ -517,7 +516,7 @@ export default function App() {
               </p>
             ) : roots.length ? (
               roots.map((p) =>
-                query || tagFilter ? (
+                query || favoritesOnly ? (
                   <div
                     key={p.id}
                     className={`tree-item search-tree-item ${selected === p.id ? 'selected' : ''}`}
@@ -543,32 +542,11 @@ export default function App() {
               )
             ) : (
               <div className="empty-mini" role="status">
-                {query || tagFilter
+                {query || favoritesOnly
                   ? 'Nenhuma página encontrada. Tente outro termo ou remova os filtros.'
                   : 'Sua biblioteca está vazia. Use + para criar sua primeira página.'}
               </div>
             )}
-          </div>
-          <div className="sidebar-section-title tags-title">
-            <span>ETIQUETAS</span>
-            <Tags size={14} />
-          </div>
-          <div className="tag-cloud">
-            <button
-              className={`tag-pill ${!tagFilter ? 'tag-active' : ''}`}
-              onClick={() => setTagFilter('')}
-            >
-              Todas
-            </button>
-            {tags.slice(0, 20).map((t) => (
-              <button
-                key={t}
-                className={`tag-pill ${tagFilter === t ? 'tag-active' : ''}`}
-                onClick={() => setTagFilter(tagFilter === t ? '' : t)}
-              >
-                {t}
-              </button>
-            ))}
           </div>
         </AppSidebar>
         {mobileDetails && (
@@ -679,10 +657,10 @@ export default function App() {
                     detail="Sua biblioteca"
                   />
                   <StatCard
-                    icon={Tags}
-                    value={stats.tags}
-                    label="Etiquetas"
-                    detail="Assuntos organizados"
+                    icon={Pin}
+                    value={pages.filter((page) => page.pinned).length}
+                    label="Favoritos"
+                    detail="Páginas fixadas"
                   />
                   <StatCard
                     icon={Clock3}
@@ -801,18 +779,6 @@ export default function App() {
                       onChange={(e) => updatePage({ title: e.target.value })}
                       placeholder="Título da página"
                     />
-                    <div className="note-tags">
-                      {current.tags.map((t) => (
-                        <span className="inline-tag" key={t}>
-                          {t}
-                        </span>
-                      ))}
-                      {!current.tags.length && (
-                        <span>
-                          Adicione etiquetas no painel de detalhes para organizar esta página.
-                        </span>
-                      )}
-                    </div>
                     <EditorPane
                       key={current.id}
                       content={current.content}
@@ -857,30 +823,6 @@ export default function App() {
                         ))}
                     </select>
                     <small>Organize suas notas em páginas e subpáginas.</small>
-                  </div>
-                  <div className="right-section">
-                    <label htmlFor="note-tags">ETIQUETAS</label>
-                    <textarea
-                      id="note-tags"
-                      aria-describedby="note-tags-help"
-                      value={tagText}
-                      rows={3}
-                      onChange={(e) => setTagText(e.target.value)}
-                      onBlur={() =>
-                        updatePage({
-                          tags: [
-                            ...new Set(
-                              tagText
-                                .split(',')
-                                .map((x) => x.trim())
-                                .filter(Boolean)
-                            )
-                          ].slice(0, 16)
-                        })
-                      }
-                      placeholder="Linux, Python, Revisão"
-                    />
-                    <small id="note-tags-help">Separe por vírgulas. Até 16 etiquetas.</small>
                   </div>
                   <div className="right-section">
                     <label>DESTAQUE</label>

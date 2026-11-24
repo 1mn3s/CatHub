@@ -105,8 +105,6 @@ export function Importer({
         </dd>
         <dt>Carga horária</dt>
         <dd>{value.estimatedMinutes / 60} h</dd>
-        <dt>Tags</dt>
-        <dd>{value.tags ? value.tags.join(', ') || 'Sem tags' : 'Mantidas da plataforma'}</dd>
         <dt>Classificação tópico/atividade</dt>
         <dd>
           {value.topicType

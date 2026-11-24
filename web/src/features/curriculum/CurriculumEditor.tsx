@@ -31,7 +31,6 @@ export function CurriculumEditor({
     priority: item.priority,
     difficulty: item.difficulty,
     hours: String(item.estimatedMinutes / 60),
-    tags: item.tags.join(', '),
     status: item.status || 'diagnose',
     topicType: item.topicType || 'topic',
     content: item.content
@@ -66,10 +65,6 @@ export function CurriculumEditor({
           priority: draft.priority,
           difficulty: draft.difficulty,
           estimatedMinutes: Math.round(hours * 60),
-          tags: draft.tags
-            .split(',')
-            .map((tag) => tag.trim())
-            .filter(Boolean),
           ...(item.kind === 'topic' ? { status: draft.status, topicType: draft.topicType } : {}),
           ...(item.kind === 'lesson' ? { content: draft.content } : {})
         }
@@ -250,14 +245,6 @@ export function CurriculumEditor({
             step="any"
             value={draft.hours}
             onChange={(event) => change({ hours: event.target.value })}
-          />
-        </label>
-        <label>
-          Tags, separadas por vírgula
-          <input
-            value={draft.tags}
-            onChange={(event) => change({ tags: event.target.value })}
-            placeholder="Até 16 tags"
           />
         </label>
       </div>

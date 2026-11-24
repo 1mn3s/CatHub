@@ -279,8 +279,8 @@ export function EditorPane({ content, onChange, onError }: Props) {
           </span>
         )}
       </div>
+      {ai.info?.settings.mode === 'LOCAL_SERVER' && ai.info.settings.consent && selectedText.trim() && (
       <div className="editor-ai-actions" role="group" aria-label="Ações de IA para seleção">
-        {ai.info?.settings.mode === 'LOCAL_SERVER' ? (
           <>
             {(
               [
@@ -303,16 +303,8 @@ export function EditorPane({ content, onChange, onError }: Props) {
             ))}
             <span>Somente a seleção, com prévia antes de aplicar.</span>
           </>
-        ) : (
-          <button
-            type="button"
-            onMouseDown={(event) => event.preventDefault()}
-            onClick={() => ai.setOpen(true)}
-          >
-            Configurar CatStudy AI (opcional)
-          </button>
-        )}
       </div>
+      )}
       <EditorContent editor={editor} />
       <input
         ref={uploadRef}

@@ -1,10 +1,8 @@
 import { useId, useState } from 'react'
-import { Bot, Keyboard, X } from 'lucide-react'
+import { Keyboard, X } from 'lucide-react'
 import { Dialog } from './Dialog'
-import { useAI } from '../features/ai/AIContext'
 
 export function SidebarTools() {
-  const ai = useAI()
   const [help, setHelp] = useState(false)
   const helpId = useId()
   return (
@@ -16,19 +14,6 @@ export function SidebarTools() {
         aria-haspopup="dialog"
       >
         <Keyboard size={16} aria-hidden="true" /> Atalhos de teclado
-      </button>
-      <button
-        type="button"
-        className="ai-launcher"
-        aria-expanded={ai.open}
-        aria-label="Abrir CatStudy AI"
-        onClick={() => ai.setOpen(!ai.open)}
-      >
-        <Bot size={16} aria-hidden="true" />
-        <span>CatStudy AI</span>
-        <small>
-          {ai.info ? (ai.info.settings.mode === 'LOCAL_SERVER' ? 'Local' : 'OFF') : 'Opcional'}
-        </small>
       </button>
       {help && (
         <Dialog labelledBy={helpId} className="settings-modal" onClose={() => setHelp(false)}>

@@ -39,7 +39,7 @@ IA em `features/ai/{AIContext,AIPanel,ModelManager,ModelManagerLauncher,contextB
 
 `EditorPane.tsx` carrega `EditorPaneImpl.tsx` sob demanda. Documento Tiptap JSON sanitizado por `server/src/content.ts`; Markdown é exportação, não persistência canônica. Toolbar, texto, ajuda e ações de IA compartilham `.editor-wrap`.
 
-Há borda superior no wrapper, inferior na toolbar e nas ações de IA; o editor de aulas ainda possui contêiner com borda e fundo. O título força outline zero com `!important`; o corpo remove outline sem alternativa explícita. Esses elementos compõem a aparência de campo encaixotado. A correção deve retirar molduras permanentes, preservar a separação discreta da toolbar e fornecer foco de teclado discreto. Validar estilos computados e screenshots em notas e aulas, claro/escuro e mobile. Não atribuir uma causa exclusiva sem reprodução visual.
+Há borda superior no wrapper, inferior na toolbar e nas ações de IA; os metadados de aulas ficam em contêiner com borda e fundo. O título força outline zero com `!important` em styles.css, mas clean.css o sobrescreve e também adiciona `.tiptap-body:focus-visible` com outline no corpo inteiro. Esse último seletor explica o retângulo ao editar. A correção retira a borda superior e substitui o outline do corpo por indicador lateral de foco; preserva a separação discreta da toolbar e o foco acessível do título. Validar estilos computados e screenshots em notas e aulas, claro/escuro e mobile.
 
 Limitações: H1/H2 na toolbar, código básico, imagens via upload HTTP, sem tabelas/matemática/diagramas/blocos avançados. O sanitizador aceita somente esquema conhecido: adicionar extensões apenas no cliente pode descartar conteúdo. Conversão atual para Markdown não garante round-trip de formatos futuros.
 

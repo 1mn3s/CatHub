@@ -115,10 +115,10 @@ input.note-title:focus-visible {
   outline-offset: 6px;
   border-radius: var(--radius-sm);
 }
-.tiptap-body:focus-visible {
-  outline: var(--focus-ring);
-  outline-offset: 6px;
-  border-radius: var(--radius-sm);
+.editor-wrap .tiptap-body:focus-visible {
+  outline: none;
+  border-radius: 0;
+  box-shadow: -2px 0 0 var(--accent);
 }
 .sidebar-tools {
   flex-shrink: 0;

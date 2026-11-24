@@ -762,7 +762,8 @@ a {
   border: 1px solid var(--border);
 }
 .editor-wrap {
-  border-top: 1px solid var(--border);
+  border: 0;
+  margin-top: 24px;
 }
 .editor-toolbar {
   position: sticky;
