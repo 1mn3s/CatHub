@@ -342,7 +342,7 @@ export function CurriculumWorkspace({
           <input
             data-global-search
             aria-label="Buscar no currículo"
-            placeholder="Buscar título, texto ou tag…"
+            placeholder="Buscar título ou conteúdo…"
             value={filters.search}
             onChange={(event) =>
               setFilters((previous) => ({ ...previous, search: event.target.value }))

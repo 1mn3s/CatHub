@@ -1,9 +1,10 @@
-import { useEffect, useRef } from 'react'
-import type { ReactNode } from 'react'
-import { Library, LayoutDashboard, ListTree, X } from 'lucide-react'
+import { useEffect, useRef, useState } from 'react'
+import type { CSSProperties, ReactNode } from 'react'
+import { Library, LayoutDashboard, ListTree, PanelLeftClose, PanelLeftOpen, X } from 'lucide-react'
 import { Logo } from './Logo'
 import { SidebarTools } from './SidebarTools'
 import { useMobileDrawer } from './useMobileDrawer'
+import { PanelResize, usePanelWidth } from './PanelResize'
 
 type Props = {
   active: 'library' | 'curriculum' | 'dashboard'
@@ -29,6 +30,8 @@ export function AppSidebar({
   footer
 }: Props) {
   const { ref, mobile } = useMobileDrawer(open, onClose)
+  const [width, setWidth] = usePanelWidth('cathub.sidebar.width.v1', 274, 220, 420)
+  const [collapsed, setCollapsed] = useState(false)
   const actions = useRef({ onLibrary, onCurriculum, onDashboard, onOpen })
   actions.current = { onLibrary, onCurriculum, onDashboard, onOpen }
   useEffect(() => {
@@ -48,10 +51,12 @@ export function AppSidebar({
           callback()
         }
       }
-      if ((event.ctrlKey || event.metaKey) && !event.altKey && event.key.toLowerCase() === 'k') {
+      if ((event.ctrlKey || event.metaKey) && !event.altKey && !event.shiftKey &&
+          ['k', 'p'].includes(event.key.toLowerCase())) {
         const search = document.querySelector<HTMLInputElement>('[data-global-search]')
         if (!search) return
         event.preventDefault()
+        setCollapsed(false)
         const focusSearch = () => {
           search.focus()
           search.select()
@@ -61,7 +66,10 @@ export function AppSidebar({
           frame = requestAnimationFrame(() => {
             frame = requestAnimationFrame(focusSearch)
           })
-        } else focusSearch()
+        } else {
+          focusSearch()
+          if (document.activeElement !== search) frame = requestAnimationFrame(focusSearch)
+        }
       }
     }
     window.addEventListener('keydown', keyboard)
@@ -89,13 +97,25 @@ export function AppSidebar({
       <aside
         ref={ref}
         id="app-sidebar"
-        className={`sidebar app-sidebar ${open ? 'sidebar-visible' : ''}`}
+        className={`sidebar app-sidebar ${open ? 'sidebar-visible' : ''} ${collapsed && !mobile ? 'explorer-collapsed' : ''}`}
+        style={{ '--sidebar-width': `${collapsed && !mobile ? 64 : width}px` } as CSSProperties}
         aria-label="Menu lateral"
         role={mobile && open ? 'dialog' : undefined}
         aria-modal={mobile && open ? true : undefined}
       >
         <div className="sidebar-top">
           <Logo />
+          <button
+            type="button"
+            className="icon-btn explorer-toggle"
+            title={collapsed ? 'Mostrar explorador' : 'Ocultar explorador'}
+            aria-label={collapsed ? 'Mostrar explorador' : 'Ocultar explorador'}
+            aria-expanded={!collapsed}
+            aria-controls="sidebar-context"
+            onClick={() => setCollapsed((value) => !value)}
+          >
+            {collapsed ? <PanelLeftOpen size={18} /> : <PanelLeftClose size={18} />}
+          </button>
           <button
             type="button"
             className="icon-btn mobile-only"
@@ -110,6 +130,8 @@ export function AppSidebar({
             <button
               key={id}
               type="button"
+              title={label}
+              aria-label={label}
               className={`nav-item ${active === id ? 'active' : ''}`}
               aria-current={active === id ? 'page' : undefined}
               onClick={onClick}
@@ -119,10 +141,14 @@ export function AppSidebar({
             </button>
           ))}
         </nav>
-        <div className="sidebar-context">{children}</div>
+        <div id="sidebar-context" className="sidebar-context">{children}</div>
         <SidebarTools />
         {footer}
       </aside>
+      {!collapsed && (
+        <PanelResize label="Largura do explorador" controls="app-sidebar" width={width}
+          onChange={setWidth} min={220} max={420} />
+      )}
       {open && <div className="mobile-shade" onClick={onClose} />}
     </>
   )

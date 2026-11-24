@@ -1,7 +1,8 @@
-import type { ReactNode } from 'react'
+import type { CSSProperties, ReactNode } from 'react'
 import { useEffect, useState } from 'react'
 import { useMobileDrawer } from './useMobileDrawer'
 import { useAI } from '../features/ai/AIContext'
+import { PanelResize, usePanelWidth } from './PanelResize'
 
 export function DetailsPanel({
   open,
@@ -13,17 +14,23 @@ export function DetailsPanel({
   children: ReactNode
 }) {
   const { ref, mobile } = useMobileDrawer(open, onClose, '.note-main,.topbar,#app-sidebar')
+  const [width, setWidth] = usePanelWidth('cathub.details.width.v1', 286, 240, 400)
   return (
-    <aside
-      ref={ref}
-      id="note-details"
-      className={`right-panel ${open ? 'mobile-details-visible' : ''}`}
-      aria-label="Detalhes da página"
-      role={mobile && open ? 'dialog' : undefined}
-      aria-modal={mobile && open ? true : undefined}
-    >
-      {children}
-    </aside>
+    <>
+      <PanelResize label="Largura dos detalhes" controls="note-details" width={width}
+        onChange={setWidth} min={240} max={400} direction={-1} />
+      <aside
+        ref={ref}
+        id="note-details"
+        className={`right-panel ${open ? 'mobile-details-visible' : ''}`}
+        style={{ '--details-width': `${width}px` } as CSSProperties}
+        aria-label="Detalhes da página"
+        role={mobile && open ? 'dialog' : undefined}
+        aria-modal={mobile && open ? true : undefined}
+      >
+        {children}
+      </aside>
+    </>
   )
 }
 

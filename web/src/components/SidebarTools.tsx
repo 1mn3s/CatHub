@@ -51,7 +51,7 @@ export function SidebarTools() {
             <div>
               <dt>Buscar na Biblioteca ou Plano</dt>
               <dd>
-                <kbd>Ctrl</kbd> + <kbd>K</kbd>
+                <kbd>Ctrl</kbd> + <kbd>P / K</kbd>
               </dd>
             </div>
             <div>

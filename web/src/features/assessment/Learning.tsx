@@ -189,7 +189,6 @@ export function Learning({ items, onChange }: { items: Item[]; onChange?: () => 
     [selected, setSelected] = useState<string[]>([]),
     [type, setType] = useState(''),
     [difficulty, setDifficulty] = useState(''),
-    [tag, setTag] = useState(''),
     [topicFilter, setTopicFilter] = useState(''),
     [intervals, setIntervals] = useState('1,7,30,90'),
     [zone, setZone] = useState('America/Sao_Paulo'),
@@ -301,10 +300,6 @@ export function Learning({ items, onChange }: { items: Item[]; onChange?: () => 
             </select>
           </label>
           <label>
-            Tag
-            <input value={tag} onChange={(e) => setTag(e.target.value)} />
-          </label>
-          <label>
             Tópico
             <select value={topicFilter} onChange={(e) => setTopicFilter(e.target.value)}>
               <option value="">Todos</option>
@@ -349,7 +344,7 @@ export function Learning({ items, onChange }: { items: Item[]; onChange?: () => 
                     contextId: context,
                     count: Number(count),
                     minutes: minutes ? Number(minutes) : null,
-                    filters: { type, difficulty, tag, topicId: topicFilter },
+                    filters: { type, difficulty, topicId: topicFilter },
                     ...(selected.length ? { questionIds: selected } : {})
                   })
                 })

@@ -229,13 +229,6 @@ export function Exercises({ contextId, items }: { contextId: string | null; item
             </select>
           </label>
           <label>
-            Tags
-            <input
-              value={draft.tags.join(',')}
-              onChange={(e) => setDraft({ ...draft, tags: e.target.value.split(',') })}
-            />
-          </label>
-          <label>
             Fonte
             <input
               value={draft.source}

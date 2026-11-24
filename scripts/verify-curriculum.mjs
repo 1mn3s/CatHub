@@ -193,12 +193,16 @@ try {
     .waitFor()
   await page.getByLabel('Buscar páginas').fill('')
   assert.equal(aiCalls, 0)
-  await page.getByRole('button', { name: 'Abrir CatStudy AI', exact: true }).click()
+  await openAI()
   await page.getByText('OFF · IA desligada', { exact: true }).waitFor()
   assert.equal(aiCalls, 0)
   await page.getByRole('button', { name: 'Recolher CatStudy AI', exact: true }).click()
+  async function openAI() {
+    await page.getByRole('button', { name: 'Configura\u00e7\u00f5es', exact: true }).last().click()
+    await page.getByRole('button', { name: 'Abrir assistente opcional', exact: true }).click()
+  }
   async function enableAI() {
-    await page.getByRole('button', { name: 'Abrir CatStudy AI', exact: true }).click()
+    await openAI()
     await page.getByLabel('Modo de IA', { exact: true }).selectOption('LOCAL_SERVER')
     assert.equal(
       await page
@@ -350,6 +354,7 @@ try {
   await page.unroute(noteEndpoint)
   await page.keyboard.press('Escape')
   await noteEditor.fill('Markdown inclui a última edição.')
+  await page.getByRole('button', { name: 'Detalhes da p\u00e1gina', exact: true }).click()
   const [markdownDownload] = await Promise.all([
     page.waitForEvent('download'),
     page.getByRole('button', { name: 'Baixar Markdown', exact: true }).click()
@@ -363,7 +368,7 @@ try {
     .getByLabel('Mensagem ou instrução adicional', { exact: true })
     .fill('Rascunho de conversa em memória')
   await page.getByRole('button', { name: 'Recolher CatStudy AI', exact: true }).click()
-  await page.getByRole('button', { name: 'Abrir CatStudy AI', exact: true }).click()
+  await openAI()
   assert.equal(
     await page.getByLabel('Mensagem ou instrução adicional', { exact: true }).inputValue(),
     'Rascunho de conversa em memória'
@@ -463,7 +468,7 @@ try {
   await page.keyboard.press('Escape')
   await page.getByRole('dialog', { name: 'CatStudy AI', exact: true }).waitFor({ state: 'hidden' })
   await page.setViewportSize({ width: 1440, height: 1000 })
-  await page.getByRole('button', { name: 'Abrir CatStudy AI', exact: true }).click()
+  await openAI()
   await page.getByText('Configuração e privacidade', { exact: true }).click()
   await page.getByRole('checkbox', { name: /Guardar histórico de IA/ }).check()
   await page.getByRole('button', { name: 'Salvar configuração de IA', exact: true }).click()
@@ -500,7 +505,7 @@ try {
   const latePreferences = page.waitForResponse(
     (response) => response.url() === preferenceURL && response.request().method() === 'GET'
   )
-  await page.getByRole('button', { name: 'Abrir CatStudy AI', exact: true }).click()
+  await openAI()
   await page.getByText('Configuração e privacidade', { exact: true }).click()
   await page.getByLabel('Modo de IA', { exact: true }).selectOption('OFF')
   await page.getByRole('button', { name: 'Salvar configuração de IA', exact: true }).click()
@@ -517,7 +522,7 @@ try {
   )
   await page.getByRole('button', { name: 'Recolher CatStudy AI', exact: true }).click()
   assert.equal(aiCalls, callsAfterOFF)
-  await page.getByRole('button', { name: 'Abrir CatStudy AI', exact: true }).click()
+  await openAI()
   const [aiExport] = await Promise.all([
     page.waitForEvent('download'),
     page.getByRole('button', { name: 'Exportar dados de IA', exact: true }).click()
@@ -547,7 +552,7 @@ try {
   await page.getByRole('button', { name: 'Detalhes da página', exact: true }).click()
   const details = page.getByRole('dialog', { name: 'Detalhes da página', exact: true })
   await details.waitFor()
-  await page.getByLabel('ETIQUETAS', { exact: true }).fill('Leitura, Revisão')
+  assert.equal(await page.locator('#note-tags').count(), 0)
   await page.keyboard.press('Escape')
   await details.waitFor({ state: 'hidden' })
   assert.equal(
@@ -789,9 +794,11 @@ try {
     await tree.getByRole('button', { name, exact: true }).click()
   await page.getByRole('heading', { name: 'Conteúdo da aula', exact: true }).waitFor()
   const editor = page.locator('.tiptap-body[contenteditable=true]')
+  assert.equal(await page.getByLabel(/Tags, separadas/).count(), 0)
   await editor.fill('Conteúdo salvo pela verificação de navegador.')
   await page.keyboard.press('Control+s')
   await page.getByRole('status').filter({ hasText: 'Tudo salvo' }).waitFor()
+  assert.deepEqual((await api(`/curriculum/items/${lessonId}`)).item.tags, ['TypeScript'])
   await page
     .getByLabel('Nota existente', { exact: true })
     .selectOption({ label: 'Referência de TypeScript' })

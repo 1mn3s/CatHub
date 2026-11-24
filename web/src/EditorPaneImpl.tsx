@@ -279,9 +279,10 @@ export function EditorPane({ content, onChange, onError }: Props) {
           </span>
         )}
       </div>
-      {ai.info?.settings.mode === 'LOCAL_SERVER' && ai.info.settings.consent && selectedText.trim() && (
-      <div className="editor-ai-actions" role="group" aria-label="Ações de IA para seleção">
-          <>
+      {ai.info?.settings.mode === 'LOCAL_SERVER' &&
+        ai.info.settings.consent &&
+        selectedText.trim() && (
+          <div className="editor-ai-actions" role="group" aria-label="Ações de IA para seleção">
             {(
               [
                 ['correct', 'Corrigir'],
@@ -302,9 +303,8 @@ export function EditorPane({ content, onChange, onError }: Props) {
               </button>
             ))}
             <span>Somente a seleção, com prévia antes de aplicar.</span>
-          </>
-      </div>
-      )}
+          </div>
+        )}
       <EditorContent editor={editor} />
       <input
         ref={uploadRef}

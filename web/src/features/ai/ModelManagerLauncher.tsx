@@ -3,7 +3,7 @@ import { useAI } from './AIContext'
 import { AsyncFeature } from '../../components/AsyncFeature'
 
 const load = () => import('./ModelManager').then((module) => ({ default: module.ModelManager }))
-export function ModelManagerLauncher() {
+export function ModelManagerLauncher({ onAssistantOpen }: { onAssistantOpen?: () => void }) {
   const [open, setOpen] = useState(false)
   const ai = useAI()
   return (
@@ -11,9 +11,18 @@ export function ModelManagerLauncher() {
       <button type="button" className="btn secondary" onClick={() => setOpen(true)}>
         IA · Modelos
       </button>
-      <button type="button" className="btn secondary" onClick={() => ai.setOpen(true)}>
-        Abrir assistente opcional
-      </button>
+      {onAssistantOpen && (
+        <button
+          type="button"
+          className="btn secondary"
+          onClick={() => {
+            onAssistantOpen()
+            ai.setOpen(true)
+          }}
+        >
+          Abrir assistente opcional
+        </button>
+      )}
       {open && (
         <AsyncFeature
           loader={load}

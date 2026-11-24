@@ -8,6 +8,53 @@
   width: var(--sidebar-width);
   min-width: var(--sidebar-width);
 }
+.panel-resize {
+  flex: 0 0 5px;
+  cursor: col-resize;
+  touch-action: none;
+  background: var(--border);
+  opacity: 0.4;
+}
+.panel-resize:hover,
+.panel-resize:focus-visible {
+  background: var(--accent);
+  opacity: 1;
+}
+.app-sidebar .sidebar-top {
+  gap: 8px;
+}
+.explorer-toggle {
+  margin-left: auto;
+  flex-shrink: 0;
+}
+@media (min-width: 841px) {
+  .right-panel {
+    width: var(--details-width, 286px);
+    min-width: var(--details-width, 286px);
+  }
+  .explorer-collapsed .sidebar-top {
+    padding: 0 12px;
+  }
+  .explorer-collapsed .sidebar-top > .brand,
+  .explorer-collapsed .sidebar-context,
+  .explorer-collapsed .sidebar-tools,
+  .explorer-collapsed .sidebar-footer,
+  .explorer-collapsed .app-navigation span {
+    display: none;
+  }
+  .explorer-collapsed .nav-item {
+    justify-content: center;
+    padding: 10px;
+    margin-inline: 6px;
+    width: calc(100% - 12px);
+  }
+}
+@media (max-width: 840px) {
+  .panel-resize,
+  .explorer-toggle {
+    display: none;
+  }
+}
 .app-sidebar .sidebar-top {
   flex-shrink: 0;
   padding: 0 24px;

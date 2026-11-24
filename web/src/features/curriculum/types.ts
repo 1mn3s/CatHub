@@ -55,15 +55,13 @@ export type Filters = {
   status: string
   priority: string
   difficulty: string
-  tag: string
 }
 export const emptyFilters: Filters = {
   search: '',
   kind: '',
   status: '',
   priority: '',
-  difficulty: '',
-  tag: ''
+  difficulty: ''
 }
 export const nextKind = (kind: Kind): Kind | undefined => kinds[kinds.indexOf(kind) + 1]
 export const sortItems = (a: Item, b: Item) => a.position - b.position || a.id.localeCompare(b.id)

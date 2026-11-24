@@ -357,7 +357,7 @@ export default function App() {
     return favoritesOnly ? src.filter((p) => p.pinned) : src
   }, [query, searchResults, pages, favoritesOnly])
   const roots = filtered
-    .filter((p) => !p.parentId || !filtered.some((x) => x.id === p.parentId))
+    .filter((p) => query.trim() || favoritesOnly || !p.parentId || !filtered.some((x) => x.id === p.parentId))
     .sort((a, b) => Number(b.pinned) - Number(a.pinned) || a.title.localeCompare(b.title))
   const recent = useMemo(
     () => [...pages].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)).slice(0, 6),
@@ -905,7 +905,7 @@ export default function App() {
             </div>
             <section className="settings-block">
               <h3>Inteligência artificial</h3>
-              <ModelManagerLauncher />
+              <ModelManagerLauncher onAssistantOpen={() => setSettings(false)} />
             </section>
             <section className="settings-block">
               {alert && (

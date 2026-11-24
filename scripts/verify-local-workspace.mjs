@@ -85,6 +85,13 @@ try {
     const context = await browser.newContext({ viewport })
     const page = await context.newPage()
     const aiRequests = []
+    const externalRequests = []
+    await context.route("**/*", async (route) => {
+      if (!route.request().url().startsWith(base + "/")) {
+        externalRequests.push(route.request().url())
+        await route.abort()
+      } else await route.continue()
+    })
     page.on('pageerror', (error) => errors.push(error.message))
     page.on('request', (request) => {
       if (request.url().includes('/api/ai/')) aiRequests.push(request.url())
@@ -92,6 +99,24 @@ try {
     await page.goto(base)
     await page.locator('.home-content-grid').waitFor()
     assert.equal(await page.locator('.tag-cloud,.note-tags,.ai-launcher').count(), 0)
+    if (viewport.width === 1440) {
+      const explorer = page.getByRole('separator', { name: 'Largura do explorador' })
+      await explorer.focus()
+      await page.keyboard.press('ArrowRight')
+      assert.equal(Math.round((await page.locator('#app-sidebar').boundingBox()).width), 290)
+      const box = await explorer.boundingBox()
+      await page.mouse.move(box.x + 2, box.y + 100)
+      await page.mouse.down()
+      await page.mouse.move(box.x + 42, box.y + 100)
+      await page.mouse.up()
+      assert.equal(Math.round((await page.locator('#app-sidebar').boundingBox()).width), 330)
+      await page.getByRole('button', { name: 'Ocultar explorador' }).click()
+      assert.equal(Math.round((await page.locator('#app-sidebar').boundingBox()).width), 64)
+      await page.keyboard.press('Control+p')
+      await page.locator('[data-global-search]').waitFor({ state: 'visible' })
+      await page.waitForFunction(() => document.activeElement?.matches('[data-global-search]'))
+      assert.equal(await page.locator('[data-global-search]').evaluate((el) => el === document.activeElement), true)
+    }
     await page.locator('.recent-item').first().click()
     const editor = page.getByRole('textbox', { name: 'Conte\u00fado do editor' })
     await editor.waitFor()
@@ -111,16 +136,33 @@ try {
     assert.equal(appearance.outline, 'none')
     assert.notEqual(appearance.focus, 'none')
     assert.deepEqual(aiRequests, [])
+    if (viewport.width === 1440) {
+      await page.getByTitle('Detalhes da p\u00e1gina').click()
+      const details = page.getByRole('separator', { name: 'Largura dos detalhes' })
+      await details.focus()
+      await page.keyboard.press('ArrowLeft')
+      assert.equal(Math.round((await page.locator('#note-details').boundingBox()).width), 302)
+      await page.getByRole('button', { name: 'Fixar na biblioteca', exact: true }).click()
+      await page.getByText('Salvo', { exact: true }).waitFor()
+      await page.getByRole('button', { name: 'Favoritos', exact: true }).click()
+      await page.locator('.tree-select').filter({ hasText: 'Nota preservada' }).waitFor()
+      await page.getByTitle('Fechar detalhes').click()
+      assert.equal(await page.locator('#note-details').count(), 0)
+    }
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true)
     await page.screenshot({ path: `artifacts/local-workspace-${viewport.width}-light.png`, fullPage: true })
     await page.getByTitle('Trocar tema').click()
     await page.screenshot({ path: `artifacts/local-workspace-${viewport.width}-dark.png`, fullPage: true })
     await page.reload()
     await page.locator('.home-content-grid').waitFor()
+    if (viewport.width === 1440) {
+      assert.equal(Math.round((await page.locator('#app-sidebar').boundingBox()).width), 330)
+    }
     await page.locator('.recent-item').first().click()
     await editor.waitFor()
     assert.ok((await editor.textContent()).includes('Texto salvo'))
     assert.deepEqual(aiRequests, [])
+    assert.deepEqual(externalRequests, [])
     await context.close()
   }
   assert.deepEqual(errors, [])
