@@ -31,7 +31,7 @@ CRUD, pesquisa, hierarquia, progresso, estatísticas, tentativas, avaliações, 
 
 ## Etiquetas e IA
 
-Etiquetas visíveis em `App.tsx` (filtro, estatística, chips, edição), `CurriculumWorkspace.tsx` (filtro), `CurriculumEditor.tsx` (edição), `curriculum-import/Importer.tsx` (prévia). Contratos legados em `types.ts`, filtros em currículo, conversores e validações/repositórios/backup no servidor devem preservar os valores históricos durante a Fase 1. Retirar os controles não deve enviar arrays vazios nem apagar tags existentes. Estilos de etiquetas podem ser removidos quando não houver consumidores.
+Etiquetas visíveis em `App.tsx` (filtro, estatística, chips, edição), `CurriculumWorkspace.tsx` (filtro), `CurriculumEditor.tsx` (edição), `curriculum-import/Importer.tsx` (prévia), `exercises/Exercises.tsx` (edição) e `assessment/Learning.tsx` (filtro). Contratos legados em `types.ts`, conversores e validações/repositórios/backup no servidor devem preservar os valores históricos durante a Fase 1. Retirar os controles não deve enviar arrays vazios nem apagar tags existentes. Estilos de etiquetas podem ser removidos quando não houver consumidores. O sufixo `nome:tag` de modelos Ollama identifica versões do modelo e não é etiqueta de documentos.
 
 IA em `features/ai/{AIContext,AIPanel,ModelManager,ModelManagerLauncher,contextBudget}`; exposição permanente em `SidebarTools` e `EditorPaneImpl`. Backend em `modules/ai/`, migração 007 e rotas de configurações, catálogo, runtime, download, chat e cancelamento. O padrão já é OFF; configuração local e consentimento são verificados no servidor. O provider não consulta runtime na montagem. Manter isso e remover convites permanentes; configurar pela janela de configurações, ações de seleção somente após ativação e consentimento. Preferências existentes não devem ser apagadas.
 
@@ -94,3 +94,33 @@ Riscos principais: perda de marks/blocos na conversão; IDs remapeados pelo impo
 ## Arquivos previstos
 
 Fase 1: `App.tsx`, `components/{AppSidebar,SidebarTools}.tsx`, `features/curriculum/{CurriculumWorkspace,CurriculumEditor}.tsx`, `features/curriculum-import/Importer.tsx`, `EditorPaneImpl.tsx`, CSS e verificações de navegador. Criar componente compartilhado de redimensionamento se necessário. Fases futuras: `api.ts`/tipos, serviços de workspace e adaptadores; `src-tauri/`; migrador separado; `content.ts`, sanitizadores e serialização dos blocos. Não remover repositórios nem migrações históricos nesta entrega.
+
+## Progresso — Fase 1 iniciada
+
+- [x] Auditoria das duas branches, baseline, branch exclusiva e backup verificado antes de editar código.
+- [x] Controles de etiquetas removidos de biblioteca, currículo, exercícios, avaliações e prévia de importação; propriedades históricas permanecem no banco/backup. Edição de notas e aulas verificada sem apagar etiquetas antigas.
+- [x] Launcher permanente de IA removido do menu e convite removido do editor. Configurações → Abrir assistente opcional; configuração fecha antes de abrir assistente. Ações de seleção só aparecem com modo local e consentimento, após selecionar texto. OFF continua padrão do servidor e não depende de Ollama instalado.
+- [x] Borda superior do editor retirada; outline retangular substituído por marcador lateral de foco. Título e toolbar continuam com foco acessível.
+- [x] Filtro de favoritos substitui etiquetas; mostra também descendentes fixados. Recentes, pesquisa e hierarquia preservados.
+- [x] `PanelResize.tsx` compartilhado: explorador 220–420 px e detalhes 240–400 px, arraste com pointer capture, setas/Home/End, valores ARIA e preferência de largura local. Recolhimento do explorador mantém ícones de navegação com nomes acessíveis e tooltips. Ctrl+P/Ctrl+K revela o explorador e foca busca. Mobile mantém drawers existentes e oculta separadores.
+- [x] Painel direito fechado por padrão, aberto explicitamente pelo usuário.
+- [ ] Barra de atividades completa com acesso direto a todas as áreas, abas, splits e paleta de comandos. Esta entrega melhora incrementalmente a navegação existente; não conclui toda a experiência proposta.
+- [ ] Persistência nativa, migração, versões, lixeira e watchers (Fase 2).
+
+Nenhuma dependência adicionada/removida. Tiptap, fila de salvamento e módulos existentes reutilizados. Não houve merge nem push automático. O banco original e anexos permanecem intactos.
+
+### Evidências executadas nesta entrega
+
+| Comando | Resultado |
+| --- | --- |
+| `npm run typecheck` | Passou para web e servidor |
+| `npm test` | 52 testes servidor + 4 web passaram; contratos, migrações, isolamento, origem, conteúdo, backup e consentimento |
+| `npm run test:browser` | Passou; inclui build e os quatro scripts abaixo |
+| `verify-curriculum.mjs` | Biblioteca/autosave com erro e recuperação, exportação, currículo, aulas, exercícios, avaliações, IA com fixture local, mobile e temas; atualizado para acesso via configurações e ausência de etiquetas; etiquetas antigas de aula preservadas |
+| `verify-personal-local.mjs` | Perfil V6 preservado, sem login/cookie, layout desktop/mobile e IA OFF |
+| `verify-model-manager.mjs` | Consentimento, zero chamadas em OFF, detecção, download simulado, cancelamento, retry, exclusão e foco de dialogs |
+| `verify-local-workspace.mjs` | Nota com etiquetas legadas salva/reaberta, zero requisições IA na utilização comum, foco sem retângulo, resize por mouse/teclado e persistência da largura, recolher/reabrir com Ctrl+P, favoritos, detalhes; 1440/390 px e claro/escuro |
+
+Verificação de workspace bloqueia requisições fora da origem loopback e confirma que nenhuma foi tentada. Isso comprova esses fluxos web sem serviços externos, não um instalador offline. Screenshots em `artifacts/local-workspace-{1440,390}-{light,dark}.png`, além das capturas existentes de currículo/editor, gerados sobre dados temporários. Inspeção visual de nota desktop/mobile e tema escuro realizada.
+
+Ambiente testado: Windows, Node e Chromium/Playwright, backend temporário separado dos dados pessoais. Linux, instaladores Tauri, falha física durante escrita, milhares de documentos e round-trip de blocos avançados não foram validados. As falhas intermediárias de seletores antigos (launcher de IA, etiquetas e detalhes abertos) foram corrigidas nos scripts; a execução final completa passou. As fases seguintes permanecem pendentes.

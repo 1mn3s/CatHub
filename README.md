@@ -1,6 +1,14 @@
 # LM Study Hub · V2 alpha
 
-Uma plataforma **self-hosted**, privada e pessoal para notas de estudo, páginas em árvore, editor rico, imagens, tags e exportação. Inspirada em Notion/Trilium, construída com **React + TypeScript + Vite**, **Tiptap**, **Hono + Node.js** e **SQLite**.
+Uma plataforma **self-hosted**, privada e pessoal para notas de estudo, páginas em árvore, editor rico, imagens e exportação. Inspirada em Notion/Trilium, construída com **React + TypeScript + Vite**, **Tiptap**, **Hono + Node.js** e **SQLite**.
+
+**Evolução CatHub local-first:** auditoria e início da Fase 1 em
+`feat/local-first-workspace`. Etiquetas retiradas da interface com dados legados
+preservados, IA acessível pelas configurações, editor sem contorno retangular,
+favoritos e painéis redimensionáveis. Ctrl+P abre a busca; o explorador pode ser
+recolhido e os detalhes começam fechados. Consulte a
+[auditoria, arquitetura e evidências](docs/LOCAL-FIRST-WORKSPACE.md).
+Persistência em arquivos e desktop autônomo ainda não foram implementados.
 
 Interface atual: **Biblioteca como home**, menu lateral compartilhado entre Biblioteca,
 Plano de ensino e Painel, temas claro/escuro, atalhos documentados no menu e editor
