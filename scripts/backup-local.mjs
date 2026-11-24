@@ -35,6 +35,11 @@ const db = new Database(join(source, 'study-hub.sqlite'), { readonly: true, file
 try {
   const uploads = join(source, 'uploads')
   const before = files(uploads).map((path) => ({ path, sha256: hash(join(uploads, path)) }))
+  const workspace = join(source, '.cathub')
+  const workspaceBefore = files(workspace).map((path) => ({
+    path,
+    sha256: hash(join(workspace, path))
+  }))
   await db.backup(join(target, 'study-hub.sqlite'))
   for (const entry of before) {
     const destination = join(target, 'uploads', entry.path)
@@ -45,6 +50,18 @@ try {
   const after = files(uploads).map((path) => ({ path, sha256: hash(join(uploads, path)) }))
   if (JSON.stringify(before) !== JSON.stringify(after))
     throw Error('Uploads changed; repeat backup')
+  for (const entry of workspaceBefore) {
+    const destination = join(target, '.cathub', entry.path)
+    mkdirSync(dirname(destination), { recursive: true })
+    copyFileSync(join(workspace, entry.path), destination)
+    if (hash(destination) !== entry.sha256) throw Error('Workspace changed while backing up')
+  }
+  const workspaceAfter = files(workspace).map((path) => ({
+    path,
+    sha256: hash(join(workspace, path))
+  }))
+  if (JSON.stringify(workspaceBefore) !== JSON.stringify(workspaceAfter))
+    throw Error('Workspace changed; repeat backup')
   const copy = new Database(join(target, 'study-hub.sqlite'), { readonly: true })
   try {
     if (copy.pragma('integrity_check', { simple: true }) !== 'ok')
@@ -60,6 +77,7 @@ try {
         createdAt: new Date().toISOString(),
         database: { path: 'study-hub.sqlite', sha256: hash(join(target, 'study-hub.sqlite')) },
         uploads: before,
+        localWorkspace: workspaceBefore,
         integrity: 'ok'
       },
       null,

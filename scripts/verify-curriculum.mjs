@@ -583,6 +583,7 @@ try {
   )
   assert.deepEqual(await readNavigation(), libraryNavigation)
   assert.equal(await page.locator('aside').count(), 1)
+  await page.getByRole('button', { name: 'Consultar registros anteriores', exact: true }).click()
   await page.getByRole('button', { name: 'Registrar estudo', exact: true }).click()
   await page
     .locator('.dash-metric')

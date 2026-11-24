@@ -1,5 +1,9 @@
 # LM Study Hub · V2 alpha
 
+**CatHub Biblioteca e Aprendizagem 2.0:** biblioteca dinâmica com pastas,
+grade/lista e importação; painel Hybrid com sessões locais, Pomodoro, heatmap,
+gráficos e widgets personalizáveis. Consulte [uso, armazenamento, backups e testes](docs/LIBRARY-LEARNING-2.md).
+
 **CatHub — Editor Full Workspace:** editor em largura total por padrão, modos
 Leitura/Foco, fonte de 14–28px, abas, status compacto e extensões Tiptap com
 prévia local. Consulte [implementação, limites e testes](docs/EDITOR-FULL-WORKSPACE.md).
@@ -12,7 +16,8 @@ preservados, IA acessível pelas configurações, editor sem contorno retangular
 favoritos e painéis redimensionáveis. Ctrl+P abre a busca; o explorador pode ser
 recolhido e os detalhes começam fechados. Consulte a
 [auditoria, arquitetura e evidências](docs/LOCAL-FIRST-WORKSPACE.md).
-Persistência em arquivos e desktop autônomo ainda não foram implementados.
+O acompanhamento novo persiste em arquivos JSON/JSONL. A migração integral dos
+documentos para arquivos e o desktop autônomo continuam planejados.
 
 Interface atual: **Biblioteca como home**, menu lateral compartilhado entre Biblioteca,
 Plano de ensino e Painel, temas claro/escuro, atalhos documentados no menu e editor
