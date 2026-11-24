@@ -82,6 +82,11 @@ export default function App() {
   const [query, setQuery] = useState(''),
     [searchResults, setSearchResults] = useState<PageMeta[]>([])
   const [favoritesOnly, setFavoritesOnly] = useState(false)
+  const characters = useMemo(() => {
+    const count = (node: NoteDoc): number =>
+      (node.text?.length || 0) + (node.content || []).reduce((sum, child) => sum + count(child), 0)
+    return current ? count(current.content) : 0
+  }, [current?.content])
   const focused = !!selected && editorPreferences.mode === 'focus'
   const [searchBusy, setSearchBusy] = useState(false)
   const [collapsed, setCollapsed] = useState<Set<string>>(new Set()),
@@ -227,7 +232,7 @@ export default function App() {
       const p = await api<{ page: Page }>(`/pages/${id}`)
       if (request !== pageRequest.current) return
       setCurrent(p.page)
-      setOpenTabs((tabs) => tabs.includes(id) ? tabs : [...tabs, id])
+      setOpenTabs((tabs) => (tabs.includes(id) ? tabs : [...tabs, id]))
     } catch (e) {
       if (request !== pageRequest.current) return
       message(e instanceof Error ? e.message : 'Página não carregada')
@@ -377,7 +382,10 @@ export default function App() {
     return favoritesOnly ? src.filter((p) => p.pinned) : src
   }, [query, searchResults, pages, favoritesOnly])
   const roots = filtered
-    .filter((p) => query.trim() || favoritesOnly || !p.parentId || !filtered.some((x) => x.id === p.parentId))
+    .filter(
+      (p) =>
+        query.trim() || favoritesOnly || !p.parentId || !filtered.some((x) => x.id === p.parentId)
+    )
     .sort((a, b) => Number(b.pinned) - Number(a.pinned) || a.title.localeCompare(b.title))
   const recent = useMemo(
     () => [...pages].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)).slice(0, 6),
@@ -460,9 +468,11 @@ export default function App() {
         </AsyncFeature>
       )
     return (
-      <div className={`app-shell ${selected ? "note-workspace" : ""} ${focused ? "workspace-focus" : ""}`}
+      <div
+        className={`app-shell ${selected ? 'note-workspace' : ''} ${focused ? 'workspace-focus' : ''}`}
         data-document-mode={editorPreferences.mode}
-        style={{ "--editor-font-size": `${editorPreferences.fontSize}px` } as CSSProperties}>
+        style={{ '--editor-font-size': `${editorPreferences.fontSize}px` } as CSSProperties}
+      >
         <AppSidebar
           onOpen={() => setMobileSidebar(true)}
           active="library"
@@ -595,26 +605,74 @@ export default function App() {
             <div className="topbar-actions">
               {selected && (
                 <div className="document-view-controls">
-                  <select aria-label="Modo de visualização" value={editorPreferences.mode}
-                    onChange={(event) => setEditorPreferences((previous) => ({
-                      ...previous, mode: event.target.value as typeof previous.mode
-                    }))}>
+                  <select
+                    aria-label="Modo de visualização"
+                    value={editorPreferences.mode}
+                    onChange={(event) =>
+                      setEditorPreferences((previous) => ({
+                        ...previous,
+                        mode: event.target.value as typeof previous.mode
+                      }))
+                    }
+                  >
                     <option value="full">Largura total</option>
                     <option value="reading">Leitura</option>
                     <option value="focus">Foco</option>
                   </select>
-                  <button type="button" className="icon-btn" aria-label="Diminuir fonte"
+                  <button
+                    type="button"
+                    className="icon-btn"
+                    aria-label="Diminuir fonte"
                     disabled={editorPreferences.fontSize <= 14}
-                    onClick={() => setEditorPreferences((previous) => ({ ...previous, fontSize: previous.fontSize - 1 }))}>A?</button>
-                  <select aria-label="Tamanho da fonte" value={editorPreferences.fontSize}
-                    onChange={(event) => setEditorPreferences((previous) => ({ ...previous, fontSize: Number(event.target.value) }))}>
-                    {Array.from({ length: 15 }, (_, i) => i + 14).map((size) => <option key={size} value={size}>{size} px</option>)}
+                    onClick={() =>
+                      setEditorPreferences((previous) => ({
+                        ...previous,
+                        fontSize: previous.fontSize - 1
+                      }))
+                    }
+                  >
+                    A−
+                  </button>
+                  <select
+                    aria-label="Tamanho da fonte"
+                    value={editorPreferences.fontSize}
+                    onChange={(event) =>
+                      setEditorPreferences((previous) => ({
+                        ...previous,
+                        fontSize: Number(event.target.value)
+                      }))
+                    }
+                  >
+                    {Array.from({ length: 15 }, (_, i) => i + 14).map((size) => (
+                      <option key={size} value={size}>
+                        {size} px
+                      </option>
+                    ))}
                   </select>
-                  <button type="button" className="icon-btn" aria-label="Aumentar fonte"
+                  <button
+                    type="button"
+                    className="icon-btn"
+                    aria-label="Aumentar fonte"
                     disabled={editorPreferences.fontSize >= 28}
-                    onClick={() => setEditorPreferences((previous) => ({ ...previous, fontSize: previous.fontSize + 1 }))}>A+</button>
-                  <button type="button" className="zoom-reset" title="Restaurar fonte de 18px"
-                    onClick={() => setEditorPreferences((previous) => ({ ...previous, fontSize: 18 }))}>{Math.round(editorPreferences.fontSize / 18 * 100)}%</button>
+                    onClick={() =>
+                      setEditorPreferences((previous) => ({
+                        ...previous,
+                        fontSize: previous.fontSize + 1
+                      }))
+                    }
+                  >
+                    A+
+                  </button>
+                  <button
+                    type="button"
+                    className="zoom-reset"
+                    title="Restaurar fonte de 18px"
+                    onClick={() =>
+                      setEditorPreferences((previous) => ({ ...previous, fontSize: 18 }))
+                    }
+                  >
+                    {Math.round((editorPreferences.fontSize / 18) * 100)}%
+                  </button>
                 </div>
               )}
               <button
@@ -644,8 +702,15 @@ export default function App() {
               </button>
             </div>
           </header>
-          {selected && <DocumentTabs ids={openTabs} pages={pages} selected={selected}
-            onSelect={(id) => void openPage(id)} onClose={(id) => void closeTab(id)} />}
+          {selected && (
+            <DocumentTabs
+              ids={openTabs}
+              pages={pages}
+              selected={selected}
+              onSelect={(id) => void openPage(id)}
+              onClose={(id) => void closeTab(id)}
+            />
+          )}
           {!selected ? (
             <main id="main-content" tabIndex={-1} className="dashboard-main">
               <div className="dashboard-inner">
@@ -766,7 +831,7 @@ export default function App() {
                   <ArrowRight size={18} />
                 </button>
                 <footer className="page-footer">
-                  LM Study Hub · Sua base de conhecimento, suas regras.
+                  CatHub · Sua base de conhecimento, suas regras.
                 </footer>
               </div>
             </main>
@@ -789,6 +854,8 @@ export default function App() {
                       key={current.id}
                       content={current.content}
                       onError={message}
+                      documents={pages}
+                      onOpenDocument={(id) => void openPage(id)}
                       onChange={(doc: NoteDoc) => updatePage({ content: doc })}
                     />
                   </div>
@@ -910,9 +977,20 @@ export default function App() {
                   )}
                 </div>
               )}
-              <span className="status-document">{current ? `${JSON.stringify(current.content).length} bytes de documento` : 'Carregando…'}</span>
+              <span className="status-document">
+                {current ? `${characters} caracteres` : 'Carregando…'}
+              </span>
               <span>Local · {editorPreferences.fontSize} px</span>
-              {focused && <button type="button" onClick={() => setEditorPreferences((previous) => ({ ...previous, mode: 'full' }))}>Sair do foco</button>}
+              {focused && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    setEditorPreferences((previous) => ({ ...previous, mode: 'full' }))
+                  }
+                >
+                  Sair do foco
+                </button>
+              )}
             </footer>
           )}
         </div>
@@ -1034,5 +1112,9 @@ export default function App() {
       </div>
     )
   }
-  return <AIProvider key={user.id} hidePanel={focused}>{workspace()}</AIProvider>
+  return (
+    <AIProvider key={user.id} hidePanel={focused}>
+      {workspace()}
+    </AIProvider>
+  )
 }

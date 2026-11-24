@@ -27,8 +27,12 @@ const mascot = `⠀⠀⠀⠀⠀⠀⠀⠙⣿⣷⣄⠀⠀⠀⠀⠀⠀⠀⠀⠀⠀�
 export function Logo({ compact = false }: { compact?: boolean }) {
   return (
     <div className={`brand ${compact ? 'brand-compact' : ''}`} aria-label="CatHub">
-      <pre className="brand-mascot" aria-hidden="true">{compact ? compactMascot : mascot}</pre>
-      <span className="brand-words"><strong>CatHub</strong></span>
+      <pre className="brand-mascot" aria-hidden="true">
+        {compact ? compactMascot : mascot}
+      </pre>
+      <span className="brand-words">
+        <strong>CatHub</strong>
+      </span>
     </div>
   )
 }

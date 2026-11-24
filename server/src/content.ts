@@ -19,6 +19,15 @@ const validNodeTypes = new Set([
   'codeBlock',
   'hardBreak',
   'horizontalRule',
+  'table',
+  'tableRow',
+  'tableCell',
+  'tableHeader',
+  'details',
+  'detailsSummary',
+  'detailsContent',
+  'columns',
+  'column',
   'image'
 ])
 const validMarkTypes = new Set([
@@ -42,8 +51,17 @@ const validAttrs = new Set([
   'href',
   'target',
   'rel',
-  'checked'
+  'checked',
+  'open',
+  'colspan',
+  'rowspan',
+  'colwidth',
+  'width',
+  'height'
 ])
+const safeLink = (href: string) =>
+  href.length < 1800 &&
+  (/^(https?:\/\/|mailto:)/i.test(href) || /^#document=[a-z0-9-]{1,100}$/i.test(href))
 function sanitizeNode(node: unknown, depth = 0, state = { count: 0 }): RichNode {
   if (
     depth > 35 ||
@@ -69,12 +87,7 @@ function sanitizeNode(node: unknown, depth = 0, state = { count: 0 }): RichNode 
         if (typeof value === 'string' && /^\/api\/uploads\/[0-9a-f-]{36}$/i.test(value))
           attrs.src = value
       } else if (key === 'href') {
-        if (
-          typeof value === 'string' &&
-          value.length < 1800 &&
-          /^(https?:\/\/|mailto:)/i.test(value)
-        )
-          attrs.href = value
+        if (typeof value === 'string' && value.length < 1800 && safeLink(value)) attrs.href = value
       } else if (
         key === 'level' &&
         Number.isInteger(value) &&
@@ -94,6 +107,32 @@ function sanitizeNode(node: unknown, depth = 0, state = { count: 0 }): RichNode 
       else if (['alt', 'title'].includes(key) && typeof value === 'string' && value.length < 250)
         attrs[key] = value
       else if (key === 'checked' && typeof value === 'boolean') attrs.checked = value
+      else if (key === 'open' && n.type === 'details' && typeof value === 'boolean')
+        attrs.open = value
+      else if (
+        ['width', 'height'].includes(key) &&
+        n.type === 'image' &&
+        Number.isInteger(value) &&
+        Number(value) >= 1 &&
+        Number(value) <= 4096
+      )
+        attrs[key] = value
+      else if (
+        ['colspan', 'rowspan'].includes(key) &&
+        ['tableCell', 'tableHeader'].includes(n.type) &&
+        Number.isInteger(value) &&
+        Number(value) >= 1 &&
+        Number(value) <= 100
+      )
+        attrs[key] = value
+      else if (
+        key === 'colwidth' &&
+        ['tableCell', 'tableHeader'].includes(n.type) &&
+        Array.isArray(value) &&
+        value.length <= 100 &&
+        value.every((width) => Number.isInteger(width) && width >= 1 && width <= 4096)
+      )
+        attrs.colwidth = value
       else if (['target', 'rel'].includes(key) && typeof value === 'string' && value.length < 80)
         attrs[key] = value
     }
@@ -108,11 +147,7 @@ function sanitizeNode(node: unknown, depth = 0, state = { count: 0 }): RichNode 
       .slice(0, 10)
       .map((m) => {
         const o: { type: string; attrs?: Record<string, unknown> } = { type: m.type }
-        if (
-          m.type === 'link' &&
-          typeof m.attrs?.href === 'string' &&
-          /^(https?:\/\/|mailto:)/i.test(m.attrs.href)
-        )
+        if (m.type === 'link' && typeof m.attrs?.href === 'string' && safeLink(m.attrs.href))
           o.attrs = { href: m.attrs.href, target: '_blank', rel: 'noopener noreferrer nofollow' }
         return o
       })
@@ -157,6 +192,41 @@ export function toMarkdown(node: RichNode, depth = 0): string {
   const body = () => children.map((n) => toMarkdown(n, depth)).join('')
   if (node.type === 'doc') return body().trim() + '\n'
   if (node.type === 'text') return inline(node)
+  if (node.type === 'columns' || node.type === 'details')
+    return '```cathub-layout\n' + JSON.stringify(node, null, 2) + '\n```\n\n'
+  if (node.type === 'table') {
+    if (
+      children.some((row) =>
+        row.content?.some(
+          (cell) => Number(cell.attrs?.colspan || 1) > 1 || Number(cell.attrs?.rowspan || 1) > 1
+        )
+      )
+    )
+      return '```cathub-table\n' + JSON.stringify(node, null, 2) + '\n```\n\n'
+    const rows = children.map(
+      (row) =>
+        '| ' +
+        (row.content || [])
+          .map((cell) =>
+            (cell.content || [])
+              .map((part) => toMarkdown(part))
+              .join(' ')
+              .trim()
+              .replace(/\|/g, '\\|')
+              .replace(/\n/g, ' ')
+          )
+          .join(' | ') +
+        ' |'
+    )
+    if (!rows.length) return ''
+    return (
+      [
+        rows[0],
+        '| ' + (children[0].content || []).map(() => '---').join(' | ') + ' |',
+        ...rows.slice(1)
+      ].join('\n') + '\n\n'
+    )
+  }
   if (node.type === 'paragraph') return children.map(inline).join('') + '\n\n'
   if (node.type === 'heading')
     return '#'.repeat(Number(node.attrs?.level) || 2) + ' ' + children.map(inline).join('') + '\n\n'

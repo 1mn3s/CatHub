@@ -3,6 +3,13 @@ import { useEditor, useEditorState, EditorContent } from '@tiptap/react'
 import StarterKit from '@tiptap/starter-kit'
 import Image from '@tiptap/extension-image'
 import Placeholder from '@tiptap/extension-placeholder'
+import { TableKit } from '@tiptap/extension-table'
+import { TaskList, TaskItem } from '@tiptap/extension-list'
+import { Details, DetailsSummary, DetailsContent } from '@tiptap/extension-details'
+import { BubbleMenu } from '@tiptap/react/menus'
+import type { ChainedCommands } from '@tiptap/core'
+import { HighlightedCode, Columns, Column } from './features/library/AdvancedBlocks'
+import type { EditorPaneProps } from './EditorPane'
 import {
   Bold,
   Italic,
@@ -26,26 +33,55 @@ import type { NoteDoc } from './api'
 import { useAI } from './features/ai/AIContext'
 import type { Action } from './features/ai/AIContext'
 
-type Props = {
-  content: NoteDoc
-  onChange: (content: NoteDoc) => void
-  onError: (message: string) => void
-}
 const allowedLink = (url: string) => /^https?:\/\//i.test(url) || /^mailto:/i.test(url)
-export function EditorPane({ content, onChange, onError }: Props) {
+export function EditorPane({
+  content,
+  onChange,
+  onError,
+  documents = [],
+  onOpenDocument
+}: EditorPaneProps) {
   const ai = useAI()
   const hintId = useId()
   const uploadRef = useRef<HTMLInputElement>(null)
   const [uploading, setUploading] = useState(false)
+  const [slashHidden, setSlashHidden] = useState(false)
+  const [slashIndex, setSlashIndex] = useState(0)
+  const slashKeys = useRef<((key: string) => boolean) | null>(null)
   const editor = useEditor({
     extensions: [
       StarterKit.configure({
+        codeBlock: false,
         link: {
           openOnClick: false,
+          isAllowedUri: (url, context) =>
+            /^#document=[a-z0-9-]{1,100}$/i.test(url) || context.defaultValidate(url),
           HTMLAttributes: { target: '_blank', rel: 'noopener noreferrer nofollow' }
         }
       }),
-      Image.configure({ allowBase64: false, HTMLAttributes: { loading: 'lazy' } }),
+      Image.configure({
+        allowBase64: false,
+        resize: { enabled: true, alwaysPreserveAspectRatio: true },
+        HTMLAttributes: { loading: 'lazy' }
+      }),
+      TableKit.configure({ table: { resizable: true } }),
+      TaskList,
+      TaskItem.configure({
+        nested: true,
+        a11y: { checkboxLabel: (node) => `Tarefa: ${node.textContent || 'Novo item'}` }
+      }),
+      Details.configure({
+        persist: true,
+        renderToggleButton: ({ element, isOpen }) => {
+          element.setAttribute('aria-label', isOpen ? 'Recolher bloco' : 'Expandir bloco')
+          element.setAttribute('aria-expanded', String(isOpen))
+        }
+      }),
+      DetailsSummary,
+      DetailsContent,
+      Columns,
+      Column,
+      HighlightedCode,
       Placeholder.configure({
         placeholder: 'Comece a escrever… Cole textos ou adicione imagens pela barra de formatação.'
       })
@@ -59,6 +95,18 @@ export function EditorPane({ content, onChange, onError }: Props) {
         'aria-multiline': 'true',
         'aria-label': 'Conteúdo do editor',
         'aria-describedby': hintId
+      },
+      handleKeyDown(_view, event) {
+        return slashKeys.current?.(event.key) || false
+      },
+      handleClick(_view, _position, event) {
+        const link = (event.target as HTMLElement).closest('a[href^="#document="]')
+        if (link && onOpenDocument) {
+          event.preventDefault()
+          onOpenDocument(link.getAttribute('href')!.slice('#document='.length))
+          return true
+        }
+        return false
       },
       handlePaste(view, event) {
         const file = [...(event.clipboardData?.files || [])].find((f) =>
@@ -77,6 +125,8 @@ export function EditorPane({ content, onChange, onError }: Props) {
       }
     },
     onUpdate({ editor: e }) {
+      setSlashHidden(false)
+      setSlashIndex(0)
       onChange(e.getJSON() as NoteDoc)
     },
     immediatelyRender: false
@@ -102,7 +152,8 @@ export function EditorPane({ content, onChange, onError }: Props) {
             current.isActive('heading', { level: 2 }),
             current.can().undo(),
             current.can().redo()
-          ].join(',') + `:${current.state.selection.from}:${current.state.selection.to}`
+          ].join(',') +
+          `:${current.state.selection.from}:${current.state.selection.to}:${current.state.selection.$from.parent.textContent}:${current.isActive('table')}`
         : ''
   })
   const imageUpload = async (file: File) => {
@@ -135,6 +186,99 @@ export function EditorPane({ content, onChange, onError }: Props) {
   if (!editor) return <div className="editor-loading">Preparando editor...</div>
   const { from, to } = editor.state.selection
   const selectedText = editor.state.doc.textBetween(from, to, '\n')
+  const code =
+    (language: string, text = '') =>
+    (chain: ChainedCommands) =>
+      chain.insertContent({
+        type: 'codeBlock',
+        attrs: { language },
+        content: text ? [{ type: 'text', text }] : []
+      })
+  const commands = [
+    {
+      label: 'Tabela',
+      run: (chain: ChainedCommands) => chain.insertTable({ rows: 3, cols: 3, withHeaderRow: true })
+    },
+    { label: 'Checklist', run: (chain: ChainedCommands) => chain.toggleTaskList() },
+    { label: 'Código', run: code('javascript', '// Seu código') },
+    { label: 'LaTeX', run: code('latex', 'E = mc^2') },
+    { label: 'Mermaid', run: code('mermaid', 'graph LR\n  A[Ideia] --> B[Estudo]') },
+    { label: 'Gráfico', run: code('chart', '[2, 5, 3, 8, 6]') },
+    { label: 'Calculadora', run: code('calculator') },
+    {
+      label: 'Expansível',
+      run: (chain: ChainedCommands) =>
+        chain.insertContent({
+          type: 'details',
+          attrs: { open: true },
+          content: [
+            { type: 'detailsSummary', content: [{ type: 'text', text: 'Mais detalhes' }] },
+            { type: 'detailsContent', content: [{ type: 'paragraph' }] }
+          ]
+        })
+    },
+    {
+      label: 'Colunas',
+      run: (chain: ChainedCommands) =>
+        chain.insertContent({
+          type: 'columns',
+          content: [
+            {
+              type: 'column',
+              content: [{ type: 'paragraph', content: [{ type: 'text', text: 'Coluna 1' }] }]
+            },
+            {
+              type: 'column',
+              content: [{ type: 'paragraph', content: [{ type: 'text', text: 'Coluna 2' }] }]
+            }
+          ]
+        })
+    }
+  ]
+  const slashText =
+    editor.state.selection.empty && editor.state.selection.$from.parent.type.name === 'paragraph'
+      ? editor.state.selection.$from.parent.textBetween(
+          0,
+          editor.state.selection.$from.parentOffset
+        )
+      : ''
+  const slash = !slashHidden && /^\/[^\s/]*$/.test(slashText)
+  const matches = slash
+    ? commands.filter((command) =>
+        command.label.toLocaleLowerCase().startsWith(slashText.slice(1).toLocaleLowerCase())
+      )
+    : []
+  const runSlash = (index: number) => {
+    const command = matches[index]
+    if (!command) return
+    command
+      .run(
+        editor
+          .chain()
+          .focus()
+          .deleteRange({ from: from - slashText.length, to: from })
+      )
+      .run()
+    setSlashHidden(true)
+  }
+  slashKeys.current = (key) => {
+    if (!slash || !matches.length) return false
+    if (key === 'Escape') {
+      setSlashHidden(true)
+      return true
+    }
+    if (key === 'ArrowDown' || key === 'ArrowUp') {
+      setSlashIndex(
+        (index) => (index + (key === 'ArrowDown' ? 1 : -1) + matches.length) % matches.length
+      )
+      return true
+    }
+    if (key === 'Enter') {
+      runSlash(slashIndex % matches.length)
+      return true
+    }
+    return false
+  }
   const offer = (action: Action) => {
     if (!selectedText.trim()) {
       onError('Selecione um trecho no editor.')
@@ -278,7 +422,119 @@ export function EditorPane({ content, onChange, onError }: Props) {
             <CloudUpload size={14} /> Enviando
           </span>
         )}
+        <div className="block-insert-tools" role="group" aria-label="Inserir blocos">
+          <select
+            aria-label="Inserir bloco"
+            value=""
+            onChange={(event) => {
+              const command = commands.find((item) => item.label === event.target.value)
+              command?.run(editor.chain().focus()).run()
+            }}
+          >
+            <option value="">+ Inserir bloco</option>
+            {commands.map((command) => (
+              <option key={command.label}>{command.label}</option>
+            ))}
+          </select>
+          {!!documents.length && (
+            <select
+              aria-label="Link interno"
+              value=""
+              onChange={(event) => {
+                const document = documents.find((item) => item.id === event.target.value)
+                if (document)
+                  editor
+                    .chain()
+                    .focus()
+                    .insertContent({
+                      type: 'text',
+                      text: document.title,
+                      marks: [{ type: 'link', attrs: { href: `#document=${document.id}` } }]
+                    })
+                    .run()
+              }}
+            >
+              <option value="">Link para documento</option>
+              {documents.map((page) => (
+                <option key={page.id} value={page.id}>
+                  {page.title}
+                </option>
+              ))}
+            </select>
+          )}
+          {editor.isActive('table') && (
+            <>
+              <button
+                type="button"
+                onMouseDown={(event) => event.preventDefault()}
+                onClick={() => editor.chain().focus().addRowAfter().run()}
+              >
+                Adicionar linha
+              </button>
+              <button
+                type="button"
+                onMouseDown={(event) => event.preventDefault()}
+                onClick={() => editor.chain().focus().addColumnAfter().run()}
+              >
+                Adicionar coluna
+              </button>
+              <button
+                type="button"
+                onMouseDown={(event) => event.preventDefault()}
+                onClick={() => editor.chain().focus().deleteTable().run()}
+              >
+                Excluir tabela
+              </button>
+            </>
+          )}
+        </div>
       </div>
+      {slash && !!matches.length && (
+        <div className="slash-menu" role="menu" aria-label="Comandos do editor">
+          {matches.map((command, index) => (
+            <button
+              type="button"
+              role="menuitem"
+              key={command.label}
+              className={index === slashIndex % matches.length ? 'active' : ''}
+              onMouseDown={(event) => event.preventDefault()}
+              onClick={() => runSlash(index)}
+            >
+              {command.label}
+            </button>
+          ))}
+        </div>
+      )}
+      <BubbleMenu
+        editor={editor}
+        className="context-formatting"
+        shouldShow={({ state }) => !state.selection.empty && !editor.isActive('codeBlock')}
+      >
+        <button
+          type="button"
+          onMouseDown={(event) => event.preventDefault()}
+          aria-label="Negrito na seleção"
+          onClick={() => editor.chain().focus().toggleBold().run()}
+        >
+          B
+        </button>
+        <button
+          type="button"
+          onMouseDown={(event) => event.preventDefault()}
+          aria-label="Itálico na seleção"
+          onClick={() => editor.chain().focus().toggleItalic().run()}
+        >
+          I
+        </button>
+        <button
+          type="button"
+          aria-label="Link na seleção"
+          onMouseDown={(event) => event.preventDefault()}
+          onClick={addLink}
+        >
+          Link
+        </button>
+      </BubbleMenu>
       {ai.info?.settings.mode === 'LOCAL_SERVER' &&
         ai.info.settings.consent &&
         selectedText.trim() && (

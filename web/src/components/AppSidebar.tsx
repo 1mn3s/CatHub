@@ -31,7 +31,20 @@ export function AppSidebar({
 }: Props) {
   const { ref, mobile } = useMobileDrawer(open, onClose)
   const [width, setWidth] = usePanelWidth('cathub.sidebar.width.v1', 274, 220, 420)
-  const [collapsed, setCollapsed] = useState(false)
+  const [collapsed, setCollapsed] = useState(() => {
+    try {
+      return localStorage.getItem('cathub.sidebar.collapsed.v1') === 'true'
+    } catch {
+      return false
+    }
+  })
+  useEffect(() => {
+    try {
+      localStorage.setItem('cathub.sidebar.collapsed.v1', String(collapsed))
+    } catch {
+      /* Optional visual preference. */
+    }
+  }, [collapsed])
   const actions = useRef({ onLibrary, onCurriculum, onDashboard, onOpen })
   actions.current = { onLibrary, onCurriculum, onDashboard, onOpen }
   useEffect(() => {
@@ -51,8 +64,12 @@ export function AppSidebar({
           callback()
         }
       }
-      if ((event.ctrlKey || event.metaKey) && !event.altKey && !event.shiftKey &&
-          ['k', 'p'].includes(event.key.toLowerCase())) {
+      if (
+        (event.ctrlKey || event.metaKey) &&
+        !event.altKey &&
+        !event.shiftKey &&
+        ['k', 'p'].includes(event.key.toLowerCase())
+      ) {
         const search = document.querySelector<HTMLInputElement>('[data-global-search]')
         if (!search) return
         event.preventDefault()
@@ -141,13 +158,21 @@ export function AppSidebar({
             </button>
           ))}
         </nav>
-        <div id="sidebar-context" className="sidebar-context">{children}</div>
+        <div id="sidebar-context" className="sidebar-context">
+          {children}
+        </div>
         <SidebarTools />
         {footer}
       </aside>
       {!collapsed && (
-        <PanelResize label="Largura do explorador" controls="app-sidebar" width={width}
-          onChange={setWidth} min={220} max={420} />
+        <PanelResize
+          label="Largura do explorador"
+          controls="app-sidebar"
+          width={width}
+          onChange={setWidth}
+          min={220}
+          max={420}
+        />
       )}
       {open && <div className="mobile-shade" onClick={onClose} />}
     </>

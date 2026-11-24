@@ -9,12 +9,19 @@ export function useEditorPreferences() {
       return {
         mode: ['full', 'reading', 'focus'].includes(value?.mode) ? value.mode : defaults.mode,
         fontSize: Number.isInteger(value?.fontSize)
-          ? Math.max(14, Math.min(28, value.fontSize)) : defaults.fontSize
+          ? Math.max(14, Math.min(28, value.fontSize))
+          : defaults.fontSize
       }
-    } catch { return defaults }
+    } catch {
+      return defaults
+    }
   })
   useEffect(() => {
-    try { localStorage.setItem('cathub.editor.v1', JSON.stringify(preferences)) } catch { /* optional */ }
+    try {
+      localStorage.setItem('cathub.editor.v1', JSON.stringify(preferences))
+    } catch {
+      /* optional */
+    }
   }, [preferences])
   return [preferences, setPreferences] as const
 }

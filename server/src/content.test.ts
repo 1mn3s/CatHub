@@ -33,3 +33,95 @@ test('markdown e busca funcionam', () => {
 })
 test('tags ficam únicas e limitadas', () =>
   assert.deepEqual(cleanTags(['Linux', 'Linux', ' ', 3, 'Docker']), ['Linux', 'Docker']))
+
+test('blocos do workspace preservam conteúdo e exportam sem descartar estrutura', () => {
+  const paragraph = { type: 'paragraph', content: [{ type: 'text', text: 'Célula | segura' }] }
+  const table = {
+    type: 'table',
+    content: [
+      {
+        type: 'tableRow',
+        content: [
+          {
+            type: 'tableHeader',
+            attrs: { colspan: 1, rowspan: 1, colwidth: [240] },
+            content: [paragraph]
+          }
+        ]
+      }
+    ]
+  }
+  const doc = normalizeDoc({
+    type: 'doc',
+    content: [
+      table,
+      {
+        type: 'details',
+        attrs: { open: true },
+        content: [
+          { type: 'detailsSummary', content: [{ type: 'text', text: 'Resumo' }] },
+          { type: 'detailsContent', content: [paragraph] }
+        ]
+      },
+      {
+        type: 'columns',
+        content: [
+          { type: 'column', content: [paragraph] },
+          { type: 'column', content: [paragraph] }
+        ]
+      },
+      {
+        type: 'codeBlock',
+        attrs: { language: 'latex' },
+        content: [{ type: 'text', text: 'E=mc^2' }]
+      }
+    ]
+  })
+  assert.deepEqual(normalizeDoc(JSON.parse(JSON.stringify(doc))), doc)
+  assert.match(toMarkdown(doc), /Célula \\\| segura/)
+  assert.match(toMarkdown(doc), /cathub-layout/)
+  assert.match(toMarkdown(doc), /```latex\nE=mc\^2/)
+  assert.equal(doc.content?.[1].attrs?.open, true)
+  assert.deepEqual(doc.content?.[0].content?.[0].content?.[0].attrs?.colwidth, [240])
+})
+
+test('novos atributos são limitados; links internos não liberam protocolos arbitrários', () => {
+  const doc = normalizeDoc({
+    type: 'doc',
+    content: [
+      {
+        type: 'image',
+        attrs: {
+          src: '/api/uploads/00000000-0000-0000-0000-000000000001',
+          width: 640,
+          height: 480,
+          onerror: 'alert(1)'
+        }
+      },
+      {
+        type: 'tableCell',
+        attrs: { colspan: -1, rowspan: 999999, colwidth: ['100px'], style: 'position:fixed' }
+      },
+      {
+        type: 'paragraph',
+        content: [
+          {
+            type: 'text',
+            text: 'Interno',
+            marks: [{ type: 'link', attrs: { href: '#document=existing-note' } }]
+          },
+          {
+            type: 'text',
+            text: 'Recusado',
+            marks: [{ type: 'link', attrs: { href: '#document=../../etc/passwd' } }]
+          }
+        ]
+      }
+    ]
+  })
+  assert.equal(doc.content?.[0].attrs?.width, 640)
+  assert.equal(doc.content?.[1].attrs, undefined)
+  assert.equal(doc.content?.[2].content?.[0].marks?.[0].attrs?.href, '#document=existing-note')
+  assert.equal(doc.content?.[2].content?.[1].marks?.[0].attrs, undefined)
+  assert.doesNotMatch(JSON.stringify(doc), /onerror|position:fixed|etc\/passwd/)
+})

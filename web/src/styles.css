@@ -1327,9 +1327,6 @@ a {
   .dashboard-inner {
     padding: 44px 35px;
   }
-  .note-inner {
-    padding: 56px 42px 38px;
-  }
   .topbar {
     padding: 0 23px;
   }
@@ -1357,9 +1354,6 @@ a {
   .edit-tool {
     height: 32px;
     width: 31px;
-  }
-  .note-inner {
-    padding: 48px 28px;
   }
   .auth-panel {
     padding: 54px 45px;
@@ -1406,9 +1400,6 @@ a {
   }
   .auth-panel {
     max-width: 570px;
-  }
-  .note-inner {
-    max-width: 780px;
   }
   .dashboard-inner {
     padding: 36px 26px;
@@ -1480,9 +1471,6 @@ a {
   }
   .recent-date {
     display: none;
-  }
-  .note-inner {
-    padding: 35px 20px;
   }
   .note-title {
     font-size: 36px;
