@@ -1,5 +1,9 @@
 # LM Study Hub · V2 alpha
 
+**CatHub — Editor Full Workspace:** editor em largura total por padrão, modos
+Leitura/Foco, fonte de 14–28px, abas, status compacto e extensões Tiptap com
+prévia local. Consulte [implementação, limites e testes](docs/EDITOR-FULL-WORKSPACE.md).
+
 Uma plataforma **self-hosted**, privada e pessoal para notas de estudo, páginas em árvore, editor rico, imagens e exportação. Inspirada em Notion/Trilium, construída com **React + TypeScript + Vite**, **Tiptap**, **Hono + Node.js** e **SQLite**.
 
 **Evolução CatHub local-first:** auditoria e início da Fase 1 em

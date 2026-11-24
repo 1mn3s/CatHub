@@ -79,19 +79,27 @@ try {
   const errors = []
   mkdirSync('artifacts', { recursive: true })
   const second = await fetch(base + '/api/pages', {
-    method: 'POST', headers: { 'content-type': 'application/json', origin: base },
+    method: 'POST',
+    headers: { 'content-type': 'application/json', origin: base },
     body: JSON.stringify({ title: 'Segundo documento' })
   }).then((r) => r.json())
   for (const viewport of [
-    { width: 1366, height: 768 }, { width: 1920, height: 1080 },
-    { width: 2560, height: 1440 }, { width: 3840, height: 2160 },
+    { width: 1366, height: 768 },
+    { width: 1920, height: 1080 },
+    { width: 2560, height: 1440 },
+    { width: 3840, height: 2160 },
     { width: 390, height: 844 }
   ]) {
     const context = await browser.newContext({ viewport })
     const page = await context.newPage()
     const externalRequests = []
     await context.route('**/*', async (route) => {
-      if (!route.request().url().startsWith(base + '/')) {
+      if (
+        !route
+          .request()
+          .url()
+          .startsWith(base + '/')
+      ) {
         externalRequests.push(route.request().url())
         await route.abort()
       } else await route.continue()
@@ -139,27 +147,45 @@ try {
       await page.getByRole('tab', { name: 'Segundo documento', exact: true }).waitFor()
       await editor.fill('Segundo texto tambem salvo')
       await page.getByRole('tab', { name: 'Nota preservada', exact: true }).click()
-      await page.waitForFunction(() => document.querySelector('.tiptap-body')?.textContent.includes('Edicao preservada'))
+      await page.waitForFunction(() =>
+        document.querySelector('.tiptap-body')?.textContent.includes('Edicao preservada')
+      )
       assert.ok((await editor.textContent()).includes('Edicao preservada'))
       await page.getByRole('tab', { name: 'Segundo documento', exact: true }).click()
-      await page.waitForFunction(() => document.querySelector('.tiptap-body')?.textContent.includes('Segundo texto'))
+      await page.waitForFunction(() =>
+        document.querySelector('.tiptap-body')?.textContent.includes('Segundo texto')
+      )
       assert.ok((await editor.textContent()).includes('Segundo texto'))
       await page.getByRole('button', { name: 'Fechar aba Segundo documento', exact: true }).click()
-      await page.waitForFunction(() => document.querySelector('.tiptap-body')?.textContent.includes('Edicao preservada'))
+      await page.waitForFunction(() =>
+        document.querySelector('.tiptap-body')?.textContent.includes('Edicao preservada')
+      )
       assert.ok((await editor.textContent()).includes('Edicao preservada'))
     }
-    await editor.fill(Array.from({ length: 150 }, (_, i) => `Linha ${i}: documento longo`).join('\n'))
+    await editor.fill(
+      Array.from({ length: 150 }, (_, i) => `Linha ${i}: documento longo`).join('\n')
+    )
     await page.keyboard.press('Control+s')
     await page.getByText('Salvo', { exact: true }).waitFor()
-    await page.locator('.note-main').evaluate((el) => { el.scrollTop = 600 })
+    await page.locator('.note-main').evaluate((el) => {
+      el.scrollTop = 600
+    })
     const toolbar = await page.locator('.editor-toolbar').boundingBox()
     const main = await page.locator('.note-main').boundingBox()
-    assert.ok(Math.abs(toolbar.y - main.y) < 2, 'Formatting toolbar must stay fixed while scrolling')
+    assert.ok(
+      Math.abs(toolbar.y - main.y) < 2,
+      'Formatting toolbar must stay fixed while scrolling'
+    )
     await editor.focus()
     assert.equal(await editor.evaluate((el) => getComputedStyle(el).boxShadow), 'none')
     assert.equal(await editor.evaluate((el) => getComputedStyle(el).outlineStyle), 'none')
-    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true)
-    await page.locator('.note-main').evaluate((el) => { el.scrollTop = 0 })
+    assert.equal(
+      await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth),
+      true
+    )
+    await page.locator('.note-main').evaluate((el) => {
+      el.scrollTop = 0
+    })
     await page.screenshot({ path: `artifacts/full-workspace-${viewport.width}-light.png` })
     await page.getByTitle('Trocar tema').click()
     await page.screenshot({ path: `artifacts/full-workspace-${viewport.width}-dark.png` })

@@ -1,5 +1,7 @@
 # CatHub — auditoria e evolução local-first
 
+Atualização posterior da interface: [Editor Full Workspace](EDITOR-FULL-WORKSPACE.md) registra a entrega de abas, modos de visualização e expansão inicial do Tiptap. O diagnóstico e o checklist abaixo preservam o estado da primeira etapa; persistência nativa e migração continuam pendentes.
+
 Auditoria de 24/11/2026, antes das alterações de código. Escopo desta entrega: iniciar a Fase 1, sem antecipar a migração ou remover SQLite. Branch: `feat/local-first-workspace`. Não fazer merge automático.
 
 ## Estado inspecionado
