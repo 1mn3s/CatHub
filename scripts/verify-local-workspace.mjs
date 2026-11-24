@@ -134,7 +134,7 @@ try {
     })
     assert.equal(appearance.border, '0px')
     assert.equal(appearance.outline, 'none')
-    assert.notEqual(appearance.focus, 'none')
+    assert.equal(appearance.focus, 'none')
     assert.deepEqual(aiRequests, [])
     if (viewport.width === 1440) {
       await page.getByTitle('Detalhes da p\u00e1gina').click()

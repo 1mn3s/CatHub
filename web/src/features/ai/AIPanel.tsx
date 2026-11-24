@@ -102,7 +102,7 @@ export function AIPanel() {
       <header className="ai-heading">
         <div>
           <Bot size={20} aria-hidden="true" />
-          <h2 id={titleId}>CatStudy AI</h2>
+          <h2 id={titleId}>CatHub AI</h2>
         </div>
         <div className="ai-header-actions">
           {ai.busy && (
@@ -118,7 +118,7 @@ export function AIPanel() {
           <button
             type="button"
             className="icon-btn"
-            aria-label="Recolher CatStudy AI"
+            aria-label="Recolher CatHub AI"
             onClick={() => ai.setOpen(false)}
           >
             <X size={18} />
@@ -198,7 +198,7 @@ export function AIPanel() {
                   </select>
                 </label>
                 <p>
-                  Este endereço é acessado pelo backend do CatStudy, não pelo celular. Somente
+                  Este endereço é acessado pelo backend do CatHub, não pelo celular. Somente
                   origens aprovadas pelo administrador aparecem aqui.
                 </p>
                 <label className="ai-check">
@@ -216,7 +216,7 @@ export function AIPanel() {
                     checked={draft.historyEnabled}
                     onChange={(e) => setDraft({ ...draft, historyEnabled: e.target.checked })}
                   />
-                  Guardar histórico de IA neste CatStudy (opcional, até 50 respostas completas).
+                  Guardar histórico de IA neste CatHub (opcional, até 50 respostas completas).
                 </label>
                 <label>
                   Modelo instalado
@@ -365,7 +365,7 @@ export function AIPanel() {
             )}
           </section>
         )}
-        <section className="ai-conversation" aria-label="Conversa com CatStudy AI">
+        <section className="ai-conversation" aria-label="Conversa com CatHub AI">
           {!ai.messages.length && !ai.selection && (
             <p>
               Faça uma pergunta ou selecione um trecho no editor. Nenhuma nota será anexada

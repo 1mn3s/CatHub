@@ -196,7 +196,7 @@ try {
   await openAI()
   await page.getByText('OFF · IA desligada', { exact: true }).waitFor()
   assert.equal(aiCalls, 0)
-  await page.getByRole('button', { name: 'Recolher CatStudy AI', exact: true }).click()
+  await page.getByRole('button', { name: 'Recolher CatHub AI', exact: true }).click()
   async function openAI() {
     await page.getByRole('button', { name: 'Configura\u00e7\u00f5es', exact: true }).last().click()
     await page.getByRole('button', { name: 'Abrir assistente opcional', exact: true }).click()
@@ -367,14 +367,14 @@ try {
   await page
     .getByLabel('Mensagem ou instrução adicional', { exact: true })
     .fill('Rascunho de conversa em memória')
-  await page.getByRole('button', { name: 'Recolher CatStudy AI', exact: true }).click()
+  await page.getByRole('button', { name: 'Recolher CatHub AI', exact: true }).click()
   await openAI()
   assert.equal(
     await page.getByLabel('Mensagem ou instrução adicional', { exact: true }).inputValue(),
     'Rascunho de conversa em memória'
   )
   await page.getByLabel('Mensagem ou instrução adicional', { exact: true }).fill('')
-  await page.getByRole('button', { name: 'Recolher CatStudy AI', exact: true }).click()
+  await page.getByRole('button', { name: 'Recolher CatHub AI', exact: true }).click()
   const beforeAI = JSON.stringify((await api(`/pages/${referencePage.id}`)).page.content)
   await noteEditor.focus()
   await page.keyboard.press('Control+a')
@@ -412,7 +412,7 @@ try {
     /Texto corrigido com segurança/
   )
   // An editor changed after selection must reject applying a stale response.
-  await page.getByRole('button', { name: 'Recolher CatStudy AI', exact: true }).click()
+  await page.getByRole('button', { name: 'Recolher CatHub AI', exact: true }).click()
   await noteEditor.focus()
   await page.keyboard.press('Control+a')
   await page.getByRole('button', { name: 'IA: Resumir seleção', exact: true }).click()
@@ -450,7 +450,7 @@ try {
   )
   aiBehavior = 'ok'
   await page.setViewportSize({ width: 390, height: 844 })
-  await page.getByRole('dialog', { name: 'CatStudy AI', exact: true }).waitFor()
+  await page.getByRole('dialog', { name: 'CatHub AI', exact: true }).waitFor()
   await page
     .getByLabel('Mensagem ou instrução adicional', { exact: true })
     .fill('Pergunta no celular')
@@ -466,7 +466,7 @@ try {
     animations: 'disabled'
   })
   await page.keyboard.press('Escape')
-  await page.getByRole('dialog', { name: 'CatStudy AI', exact: true }).waitFor({ state: 'hidden' })
+  await page.getByRole('dialog', { name: 'CatHub AI', exact: true }).waitFor({ state: 'hidden' })
   await page.setViewportSize({ width: 1440, height: 1000 })
   await openAI()
   await page.getByText('Configuração e privacidade', { exact: true }).click()
@@ -489,7 +489,7 @@ try {
     .getByText('Texto corrigido com segurança.', { exact: true })
     .waitFor()
   assert.equal(aiCalls, callsBeforeHistory)
-  await page.getByRole('button', { name: 'Recolher CatStudy AI', exact: true }).click()
+  await page.getByRole('button', { name: 'Recolher CatHub AI', exact: true }).click()
   const preferenceURL = `${base}/api/ai/settings`
   const oldPreferences = await api('/ai/settings')
   let releasePreferences
@@ -520,7 +520,7 @@ try {
     await page.getByRole('button', { name: 'Gerar resposta', exact: true }).isDisabled(),
     true
   )
-  await page.getByRole('button', { name: 'Recolher CatStudy AI', exact: true }).click()
+  await page.getByRole('button', { name: 'Recolher CatHub AI', exact: true }).click()
   assert.equal(aiCalls, callsAfterOFF)
   await openAI()
   const [aiExport] = await Promise.all([
@@ -533,7 +533,7 @@ try {
   await page
     .getByText('Preferências e histórico de IA excluídos. IA desligada.', { exact: true })
     .waitFor()
-  await page.getByRole('button', { name: 'Recolher CatStudy AI', exact: true }).click()
+  await page.getByRole('button', { name: 'Recolher CatHub AI', exact: true }).click()
   await noteEditor.fill('Leitura e edição com foco visível.')
   await page.keyboard.press('Control+a')
   await page.getByRole('button', { name: 'Negrito', exact: true }).click()

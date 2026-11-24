@@ -701,9 +701,10 @@ a {
   overflow-y: auto;
 }
 .note-inner {
-  padding: 68px clamp(28px, 5vw, 90px) 50px;
-  max-width: 1110px;
-  margin: auto;
+  padding: 16px var(--document-gutter);
+  width: 100%;
+  max-width: none;
+  margin: 0;
 }
 .note-eyebrow {
   display: flex;
@@ -816,7 +817,7 @@ a {
   min-height: 370px;
   padding: 24px 0 45px;
   outline: 0;
-  font-size: 15px;
+  font-size: var(--editor-font-size);
   line-height: 1.9;
   letter-spacing: 0.08px;
   color: var(--text);

@@ -22,11 +22,13 @@ import {
   Cloud,
   BookMarked,
   MoreHorizontal,
-  ShieldCheck,
   Sparkles,
   Sun,
   Moon
 } from 'lucide-react'
+import type { CSSProperties } from 'react'
+import { useEditorPreferences } from './features/library/editorPreferences'
+import { DocumentTabs } from './features/library/DocumentTabs'
 import { api, download } from './api'
 import type { NoteDoc, Page, PageMeta, Stats, User } from './api'
 import { EditorPane } from './EditorPane'
@@ -67,6 +69,8 @@ const formatDate = (value: string) =>
     new Date(value)
   )
 export default function App() {
+  const [editorPreferences, setEditorPreferences] = useEditorPreferences()
+  const [openTabs, setOpenTabs] = useState<string[]>([])
   const [showFullDashboard, setShowFullDashboard] = useState(false)
   const [curriculumInitialId, setCurriculumInitialId] = useState<string | undefined>()
   const [showCurriculum, setShowCurriculum] = useState(false)
@@ -78,6 +82,7 @@ export default function App() {
   const [query, setQuery] = useState(''),
     [searchResults, setSearchResults] = useState<PageMeta[]>([])
   const [favoritesOnly, setFavoritesOnly] = useState(false)
+  const focused = !!selected && editorPreferences.mode === 'focus'
   const [searchBusy, setSearchBusy] = useState(false)
   const [collapsed, setCollapsed] = useState<Set<string>>(new Set()),
     [saveState, setSaveState] = useState<SaveStatus>('saved')
@@ -222,6 +227,7 @@ export default function App() {
       const p = await api<{ page: Page }>(`/pages/${id}`)
       if (request !== pageRequest.current) return
       setCurrent(p.page)
+      setOpenTabs((tabs) => tabs.includes(id) ? tabs : [...tabs, id])
     } catch (e) {
       if (request !== pageRequest.current) return
       message(e instanceof Error ? e.message : 'Página não carregada')
@@ -230,6 +236,17 @@ export default function App() {
     } finally {
       if (request === pageRequest.current) setLoadingPage(false)
     }
+  }
+  const closeTab = async (id: string) => {
+    if (!(await flush(id))) return
+    const remaining = openTabs.filter((tab) => tab !== id)
+    if (selected === id) {
+      const next = remaining[Math.min(openTabs.indexOf(id), remaining.length - 1)]
+      if (next) await openPage(next)
+      else await goHome()
+      if (activeId.current === id) return
+    }
+    setOpenTabs((tabs) => tabs.filter((tab) => tab !== id))
   }
   const goHome = async () => {
     if (!(await saves.current!.flushAll())) return
@@ -253,6 +270,7 @@ export default function App() {
       activeId.current = r.page.id
       setSelected(r.page.id)
       setCurrent(r.page)
+      setOpenTabs((tabs) => [...tabs, r.page.id])
       setSaveState('saved')
       setMobileSidebar(false)
       setMobileDetails(false)
@@ -285,6 +303,7 @@ export default function App() {
       if (!(await flush(id))) return
       await api(`/pages/${id}`, { method: 'DELETE' })
       saves.current!.forget(id)
+      setOpenTabs((tabs) => tabs.filter((tab) => tab !== id))
       pageRequest.current++
       activeId.current = null
       setSelected(null)
@@ -302,6 +321,7 @@ export default function App() {
       await api('/auth/logout', { method: 'POST' })
       setAuth({ setupNeeded: false, user: null })
       setPages([])
+      setOpenTabs([])
       setCurrent(null)
       setSelected(null)
       setSettings(false)
@@ -440,7 +460,9 @@ export default function App() {
         </AsyncFeature>
       )
     return (
-      <div className="app-shell">
+      <div className={`app-shell ${selected ? "note-workspace" : ""} ${focused ? "workspace-focus" : ""}`}
+        data-document-mode={editorPreferences.mode}
+        style={{ "--editor-font-size": `${editorPreferences.fontSize}px` } as CSSProperties}>
         <AppSidebar
           onOpen={() => setMobileSidebar(true)}
           active="library"
@@ -571,40 +593,28 @@ export default function App() {
               </span>
             </div>
             <div className="topbar-actions">
-              {current && (
-                <div className="save-feedback">
-                  <span
-                    role="status"
-                    aria-live="polite"
-                    className={`save-badge ${saveState}`}
-                    title="Salvamento automático"
-                  >
-                    {saveState === 'saved' ? (
-                      <CheckCircle2 size={15} />
-                    ) : saveState === 'saving' ? (
-                      <Save size={15} />
-                    ) : (
-                      <AlertCircle size={15} />
-                    )}{' '}
-                    {saveState === 'saved'
-                      ? 'Salvo'
-                      : saveState === 'saving'
-                        ? 'Salvando…'
-                        : 'Erro ao salvar'}
-                  </span>
-                  {saveState === 'error' && (
-                    <button
-                      type="button"
-                      className="save-retry"
-                      onClick={() =>
-                        void (async () => {
-                          if (activeId.current && (await flush(activeId.current))) setAlert('')
-                        })()
-                      }
-                    >
-                      Tentar salvar novamente
-                    </button>
-                  )}
+              {selected && (
+                <div className="document-view-controls">
+                  <select aria-label="Modo de visualização" value={editorPreferences.mode}
+                    onChange={(event) => setEditorPreferences((previous) => ({
+                      ...previous, mode: event.target.value as typeof previous.mode
+                    }))}>
+                    <option value="full">Largura total</option>
+                    <option value="reading">Leitura</option>
+                    <option value="focus">Foco</option>
+                  </select>
+                  <button type="button" className="icon-btn" aria-label="Diminuir fonte"
+                    disabled={editorPreferences.fontSize <= 14}
+                    onClick={() => setEditorPreferences((previous) => ({ ...previous, fontSize: previous.fontSize - 1 }))}>A?</button>
+                  <select aria-label="Tamanho da fonte" value={editorPreferences.fontSize}
+                    onChange={(event) => setEditorPreferences((previous) => ({ ...previous, fontSize: Number(event.target.value) }))}>
+                    {Array.from({ length: 15 }, (_, i) => i + 14).map((size) => <option key={size} value={size}>{size} px</option>)}
+                  </select>
+                  <button type="button" className="icon-btn" aria-label="Aumentar fonte"
+                    disabled={editorPreferences.fontSize >= 28}
+                    onClick={() => setEditorPreferences((previous) => ({ ...previous, fontSize: previous.fontSize + 1 }))}>A+</button>
+                  <button type="button" className="zoom-reset" title="Restaurar fonte de 18px"
+                    onClick={() => setEditorPreferences((previous) => ({ ...previous, fontSize: 18 }))}>{Math.round(editorPreferences.fontSize / 18 * 100)}%</button>
                 </div>
               )}
               <button
@@ -634,6 +644,8 @@ export default function App() {
               </button>
             </div>
           </header>
+          {selected && <DocumentTabs ids={openTabs} pages={pages} selected={selected}
+            onSelect={(id) => void openPage(id)} onClose={(id) => void closeTab(id)} />}
           {!selected ? (
             <main id="main-content" tabIndex={-1} className="dashboard-main">
               <div className="dashboard-inner">
@@ -765,12 +777,6 @@ export default function App() {
                   <LoadingState label="Abrindo nota…" />
                 ) : (
                   <div className="note-inner">
-                    <div className="note-eyebrow">
-                      <span className="dot-icon" /> PÁGINA DE ESTUDO{' '}
-                      <span className="note-updated">
-                        Atualizada em {formatDate(current.updatedAt)}
-                      </span>
-                    </div>
                     <input
                       className="note-title"
                       aria-label="Título da página"
@@ -785,13 +791,10 @@ export default function App() {
                       onError={message}
                       onChange={(doc: NoteDoc) => updatePage({ content: doc })}
                     />
-                    <div className="note-bottom">
-                      <ShieldCheck size={15} /> Seu texto é salvo automaticamente neste servidor.
-                    </div>
                   </div>
                 )}
               </main>
-              {current && showRight && (
+              {current && showRight && !focused && (
                 <DetailsPanel open={mobileDetails} onClose={() => setMobileDetails(false)}>
                   <div className="right-title">
                     <span>DETALHES DA PÁGINA</span>
@@ -868,6 +871,49 @@ export default function App() {
                 </DetailsPanel>
               )}
             </div>
+          )}
+          {selected && (
+            <footer className="workspace-status" aria-label="Status do documento">
+              {current && (
+                <div className="save-feedback">
+                  <span
+                    role="status"
+                    aria-live="polite"
+                    className={`save-badge ${saveState}`}
+                    title="Salvamento automático"
+                  >
+                    {saveState === 'saved' ? (
+                      <CheckCircle2 size={15} />
+                    ) : saveState === 'saving' ? (
+                      <Save size={15} />
+                    ) : (
+                      <AlertCircle size={15} />
+                    )}{' '}
+                    {saveState === 'saved'
+                      ? 'Salvo'
+                      : saveState === 'saving'
+                        ? 'Salvando…'
+                        : 'Erro ao salvar'}
+                  </span>
+                  {saveState === 'error' && (
+                    <button
+                      type="button"
+                      className="save-retry"
+                      onClick={() =>
+                        void (async () => {
+                          if (activeId.current && (await flush(activeId.current))) setAlert('')
+                        })()
+                      }
+                    >
+                      Tentar salvar novamente
+                    </button>
+                  )}
+                </div>
+              )}
+              <span className="status-document">{current ? `${JSON.stringify(current.content).length} bytes de documento` : 'Carregando…'}</span>
+              <span>Local · {editorPreferences.fontSize} px</span>
+              {focused && <button type="button" onClick={() => setEditorPreferences((previous) => ({ ...previous, mode: 'full' }))}>Sair do foco</button>}
+            </footer>
           )}
         </div>
         {alert && !settings && (
@@ -988,5 +1034,5 @@ export default function App() {
       </div>
     )
   }
-  return <AIProvider key={user.id}>{workspace()}</AIProvider>
+  return <AIProvider key={user.id} hidePanel={focused}>{workspace()}</AIProvider>
 }

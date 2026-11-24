@@ -104,7 +104,7 @@ export function AppSidebar({
         aria-modal={mobile && open ? true : undefined}
       >
         <div className="sidebar-top">
-          <Logo />
+          <Logo compact={collapsed && !mobile} />
           <button
             type="button"
             className="icon-btn explorer-toggle"

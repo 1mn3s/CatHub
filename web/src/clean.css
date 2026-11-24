@@ -165,7 +165,14 @@ input.note-title:focus-visible {
 .editor-wrap .tiptap-body:focus-visible {
   outline: none;
   border-radius: 0;
-  box-shadow: -2px 0 0 var(--accent);
+  box-shadow: none;
+}
+.editor-wrap:has(.tiptap-body:focus-visible) > .editor-toolbar::after {
+  content: 'Editando';
+  color: var(--accent);
+  font-size: 11px;
+  margin-left: auto;
+  padding: 0 6px;
 }
 .sidebar-tools {
   flex-shrink: 0;
@@ -284,15 +291,9 @@ kbd {
   border-radius: 50%;
   animation: spin 0.8s linear infinite;
 }
-.note-inner {
-  max-width: 940px;
-}
 .note-inner .tiptap-body {
-  font-size: var(--font-base);
+  font-size: var(--editor-font-size);
   line-height: 1.85;
-}
-.tiptap-body > :is(p, h1, h2, h3, h4, ul, ol, blockquote) {
-  max-width: var(--reading-width);
 }
 .tiptap-body pre {
   background: var(--code-bg);
@@ -596,4 +597,176 @@ progress {
 .editor-ai-actions > span {
   color: var(--muted);
   font-size: var(--font-xs);
+}
+
+/* Full workspace: after legacy media rules so document sizing has one authority. */
+.note-workspace {
+  min-height: 0;
+}
+.note-workspace .workspace,
+.note-workspace .editor-layout {
+  min-height: 0;
+}
+.note-workspace .topbar {
+  height: 48px;
+  min-height: 48px;
+  padding: 0 12px;
+  gap: 8px;
+}
+.note-workspace .topbar-left {
+  min-width: 0;
+  flex: 1;
+}
+.note-workspace .topbar-actions {
+  gap: 8px;
+  min-width: 0;
+}
+.document-view-controls {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+.document-view-controls select,
+.zoom-reset {
+  font-size: 12px;
+  color: var(--text);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  padding: 5px;
+}
+.zoom-reset { min-width: 44px; }
+.document-tabs {
+  display: flex;
+  overflow-x: auto;
+  flex: 0 0 auto;
+  background: var(--sidebar);
+  border-bottom: 1px solid var(--border);
+  scrollbar-width: thin;
+}
+.document-tab {
+  display: flex;
+  align-items: center;
+  flex: 0 0 auto;
+  max-width: 240px;
+  border-right: 1px solid var(--border);
+  border-bottom: 2px solid transparent;
+}
+.document-tab.active { background: var(--bg); border-bottom-color: var(--accent); }
+.document-tab button {
+  background: transparent;
+  color: var(--muted);
+  font-size: 12px;
+  padding: 8px 12px;
+}
+.document-tab [role='tab'] { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.document-tab.active [role='tab'] { color: var(--text); }
+.document-tab .tab-close { padding: 8px; }
+.note-workspace .note-main {
+  overflow: auto;
+  min-height: 0;
+  scroll-padding-top: 70px;
+}
+.note-workspace .note-inner {
+  display: flex;
+  flex-direction: column;
+  min-height: 100%;
+  width: 100%;
+  max-width: none;
+  margin: 0;
+  padding: 12px var(--document-gutter) 0;
+}
+.note-workspace .note-title {
+  flex: 0 0 auto;
+  font-size: 30px;
+  letter-spacing: -0.6px;
+  margin: 4px 0 12px;
+  line-height: 1.3;
+}
+.note-workspace .editor-wrap {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+}
+.note-workspace .editor-toolbar {
+  position: sticky;
+  top: 0;
+  z-index: 4;
+  flex: 0 0 auto;
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  padding: 5px 2px;
+  gap: 4px;
+  border-radius: 0;
+  scrollbar-width: thin;
+}
+.note-workspace .toolbar-group { flex-shrink: 0; }
+.note-workspace .edit-tool { width: 32px; height: 32px; }
+.note-workspace .editor-content { display: flex; flex-direction: column; flex: 1; min-width: 0; }
+.note-workspace .tiptap-body {
+  flex: 1;
+  min-width: 0;
+  min-height: 240px;
+  padding: 18px 0 24px;
+  font-size: var(--editor-font-size);
+  line-height: 1.75;
+  border: 0;
+  box-shadow: none;
+}
+.note-workspace .tiptap-body > * { max-width: 100%; }
+.note-workspace .editor-hint { display: none; }
+.workspace-status {
+  min-height: 30px;
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 4px 12px;
+  border-top: 1px solid var(--border);
+  color: var(--muted);
+  background: var(--sidebar);
+  font-size: 11px;
+  flex: 0 0 auto;
+}
+.workspace-status .status-document { margin-left: auto; }
+.workspace-status button { color: var(--accent); background: transparent; }
+.note-workspace[data-document-mode='reading'] .note-inner {
+  max-width: calc(76ch + 2 * var(--document-gutter));
+  margin-inline: auto;
+  font-size: var(--editor-font-size);
+}
+.workspace-focus > .app-sidebar,
+.workspace-focus > .panel-resize,
+.workspace-focus > .mobile-shade,
+.workspace-focus .document-tabs,
+.workspace-focus .breadcrumb,
+.workspace-focus .topbar .mobile-only,
+.workspace-focus .editor-ai-actions,
+.workspace-focus .topbar [aria-controls='note-details'] { display: none !important; }
+.brand-mascot {
+  color: var(--accent);
+  font: 2.5px/1 ui-monospace, Consolas, monospace;
+  margin: 0;
+  white-space: pre;
+  flex-shrink: 0;
+}
+.app-sidebar .sidebar-top { padding: 0 14px; }
+.explorer-collapsed .sidebar-top > .brand { display: flex; }
+.explorer-collapsed .sidebar-top { height: 92px; flex-direction: column; justify-content: center; gap: 10px; }
+.explorer-collapsed .explorer-toggle { margin: 0; }
+.brand-compact .brand-words { display: none; }
+.brand-compact .brand-mascot { font-size: 8px; }
+@media (max-width: 840px) {
+  .note-workspace { --document-gutter: 14px; }
+  .note-workspace .topbar { height: auto; min-height: 48px; flex-wrap: wrap; padding: 4px 8px; }
+  .note-workspace .topbar-left { flex: 0 1 auto; }
+  .note-workspace .topbar .breadcrumb { display: none; }
+  .note-workspace .topbar-actions { gap: 2px; flex-wrap: wrap; }
+  .document-view-controls { gap: 0; }
+  .document-view-controls .icon-btn { min-width: 30px; }
+  .document-view-controls select { max-width: 105px; }
+  .workspace-status { gap: 8px; flex-wrap: wrap; }
+  .workspace-status .status-document { display: none; }
+  .workspace-status .save-feedback { flex-direction: row; align-items: center; }
 }

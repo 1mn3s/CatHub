@@ -52,7 +52,7 @@ export function useAI() {
   if (!value) throw new Error('AIProvider ausente')
   return value
 }
-export function AIProvider({ children }: { children: ReactNode }) {
+export function AIProvider({ children, hidePanel = false }: { children: ReactNode; hidePanel?: boolean }) {
   const [open, setOpenState] = useState(false),
     [info, setInfo] = useState<Info | null>(null)
   const [error, setError] = useState(''),
@@ -306,10 +306,10 @@ export function AIProvider({ children }: { children: ReactNode }) {
   }
   return (
     <AI.Provider value={value}>
-      <div className={`ai-layout ${open ? 'ai-is-open' : ''}`}>
+      <div className={`ai-layout ${open && !hidePanel ? 'ai-is-open' : ''}`}>
         {children}
-        {open && (
-          <AsyncFeature loader={loadPanel} label="CatStudy AI">
+        {open && !hidePanel && (
+          <AsyncFeature loader={loadPanel} label="CatHub AI">
             {(Panel) => <Panel />}
           </AsyncFeature>
         )}

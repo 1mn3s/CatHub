@@ -305,7 +305,7 @@ export function EditorPane({ content, onChange, onError }: Props) {
             <span>Somente a seleção, com prévia antes de aplicar.</span>
           </div>
         )}
-      <EditorContent editor={editor} />
+      <EditorContent editor={editor} className="editor-content" />
       <input
         ref={uploadRef}
         type="file"
