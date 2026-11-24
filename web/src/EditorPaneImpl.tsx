@@ -28,7 +28,7 @@ import {
   Minus,
   CloudUpload
 } from 'lucide-react'
-import { uploadImage } from './api'
+import { download, uploadImage } from './api'
 import type { NoteDoc } from './api'
 import { useAI } from './features/ai/AIContext'
 import type { Action } from './features/ai/AIContext'
@@ -100,6 +100,17 @@ export function EditorPane({
         return slashKeys.current?.(event.key) || false
       },
       handleClick(_view, _position, event) {
+        const attachment = (event.target as HTMLElement).closest(
+          'a[href^="/api/workspace/assets/"]'
+        )
+        if (attachment) {
+          event.preventDefault()
+          void download(
+            attachment.getAttribute('href')!.slice(4),
+            attachment.textContent || 'anexo'
+          ).catch((error) => onError(error.message))
+          return true
+        }
         const link = (event.target as HTMLElement).closest('a[href^="#document="]')
         if (link && onOpenDocument) {
           event.preventDefault()

@@ -14,15 +14,10 @@ import {
   Save,
   CheckCircle2,
   AlertCircle,
-  Clock3,
-  Paperclip,
-  ArrowRight,
   Download,
   Upload,
   Cloud,
-  BookMarked,
   MoreHorizontal,
-  Sparkles,
   Sun,
   Moon
 } from 'lucide-react'
@@ -30,14 +25,15 @@ import type { CSSProperties } from 'react'
 import { useEditorPreferences } from './features/library/editorPreferences'
 import { DocumentTabs } from './features/library/DocumentTabs'
 import { api, download } from './api'
-import type { NoteDoc, Page, PageMeta, Stats, User } from './api'
+import type { NoteDoc, Page, PageMeta, User } from './api'
 import { EditorPane } from './EditorPane'
 import { AppSidebar, SidebarProfile } from './components/AppSidebar'
 import { Logo } from './components/Logo'
 import { Login } from './features/auth/Login'
 import { TreeItem } from './features/library/PageTree'
-import { iconFor } from './features/library/presentation'
-import { StatCard } from './features/dashboard/StatCard'
+import { LearningProvider, LearningIndicator } from './features/learning/LearningContext'
+import { LibraryHome } from './features/library/LibraryHome'
+import type { LibraryMetadata } from './features/library/LibraryHome'
 import { SaveQueue } from './features/library/saveQueue'
 import { AsyncFeature } from './components/AsyncFeature'
 import { Dialog } from './components/Dialog'
@@ -60,14 +56,6 @@ type AuthStatus = {
   mode?: 'PERSONAL_LOCAL' | 'AUTHENTICATED'
 }
 type SaveStatus = 'saved' | 'saving' | 'error'
-const defaultStats: Stats = { pages: 0, tags: 0, updatedThisWeek: 0, attachments: 0 }
-const focusAreas = ['Programação', 'Infraestrutura', 'Redes', 'IoT'].map(
-  (name) => [name, iconFor(name)] as const
-)
-const formatDate = (value: string) =>
-  new Intl.DateTimeFormat('pt-BR', { day: '2-digit', month: 'short', year: 'numeric' }).format(
-    new Date(value)
-  )
 export default function App() {
   const [editorPreferences, setEditorPreferences] = useEditorPreferences()
   const [openTabs, setOpenTabs] = useState<string[]>([])
@@ -92,8 +80,10 @@ export default function App() {
   const [collapsed, setCollapsed] = useState<Set<string>>(new Set()),
     [saveState, setSaveState] = useState<SaveStatus>('saved')
   const [alert, setAlert] = useState(''),
-    [loadingPage, setLoadingPage] = useState(false),
-    [stats, setStats] = useState<Stats>(defaultStats)
+    [loadingPage, setLoadingPage] = useState(false)
+  const [libraryMetadata, setLibraryMetadata] = useState<LibraryMetadata>({})
+  const [libraryLoading, setLibraryLoading] = useState(true)
+  const [libraryFolder, setLibraryFolder] = useState<string | null>(null)
   const [settings, setSettings] = useState(false),
     [showRight, setShowRight] = useState(false),
     [mobileSidebar, setMobileSidebar] = useState(false),
@@ -118,12 +108,17 @@ export default function App() {
     alertTimer.current = window.setTimeout(() => setAlert(''), 6500)
   }
   const refreshList = useCallback(async () => {
-    const [list, kpis] = await Promise.all([
-      api<{ pages: PageMeta[] }>('/pages'),
-      api<Stats>('/stats')
-    ])
-    setPages(list.pages)
-    setStats(kpis)
+    setLibraryLoading(true)
+    try {
+      const [list, metadata] = await Promise.all([
+        api<{ pages: PageMeta[] }>('/pages'),
+        api<LibraryMetadata>('/workspace/library')
+      ])
+      setPages(list.pages)
+      setLibraryMetadata(metadata)
+    } finally {
+      setLibraryLoading(false)
+    }
   }, [])
   useEffect(() => {
     api<AuthStatus>('/auth/status')
@@ -387,10 +382,6 @@ export default function App() {
         query.trim() || favoritesOnly || !p.parentId || !filtered.some((x) => x.id === p.parentId)
     )
     .sort((a, b) => Number(b.pinned) - Number(a.pinned) || a.title.localeCompare(b.title))
-  const recent = useMemo(
-    () => [...pages].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)).slice(0, 6),
-    [pages]
-  )
   if (authLoading)
     return (
       <div className="full-loading">
@@ -459,6 +450,11 @@ export default function App() {
               theme={theme}
               onTheme={() => setTheme((t) => (t === 'dark' ? 'light' : 'dark'))}
               onLegacy={() => void goHome()}
+              pages={pages.filter((page) => libraryMetadata[page.id]?.kind !== 'folder')}
+              onOpenPage={(id) => {
+                setShowFullDashboard(false)
+                void openPage(id)
+              }}
               onCurriculum={(id) => {
                 setCurriculumInitialId(id)
                 setShowCurriculum(true)
@@ -563,9 +559,19 @@ export default function App() {
                     key={p.id}
                     page={p}
                     pages={pages}
+                    metadata={libraryMetadata}
                     depth={0}
                     selected={selected}
-                    onSelect={(id) => void openPage(id)}
+                    onSelect={(id) => {
+                      if (libraryMetadata[id]?.kind !== 'folder') {
+                        void openPage(id)
+                        return
+                      }
+                      void (async () => {
+                        await goHome()
+                        setLibraryFolder(id)
+                      })()
+                    }}
                     onAdd={(id) => void addPage(id)}
                     collapsed={collapsed}
                     setCollapsed={setCollapsed}
@@ -603,6 +609,7 @@ export default function App() {
               </span>
             </div>
             <div className="topbar-actions">
+              {!selected && <LearningIndicator />}
               {selected && (
                 <div className="document-view-controls">
                   <select
@@ -712,129 +719,21 @@ export default function App() {
             />
           )}
           {!selected ? (
-            <main id="main-content" tabIndex={-1} className="dashboard-main">
-              <div className="dashboard-inner">
-                <div className="dash-overline">SEU ESPAÇO DE ESTUDO</div>
-                <div className="welcome-row">
-                  <div>
-                    <h1>Sua biblioteca</h1>
-                    <p>
-                      Suas notas, referências e descobertas em um só lugar. Continue de onde parou.
-                    </p>
-                  </div>
-                  <button className="btn primary new-cta" onClick={() => void addPage()}>
-                    <Plus size={18} /> Nova página
-                  </button>
-                </div>
-                <div className="stat-grid">
-                  <StatCard
-                    icon={FileText}
-                    value={stats.pages}
-                    label="Páginas"
-                    detail="Sua biblioteca"
-                  />
-                  <StatCard
-                    icon={Pin}
-                    value={pages.filter((page) => page.pinned).length}
-                    label="Favoritos"
-                    detail="Páginas fixadas"
-                  />
-                  <StatCard
-                    icon={Clock3}
-                    value={stats.updatedThisWeek}
-                    label="Recentes"
-                    detail="Editadas nos últimos 7 dias"
-                  />
-                  <StatCard
-                    icon={Paperclip}
-                    value={stats.attachments}
-                    label="Imagens"
-                    detail="Anexadas às notas"
-                  />
-                </div>
-                <div className="home-content-grid">
-                  <section className="surface-section">
-                    <div className="section-heading">
-                      <div>
-                        <span className="small-eyebrow">CONTINUE DE ONDE PAROU</span>
-                        <h2>Suas páginas recentes</h2>
-                      </div>
-                      <Clock3 size={20} />
-                    </div>
-                    <div className="recent-list">
-                      {recent.length ? (
-                        recent.map((p) => {
-                          const Icon = iconFor(p.title)
-                          return (
-                            <button
-                              key={p.id}
-                              className="recent-item"
-                              onClick={() => void openPage(p.id)}
-                            >
-                              <span className="recent-icon">
-                                <Icon size={18} />
-                              </span>
-                              <span className="recent-text">
-                                <strong>{p.title}</strong>
-                                <small>{p.preview?.slice(0, 90) || 'Sua página de estudos'}</small>
-                              </span>
-                              <span className="recent-date">{formatDate(p.updatedAt)}</span>
-                              <ChevronRight size={17} />
-                            </button>
-                          )
-                        })
-                      ) : (
-                        <div className="empty-mini">Você ainda não criou páginas.</div>
-                      )}
-                    </div>
-                  </section>
-                  <section className="surface-section focus-section">
-                    <div className="section-heading">
-                      <div>
-                        <span className="small-eyebrow">SEU FOCO</span>
-                        <h2>Base permanente</h2>
-                      </div>
-                      <BookMarked size={21} />
-                    </div>
-                    <p className="focus-intro">
-                      Acesse suas áreas de estudo e reúna suas referências.
-                    </p>
-                    <div className="focus-list">
-                      {focusAreas.map(([name, Icon]) => (
-                        <button
-                          key={name}
-                          onClick={() => {
-                            const p = pages.find((p) => p.title === name)
-                            p ? void openPage(p.id) : void addPage()
-                          }}
-                        >
-                          <span className="focus-icon">
-                            <Icon size={19} />
-                          </span>
-                          <span>{name}</span>
-                          <ArrowRight size={16} />
-                        </button>
-                      ))}
-                    </div>
-                    <div className="focus-note">
-                      <Sparkles size={17} />
-                      <span>Organize disciplinas, cursos e aulas no Plano de ensino.</span>
-                    </div>
-                  </section>
-                </div>
-                <button className="home-plan-link" onClick={() => setShowCurriculum(true)}>
-                  <BookMarked size={20} />
-                  <span>
-                    <strong>Seu próximo passo</strong>
-                    <small>Organize objetivos e acompanhe seus estudos no Plano de ensino.</small>
-                  </span>
-                  <ArrowRight size={18} />
-                </button>
-                <footer className="page-footer">
-                  CatHub · Sua base de conhecimento, suas regras.
-                </footer>
-              </div>
-            </main>
+            <LibraryHome
+              pages={pages}
+              metadata={libraryMetadata}
+              folder={libraryFolder}
+              loading={libraryLoading}
+              onFolder={setLibraryFolder}
+              query={query}
+              onQuery={setQuery}
+              searchResults={searchResults}
+              favoritesOnly={favoritesOnly}
+              onOpen={(id) => void openPage(id)}
+              onAdd={(parent) => void addPage(parent)}
+              onRefresh={refreshList}
+              onError={message}
+            />
           ) : (
             <div className="editor-layout">
               <main id="main-content" tabIndex={-1} className="note-main" aria-busy={loadingPage}>
@@ -941,6 +840,7 @@ export default function App() {
           )}
           {selected && (
             <footer className="workspace-status" aria-label="Status do documento">
+              <LearningIndicator />
               {current && (
                 <div className="save-feedback">
                   <span
@@ -1113,8 +1013,15 @@ export default function App() {
     )
   }
   return (
-    <AIProvider key={user.id} hidePanel={focused}>
-      {workspace()}
-    </AIProvider>
+    <LearningProvider
+      key={user.id}
+      userId={user.id}
+      documentId={selected}
+      documentTitle={current?.title || ''}
+    >
+      <AIProvider key={user.id} hidePanel={focused}>
+        {workspace()}
+      </AIProvider>
+    </LearningProvider>
   )
 }

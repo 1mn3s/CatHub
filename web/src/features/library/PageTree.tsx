@@ -1,10 +1,13 @@
 import { ChevronRight, ChevronDown, Pin, Plus } from 'lucide-react'
 import type { PageMeta } from '../../api'
 import { iconFor } from './presentation'
+import { libraryIcon } from './LibraryHome'
+import type { LibraryMetadata } from './LibraryHome'
 
 export function TreeItem({
   page,
   pages,
+  metadata = {},
   depth,
   selected,
   onSelect,
@@ -14,6 +17,7 @@ export function TreeItem({
 }: {
   page: PageMeta
   pages: PageMeta[]
+  metadata?: LibraryMetadata
   depth: number
   selected: string | null
   onSelect: (id: string) => void
@@ -25,7 +29,7 @@ export function TreeItem({
     .filter((p) => p.parentId === page.id)
     .sort((a, b) => Number(b.pinned) - Number(a.pinned) || a.title.localeCompare(b.title))
   const folded = collapsed.has(page.id),
-    Icon = iconFor(page.title)
+    Icon = metadata[page.id] ? libraryIcon(page, metadata) : iconFor(page.title)
   return (
     <div className="tree-subtree">
       <div
@@ -72,6 +76,7 @@ export function TreeItem({
             key={child.id}
             page={child}
             pages={pages}
+            metadata={metadata}
             depth={depth + 1}
             selected={selected}
             onSelect={onSelect}

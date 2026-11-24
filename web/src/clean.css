@@ -763,6 +763,8 @@ progress {
   color: var(--accent);
   background: transparent;
 }
+.study-session-status { display: flex; align-items: center; gap: 8px; font-size: 11px; color: var(--accent); }
+.study-session-status button { color: var(--accent); background: transparent; padding: 2px 4px; }
 .note-workspace[data-document-mode='reading'] .note-inner {
   max-width: calc(76ch + 2 * var(--document-gutter));
   margin-inline: auto;

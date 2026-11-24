@@ -1,0 +1,537 @@
+.hybrid-shell {
+  min-height: 0;
+}
+.hybrid-workspace {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  flex: 1;
+}
+.hybrid-header {
+  min-height: 78px;
+  padding: 14px 24px;
+  display: flex;
+  align-items: center;
+  gap: 18px;
+  border-bottom: 1px solid var(--border);
+  background: var(--sidebar);
+}
+.hybrid-header > div:first-of-type {
+  flex: 1;
+  min-width: 0;
+}
+.hybrid-header h1 {
+  font-size: 23px;
+  margin: 0 0 4px;
+  letter-spacing: -0.4px;
+}
+.hybrid-header p {
+  color: var(--muted);
+  font-size: 13px;
+  margin: 0;
+}
+.hybrid-main {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  overflow: auto;
+  padding: 22px;
+  font-size: 15px;
+}
+.hybrid-grid {
+  display: grid;
+  grid-template-columns: repeat(12, minmax(0, 1fr));
+  gap: 16px;
+  align-items: start;
+}
+.hybrid-widget {
+  min-width: 0;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+}
+.hybrid-widget.width-small {
+  grid-column: span 4;
+}
+.hybrid-widget.width-wide {
+  grid-column: span 8;
+}
+.hybrid-widget.width-full {
+  grid-column: 1 / -1;
+}
+.hybrid-widget.height-tall .widget-body {
+  min-height: 440px;
+}
+.widget-heading {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  padding: 16px 18px 0;
+}
+.widget-heading h2 {
+  margin: 0;
+  font-size: 18px;
+  font-weight: 650;
+}
+.widget-body {
+  padding: 16px 18px 20px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.widget-controls {
+  display: flex;
+  gap: 4px;
+  flex-wrap: wrap;
+  align-items: center;
+}
+.widget-controls select {
+  max-width: 120px;
+  font-size: 12px;
+}
+.widget-controls .icon-btn {
+  width: 28px;
+  height: 28px;
+}
+.hybrid-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+.hybrid-form {
+  display: grid;
+  gap: 12px;
+}
+.hybrid-form :is(label, fieldset),
+.hybrid-filters label,
+.learning-charts > label {
+  display: grid;
+  gap: 6px;
+  font-size: 14px;
+  min-width: 0;
+}
+.hybrid-form fieldset {
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 12px;
+}
+.hybrid-form :is(input, select, textarea),
+.hybrid-filters select,
+.widget-controls select,
+.learning-charts select,
+.selected-day-control input,
+.widget-body > label > input {
+  background: var(--bg);
+  color: var(--text);
+  border: 1px solid var(--border);
+  padding: 9px;
+  border-radius: 5px;
+  font: inherit;
+  max-width: 100%;
+  min-width: 0;
+}
+.hybrid-form input[type='checkbox'] {
+  width: auto;
+}
+.hybrid-form textarea {
+  min-height: 80px;
+  resize: vertical;
+}
+.hybrid-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 14px;
+  margin-bottom: 18px;
+}
+.hybrid-muted {
+  color: var(--muted);
+  font-size: 14px;
+  line-height: 1.65;
+}
+.text-button {
+  background: transparent;
+  color: var(--accent);
+  padding: 5px 0;
+  text-align: left;
+  font-size: 14px;
+}
+.hybrid-summary {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+.hybrid-summary strong {
+  display: block;
+  font-size: 28px;
+  color: var(--text);
+  line-height: 1.3;
+  margin-bottom: 8px;
+}
+.hybrid-summary span {
+  color: var(--muted);
+  font-size: 13px;
+}
+.study-timer {
+  display: block;
+  font:
+    36px/1.3 ui-monospace,
+    Consolas,
+    monospace;
+  font-variant-numeric: tabular-nums;
+  color: var(--accent);
+  margin-bottom: 12px;
+}
+.timer-tools > .hybrid-actions,
+.timer-tools > .hybrid-form {
+  margin-top: 12px;
+}
+.pomodoro-options {
+  display: grid;
+  gap: 10px;
+  margin-top: 18px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border);
+}
+.pomodoro-options h3 {
+  font-size: 15px;
+  margin: 0;
+}
+.pomodoro-options label {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+.pomodoro-options input {
+  width: 80px;
+  color: var(--text);
+  background: var(--bg);
+  padding: 7px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+}
+.goal-progress {
+  display: grid;
+  gap: 8px;
+  margin: 12px 0;
+  font-size: 14px;
+}
+.goal-progress progress,
+.academic-progress progress {
+  width: 100%;
+  height: 8px;
+}
+.widget-visibility {
+  display: flex;
+  gap: 12px 20px;
+  flex-wrap: wrap;
+  margin: 0 0 18px;
+  padding: 18px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+.widget-visibility h2 {
+  flex: 0 0 100%;
+  font-size: 18px;
+  margin: 0;
+}
+.widget-visibility label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.heatmap-statistics {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px 28px;
+  margin-bottom: 18px;
+}
+.heatmap-statistics span {
+  color: var(--muted);
+  font-size: 13px;
+}
+.heatmap-statistics strong {
+  display: block;
+  color: var(--text);
+  font-size: 20px;
+  margin-bottom: 3px;
+}
+.heatmap-scroller {
+  display: flex;
+  gap: 8px;
+  overflow-x: auto;
+  padding-bottom: 8px;
+}
+.heatmap-weekdays {
+  display: grid;
+  grid-template-rows: repeat(7, 15px);
+  gap: 4px;
+  font-size: 10px;
+  color: var(--muted);
+  flex-shrink: 0;
+}
+.heatmap-grid {
+  display: grid;
+  grid-template-rows: repeat(7, 15px);
+  grid-auto-flow: column;
+  grid-auto-columns: 15px;
+  gap: 4px;
+  width: max-content;
+}
+.heatmap-grid button,
+.heatmap-legend i {
+  border: 0;
+  border-radius: 3px;
+  background: var(--surface3);
+}
+.heatmap-grid button {
+  width: 15px;
+  height: 15px;
+  padding: 0;
+}
+.heatmap-grid button[aria-selected='true'] {
+  outline: 2px solid var(--text);
+  outline-offset: 1px;
+}
+.heatmap-grid [data-level='1'],
+.heatmap-legend [data-level='1'] {
+  background: color-mix(in srgb, var(--accent) 28%, var(--surface));
+}
+.heatmap-grid [data-level='2'],
+.heatmap-legend [data-level='2'] {
+  background: color-mix(in srgb, var(--accent) 50%, var(--surface));
+}
+.heatmap-grid [data-level='3'],
+.heatmap-legend [data-level='3'] {
+  background: color-mix(in srgb, var(--accent) 75%, var(--surface));
+}
+.heatmap-grid [data-level='4'],
+.heatmap-legend [data-level='4'] {
+  background: var(--accent);
+}
+.heatmap-legend {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  margin: 8px 0 18px;
+  font-size: 11px;
+  color: var(--muted);
+  flex-wrap: wrap;
+}
+.heatmap-legend i {
+  width: 13px;
+  height: 13px;
+}
+.heatmap-legend small {
+  margin-left: 14px;
+}
+.selected-day-control {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 12px 0;
+  font-size: 14px;
+}
+.day-history {
+  padding-top: 14px;
+  margin-top: 12px;
+  border-top: 1px solid var(--border);
+}
+.day-history h3 {
+  font-size: 16px;
+  margin: 0 0 12px;
+}
+.session-history-row {
+  display: flex;
+  gap: 14px;
+  flex-wrap: wrap;
+  align-items: center;
+  padding: 10px 0;
+  border-bottom: 1px solid var(--border);
+}
+.session-history-row > div {
+  flex: 1;
+  min-width: 180px;
+  display: grid;
+  gap: 5px;
+}
+.session-history-row span,
+.session-history-row small {
+  color: var(--muted);
+  font-size: 13px;
+}
+.activity-calendar {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 4px;
+  margin-top: 12px;
+}
+.calendar-weekday {
+  text-align: center;
+  font-size: 12px;
+  color: var(--muted);
+  padding-bottom: 6px;
+}
+.activity-calendar button {
+  display: grid;
+  gap: 4px;
+  text-align: left;
+  background: var(--bg);
+  color: var(--text);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  padding: 8px 4px;
+  min-width: 0;
+}
+.activity-calendar button[aria-pressed='true'] {
+  border-color: var(--accent);
+  background: var(--accent-dim);
+}
+.activity-calendar small {
+  font-size: 9px;
+  color: var(--muted);
+}
+.daily-tasks {
+  margin-top: 16px;
+}
+.daily-tasks label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 0;
+  border-bottom: 1px solid var(--border);
+}
+.daily-tasks label span {
+  flex: 1;
+}
+.hybrid-link {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  width: 100%;
+  text-align: left;
+  background: transparent;
+  color: var(--text);
+  border-bottom: 1px solid var(--border);
+  padding: 12px 0;
+  gap: 14px;
+  font-size: 15px;
+}
+.hybrid-link small {
+  color: var(--muted);
+  font-size: 12px;
+}
+.interactive-bars {
+  display: grid;
+  gap: 10px;
+  margin-top: 15px;
+  max-height: 430px;
+  overflow: auto;
+}
+.interactive-bar {
+  display: grid;
+  grid-template-columns: minmax(100px, 1fr) minmax(50px, 2fr) minmax(60px, auto);
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  text-align: left;
+  color: var(--text);
+  background: transparent;
+  padding: 7px 0;
+  font-size: 13px;
+}
+.interactive-bar i {
+  height: 9px;
+  background: var(--surface3);
+  border-radius: 4px;
+  overflow: hidden;
+}
+.interactive-bar b {
+  height: 100%;
+  display: block;
+  background: var(--accent);
+}
+.interactive-bar strong {
+  font-weight: 500;
+  color: var(--muted);
+  text-align: right;
+}
+.academic-progress {
+  display: grid;
+  grid-template-columns: 1fr 1fr 45px;
+  width: 100%;
+  align-items: center;
+  gap: 10px;
+  text-align: left;
+  background: transparent;
+  color: var(--text);
+  padding: 12px 0;
+  border-bottom: 1px solid var(--border);
+}
+.hybrid-footer {
+  display: flex;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-top: 24px;
+  color: var(--muted);
+  font-size: 12px;
+}
+.study-session-status {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 11px;
+  color: var(--accent);
+}
+.study-session-status button {
+  color: var(--accent);
+  background: transparent;
+  padding: 2px 4px;
+}
+@media (max-width: 1350px) {
+  .hybrid-widget.width-small {
+    grid-column: span 6;
+  }
+  .hybrid-widget.width-wide {
+    grid-column: 1 / -1;
+  }
+}
+@media (max-width: 840px) {
+  .hybrid-header {
+    flex-wrap: wrap;
+    padding: 12px;
+    gap: 10px;
+  }
+  .hybrid-header h1 {
+    font-size: 20px;
+  }
+  .hybrid-main {
+    padding: 14px;
+  }
+  .hybrid-grid {
+    gap: 12px;
+  }
+  .hybrid-widget.width-small,
+  .hybrid-widget.width-wide {
+    grid-column: 1 / -1;
+  }
+  .widget-body {
+    padding: 14px;
+  }
+  .widget-heading {
+    padding: 14px 14px 0;
+  }
+  .hybrid-header > .hybrid-actions {
+    flex: 0 0 100%;
+  }
+  .hybrid-summary strong {
+    font-size: 25px;
+  }
+  .interactive-bar {
+    grid-template-columns: 100px minmax(40px, 1fr) 65px;
+  }
+}
