@@ -122,6 +122,7 @@ try {
             type: 'tableRow',
             content: ['Coluna A', 'Coluna B'].map((v) => ({
               type: 'tableHeader',
+              attrs: { colwidth: [480] },
               content: [para(v)]
             }))
           },
@@ -150,7 +151,7 @@ try {
         content: ['Esquerda', 'Direita'].map((v) => ({ type: 'column', content: [para(v)] }))
       },
       { type: 'image', attrs: { src: image.url, width: 160, height: 160, alt: 'Imagem local' } },
-      code('javascript', 'const answer = 42;'),
+      code('javascript', 'const answer = 42; //' + 'x'.repeat(300)),
       code('latex', 'E = mc^2'),
       code('mermaid', 'graph LR\n A[Ideia] --> B[Estudo]'),
       code('chart', '[2,5,3,8,6]'),
@@ -235,6 +236,20 @@ try {
     () => document.querySelector('#app-sidebar')?.getBoundingClientRect().right <= 0
   )
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true)
+  assert.equal(
+    await page.locator('.note-main').evaluate((el) => el.scrollWidth <= el.clientWidth),
+    true
+  )
+  assert.equal(
+    await editor.locator('.tableWrapper').evaluate((el) => el.scrollWidth > el.clientWidth),
+    true
+  )
+  assert.equal(
+    await byLanguage('javascript')
+      .locator('pre')
+      .evaluate((el) => el.scrollWidth > el.clientWidth),
+    true
+  )
   await page.screenshot({ path: 'artifacts/editor-blocks-mobile.png' })
   await page.setViewportSize({ width: 1920, height: 1080 })
   await page.reload()

@@ -71,7 +71,7 @@ function CodeView({ node, updateAttributes, editor, getPos }: NodeViewProps) {
         )}
       </div>
       <pre>
-        <NodeViewContent<'code'> as="code" />
+        <NodeViewContent<'code'> as="code" style={{ whiteSpace: 'pre' }} />
       </pre>
       {visual && preview && (
         <div contentEditable={false}>
