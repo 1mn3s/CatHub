@@ -4,6 +4,49 @@ import Database from 'better-sqlite3'
 import { baseline } from './persistence/migrations/001-v1.js'
 import { migrate, migrations } from './persistence/migrations/index.js'
 
+test('banco das branches chat/knowledge V15 inicia sem reescrever histórico ou dados', () => {
+  const db = new Database(':memory:')
+  try {
+    db.pragma('foreign_keys = ON')
+    migrate(db)
+    assert.equal(migrations.at(-1)?.version, 15)
+    db.prepare('INSERT INTO users VALUES(?,?,?,?)').run('owner', 'fixture', 'hash', '2026-01-01')
+    db.prepare('INSERT INTO chat_conversations VALUES(?,?,?,?,?,?,?)').run(
+      'chat',
+      'owner',
+      'Conversa preservada',
+      'local',
+      0,
+      'date',
+      'date'
+    )
+    db.prepare(
+      'INSERT INTO knowledge_documents(id,user_id,kind,title,imported_at,updated_at,sha256) VALUES(?,?,?,?,?,?,?)'
+    ).run('document', 'owner', 'pdf', 'Documento preservado', 'date', 'date', 'sha256')
+    const snapshot = () =>
+      ['schema_migrations', 'chat_conversations', 'knowledge_documents', 'knowledge_fts'].map(
+        (table) => db.prepare(`SELECT * FROM ${table}`).all()
+      )
+    const before = snapshot()
+    migrate(db)
+    migrate(db)
+    assert.deepEqual(snapshot(), before)
+    assert.deepEqual(db.pragma('foreign_key_check'), [])
+    db.prepare('INSERT INTO schema_migrations VALUES(?,?,?)').run(
+      16,
+      'unknown_future_version',
+      'date'
+    )
+    assert.throws(() => migrate(db), /incompatível/)
+    assert.equal(
+      (db.prepare('SELECT COUNT(*) n FROM schema_migrations').get() as { n: number }).n,
+      16
+    )
+  } finally {
+    db.close()
+  }
+})
+
 test('migração adota banco V1 e preserva usuários, sessões, páginas e uploads', () => {
   const db = new Database(':memory:')
   try {

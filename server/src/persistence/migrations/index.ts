@@ -1,5 +1,15 @@
 import { curriculumImport } from './006-curriculum-import.js'
 import { ai } from './007-ai.js'
+// These migrations already shipped on the chat/knowledge development branches.
+// Keep their original identities so existing workspaces never need a downgrade.
+import { chat } from './008-chat.js'
+import { chatModelProfiles } from './009-chat-model-profiles.js'
+import { knowledgeCore } from './010-knowledge-core.js'
+import { knowledgeIngest } from './011-knowledge-ingest.js'
+import { knowledgeAccess } from './012-knowledge-access.js'
+import { knowledgeSearch } from './013-knowledge-search.js'
+import { knowledgeMcp } from './014-knowledge-mcp.js'
+import { chatSources } from './015-chat-sources.js'
 import { dashboard } from './005-dashboard.js'
 import { assessment } from './004-assessment.js'
 import type Database from 'better-sqlite3'
@@ -15,7 +25,15 @@ export const migrations: readonly Migration[] = [
   assessment,
   dashboard,
   curriculumImport,
-  ai
+  ai,
+  chat,
+  chatModelProfiles,
+  knowledgeCore,
+  knowledgeIngest,
+  knowledgeAccess,
+  knowledgeSearch,
+  knowledgeMcp,
+  chatSources
 ]
 
 export function migrate(db: Database.Database, steps: readonly Migration[] = migrations) {
