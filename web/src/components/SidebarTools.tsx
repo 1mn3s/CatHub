@@ -37,7 +37,7 @@ export function SidebarTools() {
               </dd>
             </div>
             <div>
-              <dt>Plano de ensino</dt>
+              <dt>Planejamento de estudos</dt>
               <dd>
                 <kbd>Alt</kbd> + <kbd>Shift</kbd> + <kbd>2</kbd>
               </dd>

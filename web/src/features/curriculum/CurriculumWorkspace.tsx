@@ -1,7 +1,4 @@
-import { Importer } from '../curriculum-import/Importer'
-import { Learning } from '../assessment/Learning'
-import { Exercises } from '../exercises/Exercises'
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   ArrowDown,
   ArrowUp,
@@ -36,6 +33,16 @@ import {
   sortItems
 } from './types'
 import './curriculum.css'
+import { StudyPlanner } from './StudyPlanner'
+const Importer = lazy(() =>
+  import('../curriculum-import/Importer').then((module) => ({ default: module.Importer }))
+)
+const Learning = lazy(() =>
+  import('../assessment/Learning').then((module) => ({ default: module.Learning }))
+)
+const Exercises = lazy(() =>
+  import('../exercises/Exercises').then((module) => ({ default: module.Exercises }))
+)
 
 type Props = {
   initialItemId?: string
@@ -156,9 +163,6 @@ export function CurriculumWorkspace({
   }
   const siblings = items.filter((item) => item.parentId === selected?.parentId).sort(sortItems)
   const children = items.filter((item) => item.parentId === (selected?.id || null)).sort(sortItems)
-  const subjects = items.filter((item) => item.kind === 'subject').sort(sortItems)
-  const topicCount = items.filter((item) => item.kind === 'topic').length,
-    mastered = items.filter((item) => item.kind === 'topic' && item.status === 'mastered').length
   async function open(id: string | null) {
     const request = ++navigation.current
     if (!(await guard.current()) || request !== navigation.current) {
@@ -428,7 +432,7 @@ export function CurriculumWorkspace({
           )}
         </details>
         <div className="curr-tree-caption">
-          <span>PLANO DE ENSINO</span>
+          <span>PLANEJAMENTO</span>
           <button
             type="button"
             className="icon-btn"
@@ -483,7 +487,7 @@ export function CurriculumWorkspace({
           </button>
           <nav className="curr-breadcrumbs" aria-label="Caminho do conteúdo">
             <button type="button" onClick={() => void open(null)}>
-              Plano de ensino
+              Planejamento de estudos
             </button>
             {crumbs.map((item, index) => (
               <span key={item.id}>
@@ -523,45 +527,10 @@ export function CurriculumWorkspace({
         <main id="main-content" tabIndex={-1} className="curr-main" aria-busy={busy || loading}>
           {!selected ? (
             <div className="curr-content">
-              <div className="curr-kicker">FORMAÇÃO CONTÍNUA</div>
-              <div className="curr-heading">
-                <div>
-                  <h1>Seu plano de ensino</h1>
-                  <p>
-                    Organize suas áreas, defina objetivos e acompanhe cada etapa dos seus estudos.
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  className="btn primary"
-                  disabled={busy}
-                  onClick={() => void showCreate('area', null)}
-                >
-                  <Plus size={17} /> Nova área
-                </button>
-              </div>
-              <div className="curr-summary">
-                <span>
-                  <strong>{items.filter((item) => item.kind === 'area').length}</strong> áreas
-                </span>
-                <span>
-                  <strong>{subjects.length}</strong> disciplinas
-                </span>
-                <span>
-                  <strong>{items.filter((item) => item.kind === 'course').length}</strong> cursos /
-                  trilhas
-                </span>
-                <span>
-                  <strong>
-                    {mastered}/{topicCount}
-                  </strong>{' '}
-                  tópicos dominados
-                </span>
-              </div>
-              <nav className="curr-sections" aria-label="Seções do plano de ensino">
+              <nav className="curr-sections" aria-label="Seções do planejamento">
                 {(
                   [
-                    ['overview', 'Conteúdos'],
+                    ['overview', 'Planejamentos'],
                     ['learning', 'Avaliações e revisões'],
                     ['exercises', 'Exercícios'],
                     ['import', 'Importar e exportar']
@@ -577,37 +546,25 @@ export function CurriculumWorkspace({
                   </button>
                 ))}
               </nav>
-              <section hidden={section !== 'overview'} aria-label="Conteúdos do plano">
-                <div className="curr-section-heading">
-                  <div>
-                    <h2>Áreas de conhecimento</h2>
-                    <p className="curr-muted">
-                      Escolha uma área para explorar disciplinas, cursos e aulas.
-                    </p>
-                  </div>
-                  <span className="curr-count">{children.length} áreas</span>
-                </div>
-                <div className="curr-cards">{children.map(card)}</div>
-                {!loading && !children.length && (
-                  <p className="curr-empty">
-                    Crie sua primeira área de conhecimento para começar a organizar seu plano.
-                  </p>
-                )}
-                <h2>Disciplinas</h2>
-                <div className="curr-cards">{subjects.map(card)}</div>
-                {!subjects.length && (
-                  <p className="curr-empty">Abra uma área e adicione sua primeira disciplina.</p>
-                )}
-              </section>
-              <div hidden={section !== 'learning'}>
-                <Learning items={items} onChange={reload} />
-              </div>
-              <div hidden={section !== 'exercises'}>
-                <Exercises contextId={null} items={items} />
-              </div>
-              <div hidden={section !== 'import'}>
-                <Importer items={items} onImported={reload} />
-              </div>
+              {section === 'overview' ? (
+                <StudyPlanner
+                  items={items}
+                  visible={visible}
+                  loading={loading || filterLoading}
+                  busy={busy}
+                  search={filters.search}
+                  onSearch={(search) => setFilters((previous) => ({ ...previous, search }))}
+                  onOpen={(id) => void open(id)}
+                  onCreate={() => void showCreate('area', null)}
+                  onReload={reload}
+                />
+              ) : (
+                <Suspense fallback={<p role="status">Carregando ferramentas…</p>}>
+                  {section === 'learning' && <Learning items={items} onChange={reload} />}
+                  {section === 'exercises' && <Exercises contextId={null} items={items} />}
+                  {section === 'import' && <Importer items={items} onImported={reload} />}
+                </Suspense>
+              )}
             </div>
           ) : (
             <div className="curr-content">
@@ -681,7 +638,13 @@ export function CurriculumWorkspace({
                 onOpenNote={(id) => void exit(id)}
               />
               {['subject', 'course', 'lesson'].includes(selected.kind) && (
-                <Exercises key={`exercises-${selected.id}`} contextId={selected.id} items={items} />
+                <Suspense fallback={<p role="status">Carregando exercícios…</p>}>
+                  <Exercises
+                    key={`exercises-${selected.id}`}
+                    contextId={selected.id}
+                    items={items}
+                  />
+                </Suspense>
               )}
               {selected.kind !== 'topic' && (
                 <section className="curr-children">

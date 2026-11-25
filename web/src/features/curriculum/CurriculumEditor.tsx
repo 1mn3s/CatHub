@@ -165,89 +165,96 @@ export function CurriculumEditor({
           <Save size={16} /> Salvar alterações
         </button>
       </div>
-      <div className="curr-form curr-metadata">
-        <label className="curr-description">
-          {item.kind === 'topic' ? 'Objetivo / instruções da atividade' : 'Descrição e objetivos'}
-          <textarea
-            rows={3}
-            value={draft.description}
-            onChange={(event) => change({ description: event.target.value })}
-            maxLength={10000}
-          />
-        </label>
-        {item.kind === 'topic' && (
-          <>
-            <label>
-              Status
-              <select
-                aria-label="Status"
-                value={draft.status}
-                onChange={(event) => change({ status: event.target.value as typeof draft.status })}
-              >
-                {Object.entries(statuses).map(([value, label]) => (
-                  <option key={value} value={value}>
-                    {label}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <label>
-              Tipo
-              <select
-                aria-label="Tipo"
-                value={draft.topicType}
-                onChange={(event) =>
-                  change({ topicType: event.target.value as typeof draft.topicType })
-                }
-              >
-                <option value="topic">Tópico</option>
-                <option value="activity">Atividade</option>
-              </select>
-            </label>
-          </>
-        )}
-        <label>
-          Prioridade
-          <select
-            aria-label="Prioridade"
-            value={draft.priority}
-            onChange={(event) => change({ priority: event.target.value as typeof draft.priority })}
-          >
-            {Object.entries(priorities).map(([value, label]) => (
-              <option key={value} value={value}>
-                {label}
-              </option>
-            ))}
-          </select>
-        </label>
-        <label>
-          Dificuldade
-          <select
-            aria-label="Dificuldade"
-            value={draft.difficulty}
-            onChange={(event) =>
-              change({ difficulty: event.target.value as typeof draft.difficulty })
-            }
-          >
-            {Object.entries(difficulties).map(([value, label]) => (
-              <option key={value} value={value}>
-                {label}
-              </option>
-            ))}
-          </select>
-        </label>
-        <label>
-          Carga horária estimada (h)
-          <input
-            type="number"
-            min={0}
-            max={10000}
-            step="any"
-            value={draft.hours}
-            onChange={(event) => change({ hours: event.target.value })}
-          />
-        </label>
-      </div>
+      <details className="curr-options" open={item.kind === 'topic' ? true : undefined}>
+        <summary>Objetivo e opções do conteúdo (opcionais)</summary>
+        <div className="curr-form curr-metadata">
+          <label className="curr-description">
+            {item.kind === 'topic' ? 'Objetivo / instruções da atividade' : 'Descrição e objetivos'}
+            <textarea
+              rows={3}
+              value={draft.description}
+              onChange={(event) => change({ description: event.target.value })}
+              maxLength={10000}
+            />
+          </label>
+          {item.kind === 'topic' && (
+            <>
+              <label>
+                Status
+                <select
+                  aria-label="Status"
+                  value={draft.status}
+                  onChange={(event) =>
+                    change({ status: event.target.value as typeof draft.status })
+                  }
+                >
+                  {Object.entries(statuses).map(([value, label]) => (
+                    <option key={value} value={value}>
+                      {label}
+                    </option>
+                  ))}
+                </select>
+              </label>
+              <label>
+                Tipo
+                <select
+                  aria-label="Tipo"
+                  value={draft.topicType}
+                  onChange={(event) =>
+                    change({ topicType: event.target.value as typeof draft.topicType })
+                  }
+                >
+                  <option value="topic">Tópico</option>
+                  <option value="activity">Atividade</option>
+                </select>
+              </label>
+            </>
+          )}
+          <label>
+            Prioridade
+            <select
+              aria-label="Prioridade"
+              value={draft.priority}
+              onChange={(event) =>
+                change({ priority: event.target.value as typeof draft.priority })
+              }
+            >
+              {Object.entries(priorities).map(([value, label]) => (
+                <option key={value} value={value}>
+                  {label}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label>
+            Dificuldade
+            <select
+              aria-label="Dificuldade"
+              value={draft.difficulty}
+              onChange={(event) =>
+                change({ difficulty: event.target.value as typeof draft.difficulty })
+              }
+            >
+              {Object.entries(difficulties).map(([value, label]) => (
+                <option key={value} value={value}>
+                  {label}
+                </option>
+              ))}
+            </select>
+          </label>
+          <label>
+            Carga horária estimada (h)
+            <input
+              type="number"
+              min={0}
+              max={10000}
+              step="any"
+              value={draft.hours}
+              onChange={(event) => change({ hours: event.target.value })}
+            />
+          </label>
+        </div>
+      </details>
       {item.kind === 'lesson' && (
         <>
           <div className="curr-lesson-editor">

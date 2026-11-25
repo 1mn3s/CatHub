@@ -403,7 +403,7 @@ export default function App() {
       return (
         <AsyncFeature
           loader={loadCurriculum}
-          label="Plano de ensino"
+          label="Planejamento de estudos"
           onExit={() => {
             setShowCurriculum(false)
             void goHome()

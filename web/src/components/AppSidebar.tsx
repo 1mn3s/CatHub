@@ -97,7 +97,7 @@ export function AppSidebar({
   }, [])
   const links = [
     { id: 'library', label: 'Biblioteca', Icon: Library, onClick: onLibrary },
-    { id: 'curriculum', label: 'Plano de ensino', Icon: ListTree, onClick: onCurriculum },
+    { id: 'curriculum', label: 'Planejamento de estudos', Icon: ListTree, onClick: onCurriculum },
     {
       id: 'dashboard',
       label: 'Painel de aprendizagem',

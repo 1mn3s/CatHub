@@ -60,7 +60,11 @@ export function ItemDialog({ kind, item, parentId, items, onClose, onSubmit }: P
     >
       <div className="modal-heading">
         <h2 id="curr-dialog-title">
-          {item ? 'Mover conteúdo' : `Criar ${labels[kind].toLowerCase()}`}
+          {item
+            ? 'Mover conteúdo'
+            : kind === 'area'
+              ? 'Novo planejamento'
+              : `Criar ${labels[kind].toLowerCase()}`}
         </h2>
         <button
           type="button"
@@ -107,21 +111,24 @@ export function ItemDialog({ kind, item, parentId, items, onClose, onSubmit }: P
             </select>
           </label>
         )}
-        <label>
-          Posição
-          <select
-            aria-label="Posição"
-            value={position}
-            onChange={(event) => setPosition(event.target.value)}
-          >
-            <option value="">No final</option>
-            {peers.map((peer, index) => (
-              <option key={peer.id} value={index + 1}>
-                Antes de {peer.title}
-              </option>
-            ))}
-          </select>
-        </label>
+        <details className="curr-options" open={item ? true : undefined}>
+          <summary>Ordem de exibição (opcional)</summary>
+          <label>
+            Posição
+            <select
+              aria-label="Posição"
+              value={position}
+              onChange={(event) => setPosition(event.target.value)}
+            >
+              <option value="">No final</option>
+              {peers.map((peer, index) => (
+                <option key={peer.id} value={index + 1}>
+                  Antes de {peer.title}
+                </option>
+              ))}
+            </select>
+          </label>
+        </details>
         {error && (
           <p role="alert" className="error-banner">
             {error}
