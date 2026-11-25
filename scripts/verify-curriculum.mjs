@@ -243,7 +243,7 @@ try {
   )
   assert.deepEqual(
     libraryNavigation.map(({ label }) => label),
-    ['Biblioteca', 'Plano de ensino', 'Painel de aprendizagem']
+    ['Biblioteca', 'Planejamento de estudos', 'Painel de aprendizagem']
   )
   assert.equal(await page.evaluate(() => document.documentElement.dataset.theme), 'light')
   mkdirSync(join(root, 'artifacts'), { recursive: true })
@@ -625,8 +625,8 @@ try {
   await page.setViewportSize({ width: 1440, height: 1000 })
   await page.getByRole('button', { name: 'Biblioteca', exact: true }).click()
   await page.getByRole('heading', { name: 'Sua biblioteca', exact: true }).waitFor()
-  await page.getByRole('button', { name: 'Plano de ensino', exact: true }).click()
-  await page.getByRole('heading', { name: 'Seu plano de ensino', exact: true }).waitFor()
+  await page.getByRole('button', { name: 'Planejamento de estudos', exact: true }).click()
+  await page.getByRole('heading', { name: 'Meu planejamento', exact: true }).waitFor()
   assert.deepEqual(await readNavigation(), libraryNavigation)
   assert.equal(await page.locator('aside').count(), 1)
   await page.screenshot({ path: join(root, 'artifacts/plan-overview-desktop.png'), fullPage: true })
@@ -653,9 +653,9 @@ try {
   )
   await page
     .getByRole('navigation', { name: 'Caminho do conteúdo' })
-    .getByRole('button', { name: 'Plano de ensino', exact: true })
+    .getByRole('button', { name: 'Planejamento de estudos', exact: true })
     .click()
-  await page.getByRole('heading', { name: 'Seu plano de ensino' }).waitFor()
+  await page.getByRole('heading', { name: 'Meu planejamento' }).waitFor()
   await page.getByRole('button', { name: 'Importar e exportar', exact: true }).click()
   const importer = page.locator('.curriculum-importer')
   await importer.getByText('Abrir importador e exportações portáteis', { exact: true }).click()
@@ -856,9 +856,9 @@ try {
   await page.getByLabel('Buscar no currículo').fill('')
   await page
     .getByRole('navigation', { name: 'Caminho do conteúdo' })
-    .getByRole('button', { name: 'Plano de ensino', exact: true })
+    .getByRole('button', { name: 'Planejamento de estudos', exact: true })
     .click()
-  await page.getByRole('button', { name: 'Nova área', exact: true }).click()
+  await page.getByRole('button', { name: 'Novo planejamento', exact: true }).click()
   await page.getByRole('dialog').getByRole('button', { name: 'Criar', exact: true }).click()
   assert.equal(
     await page
@@ -880,11 +880,11 @@ try {
   await page.getByRole('dialog').waitFor({ state: 'hidden' })
   assert.equal(
     await page
-      .getByRole('button', { name: 'Nova área', exact: true })
+      .getByRole('button', { name: 'Novo planejamento', exact: true })
       .evaluate((element) => element === document.activeElement),
     true
   )
-  await page.getByRole('button', { name: 'Nova área', exact: true }).click()
+  await page.getByRole('button', { name: 'Novo planejamento', exact: true }).click()
   await page
     .getByRole('dialog')
     .getByLabel('Título', { exact: true })
@@ -944,7 +944,7 @@ try {
   await exercises.getByRole('heading', { name: 'Biblioteca de erros', exact: true }).waitFor()
   await page
     .getByRole('navigation', { name: 'Caminho do conteúdo' })
-    .getByRole('button', { name: 'Plano de ensino', exact: true })
+    .getByRole('button', { name: 'Planejamento de estudos', exact: true })
     .click()
   const learning = page.locator('.learning-module')
   await page.getByRole('button', { name: 'Avaliações e revisões', exact: true }).click()
@@ -972,7 +972,7 @@ try {
   assert.deepEqual(await readNavigation(), libraryNavigation)
   await page.getByRole('button', { name: 'Biblioteca', exact: true }).click()
   await page.getByRole('heading', { name: 'Sua biblioteca', exact: true }).waitFor()
-  await page.getByRole('button', { name: 'Plano de ensino', exact: true }).waitFor()
+  await page.getByRole('button', { name: 'Planejamento de estudos', exact: true }).waitFor()
   const savedTheme = await page.evaluate(() => localStorage.getItem('lm-study-theme'))
   await page.reload()
   await page.getByRole('heading', { name: 'Sua biblioteca', exact: true }).waitFor()

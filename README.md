@@ -1,5 +1,10 @@
 # LM Study Hub · V2 alpha
 
+**Planejamento de estudos — Fase 1:** home Study Planner com lista/Kanban,
+criação por título, colunas configuráveis e status separado de domínio.
+Veja o [diagnóstico e plano incremental](docs/STUDY-PLANNER-AUDIT.md) e a
+[entrega, testes e limites da Fase 1](docs/STUDY-PLANNER-PHASE-1.md).
+
 **CatHub Biblioteca e Aprendizagem 2.0:** biblioteca dinâmica com pastas,
 grade/lista e importação; painel Hybrid com sessões locais, Pomodoro, heatmap,
 gráficos e widgets personalizáveis. Consulte [uso, armazenamento, backups e testes](docs/LIBRARY-LEARNING-2.md).

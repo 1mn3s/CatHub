@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { mkdtempSync, rmSync } from 'node:fs'
-import { join } from 'node:path'
+import { join, resolve, sep } from 'node:path'
 import { tmpdir } from 'node:os'
 import { FileWorkspace } from './modules/local-workspace/files.js'
 import {
@@ -115,6 +115,7 @@ test('planner presentation: independent status, reordering, columns, conflicts, 
     await assert.rejects(service.snapshot(), /preservado/)
     assert.equal(store.text('planning/presentation.json'), '{broken')
   } finally {
+    assert.ok(resolve(base).startsWith(resolve(tmpdir()) + sep + 'cathub-planning-'))
     rmSync(base, { recursive: true, force: true })
   }
 })

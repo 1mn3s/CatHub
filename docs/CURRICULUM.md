@@ -1,5 +1,11 @@
 # Currículo e plano de ensino — 2.0.0-alpha.2
 
+Atualização de interface: o menu agora se chama **Planejamento de estudos**.
+A home Study Planner e seus status de organização estão documentados em
+[STUDY-PLANNER-PHASE-1.md](STUDY-PLANNER-PHASE-1.md). A hierarquia, IDs e
+contratos de domínio abaixo continuam preservados nesta fase; etiquetas
+permanecem apenas nos dados legados e backups, sem controles na interface.
+
 Atualização alpha.3: exercícios e correções estão disponíveis e o backup agora usa V3. Veja [EXERCISES.md](EXERCISES.md); a importação V1/V2 continua aceita.
 
 ## Uso
