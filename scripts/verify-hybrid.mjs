@@ -204,7 +204,13 @@ try {
   assert.equal(attachment.suggestedFilename(), 'Referencia.pdf')
   assert.equal(readFileSync(await attachment.path(), 'utf8'), '%PDF-1.4\nfixture-local')
   await page.getByRole('button', { name: 'Painel de aprendizagem', exact: true }).click()
-  await page.locator('[data-widget="heatmap"]').waitFor()
+  await page.locator('[data-widget="summary"]').waitFor()
+  assert.equal(await page.locator('[data-widget="timer"]').isVisible(), false)
+  assert.equal(await page.locator('[data-widget="heatmap"]').isVisible(), false)
+  await page.getByRole('tab', { name: 'Vis\u00e3o geral', exact: true }).focus()
+  await page.keyboard.press('ArrowRight')
+  await page.locator('[data-widget="timer"]').waitFor()
+  assert.equal(await page.locator('[data-widget="summary"]').isVisible(), false)
   assert.equal((await request('/workspace/learning')).runtime, null)
   assert.deepEqual((await request('/workspace/learning')).sessions, [])
   const timer = page.locator('[data-widget="timer"]')
@@ -223,6 +229,7 @@ try {
     subjectTitle: 'Sem disciplina'
   })
   await page.getByRole('button', { name: 'Atualizar dashboard' }).click()
+  await page.getByRole('tab', { name: 'Hist\u00f3rico e gr\u00e1ficos', exact: true }).click()
   const heat = page.locator('[data-widget="heatmap"]')
   await heat.getByLabel('Ano', { exact: true }).selectOption('2024')
   await page.waitForFunction(
@@ -268,6 +275,12 @@ try {
   await page.getByRole('button', { name: 'Personalizar widgets', exact: true }).click()
   await timer.getByRole('button', { name: 'Iniciar sess\u00e3o', exact: true }).click()
   await timer.getByRole('button', { name: 'Pausar sess\u00e3o', exact: true }).waitFor()
+  const activeBeforeNavigation = (await request('/workspace/learning')).runtime
+  await page.getByRole('tab', { name: 'Vis\u00e3o geral', exact: true }).click()
+  assert.equal(await timer.isVisible(), false)
+  assert.equal((await request('/workspace/learning')).runtime.id, activeBeforeNavigation.id)
+  assert.equal((await request('/workspace/learning')).runtime.status, 'running')
+  await page.getByRole('tab', { name: 'Estudar', exact: true }).click()
   await timer.getByRole('button', { name: 'Pausar sess\u00e3o', exact: true }).click()
   await timer.getByRole('button', { name: 'Retomar sess\u00e3o', exact: true }).waitFor()
   const paused = await request('/workspace/learning')
@@ -287,11 +300,19 @@ try {
   await page.reload()
   await page.locator('.home-content-grid').waitFor()
   await page.getByRole('button', { name: 'Painel de aprendizagem', exact: true }).click()
+  await page.getByRole('tab', { name: 'Estudar', exact: true }).waitFor()
+  assert.equal(
+    await page.getByRole('tab', { name: 'Estudar', exact: true }).getAttribute('aria-selected'),
+    'true'
+  )
+  await page.getByRole('tab', { name: 'Vis\u00e3o geral', exact: true }).click()
   await page.locator('[data-widget="summary"].width-full').waitFor()
   assert.equal(await page.locator('[data-widget="recent"]').count(), 0)
   const persisted = await request('/workspace/learning')
   assert.equal(persisted.tasks[0].completed, true)
   assert.equal(persisted.sessions.length, 3)
+  await page.getByRole('tab', { name: 'Vis\u00e3o geral', exact: true }).click()
+  assert.equal(await page.locator('[data-widget="timer"]').isVisible(), false)
   await page.screenshot({
     animations: 'disabled',
     path: 'artifacts/learning-hybrid-1920-light.png'

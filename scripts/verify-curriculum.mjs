@@ -925,6 +925,7 @@ try {
   }))
   assert.ok(dimensions.documentHeight <= dimensions.height + 1, JSON.stringify(dimensions))
   await page.setViewportSize({ width: 1440, height: 1000 })
+  await page.getByRole('tab', { name: 'Exerc\u00edcios deste conte\u00fado', exact: true }).click()
   const exercises = page.locator('.exercises-module')
   await exercises.getByRole('button', { name: 'Nova questão', exact: true }).click()
   await exercises.getByLabel('Título', { exact: true }).fill('Questão pelo navegador')

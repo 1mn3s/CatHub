@@ -230,6 +230,46 @@ try {
   assert.ok(JSON.stringify(exported).includes('legado preservado'))
   const presentationBackup = await request('/workspace/backup')
   assert.ok(presentationBackup.files['planning/presentation.json'].includes('Próximos estudos'))
+  const tree = page.getByRole('navigation', { name: 'Árvore do currículo' })
+  for (const item of [plan, subject, course, module]) {
+    const expand = tree.getByRole('button', { name: `Expandir ${item.title}`, exact: true })
+    if (await expand.count()) await expand.click()
+  }
+  await tree.getByRole('button', { name: lesson.title, exact: true }).click()
+  await page.getByRole('tab', { name: 'Aula e anotações', exact: true }).waitFor()
+  assert.equal(await page.locator('.exercises-module:visible').count(), 0)
+  const lessonEditor = page.locator('.curr-lesson-editor .tiptap-body')
+  await lessonEditor.fill('Aula salva antes de trocar de seção')
+  await page.getByRole('tab', { name: 'Exercícios deste conteúdo', exact: true }).click()
+  await page.locator('.curr-lesson-editor').waitFor({ state: 'hidden' })
+  assert.equal(await page.locator('[role="tabpanel"]:visible').count(), 1)
+  assert.equal(
+    (await request(`/curriculum/items/${lesson.id}`)).item.content.content[0].content[0].text,
+    'Aula salva antes de trocar de seção'
+  )
+  const exercises = page.locator('.exercises-module')
+  await exercises.getByRole('button', { name: 'Nova questão', exact: true }).click()
+  await exercises.getByLabel('Título', { exact: true }).fill('Rascunho preservado entre abas')
+  await page.getByRole('tab', { name: 'Aula e anotações', exact: true }).click()
+  await exercises.waitFor({ state: 'hidden' })
+  await page.getByRole('tab', { name: 'Exercícios deste conteúdo', exact: true }).click()
+  await exercises.getByLabel('Título', { exact: true }).waitFor()
+  assert.equal(
+    await exercises.getByLabel('Título', { exact: true }).inputValue(),
+    'Rascunho preservado entre abas'
+  )
+  await page.getByRole('tab', { name: 'Conteúdos (1)', exact: true }).click()
+  await exercises.waitFor({ state: 'hidden' })
+  assert.equal(await page.locator('.curr-lesson-editor').isVisible(), false)
+  await page.screenshot({ animations: 'disabled', path: 'artifacts/planner-detail-sections.png' })
+  await page.getByRole('tab', { name: 'Exercícios deste conteúdo', exact: true }).click()
+  await exercises.waitFor()
+  page.once('dialog', (dialog) => dialog.accept())
+  await page.getByRole('button', { name: 'Excluir conteúdo', exact: true }).click()
+  await page.waitForFunction(() => document.querySelector('[aria-label="Título do conteúdo"]')?.value === 'Protocolos')
+  assert.equal(await page.getByRole('tab', { name: 'Visão geral', exact: true }).getAttribute('aria-selected'), 'true')
+  assert.equal(await page.locator('[role="tabpanel"]:visible').count(), 1)
+  assert.equal((await request('/pages/existing-note')).page.title, 'Nota preservada')
   await page
     .getByRole('navigation', { name: 'Caminho do conteúdo' })
     .getByRole('button', { name: 'Planejamento de estudos', exact: true })
@@ -237,6 +277,7 @@ try {
   await planner.getByLabel('Visualização do planejamento').selectOption('board')
   await planner.getByRole('region', { name: 'Coluna Próximos estudos', exact: true }).waitFor()
   for (const viewport of [
+    { width: 1366, height: 580 },
     { width: 1366, height: 768 },
     { width: 2560, height: 1440 },
     { width: 3840, height: 2160 },
@@ -244,6 +285,10 @@ try {
   ]) {
     await page.setViewportSize(viewport)
     await page.waitForFunction(() => document.documentElement.scrollWidth <= innerWidth)
+    assert.equal(
+      await page.evaluate(() => document.documentElement.scrollHeight <= innerHeight + 1),
+      true
+    )
     assert.equal(
       await page
         .locator('.curr-main')
