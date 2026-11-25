@@ -3,6 +3,7 @@ import { ArrowDown, ArrowUp, Menu, Moon, RefreshCw, Settings2, Sun } from 'lucid
 import { AppSidebar, SidebarProfile } from '../../components/AppSidebar'
 import { AsyncFeature } from '../../components/AsyncFeature'
 import { Dialog } from '../../components/Dialog'
+import { WorkspaceTabs } from '../../components/WorkspaceTabs'
 import { api, download } from '../../api'
 import type { PageMeta } from '../../types'
 import type { Item } from '../curriculum/types'
@@ -27,6 +28,17 @@ import './dashboard.css'
 import './hybrid.css'
 
 const Charts = lazy(() => import('../learning/LearningCharts'))
+const dashboardSections = [
+  { id: 'overview', label: 'Visão geral', widgets: ['summary', 'goals', 'recent'] },
+  { id: 'study', label: 'Estudar', widgets: ['timer', 'tasks', 'calendar'] },
+  {
+    id: 'history',
+    label: 'Histórico e gráficos',
+    widgets: ['heatmap', 'distribution', 'analytics']
+  },
+  { id: 'progress', label: 'Prática e progresso', widgets: ['pending', 'reviews', 'progress'] },
+  { id: 'all', label: 'Todos os widgets', widgets: Object.keys(widgetNames) }
+]
 const loadLegacy = () =>
   import('./LegacyDashboard').then((module) => ({ default: module.LegacyDashboard }))
 type Academic = {
@@ -97,6 +109,38 @@ export function Dashboard({
     [taskDocument, setTaskDocument] = useState('')
   const [dragging, setDragging] = useState<WidgetId | null>(null)
   const [historyEnd, setHistoryEnd] = useState<string | null>(null)
+  const [section, setSection] = useState(() => {
+    try {
+      const saved = localStorage.getItem('cathub.dashboard.section.v1')
+      return dashboardSections.some((view) => view.id === saved) ? saved! : 'overview'
+    } catch {
+      return 'overview'
+    }
+  })
+  const changeSection = (value: string) => {
+    setSection(value)
+    try {
+      localStorage.setItem('cathub.dashboard.section.v1', value)
+    } catch {
+      /* Optional view preference. */
+    }
+    document.querySelector('.hybrid-main')?.scrollTo({ top: 0 })
+  }
+  const activeSection = dashboardSections.find((view) => view.id === section)!
+  const visibleWidgets =
+    data?.layout.widgets.filter(
+      (widget) => widget.visible && (customize || activeSection.widgets.includes(widget.id))
+    ) || []
+  const singleColumn =
+    visibleWidgets.filter(
+      (widget) => !['summary', 'heatmap', 'analytics', 'calendar', 'progress'].includes(widget.id)
+    ).length <= 1
+  const showHistory = () => {
+    changeSection('history')
+    requestAnimationFrame(() =>
+      document.querySelector('[data-widget="heatmap"]')?.scrollIntoView({ block: 'start' })
+    )
+  }
   const academicRequest = useRef(0)
   const reloadAcademic = useCallback(async () => {
     if (!data?.preferences.timezone) return
@@ -272,7 +316,13 @@ export function Dashboard({
               {session.note && <p>{session.note}</p>}
             </div>
             {session.endedAt && (
-              <button className="text-button" onClick={() => setEditing(session)}>
+              <button
+                className="text-button"
+                onClick={() => {
+                  setEditing(session)
+                  changeSection('study')
+                }}
+              >
                 Corrigir sessão
               </button>
             )}
@@ -339,7 +389,10 @@ export function Dashboard({
           subjects={subjects}
           pages={pages}
           editing={editing}
-          onEditEnd={() => setEditing(null)}
+          onEditEnd={() => {
+            setEditing(null)
+            if (editing) changeSection('history')
+          }}
         />
       )
     if (id === 'goals')
@@ -361,49 +414,52 @@ export function Dashboard({
             Semana · {minutes(weekTime)} / {data.goals.weeklyMinutes} min
             <progress max={Math.max(1, data.goals.weeklyMinutes)} value={weekTime / 60000} />
           </label>
-          <form
-            key={data.goals.revision}
-            className="hybrid-form"
-            onSubmit={(event) => {
-              event.preventDefault()
-              const values = new FormData(event.currentTarget)
-              void run(
-                '/workspace/learning/goals',
-                {
-                  revision: data.goals.revision,
-                  dailyMinutes: Number(values.get('daily')),
-                  weeklyMinutes: Number(values.get('weekly'))
-                },
-                'PUT'
-              )
-            }}
-          >
-            <label>
-              Meta diária (min)
-              <input
-                type="number"
-                name="daily"
-                min={0}
-                max={1440}
-                defaultValue={data.goals.dailyMinutes}
-                required
-              />
-            </label>
-            <label>
-              Meta semanal (min)
-              <input
-                type="number"
-                name="weekly"
-                min={0}
-                max={10080}
-                defaultValue={data.goals.weeklyMinutes}
-                required
-              />
-            </label>
-            <button className="btn secondary" disabled={busy}>
-              Salvar metas
-            </button>
-          </form>
+          <details className="hybrid-goal-edit">
+            <summary>{data.goals.revision ? 'Editar metas' : 'Definir metas'}</summary>
+            <form
+              key={data.goals.revision}
+              className="hybrid-form"
+              onSubmit={(event) => {
+                event.preventDefault()
+                const values = new FormData(event.currentTarget)
+                void run(
+                  '/workspace/learning/goals',
+                  {
+                    revision: data.goals.revision,
+                    dailyMinutes: Number(values.get('daily')),
+                    weeklyMinutes: Number(values.get('weekly'))
+                  },
+                  'PUT'
+                )
+              }}
+            >
+              <label>
+                Meta diária (min)
+                <input
+                  type="number"
+                  name="daily"
+                  min={0}
+                  max={1440}
+                  defaultValue={data.goals.dailyMinutes}
+                  required
+                />
+              </label>
+              <label>
+                Meta semanal (min)
+                <input
+                  type="number"
+                  name="weekly"
+                  min={0}
+                  max={10080}
+                  defaultValue={data.goals.weeklyMinutes}
+                  required
+                />
+              </label>
+              <button className="btn secondary" disabled={busy}>
+                Salvar metas
+              </button>
+            </form>
+          </details>
         </>
       )
     if (id === 'heatmap')
@@ -654,9 +710,7 @@ export function Dashboard({
               key={id}
               onClick={() => {
                 setSubject(id)
-                document
-                  .querySelector('[data-widget="heatmap"]')
-                  ?.scrollIntoView({ behavior: 'smooth' })
+                showHistory()
               }}
             >
               <span>{row.title}</span>
@@ -685,15 +739,11 @@ export function Dashboard({
             onDay={(day, end) => {
               selectDay(day)
               setHistoryEnd(end || null)
-              document
-                .querySelector('[data-widget="heatmap"]')
-                ?.scrollIntoView({ behavior: 'smooth' })
+              showHistory()
             }}
             onSubject={(id) => {
               setSubject(id || '__none')
-              document
-                .querySelector('[data-widget="heatmap"]')
-                ?.scrollIntoView({ behavior: 'smooth' })
+              showHistory()
             }}
           />
         </Suspense>
@@ -845,7 +895,10 @@ export function Dashboard({
           <div className="hybrid-actions">
             <button
               className="btn secondary"
-              onClick={() => setCustomize((value) => !value)}
+              onClick={() => {
+                if (!customize) changeSection('all')
+                setCustomize((value) => !value)
+              }}
               aria-pressed={customize}
             >
               Personalizar widgets
@@ -873,6 +926,16 @@ export function Dashboard({
             </button>
           </div>
         </header>
+        <WorkspaceTabs
+          id="learning-section"
+          label="Seções do painel"
+          tabs={dashboardSections}
+          value={section}
+          onChange={(value) => {
+            setCustomize(false)
+            changeSection(value)
+          }}
+        />
         <main id="main-content" tabIndex={-1} className="hybrid-main">
           {(error || academicError) && (
             <p role="alert" className="error-banner">
@@ -911,13 +974,25 @@ export function Dashboard({
               </button>
             </div>
           )}
-          <div className="hybrid-grid">
+          {!visibleWidgets.length && data && (
+            <p className="hybrid-muted">
+              Nenhum widget visível nesta seção. Use Personalizar widgets para escolher o que deseja
+              acompanhar.
+            </p>
+          )}
+          <div
+            className={`hybrid-grid ${section !== 'all' && !customize ? `section-layout ${singleColumn ? 'section-single-column' : ''}` : ''}`}
+            role="tabpanel"
+            id={`learning-section-${section}-panel`}
+            aria-labelledby={`learning-section-${section}-tab`}
+          >
             {data?.layout.widgets.map(
               (widget, index) =>
                 widget.visible && (
                   <section
                     key={widget.id}
                     data-widget={widget.id}
+                    hidden={!customize && !activeSection.widgets.includes(widget.id)}
                     className={`hybrid-widget width-${widget.width} height-${widget.height}`}
                     draggable={customize && !busy}
                     onDragStart={() => setDragging(widget.id)}
@@ -986,7 +1061,10 @@ export function Dashboard({
                 subjects={subjects}
                 pages={pages}
                 editing={editing}
-                onEditEnd={() => setEditing(null)}
+                onEditEnd={() => {
+                  setEditing(null)
+                  if (editing) changeSection('history')
+                }}
               />
             )}
           <footer className="hybrid-footer">

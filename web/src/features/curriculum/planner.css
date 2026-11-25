@@ -1,6 +1,30 @@
 .curr-shell .curr-main {
   min-width: 0;
 }
+.curr-shell {
+  min-height: 0;
+}
+.curr-detail-summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+  color: var(--muted);
+  margin: 0 0 16px;
+  font-size: 14px;
+}
+.curr-detail-summary .curr-progress {
+  width: min(100%, 340px);
+}
+.curr-content > .curr-children {
+  margin-top: 0;
+  border-top: 0;
+  padding-top: 0;
+}
+.curr-content [role='tabpanel'] > .surface-section {
+  margin-top: 0 !important;
+}
 .curr-shell .curr-content {
   width: 100%;
   max-width: none;

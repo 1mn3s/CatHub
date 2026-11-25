@@ -21,6 +21,7 @@ import { iconForCurriculum } from '../../components/icons'
 import { CurriculumTree } from './CurriculumTree'
 import { CurriculumEditor } from './CurriculumEditor'
 import { ItemDialog } from './ItemDialog'
+import { WorkspaceTabs } from '../../components/WorkspaceTabs'
 import type { Item, Detail, Kind, Filters } from './types'
 import {
   labels,
@@ -93,6 +94,14 @@ export function CurriculumWorkspace({
   const [dialog, setDialog] = useState<{ kind: Kind; parentId: string | null; item?: Item } | null>(
     null
   )
+  const [detailSection, setDetailSection] = useState('overview')
+  const [detailVisited, setDetailVisited] = useState(new Set(['overview']))
+  const changeDetailSection = async (value: string) => {
+    if (!(await guard.current())) return
+    setDetailSection(value)
+    setDetailVisited((previous) => new Set([...previous, value]))
+    document.querySelector('.curr-main')?.scrollTo({ top: 0 })
+  }
   const guard = useRef<() => Promise<boolean>>(async () => true)
   const selectedId = useRef<string | null>(null),
     navigation = useRef(0)
@@ -176,6 +185,8 @@ export function CurriculumWorkspace({
       if (request === navigation.current) {
         selectedId.current = id
         setSelected(detail)
+        setDetailSection('overview')
+        setDetailVisited(new Set(['overview']))
         setSidebar(false)
         const ancestors: string[] = []
         let node = detail ? byId.get(detail.id) : undefined
@@ -220,6 +231,8 @@ export function CurriculumWorkspace({
     const result = await api<{ item: Detail }>(`/curriculum/items/${id}`)
     selectedId.current = id
     setSelected(result.item)
+    setDetailSection('overview')
+    setDetailVisited(new Set(['overview']))
   }
   async function showCreate(kind: Kind, parentId: string | null, item?: Item) {
     if (!(await guard.current())) return
@@ -264,6 +277,8 @@ export function CurriculumWorkspace({
     await api(`/curriculum/items/${selected.id}?subtree=true`, { method: 'DELETE' })
     selectedId.current = null
     setSelected(null)
+    setDetailSection('overview')
+    setDetailVisited(new Set(['overview']))
     await reload()
     if (parentId) {
       const result = await api<{ item: Detail }>(`/curriculum/items/${parentId}`)
@@ -627,34 +642,76 @@ export function CurriculumWorkspace({
                   </button>
                 </div>
               </div>
-              <CurriculumEditor
-                key={selected.id}
-                item={selected}
-                pages={pages}
-                guard={guard}
-                onSaved={onSaved}
-                onError={notify}
-                onLink={linkNote}
-                onOpenNote={(id) => void exit(id)}
+              <div className="curr-detail-summary">
+                <span>{labels[selected.kind]}</span>
+                {selected.kind !== 'topic' && <Progress item={byId.get(selected.id) || selected} />}
+              </div>
+              <WorkspaceTabs
+                id="planning-detail"
+                label="Seções deste conteúdo"
+                value={detailSection}
+                onChange={(value) => void changeDetailSection(value)}
+                tabs={[
+                  {
+                    id: 'overview',
+                    label: selected.kind === 'lesson' ? 'Aula e anotações' : 'Visão geral'
+                  },
+                  ...(selected.kind !== 'topic'
+                    ? [{ id: 'contents', label: `Conteúdos (${children.length})` }]
+                    : []),
+                  ...(['subject', 'course', 'lesson'].includes(selected.kind)
+                    ? [{ id: 'exercises', label: 'Exercícios deste conteúdo' }]
+                    : [])
+                ]}
               />
-              {['subject', 'course', 'lesson'].includes(selected.kind) && (
-                <Suspense fallback={<p role="status">Carregando exercícios…</p>}>
-                  <Exercises
-                    key={`exercises-${selected.id}`}
-                    contextId={selected.id}
-                    items={items}
-                  />
-                </Suspense>
-              )}
+              <div
+                role="tabpanel"
+                id="planning-detail-overview-panel"
+                aria-labelledby="planning-detail-overview-tab"
+                hidden={detailSection !== 'overview'}
+              >
+                <CurriculumEditor
+                  key={selected.id}
+                  item={selected}
+                  pages={pages}
+                  guard={guard}
+                  onSaved={onSaved}
+                  onError={notify}
+                  onLink={linkNote}
+                  onOpenNote={(id) => void exit(id)}
+                />
+              </div>
+              {['subject', 'course', 'lesson'].includes(selected.kind) &&
+                detailVisited.has('exercises') && (
+                  <div
+                    role="tabpanel"
+                    id="planning-detail-exercises-panel"
+                    aria-labelledby="planning-detail-exercises-tab"
+                    hidden={detailSection !== 'exercises'}
+                  >
+                    <Suspense fallback={<p role="status">Carregando exercícios…</p>}>
+                      <Exercises
+                        key={`exercises-${selected.id}`}
+                        contextId={selected.id}
+                        items={items}
+                      />
+                    </Suspense>
+                  </div>
+                )}
               {selected.kind !== 'topic' && (
-                <section className="curr-children">
+                <section
+                  className="curr-children"
+                  role="tabpanel"
+                  id="planning-detail-contents-panel"
+                  aria-labelledby="planning-detail-contents-tab"
+                  hidden={detailSection !== 'contents'}
+                >
                   <div className="curr-section-heading">
                     <h2>
                       {nextKind(selected.kind)
                         ? `${labels[nextKind(selected.kind)!]} · ${children.length}`
                         : 'Conteúdos'}
                     </h2>
-                    <Progress item={byId.get(selected.id) || selected} />
                   </div>
                   <div className="curr-cards">{children.map(card)}</div>
                   {!children.length && (
