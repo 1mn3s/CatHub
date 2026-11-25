@@ -590,6 +590,7 @@ export class LocalWorkspaceService {
     return this.store.transaction(() => {
       const paths = [
         'library.json',
+        'planning/presentation.json',
         'learning/preferences.json',
         'learning/goals.json',
         'learning/runtime.json',

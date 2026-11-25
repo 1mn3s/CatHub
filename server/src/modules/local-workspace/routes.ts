@@ -6,10 +6,27 @@ import { AppError } from '../../http/errors.js'
 import { requirePage } from '../library/service.js'
 import { FileWorkspace } from './files.js'
 import { LocalWorkspaceService } from './service.js'
+import { PlanningPresentationService } from './planning.js'
+import { allItems } from '../curriculum/service.js'
 
 export function workspaceRoutes() {
   const route = new Hono<AppEnv>()
   const service = (user: string) => new LocalWorkspaceService(new FileWorkspace(DATA_DIR, user))
+  const planner = (user: string) =>
+    new PlanningPresentationService(new FileWorkspace(DATA_DIR, user))
+  route.use(
+    '/workspace/planner',
+    bodyLimit({ maxSize: 32000, onError: (c) => c.json({ error: 'Corpo muito grande' }, 413) })
+  )
+  route.get('/workspace/planner', async (c) => c.json(await planner(c.get('userId')).snapshot()))
+  route.patch('/workspace/planner', async (c) =>
+    c.json(
+      await planner(c.get('userId')).update(
+        await c.req.json().catch(() => null),
+        allItems(c.get('userId')).filter((item) => item.parentId === null)
+      )
+    )
+  )
   for (const path of ['/workspace/learning*', '/workspace/time/*', '/workspace/library'])
     route.use(
       path,
