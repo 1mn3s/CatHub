@@ -113,6 +113,83 @@ test('contratos V1 após modularização, com SQLite e arquivos temporários', a
         )
       )
     })
+    await t.test('organização em lote é atômica e preserva a hierarquia', async () => {
+      const create = async (title: string, parentId: string | null = null) =>
+        (await request('/pages', 'POST', { title, parentId }).then((r) => r.json())).page
+          .id as string
+      const folder = await create('Pasta lote')
+      const nested = await create('Subpasta lote', folder)
+      const note = await create('Nota lote', nested)
+      const target = await create('Destino lote')
+      const first = await create('Primeira nota lote')
+      const second = await create('Segunda nota lote')
+      assert.equal(
+        (
+          await request('/pages/batch', 'POST', {
+            action: 'move',
+            ids: [first, 'missing'],
+            parentId: target
+          })
+        ).status,
+        404
+      )
+      assert.equal((await request(`/pages/${first}`).then((r) => r.json())).page.parentId, null)
+      assert.equal(
+        (
+          await request('/pages/batch', 'POST', {
+            action: 'move',
+            ids: [first, folder],
+            parentId: nested
+          })
+        ).status,
+        400
+      )
+      assert.equal((await request(`/pages/${first}`).then((r) => r.json())).page.parentId, null)
+      assert.equal(
+        (
+          await request('/pages/batch', 'POST', {
+            action: 'move',
+            ids: [folder, nested],
+            parentId: target
+          })
+        ).status,
+        200
+      )
+      assert.equal((await request(`/pages/${folder}`).then((r) => r.json())).page.parentId, target)
+      assert.equal((await request(`/pages/${nested}`).then((r) => r.json())).page.parentId, folder)
+      assert.equal(
+        (await request('/pages/batch', 'POST', { action: 'delete', ids: [first, 'missing'] }))
+          .status,
+        404
+      )
+      assert.equal((await request(`/pages/${first}`)).status, 200)
+      assert.equal(
+        (await request('/pages/batch', 'POST', { action: 'delete', ids: [folder, second, folder] }))
+          .status,
+        200
+      )
+      assert.equal((await request(`/pages/${folder}`)).status, 404)
+      assert.equal((await request(`/pages/${second}`)).status, 404)
+      assert.equal((await request(`/pages/${nested}`).then((r) => r.json())).page.parentId, null)
+      assert.equal((await request(`/pages/${note}`).then((r) => r.json())).page.parentId, nested)
+      assert.equal(
+        (await request('/pages/batch', 'POST', { action: 'move', ids: [], parentId: target }))
+          .status,
+        400
+      )
+      assert.equal(
+        (await request('/pages/batch', 'POST', { action: 'move', ids: [first] })).status,
+        400
+      )
+      assert.equal(
+        (await request('/pages/batch', 'POST', { action: 'delete', ids: [first] }, false)).status,
+        401
+      )
+      await request('/pages/batch', 'POST', {
+        action: 'delete',
+        ids: [first, nested, note, target]
+      })
+    })
     await t.test('imagens protegidas, upload e referência no conteúdo', async () => {
       const form = new FormData()
       form.append(

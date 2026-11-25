@@ -12,12 +12,16 @@ import {
   Search,
   Star,
   Upload,
+  FolderInput,
+  Trash2,
   X
 } from 'lucide-react'
 import { api, uploadImage } from '../../api'
 import type { NoteDoc, Page, PageMeta } from '../../types'
 import { Dialog } from '../../components/Dialog'
 import './library.css'
+import { PAGE_DRAG_TYPE, readDraggedPages, canMoveTo, folderPath } from './organization'
+import type { LibraryBatch } from './organization'
 
 export type LibraryMetadata = Record<string, { kind: 'folder' | 'document'; icon: string }>
 export const libraryIcons = {
@@ -56,6 +60,7 @@ export function LibraryHome({
   onAdd,
   onRefresh,
   onError,
+  onBatch,
   loading
 }: {
   pages: PageMeta[]
@@ -70,6 +75,7 @@ export function LibraryHome({
   onAdd: (parent: string | null) => void
   onRefresh: () => Promise<void>
   onError: (text: string) => void
+  onBatch: (batch: LibraryBatch) => Promise<void>
   loading: boolean
 }) {
   const [view, setView] = useState(() => initialPreference('cathub.library.view.v1', 'grid'))
@@ -77,6 +83,15 @@ export function LibraryHome({
   const [filter, setFilter] = useState('all'),
     [busy, setBusy] = useState(false)
   const [menu, setMenu] = useState<{ id: string; x: number; y: number } | null>(null)
+  const [checked, setChecked] = useState<Set<string>>(new Set())
+  const [batchDialog, setBatchDialog] = useState<{
+    action: 'move' | 'delete'
+    ids: string[]
+  } | null>(null)
+  const [destination, setDestination] = useState('')
+  const [dropTarget, setDropTarget] = useState<string | null>(null)
+  const [notice, setNotice] = useState('')
+  const anchor = useRef<string | null>(null)
   const [dialog, setDialog] = useState<{ kind: 'folder' | 'edit'; id?: string } | null>(null)
   const [name, setName] = useState(''),
     [icon, setIcon] = useState('folder')
@@ -90,7 +105,9 @@ export function LibraryHome({
     }
   }
   const work = async (action: () => Promise<void>) => {
+    if (busy) return
     setBusy(true)
+    setNotice('')
     try {
       await action()
       await onRefresh()
@@ -102,11 +119,14 @@ export function LibraryHome({
   }
   const patch = (id: string, partial: object) =>
     api(`/pages/${id}`, { method: 'PATCH', body: JSON.stringify(partial) })
-  const move = (id: string, parentId: string | null) =>
+  const move = (ids: string[], parentId: string | null) =>
     work(async () => {
-      if (!pages.some((page) => page.id === id)) throw Error('Documento não encontrado')
-      if (id === parentId) throw Error('Escolha outra pasta de destino')
-      await patch(id, { parentId })
+      if (!canMoveTo(ids, parentId, pages))
+        throw Error('Uma pasta não pode ser movida para dentro dela mesma ou de suas subpastas.')
+      await onBatch({ action: 'move', ids, parentId })
+      setChecked(new Set())
+      setBatchDialog(null)
+      setNotice(`${ids.length} ${ids.length === 1 ? 'item movido' : 'itens movidos'} com sucesso.`)
     })
   const importFiles = (files: FileList | File[]) =>
     work(async () => {
@@ -161,7 +181,7 @@ export function LibraryHome({
       }
     })
   const open = (page: PageMeta) =>
-    metadata[page.id]?.kind === 'folder' ? onFolder(page.id) : onOpen(page.id)
+    metadata[page.id]?.kind === 'folder' ? changeFolder(page.id) : onOpen(page.id)
   const selected = menu ? pages.find((page) => page.id === menu.id) : null
   const shown = (
     query.trim()
@@ -182,6 +202,43 @@ export function LibraryHome({
     .filter((page) => metadata[page.id]?.kind !== 'folder')
     .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
     .slice(0, 6)
+  // Keep selection scoped to the current search, filter and folder.
+  const selectedIds = shown.filter((page) => checked.has(page.id)).map((page) => page.id)
+  const allChecked = shown.length > 0 && selectedIds.length === shown.length
+  const toggle = (id: string, range = false) => {
+    const next = new Set(selectedIds)
+    const start = shown.findIndex((page) => page.id === anchor.current)
+    const end = shown.findIndex((page) => page.id === id)
+    if (range && start >= 0) {
+      shown
+        .slice(Math.min(start, end), Math.max(start, end) + 1)
+        .forEach((page) => next.add(page.id))
+    } else if (next.has(id)) next.delete(id)
+    else next.add(id)
+    anchor.current = id
+    setChecked(next)
+  }
+  const changeFolder = (id: string | null) => {
+    setChecked(new Set())
+    onQuery('')
+    setFilter('all')
+    onFolder(id)
+  }
+  const requestBatch = (action: 'move' | 'delete', ids = selectedIds) => {
+    setDestination('')
+    setBatchDialog({ action, ids })
+    setMenu(null)
+  }
+  const drop = (event: React.DragEvent, parentId: string | null) => {
+    event.preventDefault()
+    event.stopPropagation()
+    setDropTarget(null)
+    if (busy) return
+    const ids = readDraggedPages(event.dataTransfer)
+    if (ids.length) void move(ids, parentId)
+    else if (event.dataTransfer.files.length && parentId === folder)
+      void importFiles(event.dataTransfer.files)
+  }
   const crumbs: PageMeta[] = []
   let ancestor = pages.find((page) => page.id === folder)
   const visited = new Set<string>()
@@ -203,7 +260,24 @@ export function LibraryHome({
       className="dashboard-main library-home"
       onClick={() => setMenu(null)}
       onKeyDown={(event) => {
-        if (event.key === 'Escape') setMenu(null)
+        if (
+          (event.target as HTMLElement).closest(
+            'input:not([type="checkbox"]), textarea, select, [contenteditable], dialog'
+          )
+        )
+          return
+        if (event.key === 'Escape') {
+          setMenu(null)
+          setChecked(new Set())
+        }
+        if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'a') {
+          event.preventDefault()
+          setChecked(new Set(shown.map((page) => page.id)))
+        }
+        if (event.key === 'Delete' && selectedIds.length && !busy) {
+          event.preventDefault()
+          requestBatch('delete')
+        }
       }}
     >
       <div className="library-workspace">
@@ -236,13 +310,19 @@ export function LibraryHome({
               aria-label="Pesquisa global da biblioteca"
               placeholder="Pesquisar nomes e conteúdo…"
               value={query}
-              onChange={(event) => onQuery(event.target.value)}
+              onChange={(event) => {
+                setChecked(new Set())
+                onQuery(event.target.value)
+              }}
             />
           </label>
           <select
             aria-label="Filtrar biblioteca"
             value={filter}
-            onChange={(event) => setFilter(event.target.value)}
+            onChange={(event) => {
+              setChecked(new Set())
+              setFilter(event.target.value)
+            }}
           >
             <option value="all">Todos os documentos</option>
             <option value="favorites">Favoritos</option>
@@ -285,24 +365,93 @@ export function LibraryHome({
           />
         </div>
         <nav className="library-crumbs" aria-label="Pastas da biblioteca">
-          <button onClick={() => onFolder(null)}>Biblioteca</button>
+          <button
+            className={dropTarget === 'root' ? 'is-drop-target' : ''}
+            onClick={() => changeFolder(null)}
+            onDragOver={(event) => {
+              event.preventDefault()
+              setDropTarget('root')
+            }}
+            onDragLeave={() => setDropTarget(null)}
+            onDrop={(event) => drop(event, null)}
+          >
+            Biblioteca
+          </button>
           {crumbs.map((page) => (
-            <button key={page.id} onClick={() => onFolder(page.id)}>
+            <button
+              key={page.id}
+              className={dropTarget === `crumb-${page.id}` ? 'is-drop-target' : ''}
+              onClick={() => changeFolder(page.id)}
+              onDragOver={(event) => {
+                event.preventDefault()
+                setDropTarget(`crumb-${page.id}`)
+              }}
+              onDragLeave={() => setDropTarget(null)}
+              onDrop={(event) => drop(event, page.id)}
+            >
               / {page.title}
             </button>
           ))}
         </nav>
+        <div
+          className={`library-selection-bar ${selectedIds.length ? 'has-selection' : ''}`}
+          role="region"
+          aria-label="Ações da seleção"
+        >
+          <label className="library-select-all">
+            <input
+              type="checkbox"
+              checked={allChecked}
+              disabled={busy || !shown.length}
+              ref={(node) => {
+                if (node) node.indeterminate = selectedIds.length > 0 && !allChecked
+              }}
+              onChange={() =>
+                setChecked(allChecked ? new Set() : new Set(shown.map((page) => page.id)))
+              }
+            />
+            {selectedIds.length ? `${selectedIds.length} selecionado(s)` : 'Selecionar todos'}
+          </label>
+          {selectedIds.length > 0 ? (
+            <>
+              <button
+                className="btn secondary"
+                disabled={busy}
+                onClick={() => requestBatch('move')}
+              >
+                <FolderInput size={16} /> Mover
+              </button>
+              <button
+                className="btn secondary danger-text"
+                disabled={busy}
+                onClick={() => requestBatch('delete')}
+              >
+                <Trash2 size={16} /> Excluir
+              </button>
+              <button
+                className="icon-btn"
+                aria-label="Limpar seleção"
+                disabled={busy}
+                onClick={() => setChecked(new Set())}
+              >
+                <X size={17} />
+              </button>
+            </>
+          ) : (
+            <span className="library-selection-hint">
+              Arraste para pastas · Shift para selecionar um intervalo
+            </span>
+          )}
+        </div>
+        <p className="library-operation-status" role="status" aria-live="polite">
+          {busy ? 'Organizando biblioteca…' : notice}
+        </p>
         <section
           className={`knowledge-entries ${view}`}
           aria-label="Áreas de conhecimento e documentos"
           aria-busy={busy}
           onDragOver={(event) => event.preventDefault()}
-          onDrop={(event) => {
-            event.preventDefault()
-            const id = event.dataTransfer.getData('application/x-cathub-page')
-            if (id) void move(id, folder)
-            else if (event.dataTransfer.files.length) void importFiles(event.dataTransfer.files)
-          }}
+          onDrop={(event) => drop(event, folder)}
         >
           {!shown.length && (
             <div className="library-empty">
@@ -320,27 +469,58 @@ export function LibraryHome({
             return (
               <article
                 key={page.id}
-                className="knowledge-entry"
-                draggable
-                onDragStart={(event) =>
-                  event.dataTransfer.setData('application/x-cathub-page', page.id)
-                }
+                className={`knowledge-entry ${selectedIds.includes(page.id) ? 'is-checked' : ''} ${dropTarget === page.id ? 'is-drop-target' : ''}`}
+                draggable={!busy}
+                onDragStart={(event) => {
+                  const ids = selectedIds.includes(page.id) ? selectedIds : [page.id]
+                  event.dataTransfer.effectAllowed = 'move'
+                  event.dataTransfer.setData(PAGE_DRAG_TYPE, JSON.stringify(ids))
+                }}
+                onDragEnd={() => setDropTarget(null)}
                 onContextMenu={(event) => {
                   event.preventDefault()
                   setMenu({ id: page.id, x: event.clientX, y: event.clientY })
                 }}
                 onDragOver={(event) => {
-                  if (isFolder) event.preventDefault()
+                  if (isFolder) {
+                    event.preventDefault()
+                    event.stopPropagation()
+                    event.dataTransfer.dropEffect = 'move'
+                    setDropTarget(page.id)
+                  }
+                }}
+                onDragLeave={(event) => {
+                  if (!event.currentTarget.contains(event.relatedTarget as Node | null))
+                    setDropTarget(null)
                 }}
                 onDrop={(event) => {
                   if (!isFolder) return
-                  event.stopPropagation()
-                  event.preventDefault()
-                  const id = event.dataTransfer.getData('application/x-cathub-page')
-                  if (id) void move(id, page.id)
+                  drop(event, page.id)
                 }}
               >
-                <button className="knowledge-open" onClick={() => open(page)}>
+                <label className="knowledge-checkbox" title="Selecionar item">
+                  <input
+                    type="checkbox"
+                    aria-label={`Selecionar ${page.title}`}
+                    checked={selectedIds.includes(page.id)}
+                    disabled={busy}
+                    onChange={(event) =>
+                      toggle(page.id, (event.nativeEvent as MouseEvent).shiftKey)
+                    }
+                  />
+                </label>
+                <button
+                  className="knowledge-open"
+                  disabled={busy}
+                  onClick={(event) => {
+                    if (event.ctrlKey || event.metaKey || event.shiftKey || selectedIds.length)
+                      toggle(page.id, event.shiftKey)
+                    else {
+                      setChecked(new Set())
+                      open(page)
+                    }
+                  }}
+                >
                   <Icon size={26} />
                   <span>
                     <strong>{page.title}</strong>
@@ -353,6 +533,7 @@ export function LibraryHome({
                   <small>{date(page.updatedAt)}</small>
                   <button
                     className="icon-btn"
+                    disabled={busy}
                     aria-label={`${page.pinned ? 'Desfavoritar' : 'Favoritar'} ${page.title}`}
                     onClick={() =>
                       void work(async () => {
@@ -427,7 +608,7 @@ export function LibraryHome({
             <button
               role="menuitem"
               onClick={() => {
-                void move(selected.id, null)
+                void move([selected.id], null)
                 setMenu(null)
               }}
             >
@@ -439,21 +620,136 @@ export function LibraryHome({
                 aria-label="Mover para pasta"
                 value=""
                 onChange={(event) => {
-                  if (event.target.value) void move(selected.id, event.target.value)
+                  if (event.target.value) void move([selected.id], event.target.value)
                   setMenu(null)
                 }}
               >
                 <option value="">Escolha o destino</option>
                 {pages
-                  .filter((page) => page.id !== selected.id && metadata[page.id]?.kind === 'folder')
+                  .filter(
+                    (page) =>
+                      metadata[page.id]?.kind === 'folder' &&
+                      canMoveTo([selected.id], page.id, pages)
+                  )
                   .map((page) => (
                     <option key={page.id} value={page.id}>
-                      {page.title}
+                      {folderPath(page.id, pages)}
                     </option>
                   ))}
               </select>
             </label>
+            <button
+              role="menuitem"
+              className="danger-text"
+              onClick={() => requestBatch('delete', [selected.id])}
+            >
+              Excluir
+            </button>
           </div>
+        )}
+        {batchDialog && (
+          <Dialog
+            labelledBy="library-batch-title"
+            className="settings-modal library-batch-dialog"
+            busy={busy}
+            onClose={() => setBatchDialog(null)}
+          >
+            <div className="modal-heading">
+              <h2 id="library-batch-title">
+                {batchDialog.action === 'move' ? 'Mover' : 'Excluir'} {batchDialog.ids.length}{' '}
+                {batchDialog.ids.length === 1 ? 'item' : 'itens'}
+              </h2>
+              <button
+                className="icon-btn"
+                aria-label="Fechar ação em lote"
+                disabled={busy}
+                onClick={() => setBatchDialog(null)}
+              >
+                <X size={18} />
+              </button>
+            </div>
+            {batchDialog.action === 'delete' ? (
+              <>
+                <p>
+                  Esta exclusão é permanente. Subpáginas e documentos dentro das pastas excluídas
+                  serão preservados na raiz da biblioteca, exceto os que também estiverem
+                  selecionados.
+                </p>
+                <div className="library-dialog-actions">
+                  <button
+                    className="btn secondary"
+                    disabled={busy}
+                    onClick={() => setBatchDialog(null)}
+                  >
+                    Cancelar
+                  </button>
+                  <button
+                    className="btn danger"
+                    disabled={busy}
+                    onClick={() =>
+                      void work(async () => {
+                        await onBatch({ action: 'delete', ids: batchDialog.ids })
+                        setChecked(new Set())
+                        setBatchDialog(null)
+                        setNotice(
+                          'Itens excluídos. As subpáginas não selecionadas foram preservadas.'
+                        )
+                      })
+                    }
+                  >
+                    <Trash2 size={16} /> Excluir permanentemente
+                  </button>
+                </div>
+              </>
+            ) : (
+              <form
+                className="library-edit-form"
+                onSubmit={(event) => {
+                  event.preventDefault()
+                  void move(batchDialog.ids, destination || null)
+                }}
+              >
+                <p>Escolha o destino. As subpastas acompanham suas pastas.</p>
+                <label>
+                  Pasta de destino
+                  <select
+                    value={destination}
+                    onChange={(event) => setDestination(event.target.value)}
+                    disabled={busy}
+                  >
+                    <option value="">Biblioteca (raiz)</option>
+                    {pages
+                      .filter(
+                        (page) =>
+                          metadata[page.id]?.kind === 'folder' &&
+                          canMoveTo(batchDialog.ids, page.id, pages)
+                      )
+                      .sort((a, b) =>
+                        folderPath(a.id, pages).localeCompare(folderPath(b.id, pages), 'pt-BR')
+                      )
+                      .map((page) => (
+                        <option key={page.id} value={page.id}>
+                          {folderPath(page.id, pages)}
+                        </option>
+                      ))}
+                  </select>
+                </label>
+                <div className="library-dialog-actions">
+                  <button
+                    type="button"
+                    className="btn secondary"
+                    disabled={busy}
+                    onClick={() => setBatchDialog(null)}
+                  >
+                    Cancelar
+                  </button>
+                  <button className="btn primary" disabled={busy}>
+                    <FolderInput size={16} /> Mover para cá
+                  </button>
+                </div>
+              </form>
+            )}
+          </Dialog>
         )}
         {dialog && (
           <Dialog

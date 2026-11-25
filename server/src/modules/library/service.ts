@@ -12,6 +12,48 @@ import {
 import { cleanTitle, cleanTags, normalizeDoc, plainText } from '../../content.js'
 import { pageInput, validateHierarchy } from './validation.js'
 import { AppError } from '../../http/errors.js'
+import { db } from '../../persistence/connection.js'
+
+/** Validate the entire batch before committing any changes. */
+export function batchPages(userId: string, input: unknown) {
+  const data = pageInput(input)
+  if (
+    !Array.isArray(data.ids) ||
+    !data.ids.length ||
+    data.ids.length > 1000 ||
+    data.ids.some((id) => typeof id !== 'string')
+  ) {
+    throw new AppError('Selecione entre 1 e 1000 itens', 400)
+  }
+  const ids = [...new Set(data.ids as string[])]
+  if (data.action !== 'move' && data.action !== 'delete') throw new AppError('Ação inválida', 400)
+  if (data.action === 'move' && data.parentId !== null && typeof data.parentId !== 'string')
+    throw new AppError('Escolha uma pasta de destino', 400)
+  db.transaction(() => {
+    ids.forEach((id) => requirePage(id, userId))
+    if (data.action === 'move') {
+      const parentId = data.parentId as string | null
+      ids.forEach((id) =>
+        validateHierarchy(id, parentId, (ancestor) => getPage(ancestor, userId)?.parent_id)
+      )
+      // A selected child travels with its selected ancestor, preserving the subtree.
+      const selection = new Set(ids)
+      for (const id of ids) {
+        let ancestor = getPage(id, userId)!.parent_id
+        let nested = false
+        while (ancestor) {
+          if (selection.has(ancestor)) {
+            nested = true
+            break
+          }
+          ancestor = getPage(ancestor, userId)?.parent_id ?? null
+        }
+        if (!nested) editPage(id, userId, { parentId })
+      }
+    } else ids.forEach((id) => removePage(id, userId))
+  })()
+  return { ok: true, ids }
+}
 
 export const seedPages = (userId: string) => {
   const content = {

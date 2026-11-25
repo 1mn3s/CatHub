@@ -3,6 +3,7 @@ import type { AppEnv } from '../../http/types.js'
 import { parsePage } from './repository.js'
 import {
   addPage,
+  batchPages,
   editPage,
   removePage,
   requirePage,
@@ -16,6 +17,9 @@ export function libraryRoutes() {
   const routes = new Hono<AppEnv>()
   routes.get('/pages', (c) =>
     c.json({ pages: searchPages(c.get('userId'), c.req.query('search'), c.req.query('tag')) })
+  )
+  routes.post('/pages/batch', async (c) =>
+    c.json(batchPages(c.get('userId'), await c.req.json().catch(() => null)))
   )
   routes.get('/pages/:id', (c) =>
     c.json({ page: parsePage(requirePage(c.req.param('id'), c.get('userId'))) })

@@ -35,6 +35,7 @@ import { LearningProvider, LearningIndicator } from './features/learning/Learnin
 import { LibraryHome } from './features/library/LibraryHome'
 import type { LibraryMetadata } from './features/library/LibraryHome'
 import { SaveQueue } from './features/library/saveQueue'
+import type { LibraryBatch } from './features/library/organization'
 import { AsyncFeature } from './components/AsyncFeature'
 import { Dialog } from './components/Dialog'
 import { LoadingState } from './components/LoadingState'
@@ -314,6 +315,29 @@ export default function App() {
       message(e instanceof Error ? e.message : 'Falha ao excluir')
     }
   }
+  const organizePages = async (batch: LibraryBatch) => {
+    if (!(await saves.current!.flushAll()))
+      throw new Error('Salve as alterações pendentes antes de organizar a biblioteca.')
+    await api('/pages/batch', { method: 'POST', body: JSON.stringify(batch) })
+    if (batch.action === 'delete') {
+      const deleted = new Set(batch.ids)
+      batch.ids.forEach((id) => saves.current!.forget(id))
+      setOpenTabs((tabs) => tabs.filter((id) => !deleted.has(id)))
+      if (activeId.current && deleted.has(activeId.current)) {
+        pageRequest.current++
+        activeId.current = null
+        setSelected(null)
+        setCurrent(null)
+      }
+      setSearchResults((results) => results.filter((page) => !deleted.has(page.id)))
+      if (libraryFolder && deleted.has(libraryFolder)) setLibraryFolder(null)
+    } else if (current && batch.ids.includes(current.id)) {
+      const result = await api<{ page: Page }>(`/pages/${current.id}`)
+      setCurrent((previous) =>
+        previous?.id === result.page.id ? { ...previous, parentId: result.page.parentId } : previous
+      )
+    }
+  }
   const logout = async () => {
     if (!(await saves.current!.flushAll())) return
     pageRequest.current++
@@ -573,6 +597,12 @@ export default function App() {
                       })()
                     }}
                     onAdd={(id) => void addPage(id)}
+                    onMove={(ids, parentId) => {
+                      void organizePages({ action: 'move', ids, parentId })
+                        .then(refreshList)
+                        .then(() => message('Itens movidos com sucesso.'))
+                        .catch((error) => message(error.message))
+                    }}
                     collapsed={collapsed}
                     setCollapsed={setCollapsed}
                   />
@@ -733,6 +763,7 @@ export default function App() {
               onAdd={(parent) => void addPage(parent)}
               onRefresh={refreshList}
               onError={message}
+              onBatch={organizePages}
             />
           ) : (
             <div className="editor-layout">
