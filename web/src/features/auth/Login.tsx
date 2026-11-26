@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import type { FormEvent } from 'react'
-import { Sparkles, AlertCircle, ArrowRight, ShieldCheck } from 'lucide-react'
+import { AlertCircle, ArrowRight } from 'lucide-react'
 import { api } from '../../api'
 import type { User } from '../../api'
 import { Logo } from '../../components/Logo'
@@ -39,7 +39,7 @@ export function Login({
     }
   }
   return (
-    <div className="auth-screen">
+    <div className="auth-screen auth-simple">
       <div className="auth-deco">
         <div className="deco-dot" />
         <div className="deco-ring" />
@@ -47,17 +47,7 @@ export function Login({
       </div>
       <section className="auth-panel">
         <Logo />
-        <div className="auth-tag">
-          <Sparkles size={14} /> Seu conhecimento, em um só lugar
-        </div>
-        <h1>
-          {setupNeeded ? 'Sua nova central de estudos começa aqui.' : 'Bom ter você de volta.'}
-        </h1>
-        <p>
-          {setupNeeded
-            ? 'Crie a conta principal para proteger sua biblioteca. Uma única conta controla toda a plataforma.'
-            : 'Entre para continuar construindo sua biblioteca pessoal.'}
-        </p>
+        <h1>{setupNeeded ? 'Criar conta' : 'Entrar'}</h1>
         <form onSubmit={submit} className="auth-form">
           <label htmlFor="username">Nome de usuário</label>
           <input
@@ -111,28 +101,6 @@ export function Login({
             <ArrowRight size={17} />
           </button>
         </form>
-        <span className="auth-foot">
-          <ShieldCheck size={15} /> Seus dados ficam no servidor que você controlar.
-        </span>
-      </section>
-      <section className="auth-story">
-        <span className="caption-upper">LEARN · BUILD · REMEMBER</span>
-        <h2>Um espaço para suas ideias virarem conhecimento de verdade.</h2>
-        <p>
-          Notas conectadas, documentação técnica, imagens, códigos, experiências e tudo o que você
-          aprendeu ao longo do caminho.
-        </p>
-        <div className="story-stat">
-          <span>
-            <strong>01</strong> Escrever
-          </span>
-          <span>
-            <strong>02</strong> Organizar
-          </span>
-          <span>
-            <strong>03</strong> Evoluir
-          </span>
-        </div>
       </section>
     </div>
   )

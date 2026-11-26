@@ -73,11 +73,6 @@ export function SidebarTools() {
               </dd>
             </div>
           </dl>
-          <p className="dialog-intro">
-            Os atalhos de navegação respeitam o salvamento existente. Formulários de exercícios e
-            avaliações continuam exigindo seus botões de registro. Atalhos podem ser reservados pelo
-            navegador ou sistema operacional.
-          </p>
         </Dialog>
       )}
     </div>

@@ -165,7 +165,6 @@ export function StudyPlanner({
       <header className="planner-heading">
         <div>
           <h1>Meu planejamento</h1>
-          <p>Organize seus estudos e escolha o próximo passo.</p>
         </div>
         <button className="btn primary" disabled={busy} onClick={onCreate}>
           <Plus size={17} />
@@ -363,9 +362,7 @@ export function StudyPlanner({
                           )
                         })}
                       {!displayed.some((item) => state(item.id) === column.id) && (
-                        <p className="planner-empty">
-                          Arraste um planejamento ou altere seu status.
-                        </p>
+                        <p className="planner-empty">Nenhum planejamento.</p>
                       )}
                     </div>
                   </section>
@@ -445,18 +442,9 @@ export function StudyPlanner({
               </table>
             </div>
           )}
-          {!displayed.length && (
-            <p className="planner-empty">
-              Nenhum planejamento encontrado. Ajuste os filtros ou crie um planejamento com um
-              título.
-            </p>
-          )}
+          {!displayed.length && <p className="planner-empty">Nenhum planejamento encontrado.</p>}
         </>
       )}
-      <p className="planner-footnote">
-        Status organiza seus planejamentos e não altera o domínio dos tópicos. Tempo realizado
-        considera sessões vinculadas às disciplinas deste planejamento.
-      </p>
       {settings && (
         <Dialog
           labelledBy="planner-settings-title"
@@ -470,10 +458,6 @@ export function StudyPlanner({
               Fechar
             </button>
           </div>
-          <p>
-            Personalize nomes, ordem e visibilidade. Ocultar uma coluna preserva seus cartões. Use a
-            lista para consultar todos os status.
-          </p>
           <form
             className="planner-settings"
             onSubmit={(event) => {

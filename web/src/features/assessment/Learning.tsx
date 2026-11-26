@@ -237,10 +237,6 @@ export function Learning({ items, onChange }: { items: Item[]; onChange?: () => 
   return (
     <section className="surface-section learning-module" style={{ marginTop: 25 }}>
       <h2>Avaliações e revisão espaçada</h2>
-      <p>
-        Meta sugerida: 80%. Resultados de simulados não equivalem a certificação profissional.
-        Revisão por regras, sem IA.
-      </p>
       {message && <p role="status">{message}</p>}
       <details>
         <summary>Criar avaliação / simulado</summary>

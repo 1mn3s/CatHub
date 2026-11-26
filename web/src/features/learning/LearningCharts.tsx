@@ -143,10 +143,6 @@ export default function LearningCharts({
           </button>
         ))}
       </div>
-      <p className="hybrid-muted">
-        Clique em uma barra para explorar os registros do período ou da disciplina. Exercícios
-        concluídos consideram tentativas com resultado automático ou correção registrada.
-      </p>
     </div>
   )
 }

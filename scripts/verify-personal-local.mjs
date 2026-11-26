@@ -94,7 +94,7 @@ try {
       assert.equal(Math.round((await page.locator('.sidebar').boundingBox()).width), 274)
       await page.getByRole('button', { name: 'Configurações', exact: true }).last().click()
       const dialog = page.getByRole('dialog', { name: 'Configurações e dados' })
-      await dialog.getByText('Modo pessoal local', { exact: false }).waitFor()
+      await dialog.getByText('Biblioteca local', { exact: false }).waitFor()
       assert.equal(await dialog.getByRole('button', { name: 'Sair', exact: true }).count(), 0)
       await page.keyboard.press('Escape')
     }

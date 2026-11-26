@@ -16,8 +16,7 @@ export function LocalAccess({ onUnlock }: { onUnlock: (user: User) => void }) {
         <span className="local-access-icon">
           <LockKeyhole size={24} />
         </span>
-        <h1 id="local-access-title">Seu espaço de estudos</h1>
-        <p>Digite a senha para abrir sua biblioteca local.</p>
+        <h1 id="local-access-title">Biblioteca</h1>
         <form
           className="auth-form"
           onSubmit={async (event) => {
@@ -65,7 +64,6 @@ export function LocalAccess({ onUnlock }: { onUnlock: (user: User) => void }) {
             {busy ? 'Abrindo…' : 'Abrir biblioteca'} <ArrowRight size={17} />
           </button>
         </form>
-        <small>Seus estudos ficam neste computador.</small>
       </section>
     </main>
   )

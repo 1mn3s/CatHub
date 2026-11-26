@@ -284,7 +284,6 @@ export function LibraryHome({
         <header className="welcome-row library-heading">
           <div>
             <h1>Sua biblioteca</h1>
-            <p>Conhecimento organizado do seu jeito.</p>
           </div>
           <div className="library-actions">
             <button
@@ -437,11 +436,7 @@ export function LibraryHome({
                 <X size={17} />
               </button>
             </>
-          ) : (
-            <span className="library-selection-hint">
-              Arraste para pastas · Shift para selecionar um intervalo
-            </span>
-          )}
+          ) : null}
         </div>
         <p className="library-operation-status" role="status" aria-live="polite">
           {busy ? 'Organizando biblioteca…' : notice}
@@ -456,10 +451,7 @@ export function LibraryHome({
           {!shown.length && (
             <div className="library-empty">
               <Folder size={30} />
-              <h2>
-                {query ? 'Nenhum documento encontrado' : 'Este espaço está pronto para suas ideias'}
-              </h2>
-              <p>Crie uma página, uma pasta ou arraste arquivos para importar.</p>
+              <h2>{query ? 'Nenhum documento encontrado' : 'Pasta vazia'}</h2>
             </div>
           )}
           {shown.map((page) => {
@@ -570,7 +562,7 @@ export function LibraryHome({
                 </button>
               ))
             ) : (
-              <p>Nenhum documento aberto ainda. Crie sua primeira página.</p>
+              <p>Nenhum documento recente.</p>
             )}
           </div>
         </section>
@@ -709,7 +701,6 @@ export function LibraryHome({
                   void move(batchDialog.ids, destination || null)
                 }}
               >
-                <p>Escolha o destino. As subpastas acompanham suas pastas.</p>
                 <label>
                   Pasta de destino
                   <select

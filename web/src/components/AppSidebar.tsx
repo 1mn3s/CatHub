@@ -185,7 +185,6 @@ export function SidebarProfile({ username, actions }: { username: string; action
       <div className="avatar">{username.slice(0, 2).toUpperCase()}</div>
       <div className="footer-profile">
         <strong>{username}</strong>
-        <small>Seu espaço de estudo</small>
       </div>
       {actions}
     </div>

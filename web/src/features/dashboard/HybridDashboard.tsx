@@ -375,9 +375,6 @@ export function Dashboard({
               <span>Disciplinas ativas</span>
             </div>
           </div>
-          <p className="hybrid-muted">
-            Tempo de sessões deste acompanhamento. Seus registros anteriores continuam disponíveis.
-          </p>
           <button className="text-button" onClick={() => setLegacy(true)}>
             Consultar registros anteriores
           </button>
@@ -398,11 +395,6 @@ export function Dashboard({
     if (id === 'goals')
       return (
         <>
-          <p>
-            {data.goals.revision
-              ? 'Seu compromisso com a próxima etapa.'
-              : 'Defina suas metas para começar a acompanhar seu ritmo.'}
-          </p>
           <label className="goal-progress">
             Hoje · {minutes(allTotals[today] || 0)} / {data.goals.dailyMinutes} min
             <progress
@@ -686,9 +678,6 @@ export function Dashboard({
                 </button>
               ))}
           </div>
-          <p className="hybrid-muted">
-            Selecione uma data para abrir seu histórico e planejamento.
-          </p>
           {history}
         </>
       )
@@ -722,9 +711,7 @@ export function Dashboard({
           ))}
         </div>
       ) : (
-        <p className="hybrid-muted">
-          Inicie uma sessão vinculada a uma disciplina para ver a distribuição.
-        </p>
+        <p className="hybrid-muted">Nenhuma sessão por disciplina.</p>
       )
     }
     if (id === 'analytics')
@@ -820,7 +807,7 @@ export function Dashboard({
           ))}
         </div>
       ) : (
-        <p className="hybrid-muted">Crie seu primeiro documento na biblioteca.</p>
+        <p className="hybrid-muted">Nenhum documento recente.</p>
       )
     return (
       <>
@@ -870,12 +857,7 @@ export function Dashboard({
         onCurriculum={() => onCurriculum()}
         onDashboard={() => setSidebar(false)}
         footer={<SidebarProfile username={username} />}
-      >
-        <div className="sidebar-help">
-          <p>Seu próximo passo</p>
-          <small>Planeje o dia, estude com intenção e acompanhe sua evolução.</small>
-        </div>
-      </AppSidebar>
+      />
       <div className="hybrid-workspace">
         <header className="hybrid-header">
           <button
@@ -887,10 +869,7 @@ export function Dashboard({
           </button>
           <div>
             <h1>Painel de aprendizagem</h1>
-            <p>
-              CatHub Hybrid ·{' '}
-              {new Date(today + 'T12:00Z').toLocaleDateString('pt-BR', { timeZone: 'UTC' })}
-            </p>
+            <p>{new Date(today + 'T12:00Z').toLocaleDateString('pt-BR', { timeZone: 'UTC' })}</p>
           </div>
           <div className="hybrid-actions">
             <button
@@ -974,12 +953,7 @@ export function Dashboard({
               </button>
             </div>
           )}
-          {!visibleWidgets.length && data && (
-            <p className="hybrid-muted">
-              Nenhum widget visível nesta seção. Use Personalizar widgets para escolher o que deseja
-              acompanhar.
-            </p>
-          )}
+          {!visibleWidgets.length && data && <p className="hybrid-muted">Nenhum widget visível.</p>}
           <div
             className={`hybrid-grid ${section !== 'all' && !customize ? `section-layout ${singleColumn ? 'section-single-column' : ''}` : ''}`}
             role="tabpanel"

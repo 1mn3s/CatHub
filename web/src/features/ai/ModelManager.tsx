@@ -162,17 +162,11 @@ export function ModelManager({ onClose }: { onClose: () => void }) {
       <header className="modal-heading">
         <div>
           <h2 id="models-title">IA · Modelos</h2>
-          <p>Configurações do runtime Ollama</p>
         </div>
         <button type="button" className="icon-btn" aria-label="Fechar modelos" onClick={onClose}>
           <X size={18} />
         </button>
       </header>
-      <p className="models-location">
-        Os modelos ficam no dispositivo que executa{' '}
-        <strong>{info?.settings.endpoint || endpoint || 'o runtime'}</strong>, não necessariamente
-        neste navegador. Nenhum modelo é baixado ou carregado ao abrir esta tela.
-      </p>
       {error && (
         <p role="alert" className="models-error">
           {error}
@@ -285,7 +279,7 @@ export function ModelManager({ onClose }: { onClose: () => void }) {
           <section className="models-section">
             <h3>Instalados e em execução</h3>
             {!runtime ? (
-              <p>Verifique o runtime para consultar os modelos, sem carregá-los.</p>
+              <p>Conexão não verificada.</p>
             ) : (
               <>
                 {!runtime.models.length && <p>Nenhum modelo local instalado.</p>}
@@ -345,10 +339,6 @@ export function ModelManager({ onClose }: { onClose: () => void }) {
           </section>
           <section className="models-section">
             <h3>Catálogo revisado</h3>
-            <p>
-              Snapshot de 17/11/2026 da biblioteca oficial. Tamanhos aproximados; memória disponível
-              não foi medida.
-            </p>
             <label>
               Pesquisar catálogo
               <input
@@ -383,9 +373,7 @@ export function ModelManager({ onClose }: { onClose: () => void }) {
                 ))}
             </ul>
             {!catalog.some((item) => item.name.includes(query.toLowerCase())) && (
-              <p>
-                Nenhum resultado neste catálogo. Você pode informar um identificador oficial abaixo.
-              </p>
+              <p>Nenhum modelo encontrado.</p>
             )}
             <label>
               Identificador do modelo
@@ -432,10 +420,6 @@ export function ModelManager({ onClose }: { onClose: () => void }) {
           <Square size={15} /> Cancelar download
         </button>
       )}
-      <p>
-        Fechar esta tela cancela a conexão de gerenciamento. O Ollama pode manter camadas parciais;
-        a retomada depende do runtime e exige nova confirmação.
-      </p>
       {confirmation && (
         <Dialog
           labelledBy="model-confirm-title"

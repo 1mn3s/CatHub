@@ -825,7 +825,6 @@ export default function App() {
                           </option>
                         ))}
                     </select>
-                    <small>Organize suas notas em páginas e subpáginas.</small>
                   </div>
                   <div className="right-section">
                     <label>DESTAQUE</label>
@@ -950,7 +949,6 @@ export default function App() {
               </span>
               <div>
                 <h2 id="settings-title">Configurações e dados</h2>
-                <p>Sua biblioteca, sempre sob seu controle.</p>
               </div>
               <button
                 className="icon-btn"
@@ -974,10 +972,7 @@ export default function App() {
               <h3>
                 <Download size={18} /> Backup completo
               </h3>
-              <p>
-                Exporte suas páginas, currículo, vínculos e imagens em um arquivo JSON. Para mais de
-                40 MB de imagens, copie também o diretório <code>data/</code> no servidor.
-              </p>
+              <p>Limite de 40 MB de imagens por arquivo.</p>
               <button className="btn secondary" disabled={backupBusy} onClick={() => void backup()}>
                 <Download size={17} /> {backupBusy ? 'Preparando backup…' : 'Exportar backup'}
               </button>
@@ -986,10 +981,7 @@ export default function App() {
               <h3>
                 <Upload size={18} /> Importar backup
               </h3>
-              <p>
-                A importação adiciona as páginas do arquivo e preserva as que já existem. Ela pode
-                criar cópias de conteúdos antigos.
-              </p>
+              <p>A importação mantém os dados atuais e pode gerar duplicatas.</p>
               <button
                 className="btn secondary"
                 disabled={restoreBusy}

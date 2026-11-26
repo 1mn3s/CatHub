@@ -134,10 +134,6 @@ export function AIPanel() {
               ? `Ollama no servidor próprio · ${ai.info?.settings.model || 'modelo não selecionado'}`
               : 'OFF · IA desligada'}
         </p>
-        <p className="ai-disclaimer">
-          Respostas geradas podem conter erros. A Fase 1 não pesquisa notas nem verifica fontes. Só
-          o conteúdo autorizado abaixo será enviado.
-        </p>
         {!ai.info && !ai.error && <p role="status">Carregando preferências…</p>}
         <details
           open={configOpen}
@@ -171,12 +167,6 @@ export function AIPanel() {
               >
                 <option value="OFF">OFF — desligada</option>
                 <option value="LOCAL_SERVER">LOCAL_SERVER — Ollama próprio</option>
-                <option value="BROWSER" disabled>
-                  BROWSER — experimental futuro
-                </option>
-                <option value="EXTERNAL" disabled>
-                  EXTERNAL — futuro
-                </option>
               </select>
             </label>
             {draft.mode === 'LOCAL_SERVER' && (
@@ -197,10 +187,6 @@ export function AIPanel() {
                     ))}
                   </select>
                 </label>
-                <p>
-                  Este endereço é acessado pelo backend do CatHub, não pelo celular. Somente
-                  origens aprovadas pelo administrador aparecem aqui.
-                </p>
                 <label className="ai-check">
                   <input
                     type="checkbox"
@@ -278,10 +264,6 @@ export function AIPanel() {
               </p>
             )}
           </form>
-          <p>
-            A detecção usa a configuração salva e não baixa modelos. Mudar endpoint ou modelo requer
-            salvar novamente. Desligar cancela a geração; não apaga histórico já salvo.
-          </p>
         </details>
         <ModelManagerLauncher />
         <div className="ai-data-actions">
@@ -325,9 +307,7 @@ export function AIPanel() {
         {savedHistory && (
           <section className="ai-history" aria-label="Histórico salvo de IA">
             <h3>Histórico salvo de IA</h3>
-            {!savedHistory.length && (
-              <p>Nenhuma resposta salva. O histórico só é guardado quando a opção é ativada.</p>
-            )}
+            {!savedHistory.length && <p>Nenhuma resposta salva.</p>}
             {[...savedHistory].reverse().map((record) => (
               <details key={record.id}>
                 <summary>
@@ -366,12 +346,6 @@ export function AIPanel() {
           </section>
         )}
         <section className="ai-conversation" aria-label="Conversa com CatHub AI">
-          {!ai.messages.length && !ai.selection && (
-            <p>
-              Faça uma pergunta ou selecione um trecho no editor. Nenhuma nota será anexada
-              automaticamente.
-            </p>
-          )}
           {ai.messages.map((message, index) =>
             index === ai.messages.length - 1 &&
             message.role === 'assistant' &&

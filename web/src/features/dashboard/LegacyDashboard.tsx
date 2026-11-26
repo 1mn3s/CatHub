@@ -118,12 +118,7 @@ export function LegacyDashboard({
         onCurriculum={() => onCurriculum()}
         onDashboard={() => setSidebarOpen(false)}
         footer={<SidebarProfile username={username} />}
-      >
-        <div className="sidebar-help">
-          <p>Acompanhe seu ritmo</p>
-          <small>Seu progresso, metas e registros de estudo ficam reunidos neste painel.</small>
-        </div>
-      </AppSidebar>
+      />
       <div className="dash-workspace">
         <header className="dash-header">
           <button
@@ -159,11 +154,7 @@ export function LegacyDashboard({
         <main id="main-content" tabIndex={-1} className="dash-main" aria-busy={loading}>
           <div className="dash-intro">
             <div>
-              <span className="dash-eyebrow">SEUS REGISTROS, SEU RITMO</span>
               <h1>Painel de aprendizagem</h1>
-              <p>
-                Dados registrados na sua biblioteca. Ausência de dados não é progresso estimado.
-              </p>
             </div>
             {data && (
               <small>
@@ -193,10 +184,6 @@ export function LegacyDashboard({
                   {n(data.todayPlan.hours)} horas registradas · {data.todayPlan.answered} respostas
                   registradas hoje.
                 </p>
-                <p>
-                  Revisões previstas até hoje. Use o currículo para realizá-las e consultar
-                  avaliações.
-                </p>
                 {links(data.todayPlan.reviews, 'topic_id')}
                 <button className="btn primary" onClick={() => onCurriculum()}>
                   Abrir estudos e revisões
@@ -210,7 +197,7 @@ export function LegacyDashboard({
                     label: r.title,
                     value: r.total ? (100 * r.mastered) / r.total : null
                   }))}
-                  empty="Nenhum tópico dominado registrado. Áreas sem tópicos não possuem percentual."
+                  empty="Nenhum tópico dominado."
                 />
                 <Chart
                   title="Horas de estudo por semana"
@@ -521,11 +508,6 @@ export function LegacyDashboard({
                 {Object.entries(data.methodology).map(([key, value]) => (
                   <p key={key}>{String(value)}</p>
                 ))}
-                <p>
-                  Projetos e certificações refletem somente registros declarados. Idiomas são as
-                  áreas com os nomes Português, Inglês, Alemão e Japonês. Não inferimos
-                  proficiência.
-                </p>
               </details>
             </>
           )}

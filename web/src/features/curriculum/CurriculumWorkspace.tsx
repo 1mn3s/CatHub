@@ -325,7 +325,7 @@ export function CurriculumWorkspace({
           {labels[item.kind]}
         </span>
         <h3>{item.title}</h3>
-        <p>{item.description || 'Organize objetivos, aulas e atividades.'}</p>
+        {item.description && <p>{item.description}</p>}
         {['subject', 'course', 'area', 'module', 'lesson'].includes(item.kind) ? (
           <Progress item={item} />
         ) : (
@@ -714,11 +714,7 @@ export function CurriculumWorkspace({
                     </h2>
                   </div>
                   <div className="curr-cards">{children.map(card)}</div>
-                  {!children.length && (
-                    <p className="curr-muted">
-                      Nenhum conteúdo aqui ainda. Use o botão de criação acima.
-                    </p>
-                  )}
+                  {!children.length && <p className="curr-muted">Nenhum conteúdo.</p>}
                 </section>
               )}
             </div>

@@ -127,10 +127,6 @@ export function Importer({
   return (
     <section className="surface-section curriculum-importer">
       <h2>Importar MATRIZ DE ENSINO</h2>
-      <p>
-        Exporte a aba do Google Sheets como CSV UTF-8. A prévia não grava dados e não exige conexão
-        com o Google.
-      </p>
       <details>
         <summary>Abrir importador e exportações portáteis</summary>
         <div className="curr-form">
@@ -147,11 +143,7 @@ export function Importer({
               }}
             />
           </label>
-          <small>
-            Use o mesmo identificador ao importar novas versões. Letras sem acento, números, ponto,
-            traço, sublinhado e dois-pontos são aceitos. IDs iguais em origens diferentes são
-            independentes.
-          </small>
+          <small>Use o mesmo identificador nas próximas importações.</small>
           {sources.length > 0 && (
             <label>
               Origens já importadas
@@ -205,17 +197,6 @@ export function Importer({
             Gerar prévia
           </button>
         </div>
-        <p>
-          <strong>Regra de mapeamento:</strong> Área da plataforma = Pilar / Área da planilha →
-          Disciplina = Área → Curso organizador = MATRIZ DE ENSINO 2026–2027 → Módulo original →
-          Aula organizadora = Objetivos do módulo → Tópico original.
-        </p>
-        <p>
-          Organizadores já importados não serão renomeados, movidos ou terão seus metadados
-          sobrescritos. Alterações locais em tópicos serão preservadas, salvo autorização individual
-          abaixo. Domínio numérico, frequência, recurso, evidência, revisão prevista e observações
-          são preservados, sem criar evidências nem agendar revisões automaticamente.
-        </p>
         {error && (
           <p className="error-banner" role="alert">
             {error}
@@ -367,10 +348,7 @@ export function Importer({
                   </span>
                 </label>
               )}
-              <p>
-                Conflitos sem autorização serão ignorados. A gravação das linhas aceitas ocorre em
-                uma única transação.
-              </p>
+              <p>Conflitos sem autorização serão ignorados.</p>
               <button
                 className="btn primary"
                 disabled={busy || !confirmed || (preview.summary.invalid > 0 && !skip)}
@@ -429,11 +407,7 @@ export function Importer({
           </section>
         )}
         <h3>Exportação portátil do currículo completo</h3>
-        <p>
-          Inclui a árvore atual e os campos de origem preservados. Imagens são referências; use o
-          backup completo para levar os arquivos junto. O CSV exportado descreve a árvore e não é o
-          mesmo formato da MATRIZ DE ENSINO.
-        </p>
+        <p>Para incluir as imagens, use o backup completo.</p>
         <div className="curr-actions">
           <button
             className="btn secondary"

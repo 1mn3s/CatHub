@@ -245,10 +245,7 @@ export function TimerTools({
           </div>
         </>
       )}
-      <p className="hybrid-muted">
-        Pausa automática após {data.preferences.idleMinutes} min sem interação. Abrir o aplicativo
-        não registra estudo.
-      </p>
+      <p className="hybrid-muted">Pausa por inatividade: {data.preferences.idleMinutes} min.</p>
       <div className="hybrid-actions">
         <button
           className="btn secondary"
@@ -317,10 +314,6 @@ export function TimerTools({
             }}
           >
             {selectors}
-            <p>
-              Informe apenas intervalos efetivamente estudados. O espaço entre eles é uma pausa e
-              não será contado.
-            </p>
             {ranges.map((range, index) => (
               <fieldset key={index}>
                 <legend>Intervalo {index + 1}</legend>
