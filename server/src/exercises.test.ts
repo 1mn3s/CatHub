@@ -6,6 +6,7 @@ import { join } from 'node:path'
 test('exercícios: revisões, avaliação objetiva/manual, correções, propriedade e backup', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'lm-exercise-test-'))
   process.env.DATA_DIR = dir
+  process.env.CATSTUDY_MODE = 'AUTHENTICATED'
   const { db } = await import('./persistence/connection.js')
   const s = await import('./modules/exercises/service.js')
   const b = await import('./modules/backup/service.js')

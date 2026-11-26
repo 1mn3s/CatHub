@@ -6,6 +6,7 @@ import { join } from 'node:path'
 test('dashboard: SQL agregado, estados vazios, notas parciais, tempo, isolamento e backup', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'lm-dashboard-test-'))
   process.env.DATA_DIR = dir
+  process.env.CATSTUDY_MODE = 'AUTHENTICATED'
   const { db } = await import('./persistence/connection.js'),
     d = await import('./modules/dashboard/service.js'),
     c = await import('./modules/curriculum/service.js'),

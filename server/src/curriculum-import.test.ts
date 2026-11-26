@@ -31,6 +31,7 @@ const file = (rows: any[]) =>
 test('importação: prévia, idempotência, conflitos, transação, 540 tópicos e backup', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'lm-csv-import-test-'))
   process.env.DATA_DIR = dir
+  process.env.CATSTUDY_MODE = 'AUTHENTICATED'
   const { db } = await import('./persistence/connection.js'),
     s = await import('./modules/curriculum-import/service.js'),
     c = await import('./modules/curriculum/service.js'),

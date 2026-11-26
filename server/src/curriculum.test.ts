@@ -8,6 +8,7 @@ import type { ItemDetail, CurriculumItem } from './modules/curriculum/types.js'
 test('currículo completo: contratos, segurança, movimentos, progresso e recuperação', async (t) => {
   const directory = mkdtempSync(join(tmpdir(), 'lm-curriculum-test-'))
   process.env.DATA_DIR = directory
+  process.env.CATSTUDY_MODE = 'AUTHENTICATED'
   process.env.PUBLIC_ORIGIN = 'http://localhost:5173'
   process.env.COOKIE_SECURE = 'false'
   const { createApp } = await import('./app.js')

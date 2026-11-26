@@ -1,5 +1,19 @@
 # Etapa A — modo pessoal local
 
+## Acesso local simplificado — atualização de 25/11/2026
+
+O padrão agora é `PERSONAL_PASSWORD`: somente um campo de senha, sem usuário,
+cadastro ou confirmação. A senha inicial é `catstudy`; defina
+`CATSTUDY_LOCAL_PASSWORD` no `.env` para alterá-la. A biblioteca e as credenciais
+anteriores permanecem preservadas. O desbloqueio usa cookie HttpOnly por até 14 dias;
+“Bloquear biblioteca” encerra a sessão. As APIs de dados exigem o desbloqueio.
+
+`npm run start:local` usa esse modo, restringindo o acesso ao computador local.
+Para abrir diretamente sem senha, configure `CATSTUDY_MODE=PERSONAL_LOCAL`.
+`npm start` e `npm run dev` seguem o `.env`, com `PERSONAL_PASSWORD` como padrão
+quando não há modo configurado. `AUTHENTICATED` mantém o fluxo antigo por opção.
+As seções abaixo registram o comportamento original da Etapa A em `PERSONAL_LOCAL`.
+
 Implementado em 17/11/2026 sobre `2.0.0-alpha.6`. Relatório do marco A.
 
 Este é o relatório do marco A. Posteriormente, a

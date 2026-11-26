@@ -15,6 +15,15 @@ export const apiMiddleware: MiddlewareHandler<AppEnv> = async (c, next) => {
   if (config.personalLocal) {
     if (Number(c.req.header('content-length') || 0) > 65 * 1024 * 1024)
       return c.json({ error: 'Requisição muito grande' }, 413)
+    if (
+      config.localPasswordOnly &&
+      !['/api/health', '/api/auth/status', '/api/auth/login'].includes(c.req.path)
+    ) {
+      const token = getCookie(c, SESSION_COOKIE)
+      const session = token ? getSession(token) : null
+      if (!session || session.id !== c.get('userId'))
+        return c.json({ error: 'Desbloqueie sua biblioteca com a senha de acesso.' }, 401)
+    }
     return next()
   }
   if (!['GET', 'HEAD', 'OPTIONS'].includes(c.req.method)) {

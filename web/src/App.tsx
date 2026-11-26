@@ -30,6 +30,7 @@ import { EditorPane } from './EditorPane'
 import { AppSidebar, SidebarProfile } from './components/AppSidebar'
 import { Logo } from './components/Logo'
 import { Login } from './features/auth/Login'
+import { LocalAccess } from './features/auth/LocalAccess'
 import { TreeItem } from './features/library/PageTree'
 import { LearningProvider, LearningIndicator } from './features/learning/LearningContext'
 import { LibraryHome } from './features/library/LibraryHome'
@@ -54,7 +55,7 @@ const loadCurriculum = () =>
 type AuthStatus = {
   setupNeeded: boolean
   user: User | null
-  mode?: 'PERSONAL_LOCAL' | 'AUTHENTICATED'
+  mode?: 'PERSONAL_LOCAL' | 'PERSONAL_PASSWORD' | 'AUTHENTICATED'
 }
 type SaveStatus = 'saved' | 'saving' | 'error'
 export default function App() {
@@ -343,7 +344,7 @@ export default function App() {
     pageRequest.current++
     try {
       await api('/auth/logout', { method: 'POST' })
-      setAuth({ setupNeeded: false, user: null })
+      setAuth((previous) => ({ ...previous, setupNeeded: false, user: null }))
       setPages([])
       setOpenTabs([])
       setCurrent(null)
@@ -414,11 +415,13 @@ export default function App() {
         Carregando sua biblioteca…
       </div>
     )
+  if (!auth?.user && auth?.mode === 'PERSONAL_PASSWORD')
+    return <LocalAccess onUnlock={(user) => setAuth({ ...auth, setupNeeded: false, user })} />
   if (!auth?.user)
     return (
       <Login
         setupNeeded={auth?.setupNeeded ?? false}
-        onAuth={(user) => setAuth({ setupNeeded: false, user })}
+        onAuth={(user) => setAuth({ ...auth, setupNeeded: false, user })}
       />
     )
   const user = auth.user
@@ -1029,12 +1032,13 @@ export default function App() {
             </section>
             <div className="modal-bottom">
               <span>
-                {auth.mode === 'PERSONAL_LOCAL' ? 'Modo pessoal local · ' : 'Conectado como '}
+                {auth.mode?.startsWith('PERSONAL_') ? 'Biblioteca local · ' : 'Conectado como '}
                 <strong>{user.username}</strong>
               </span>
               {auth.mode !== 'PERSONAL_LOCAL' && (
                 <button className="btn quiet" onClick={() => void logout()}>
-                  <LogOut size={16} /> Sair
+                  <LogOut size={16} />{' '}
+                  {auth.mode === 'PERSONAL_PASSWORD' ? 'Bloquear biblioteca' : 'Sair'}
                 </button>
               )}
             </div>

@@ -112,6 +112,7 @@ test('IA Fase 1: consentimento, OFF, SSRF, streaming, erros, isolamento e cancel
   const address = upstream.address() as { port: number }
   const endpoint = `http://127.0.0.1:${address.port}`
   process.env.DATA_DIR = directory
+  process.env.CATSTUDY_MODE = 'AUTHENTICATED'
   process.env.PUBLIC_ORIGIN = 'http://localhost:5173'
   process.env.CATSTUDY_AI_ENDPOINTS = endpoint
   process.env.CATSTUDY_AI_TIMEOUT_MS = '1500'

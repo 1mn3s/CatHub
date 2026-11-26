@@ -6,6 +6,7 @@ import { join } from 'node:path'
 test('avaliações: pontuação, snapshots, prazo, evidências, repetição e revisões', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'lm-assessment-test-'))
   process.env.DATA_DIR = dir
+  process.env.CATSTUDY_MODE = 'AUTHENTICATED'
   const { db } = await import('./persistence/connection.js'),
     s = await import('./modules/assessment/service.js'),
     c = await import('./modules/curriculum/service.js'),

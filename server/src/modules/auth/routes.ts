@@ -3,14 +3,19 @@ import { getCookie, setCookie, deleteCookie } from 'hono/cookie'
 import type { AppEnv } from '../../http/types.js'
 import { config } from '../../config.js'
 import { getSession, hasAccount, deleteSession } from './repository.js'
-import { createLoginService, setupAccount } from './service.js'
+import { createLoginService, createLocalUnlockService, setupAccount } from './service.js'
 import { SESSION_COOKIE } from './session.js'
 
 export function authRoutes() {
   const routes = new Hono<AppEnv>()
   const login = createLoginService()
+  const unlock = config.localPasswordOnly ? createLocalUnlockService() : null
   routes.use('/auth/*', async (c, next) => {
-    if (config.personalLocal && c.req.path !== '/api/auth/status')
+    if (
+      config.personalLocal &&
+      c.req.path !== '/api/auth/status' &&
+      !(config.localPasswordOnly && ['/api/auth/login', '/api/auth/logout'].includes(c.req.path))
+    )
       return c.json({ error: 'Autenticação por sessão desativada em PERSONAL_LOCAL.' }, 409)
     await next()
   })
@@ -24,6 +29,16 @@ export function authRoutes() {
     })
   }
   routes.get('/auth/status', (c) => {
+    if (config.localPasswordOnly) {
+      const token = getCookie(c, SESSION_COOKIE)
+      const session = token ? getSession(token) : null
+      return c.json({
+        mode: 'PERSONAL_PASSWORD',
+        setupNeeded: false,
+        user:
+          session?.id === c.get('userId') ? { id: session.id, username: session.username } : null
+      })
+    }
     if (config.personalLocal)
       return c.json({
         mode: 'PERSONAL_LOCAL',
@@ -43,7 +58,10 @@ export function authRoutes() {
     return c.json({ user: result.user }, 201)
   })
   routes.post('/auth/login', async (c) => {
-    const result = login(await c.req.json().catch(() => null))
+    const input = await c.req.json().catch(() => null)
+    const result = unlock
+      ? unlock(input, { id: c.get('userId'), username: c.get('username') })
+      : login(input)
     authCookie(c, result.token)
     return c.json({ user: result.user })
   })

@@ -1,0 +1,51 @@
+.local-access {
+  min-height: 100dvh;
+  display: grid;
+  place-items: center;
+  padding: 24px;
+  background: var(--bg);
+}
+.local-access-card {
+  width: min(100%, 420px);
+  padding: 32px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  box-shadow: var(--shadow);
+}
+.local-access-card > .brand {
+  margin-bottom: 28px;
+}
+.local-access-icon {
+  display: grid;
+  place-items: center;
+  width: 48px;
+  height: 48px;
+  margin: 24px 0 18px;
+  color: var(--accent);
+  background: var(--accent-dim);
+  border-radius: 12px;
+}
+.local-access-card h1 {
+  font-size: 24px;
+  line-height: 1.3;
+  margin: 0 0 10px;
+}
+.local-access-card p {
+  color: var(--muted);
+  margin: 0 0 24px;
+}
+.local-access-card > small {
+  display: block;
+  margin-top: 24px;
+  color: var(--muted);
+  text-align: center;
+}
+@media (max-width: 480px) {
+  .local-access {
+    padding: 16px;
+  }
+  .local-access-card {
+    padding: 24px;
+  }
+}

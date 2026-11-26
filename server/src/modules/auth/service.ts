@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto'
+import { config } from '../../config.js'
 import { AppError } from '../../http/errors.js'
 import { seedPages } from '../library/service.js'
 import { seedAreas } from '../curriculum/default-areas.js'
@@ -46,5 +47,27 @@ export function createLoginService() {
     const token = createSession(user.id)
     deleteExpiredSessions()
     return { user: { id: user.id, username: user.username }, token }
+  }
+}
+
+export function createLocalUnlockService() {
+  const hash = passwordHash(config.localPassword)
+  let attempts = 0,
+    until = 0
+  return (input: unknown, user: { id: string; username: string }) => {
+    if (until <= Date.now()) {
+      attempts = 0
+      until = Date.now() + 15 * 60_000
+    }
+    if (attempts >= 6) throw new AppError('Muitas tentativas. Aguarde 15 minutos.', 429)
+    const password =
+      input && typeof input === 'object' && 'password' in input ? input.password : null
+    if (typeof password !== 'string' || password.length > 1024 || !verifyPassword(password, hash)) {
+      attempts++
+      throw new AppError('Senha incorreta.', 401)
+    }
+    attempts = 0
+    deleteExpiredSessions()
+    return { user, token: createSession(user.id) }
   }
 }

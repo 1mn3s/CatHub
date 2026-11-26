@@ -54,8 +54,8 @@ e exclusão confirmada. Veja [funcionalidades, testes e limites](docs/MODELOS-OL
 
 - **Currículo e plano de ensino:** 18 áreas iniciais; CRUD de seis níveis; tópicos e atividades com cinco status; prioridades, dificuldades, tags e carga horária; duplicação recursiva, mudança de pai/ordem, busca/filtros e progresso; aulas com Tiptap e vínculo com notas. Acesse pelo menu lateral.
 
-- **Primeiro acesso:** criação de uma única conta administradora; novos cadastros são bloqueados.
-- **Login e sessão:** senha usando scrypt com salt aleatório; token aleatório armazenado como hash SHA-256, em cookie HttpOnly e SameSite=Strict; logout encerra a sessão.
+- **Acesso local:** apenas uma senha, sem usuário ou cadastro. Senha padrão: `catstudy`; altere com `CATSTUDY_LOCAL_PASSWORD` no `.env`. O perfil interno preserva a biblioteca existente.
+- **Sessão:** o desbloqueio é lembrado neste navegador por até 14 dias; “Bloquear biblioteca” encerra a sessão. O modo com conta continua disponível por configuração explícita `CATSTUDY_MODE=AUTHENTICATED`.
 - **Biblioteca de páginas:** títulos, páginas e subpáginas, ordenação por destaque e nome, etiquetas, fixação e pesquisa por títulos/conteúdo/tags.
 - **Editor Tiptap:** títulos, negrito, itálico, sublinhado, listas, citações, links, trechos de código, blocos de código, divisórias e imagens.
 - **Imagens protegidas:** PNG/JPEG/GIF/WEBP de até 5 MB, armazenadas no disco e servidas apenas ao usuário autenticado. É possível inserir pela barra ou colar uma imagem da área de transferência.
@@ -67,9 +67,9 @@ e exclusão confirmada. Veja [funcionalidades, testes e limites](docs/MODELOS-OL
 
 ## Requisitos
 
-Para uso somente neste computador, sem login: `npm run backup:local`,
+Para uso somente neste computador, com apenas uma senha: `npm run backup:local`,
 `npm run build` e `npm run start:local`. Abra `http://127.0.0.1:8787`.
-O modo PERSONAL_LOCAL preserva o proprietário existente e recusa acesso de rede.
+O modo padrão PERSONAL_PASSWORD preserva o proprietário existente e recusa acesso de rede. Use `CATSTUDY_MODE=PERSONAL_LOCAL` para abrir diretamente, sem senha.
 Veja [configuração, segurança e relatório da Etapa A](docs/PERSONAL-LOCAL.md).
 
 - **Node.js 22.12+** e npm 10+, ou Docker com Docker Compose.
@@ -88,7 +88,7 @@ npm run dev
 
 No Windows/PowerShell, copie `.env.example` para `.env` com o Explorer ou `Copy-Item .env.example .env`.
 
-Acesse **http://localhost:5173**, crie um usuário e uma senha de pelo menos 12 caracteres. O backend funciona em `http://127.0.0.1:8787` e o Vite encaminha `/api` até ele. **No desenvolvimento, use a origem configurada em `PUBLIC_ORIGIN`**, que no exemplo é `http://localhost:5173`.
+Acesse **http://localhost:5173** e digite a senha padrão **`catstudy`**. Não há cadastro nem nome de usuário no modo local padrão. O backend funciona em `http://127.0.0.1:8787` e o Vite encaminha `/api` até ele. **No desenvolvimento, use a origem configurada em `PUBLIC_ORIGIN`**, que no exemplo é `http://localhost:5173`.
 
 Testes e build, após instalar dependências:
 

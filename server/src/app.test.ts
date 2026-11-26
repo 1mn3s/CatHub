@@ -8,6 +8,7 @@ test('contratos V1 após modularização, com SQLite e arquivos temporários', a
   const directory = mkdtempSync(join(tmpdir(), 'lm-study-v2-test-'))
   // Import dinâmico: o banco real nunca é aberto por este teste.
   process.env.DATA_DIR = directory
+  process.env.CATSTUDY_MODE = 'AUTHENTICATED'
   process.env.PUBLIC_ORIGIN = 'http://localhost:5173'
   process.env.COOKIE_SECURE = 'false'
   const { createApp } = await import('./app.js')
