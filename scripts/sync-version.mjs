@@ -46,6 +46,17 @@ updateJsonVersion('server/package.json', info.version)
 updateJsonVersion('web/package.json', info.version)
 updateJsonVersion('src-tauri/tauri.conf.json', info.version)
 
+// Keep npm ci and Cargo --locked reproducible after changing release versions.
+const npmLockPath = resolve(root, 'package-lock.json')
+if (existsSync(npmLockPath)) {
+  const lock = JSON.parse(readFileSync(npmLockPath, 'utf8'))
+  lock.version = info.version
+  for (const path of ['', 'server', 'web']) {
+    if (lock.packages?.[path]) lock.packages[path].version = info.version
+  }
+  writeFileSync(npmLockPath, JSON.stringify(lock, null, 2) + '\n', 'utf8')
+}
+
 // server/src/version.ts
 writeFileSync(
   resolve(root, 'server/src/version.ts'),
@@ -61,6 +72,15 @@ if (existsSync(cargoPath)) {
     `version = "${info.version}"`
   )
   writeFileSync(cargoPath, cargo, 'utf8')
+}
+
+const cargoLockPath = resolve(root, 'src-tauri/Cargo.lock')
+if (existsSync(cargoLockPath)) {
+  const lock = readFileSync(cargoLockPath, 'utf8').replace(
+    /(\[\[package\]\]\r?\nname = "cathub-desktop"\r?\nversion = ")[^"]+("|$)/,
+    `$1${info.version}$2`
+  )
+  writeFileSync(cargoLockPath, lock, 'utf8')
 }
 
 // android/app/build.gradle.kts

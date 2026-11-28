@@ -1,4 +1,5 @@
 import { test } from 'node:test'
+import { APP_VERSION } from './version.js'
 import assert from 'node:assert/strict'
 import { mkdtempSync, rmSync, readdirSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -31,7 +32,7 @@ test('contratos V1 após modularização, com SQLite e arquivos temporários', a
   try {
     await t.test('saúde, proteção, origem e primeiro acesso', async () => {
       const health = await request('/health')
-      assert.equal((await health.json()).version, '2.0.0-alpha.6')
+      assert.equal((await health.json()).version, APP_VERSION)
       assert.equal((await request('/pages')).status, 401)
       assert.equal((await request('/auth/status')).status, 200)
       assert.equal((await request('/auth/status').then((r) => r.json())).setupNeeded, true)

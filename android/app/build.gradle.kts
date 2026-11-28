@@ -29,14 +29,14 @@ val hasReleaseSigning =
 
 android {
     namespace = "com.cathub.mobile"
-    compileSdk = 36
+    compileSdk = 35
 
     defaultConfig {
         applicationId = "com.cathub.mobile"
         minSdk = 26
         targetSdk = 35
-        versionCode = 20000106
-        versionName = "2.0.0-alpha.6"
+        versionCode = 100009000
+        versionName = "1.0.0"
 
         buildConfigField("String", "CATHUB_VERSION", "\"${versionName}\"")
     }

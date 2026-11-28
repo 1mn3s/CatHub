@@ -142,7 +142,7 @@ try {
   await page.getByText('Escrever ou revisar código', { exact: true }).waitFor()
 
   // Attach a local code file directly
-  await page.locator('input[type="file"]').setInputFiles({
+  await page.locator('input[type="file"][accept*=".ts"]').setInputFiles({
     name: 'dijkstra.ts',
     mimeType: 'text/typescript',
     buffer: Buffer.from('export function shortestPath(graph: number[][]) { return graph.length }\n')
