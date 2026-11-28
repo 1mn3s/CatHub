@@ -231,9 +231,67 @@ fn unpack_bundle(dest: &Path) -> Result<(), String> {
     Ok(())
 }
 
-fn ensure_embedded_runtime() -> Result<PathBuf, String> {
+#[derive(Default, Clone)]
+struct PathsConfig {
+    data_dir: Option<PathBuf>,
+    upload_dir: Option<PathBuf>,
+    runtime_dir: Option<PathBuf>,
+    tailscale_ip: Option<String>,
+    portal_url: Option<String>,
+}
+
+fn parse_paths_ini(content: &str) -> PathsConfig {
+    let mut cfg = PathsConfig::default();
+    for raw_line in content.lines() {
+        let line = raw_line.trim().trim_start_matches('\u{feff}');
+        if line.is_empty() || line.starts_with('#') || line.starts_with(';') {
+            continue;
+        }
+        let Some((k, v)) = line.split_once('=') else {
+            continue;
+        };
+        let key = k.trim().to_ascii_uppercase();
+        let val = v.trim();
+        if val.is_empty() {
+            continue;
+        }
+        match key.as_str() {
+            "DATA_DIR" => cfg.data_dir = Some(PathBuf::from(val)),
+            "UPLOAD_DIR" => cfg.upload_dir = Some(PathBuf::from(val)),
+            "RUNTIME_DIR" => cfg.runtime_dir = Some(PathBuf::from(val)),
+            "TAILSCALE_IP" => cfg.tailscale_ip = Some(val.to_string()),
+            "PORTAL_URL" => cfg.portal_url = Some(val.to_string()),
+            _ => {}
+        }
+    }
+    cfg
+}
+
+fn load_paths_config() -> PathsConfig {
+    let mut candidates: Vec<PathBuf> = Vec::new();
+    if let Ok(exe) = std::env::current_exe() {
+        if let Some(exe_dir) = exe.parent() {
+            candidates.push(exe_dir.join("cathub-paths.ini"));
+        }
+    }
+    candidates.push(app_base_dir().join("cathub-paths.ini"));
+
+    for path in candidates {
+        if path.is_file() {
+            if let Ok(content) = fs::read_to_string(&path) {
+                return parse_paths_ini(&content);
+            }
+        }
+    }
+    PathsConfig::default()
+}
+
+fn ensure_embedded_runtime(paths_cfg: &PathsConfig) -> Result<PathBuf, String> {
     let hash = RUNTIME_HASH.trim();
-    let runtimes_dir = app_base_dir().join("runtime");
+    let runtimes_dir = paths_cfg
+        .runtime_dir
+        .clone()
+        .unwrap_or_else(|| app_base_dir().join("runtime"));
     fs::create_dir_all(&runtimes_dir)
         .map_err(|e| format!("Falha ao criar diretório de runtime: {}", e))?;
     let target = runtimes_dir.join(hash);
@@ -302,13 +360,18 @@ fn copy_dir_recursive(src: &Path, dst: &Path) -> io::Result<()> {
     Ok(())
 }
 
-fn resolve_data_dir() -> Result<PathBuf, String> {
+fn resolve_data_dir(paths_cfg: &PathsConfig) -> Result<PathBuf, String> {
     if let Ok(custom) = std::env::var("CATHUB_DATA_DIR") {
         if !custom.trim().is_empty() {
             let dir = PathBuf::from(custom);
             fs::create_dir_all(&dir).map_err(|e| format!("Falha ao criar DATA_DIR: {}", e))?;
             return Ok(dir);
         }
+    }
+    if let Some(configured) = &paths_cfg.data_dir {
+        fs::create_dir_all(configured)
+            .map_err(|e| format!("Falha ao criar pasta de dados configurada: {}", e))?;
+        return Ok(configured.clone());
     }
     // Portable mode: if a 'data' folder already sits next to CatHub.exe, use it directly.
     if let Ok(exe) = std::env::current_exe() {
@@ -361,11 +424,12 @@ fn healthy(port: u16) -> bool {
 fn main() {
     let app = tauri::Builder::default()
         .setup(|app| {
-            let runtime_dir = ensure_embedded_runtime().map_err(|err| {
+            let paths_cfg = load_paths_config();
+            let runtime_dir = ensure_embedded_runtime(&paths_cfg).map_err(|err| {
                 log_error(&err);
                 err
             })?;
-            let data_dir = resolve_data_dir().map_err(|err| {
+            let data_dir = resolve_data_dir(&paths_cfg).map_err(|err| {
                 log_error(&err);
                 err
             })?;
@@ -395,6 +459,16 @@ fn main() {
                 .stdin(Stdio::null())
                 .stdout(Stdio::null())
                 .stderr(Stdio::null());
+            if let Some(upload_dir) = &paths_cfg.upload_dir {
+                let _ = fs::create_dir_all(upload_dir);
+                cmd.env("UPLOAD_DIR", upload_dir);
+            }
+            if let Some(ts_ip) = &paths_cfg.tailscale_ip {
+                cmd.env("TAILSCALE_IP", ts_ip);
+            }
+            if let Some(portal_url) = &paths_cfg.portal_url {
+                cmd.env("CATHUB_UPDATE_PORTAL_URL", portal_url);
+            }
             #[cfg(windows)]
             cmd.creation_flags(CREATE_NO_WINDOW);
 

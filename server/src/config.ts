@@ -6,7 +6,9 @@ import { config as loadDotenv } from 'dotenv'
 export const PROJECT_DIR = resolve(dirname(fileURLToPath(import.meta.url)), '../..')
 loadDotenv({ path: join(PROJECT_DIR, '.env'), quiet: true })
 export const DATA_DIR = resolve(PROJECT_DIR, process.env.DATA_DIR || './data')
-export const UPLOAD_DIR = join(DATA_DIR, 'uploads')
+export const UPLOAD_DIR = process.env.UPLOAD_DIR
+  ? resolve(PROJECT_DIR, process.env.UPLOAD_DIR)
+  : join(DATA_DIR, 'uploads')
 const mode = process.env.CATSTUDY_MODE || 'PERSONAL_PASSWORD'
 if (!['AUTHENTICATED', 'PERSONAL_LOCAL', 'PERSONAL_PASSWORD'].includes(mode))
   throw Error('Invalid CATSTUDY_MODE')

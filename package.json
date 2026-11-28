@@ -12,6 +12,7 @@
     "build": "npm run build -w web && npm run build -w server",
     "build:desktop": "npm run build && node scripts/generate-desktop-icon.mjs && node scripts/bundle-desktop-runtime.mjs && cargo build --release --manifest-path src-tauri/Cargo.toml",
     "build:desktop:installer": "npm run build && node scripts/generate-desktop-icon.mjs && node scripts/bundle-desktop-runtime.mjs && npx --yes @tauri-apps/cli@2 build",
+    "build:installer": "node scripts/build-windows-installer.mjs",
     "build:android:icons": "node scripts/generate-android-icons.mjs",
     "version:sync": "node scripts/sync-version.mjs",
     "start": "npm run start -w server",
