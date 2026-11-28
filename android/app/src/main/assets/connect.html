@@ -1,0 +1,359 @@
+<!doctype html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0" />
+    <title>Conectar ao CatHub</title>
+    <style>
+      :root {
+        color-scheme: dark;
+        --bg: #0c0f17;
+        --surface: #141925;
+        --surface2: #1c2436;
+        --border: #2a344c;
+        --text: #eef2ff;
+        --muted: #98a4c2;
+        --accent: #7c8cff;
+        --ok: #34d399;
+        --danger: #f87171;
+      }
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        min-height: 100vh;
+        font-family: system-ui, -apple-system, Roboto, sans-serif;
+        background: radial-gradient(circle at top, #1b2442 0%, var(--bg) 55%);
+        color: var(--text);
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        padding: 20px;
+      }
+      .card {
+        width: 100%;
+        max-width: 440px;
+        background: var(--surface);
+        border: 1px solid var(--border);
+        border-radius: 18px;
+        padding: 22px;
+        box-shadow: 0 20px 50px rgba(0, 0, 0, 0.45);
+      }
+      .head {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        margin-bottom: 16px;
+      }
+      .logo {
+        width: 46px;
+        height: 46px;
+        border-radius: 14px;
+        display: grid;
+        place-items: center;
+        font-size: 1.5rem;
+        background: linear-gradient(135deg, #6375ff, #9b6dff);
+      }
+      h1 {
+        margin: 0;
+        font-size: 1.25rem;
+      }
+      .ver {
+        font-size: 0.8rem;
+        color: var(--muted);
+      }
+      p.desc {
+        margin: 0 0 16px;
+        color: var(--muted);
+        font-size: 0.9rem;
+        line-height: 1.45;
+      }
+      .banner {
+        display: none;
+        padding: 10px 12px;
+        border-radius: 10px;
+        font-size: 0.84rem;
+        margin-bottom: 14px;
+        line-height: 1.4;
+      }
+      .banner.error {
+        display: block;
+        background: rgba(248, 113, 113, 0.14);
+        border: 1px solid rgba(248, 113, 113, 0.4);
+        color: #fecaca;
+      }
+      .banner.ok {
+        display: block;
+        background: rgba(52, 211, 153, 0.14);
+        border: 1px solid rgba(52, 211, 153, 0.4);
+        color: #bbf7d0;
+      }
+      label {
+        display: block;
+        font-size: 0.84rem;
+        font-weight: 600;
+        margin-bottom: 6px;
+      }
+      input {
+        width: 100%;
+        padding: 12px 14px;
+        border-radius: 10px;
+        border: 1px solid var(--border);
+        background: var(--surface2);
+        color: var(--text);
+        font-size: 0.96rem;
+        outline: none;
+      }
+      input:focus {
+        border-color: var(--accent);
+      }
+      .actions {
+        display: flex;
+        gap: 10px;
+        margin-top: 14px;
+      }
+      button {
+        flex: 1;
+        padding: 12px 14px;
+        border-radius: 10px;
+        border: 1px solid transparent;
+        font-weight: 600;
+        font-size: 0.92rem;
+        cursor: pointer;
+      }
+      .primary {
+        background: linear-gradient(135deg, #6375ff, #8b5cf6);
+        color: #fff;
+      }
+      .secondary {
+        background: var(--surface2);
+        border-color: var(--border);
+        color: var(--text);
+      }
+      .recent {
+        margin-top: 18px;
+        padding-top: 14px;
+        border-top: 1px solid var(--border);
+      }
+      .recent h2 {
+        margin: 0 0 8px;
+        font-size: 0.84rem;
+        color: var(--muted);
+        text-transform: uppercase;
+        letter-spacing: 0.04em;
+      }
+      .recent-item {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        margin-bottom: 8px;
+      }
+      .recent-btn {
+        flex: 1;
+        text-align: left;
+        padding: 9px 11px;
+        background: var(--surface2);
+        border: 1px solid var(--border);
+        color: var(--text);
+        border-radius: 9px;
+        font-size: 0.86rem;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+      .del-btn {
+        flex: 0 0 auto;
+        padding: 9px 11px;
+        background: transparent;
+        border: 1px solid var(--border);
+        color: var(--muted);
+        border-radius: 9px;
+      }
+      .tips {
+        margin-top: 16px;
+        padding: 11px 12px;
+        border-radius: 10px;
+        background: var(--surface2);
+        font-size: 0.8rem;
+        color: var(--muted);
+        line-height: 1.45;
+      }
+      .footer-links {
+        margin-top: 14px;
+        text-align: center;
+      }
+      .link-btn {
+        background: none;
+        border: none;
+        color: var(--accent);
+        font-size: 0.84rem;
+        padding: 4px;
+      }
+    </style>
+  </head>
+  <body>
+    <main class="card">
+      <div class="head">
+        <div class="logo">🐾</div>
+        <div>
+          <h1>CatHub Mobile</h1>
+          <div class="ver" id="ver">Android</div>
+        </div>
+      </div>
+
+      <p class="desc">
+        Informe o endereço do seu servidor CatHub (PC na mesma rede Wi-Fi, Tailscale ou domínio
+        HTTPS) para abrir suas notas e sincronizar em tempo real.
+      </p>
+
+      <div id="status-banner" class="banner"></div>
+
+      <form id="connect-form">
+        <label for="server-url">Endereço do servidor CatHub</label>
+        <input
+          id="server-url"
+          type="url"
+          inputmode="url"
+          autocomplete="url"
+          placeholder="http://192.168.1.50:8787"
+          required
+        />
+        <div class="actions">
+          <button type="button" class="secondary" id="test-btn">Testar</button>
+          <button type="submit" class="primary" id="connect-btn">Conectar</button>
+        </div>
+      </form>
+
+      <section class="recent" id="recent-box" hidden>
+        <h2>Servidores recentes</h2>
+        <div id="recent-list"></div>
+      </section>
+
+      <div class="tips">
+        <strong>Dica:</strong> No PC/Notebook, rode o CatHub em modo servidor ou exponha via
+        Tailscale/VPS. Depois de conectar, você pode trocar de servidor ou checar atualizações em
+        <strong>Configurações → Atualizações</strong>.
+      </div>
+
+      <div class="footer-links">
+        <button type="button" class="link-btn" id="releases-btn">
+          Verificar novas versões (.apk) no GitHub Releases ↗
+        </button>
+      </div>
+    </main>
+
+    <script>
+      const bridge = window.CatHubMobile
+      const input = document.getElementById('server-url')
+      const banner = document.getElementById('status-banner')
+      const verEl = document.getElementById('ver')
+
+      if (bridge && bridge.getAppVersion) {
+        verEl.textContent = 'Android · v' + bridge.getAppVersion()
+      }
+      if (bridge && bridge.getSavedServerUrl) {
+        const saved = bridge.getSavedServerUrl()
+        if (saved) input.value = saved
+      }
+
+      const params = new URLSearchParams(location.search)
+      const errParam = params.get('error')
+      if (errParam) {
+        showBanner('error', errParam)
+      }
+
+      function showBanner(type, text) {
+        banner.className = 'banner ' + type
+        banner.textContent = text
+      }
+
+      function normalizeUrl(raw) {
+        const clean = String(raw || '').trim()
+        if (!clean) return ''
+        return (/^https?:\/\//i.test(clean) ? clean : 'http://' + clean).replace(/\/$/, '')
+      }
+
+      function renderRecent() {
+        if (!bridge || !bridge.getRecentServersJson) return
+        let list = []
+        try {
+          list = JSON.parse(bridge.getRecentServersJson() || '[]')
+        } catch {}
+        const box = document.getElementById('recent-box')
+        const container = document.getElementById('recent-list')
+        if (!list.length) {
+          box.hidden = true
+          return
+        }
+        box.hidden = false
+        container.innerHTML = ''
+        for (const url of list) {
+          const row = document.createElement('div')
+          row.className = 'recent-item'
+
+          const btn = document.createElement('button')
+          btn.type = 'button'
+          btn.className = 'recent-btn'
+          btn.textContent = url
+          btn.onclick = () => bridge.connectToServer(url)
+
+          const del = document.createElement('button')
+          del.type = 'button'
+          del.className = 'del-btn'
+          del.textContent = '✕'
+          del.title = 'Remover'
+          del.onclick = () => {
+            bridge.removeRecentServer(url)
+            renderRecent()
+          }
+
+          row.appendChild(btn)
+          row.appendChild(del)
+          container.appendChild(row)
+        }
+      }
+
+      document.getElementById('test-btn').onclick = async () => {
+        const url = normalizeUrl(input.value)
+        if (!url) return
+        input.value = url
+        showBanner('ok', 'Testando conexão com ' + url + '…')
+        const start = performance.now()
+        try {
+          const res = await fetch(url + '/api/health', { cache: 'no-store' })
+          if (!res.ok) throw new Error('HTTP ' + res.status)
+          const data = await res.json()
+          const ms = Math.round(performance.now() - start)
+          showBanner('ok', 'Servidor encontrado! CatHub v' + (data.version || '?') + ' (' + ms + ' ms)')
+        } catch (err) {
+          showBanner(
+            'error',
+            'Não foi possível conectar em ' +
+              url +
+              '. Verifique IP, porta e se o servidor está ativo.'
+          )
+        }
+      }
+
+      document.getElementById('connect-form').onsubmit = (e) => {
+        e.preventDefault()
+        const url = normalizeUrl(input.value)
+        if (!url) return
+        if (bridge && bridge.connectToServer) {
+          bridge.connectToServer(url)
+        } else {
+          location.href = url
+        }
+      }
+
+      document.getElementById('releases-btn').onclick = () => {
+        const url = 'https://github.com/1mn3s/Catstudy/releases'
+        if (bridge && bridge.openExternalUrl) bridge.openExternalUrl(url)
+        else window.open(url, '_blank')
+      }
+
+      renderRecent()
+    </script>
+  </body>
+</html>

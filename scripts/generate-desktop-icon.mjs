@@ -58,7 +58,10 @@ try {
     entries.push({ size, png })
     if (size === 32) writeFileSync(resolve(iconsDir, '32x32.png'), png)
     if (size === 128) writeFileSync(resolve(iconsDir, '128x128.png'), png)
-    if (size === 256) writeFileSync(resolve(iconsDir, 'icon.png'), png)
+    if (size === 256) {
+      writeFileSync(resolve(iconsDir, '128x128@2x.png'), png)
+      writeFileSync(resolve(iconsDir, 'icon.png'), png)
+    }
     await page.close()
   }
   writeFileSync(resolve(iconsDir, 'icon.ico'), buildIco(entries))

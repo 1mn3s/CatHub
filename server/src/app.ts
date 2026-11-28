@@ -27,6 +27,7 @@ import { workspaceRoutes } from './modules/local-workspace/routes.js'
 import { flashcardRoutes } from './modules/flashcards/routes.js'
 import { knowledgeRoutes } from './modules/knowledge/routes.js'
 import { syncRoutes } from './modules/sync/routes.js'
+import { updateRoutes } from './modules/updates/routes.js'
 
 const compressMiddleware = compress()
 const STREAM_PATHS = new Set(['/api/ai/chat', '/api/ai/models/pull'])
@@ -87,6 +88,7 @@ export function createApp() {
   app.route('/api', flashcardRoutes())
   app.route('/api', knowledgeRoutes())
   app.route('/api', syncRoutes())
+  app.route('/api', updateRoutes())
   app.all('/api/*', (c) => c.json({ error: 'Rota não encontrada' }, 404))
   const webDist = join(PROJECT_DIR, 'web/dist')
   if (existsSync(webDist)) {

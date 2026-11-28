@@ -36,7 +36,8 @@ function addDir(archivePrefix, diskDir, filter = () => true) {
 
 // 1. Embedded Node.js runtime matching the compiled better_sqlite3.node ABI
 if (!existsSync(process.execPath)) throw new Error('Node binary not found')
-addFile('node.exe', process.execPath)
+const nodeBinName = process.platform === 'win32' ? 'node.exe' : 'node'
+addFile(nodeBinName, process.execPath)
 
 // 2. Server ESM marker + compiled backend
 const serverDist = resolve(root, 'server/dist')

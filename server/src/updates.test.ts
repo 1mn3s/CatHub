@@ -1,0 +1,170 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { compareSemver, isNewerVersion } from './modules/updates/semver.js'
+import {
+  checkForUpdates,
+  classifyReleaseAssets,
+  pickRecommendedAsset,
+  readUpdateConfig,
+  saveUpdateConfig
+} from './modules/updates/service.js'
+
+test('semver compares stable and prerelease versions accurately', () => {
+  assert.equal(compareSemver('2.0.0-alpha.6', '2.0.0-alpha.7'), -1)
+  assert.equal(compareSemver('2.0.0-alpha.6', '2.0.0-beta.1'), -1)
+  assert.equal(compareSemver('2.0.0-beta.1', '2.0.0'), -1)
+  assert.equal(compareSemver('2.0.0', '2.0.0'), 0)
+  assert.equal(compareSemver('2.1.0', '2.0.9'), 1)
+  assert.equal(isNewerVersion('2.0.0-alpha.6', '2.0.0'), true)
+  assert.equal(isNewerVersion('2.1.0', '2.0.9'), false)
+  assert.equal(isNewerVersion('2.1.0', '2.1.0'), false)
+})
+
+test('classifyReleaseAssets categorizes Windows, Linux, Android and checksums', () => {
+  const assets = classifyReleaseAssets([
+    {
+      name: 'CatHub-2.1.0-windows-x64-setup.exe',
+      size: 42_000_000,
+      browser_download_url: 'https://example.com/setup.exe'
+    },
+    {
+      name: 'CatHub-2.1.0-windows-x64-portable.exe',
+      size: 45_000_000,
+      browser_download_url: 'https://example.com/portable.exe'
+    },
+    {
+      name: 'CatHub-2.1.0-linux-amd64.AppImage',
+      size: 44_000_000,
+      browser_download_url: 'https://example.com/appimage'
+    },
+    {
+      name: 'CatHub-2.1.0-linux-amd64.deb',
+      size: 41_000_000,
+      browser_download_url: 'https://example.com/deb'
+    },
+    {
+      name: 'CatHub-2.1.0-android.apk',
+      size: 4_500_000,
+      browser_download_url: 'https://example.com/apk'
+    },
+    {
+      name: 'SHA256SUMS.txt',
+      size: 512,
+      browser_download_url: 'https://example.com/sums'
+    }
+  ])
+
+  assert.equal(assets.length, 6)
+  assert.equal(pickRecommendedAsset(assets, 'windows')?.kind, 'windows-setup')
+  assert.equal(pickRecommendedAsset(assets, 'linux')?.kind, 'linux-appimage')
+  assert.equal(pickRecommendedAsset(assets, 'android')?.kind, 'android-apk')
+})
+
+test('update config persists safely and rejects invalid inputs', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'cathub-updates-'))
+  try {
+    const initial = readUpdateConfig(dir)
+    assert.equal(initial.autoCheckOnStart, false)
+
+    const saved = saveUpdateConfig(
+      {
+        repo: '1mn3s/Catstudy',
+        portalUrl: 'https://catstudy.vercel.app/',
+        autoCheckOnStart: true
+      },
+      dir
+    )
+    assert.equal(saved.portalUrl, 'https://catstudy.vercel.app')
+    assert.equal(saved.autoCheckOnStart, true)
+    assert.deepEqual(readUpdateConfig(dir), saved)
+
+    assert.throws(() => saveUpdateConfig({ repo: 'invalid repo!' }, dir))
+    assert.throws(() => saveUpdateConfig({ portalUrl: 'ftp://invalid.example.com' }, dir))
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('checkForUpdates prefers portal URL and falls back cleanly to GitHub Releases', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'cathub-updates-check-'))
+  try {
+    saveUpdateConfig({ repo: '1mn3s/Catstudy', portalUrl: 'https://cathub-downloads.vercel.app' }, dir)
+
+    const portalResult = await checkForUpdates({
+      dataDir: dir,
+      platformHint: 'android',
+      currentVersion: '2.0.0-alpha.6',
+      fetcher: async (url) => {
+        assert.equal(String(url), 'https://cathub-downloads.vercel.app/api/latest')
+        return new Response(
+          JSON.stringify({
+            latest: {
+              version: '2.1.0',
+              tag: 'v2.1.0',
+              name: 'CatHub 2.1.0',
+              publishedAt: '2026-11-28T00:00:00Z',
+              notes: 'Novos instaladores!',
+              releaseUrl: 'https://github.com/1mn3s/Catstudy/releases/tag/v2.1.0',
+              assets: [
+                {
+                  name: 'CatHub-2.1.0-android.apk',
+                  size: 4100000,
+                  downloadUrl: 'https://github.com/1mn3s/Catstudy/releases/download/v2.1.0/CatHub-2.1.0-android.apk'
+                }
+              ]
+            }
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        )
+      }
+    })
+
+    assert.equal(portalResult.ok, true)
+    assert.equal(portalResult.source, 'portal')
+    assert.equal(portalResult.updateAvailable, true)
+    assert.equal(portalResult.recommendedAsset?.kind, 'android-apk')
+
+    // When portal fails, falls back to GitHub prerelease list if /latest returns 404
+    const fallbackResult = await checkForUpdates({
+      dataDir: dir,
+      platformHint: 'linux',
+      currentVersion: '2.0.0-alpha.6',
+      fetcher: async (url) => {
+        const s = String(url)
+        if (s.includes('vercel.app')) throw new Error('offline')
+        if (s.endsWith('/releases/latest')) return new Response('Not Found', { status: 404 })
+        return new Response(
+          JSON.stringify([
+            {
+              tag_name: 'v2.0.0-alpha.7',
+              name: 'CatHub 2.0.0-alpha.7',
+              prerelease: true,
+              published_at: '2026-11-28T01:00:00Z',
+              body: 'Alpha Linux',
+              html_url: 'https://github.com/1mn3s/Catstudy/releases/tag/v2.0.0-alpha.7',
+              assets: [
+                {
+                  name: 'CatHub-2.0.0-alpha.7-linux-amd64.AppImage',
+                  size: 40000000,
+                  browser_download_url: 'https://github.com/1mn3s/Catstudy/releases/download/v2.0.0-alpha.7/CatHub.AppImage'
+                }
+              ]
+            }
+          ]),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        )
+      }
+    })
+
+    assert.equal(fallbackResult.ok, true)
+    assert.equal(fallbackResult.source, 'github')
+    assert.equal(fallbackResult.prerelease, true)
+    assert.equal(fallbackResult.updateAvailable, true)
+    assert.equal(fallbackResult.recommendedAsset?.kind, 'linux-appimage')
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})

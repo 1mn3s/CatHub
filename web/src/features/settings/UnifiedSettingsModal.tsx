@@ -9,6 +9,7 @@ import {
   Moon,
   Palette,
   Pipette,
+  RefreshCw,
   Settings2,
   SlidersHorizontal,
   Sparkles,
@@ -36,6 +37,9 @@ const SettingsAppearancePanels = lazy(() =>
 const SyncSettingsPanel = lazy(() =>
   import('./SyncSettingsPanel').then((m) => ({ default: m.SyncSettingsPanel }))
 )
+const UpdatesSettingsPanel = lazy(() =>
+  import('./UpdatesSettingsPanel').then((m) => ({ default: m.UpdatesSettingsPanel }))
+)
 
 export type SettingsSectionId =
   | 'general'
@@ -46,6 +50,7 @@ export type SettingsSectionId =
   | 'study'
   | 'ai'
   | 'sync'
+  | 'updates'
   | 'data'
 
 type OrphanReport = {
@@ -93,6 +98,7 @@ const NAV_ITEMS: Array<{
   { id: 'study', label: 'Estudo & Timer', Icon: Timer },
   { id: 'ai', label: 'Inteligência Artificial', Icon: Bot },
   { id: 'sync', label: 'Sincronização', Icon: Cloud },
+  { id: 'updates', label: 'Atualizações', Icon: RefreshCw },
   { id: 'data', label: 'Dados & Backup', Icon: HardDrive }
 ]
 
@@ -650,6 +656,12 @@ export function UnifiedSettingsModal({
             {section === 'sync' && (
               <Suspense fallback={<LoadingState label="Carregando sincronização…" />}>
                 <SyncSettingsPanel onSynced={onSynced} />
+              </Suspense>
+            )}
+
+            {section === 'updates' && (
+              <Suspense fallback={<LoadingState label="Carregando atualizações…" />}>
+                <UpdatesSettingsPanel />
               </Suspense>
             )}
 

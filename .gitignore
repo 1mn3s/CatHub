@@ -12,3 +12,11 @@ data-backup-*/
 artifacts/
 src-tauri/target/
 src-tauri/bundle/
+
+android/local.properties
+android/.gradle/
+android/build/
+android/app/build/
+android/release.keystore
+android/keystore.properties
+dist-release/

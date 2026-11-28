@@ -13,11 +13,27 @@ use std::{
 };
 use tauri::{Manager, RunEvent, WebviewUrl, WebviewWindowBuilder, WindowEvent};
 
+#[cfg(unix)]
+use std::os::unix::fs::PermissionsExt;
 #[cfg(windows)]
 use std::os::windows::{io::AsRawHandle, process::CommandExt};
 
 #[cfg(windows)]
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+
+#[cfg(windows)]
+const NODE_BIN: &str = "node.exe";
+#[cfg(not(windows))]
+const NODE_BIN: &str = "node";
+
+#[cfg(windows)]
+const PLATFORM_NAME: &str = "windows";
+#[cfg(target_os = "linux")]
+const PLATFORM_NAME: &str = "linux";
+#[cfg(target_os = "macos")]
+const PLATFORM_NAME: &str = "macos";
+#[cfg(not(any(windows, target_os = "linux", target_os = "macos")))]
+const PLATFORM_NAME: &str = "unknown";
 
 static RUNTIME_BUNDLE: &[u8] = include_bytes!("../bundle/runtime.bin.gz");
 static RUNTIME_HASH: &str = include_str!("../bundle/runtime.sha256");
@@ -107,9 +123,35 @@ impl Drop for Backend {
 }
 
 fn app_base_dir() -> PathBuf {
+    #[cfg(windows)]
     if let Ok(local_app_data) = std::env::var("LOCALAPPDATA") {
         if !local_app_data.trim().is_empty() {
             return PathBuf::from(local_app_data).join("CatHub");
+        }
+    }
+    #[cfg(target_os = "macos")]
+    if let Ok(home) = std::env::var("HOME") {
+        if !home.trim().is_empty() {
+            return PathBuf::from(home)
+                .join("Library")
+                .join("Application Support")
+                .join("CatHub");
+        }
+    }
+    #[cfg(all(unix, not(target_os = "macos")))]
+    {
+        if let Ok(xdg_data) = std::env::var("XDG_DATA_HOME") {
+            if !xdg_data.trim().is_empty() {
+                return PathBuf::from(xdg_data).join("CatHub");
+            }
+        }
+        if let Ok(home) = std::env::var("HOME") {
+            if !home.trim().is_empty() {
+                return PathBuf::from(home)
+                    .join(".local")
+                    .join("share")
+                    .join("CatHub");
+            }
         }
     }
     std::env::temp_dir().join("CatHub")
@@ -179,6 +221,12 @@ fn unpack_bundle(dest: &Path) -> Result<(), String> {
         let mut limited = (&mut decoder).take(data_len);
         io::copy(&mut limited, &mut out)
             .map_err(|e| format!("Falha ao extrair {:?}: {}", full_path, e))?;
+        #[cfg(unix)]
+        if raw_path == NODE_BIN {
+            let perms = fs::Permissions::from_mode(0o755);
+            fs::set_permissions(&full_path, perms)
+                .map_err(|e| format!("Falha ao definir permissão de execução em {:?}: {}", full_path, e))?;
+        }
     }
     Ok(())
 }
@@ -191,7 +239,7 @@ fn ensure_embedded_runtime() -> Result<PathBuf, String> {
     let target = runtimes_dir.join(hash);
     let ready_marker = target.join(".ready");
     if ready_marker.is_file()
-        && target.join("node.exe").is_file()
+        && target.join(NODE_BIN).is_file()
         && target.join("server/dist/index.js").is_file()
         && target.join("web/dist/index.html").is_file()
     {
@@ -326,10 +374,12 @@ fn main() {
             drop(listener);
             let origin = format!("http://127.0.0.1:{}", port);
 
-            let mut cmd = Command::new(runtime_dir.join("node.exe"));
+            let mut cmd = Command::new(runtime_dir.join(NODE_BIN));
             cmd.arg(runtime_dir.join("server/dist/index.js"))
                 .current_dir(&runtime_dir)
                 .env("CATSTUDY_MODE", "PERSONAL_LOCAL")
+                .env("CATHUB_DESKTOP_RUNTIME", "1")
+                .env("CATHUB_PLATFORM", PLATFORM_NAME)
                 .env("HOST", "127.0.0.1")
                 .env("PORT", port.to_string())
                 .env("PUBLIC_ORIGIN", &origin)
