@@ -181,11 +181,17 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: 17
-      - uses: android-actions/setup-android@v3
+      - name: Accept Android SDK licenses
+        run: |
+          SDK_DIR="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
+          CMDLINE="$(ls -d "$SDK_DIR"/cmdline-tools/*/bin/sdkmanager 2>/dev/null | sort -V | tail -n 1 || true)"
+          if [ -n "$CMDLINE" ]; then
+            yes | "$CMDLINE" --licenses >/dev/null 2>&1 || true
+          fi
       - name: Sync version
         run: node scripts/sync-version.mjs "${{ needs.prepare.outputs.version }}"
       - name: Decode optional Google Play signing keystore
@@ -221,8 +227,13 @@ jobs:
           path: release-artifacts/*
 
   publish-release:
-    needs: [prepare, build-windows, build-linux, build-android]
-    if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
+    needs: [prepare, validate, build-windows, build-linux, build-android]
+    if: >-
+      always() &&
+      needs.prepare.result == 'success' &&
+      needs.validate.result == 'success' &&
+      (needs.build-windows.result == 'success' || needs.build-linux.result == 'success' || needs.build-android.result == 'success') &&
+      (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master' || startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch')
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
