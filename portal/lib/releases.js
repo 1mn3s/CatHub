@@ -249,6 +249,11 @@ export async function fetchGitHubReleases({
     // Both sources failed
   }
 
+  const hint =
+    (apiStatus === 404 || apiStatus === 401 || apiStatus === 403) && !token
+      ? ' (se o repositório for privado, configure GITHUB_TOKEN na Vercel)'
+      : ''
+
   return {
     ok: false,
     source: 'none',
@@ -256,7 +261,7 @@ export async function fetchGitHubReleases({
     latest: null,
     releases: [],
     error: apiStatus
-      ? `GitHub API retornou HTTP ${apiStatus}`
+      ? `GitHub API retornou HTTP ${apiStatus}${hint}`
       : 'Não foi possível consultar as releases no GitHub.'
   }
 }

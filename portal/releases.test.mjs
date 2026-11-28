@@ -177,6 +177,14 @@ test('portal serverless handlers (/api/latest and /api/download) redirect direct
     assert.equal(latestRes.out.body.ok, true)
     assert.equal(latestRes.out.body.latest.version, '1.2.0')
     assert.equal(latestRes.out.body.directLinks.windows, 'https://cathub.vercel.app/download/windows')
+    assert.equal(
+      latestRes.out.body.latest.assets[0].downloadUrl,
+      'https://cathub.vercel.app/download/windows'
+    )
+    assert.equal(
+      latestRes.out.body.latest.assets[0].githubDownloadUrl,
+      'https://github.com/1mn3s/CatHub/releases/download/v1.2.0/CatHub-1.2.0-windows-x64-setup.exe'
+    )
 
     const dlRes = mockRes()
     await downloadHandler(
@@ -196,5 +204,80 @@ test('portal serverless handlers (/api/latest and /api/download) redirect direct
     assert.equal(dlRes.out.headers['x-cathub-version'], '1.2.0')
   } finally {
     globalThis.fetch = originalFetch
+  }
+})
+
+test('portal /api/download resolves signed GitHub asset URL for private repos when GITHUB_TOKEN is set', async () => {
+  const originalFetch = globalThis.fetch
+  const originalToken = process.env.GITHUB_TOKEN
+  process.env.GITHUB_TOKEN = 'ghp_test_private_token'
+
+  const calls = []
+  globalThis.fetch = async (url, init) => {
+    calls.push({ url, headers: init?.headers || {}, redirect: init?.redirect })
+    if (String(url).includes('/releases?per_page=')) {
+      return new Response(
+        JSON.stringify([
+          {
+            tag_name: 'v1.2.0',
+            name: 'CatHub v1.2.0',
+            draft: false,
+            prerelease: false,
+            assets: [
+              {
+                name: 'CatHub-1.2.0-windows-x64-setup.exe',
+                size: 62_000_000,
+                url: 'https://api.github.com/repos/1mn3s/CatHub/releases/assets/999',
+                browser_download_url:
+                  'https://github.com/1mn3s/CatHub/releases/download/v1.2.0/CatHub-1.2.0-windows-x64-setup.exe'
+              }
+            ]
+          }
+        ]),
+        { status: 200, headers: { 'content-type': 'application/json' } }
+      )
+    }
+    return new Response(null, {
+      status: 302,
+      headers: { location: 'https://objects.githubusercontent.com/signed-exe-download?sig=abc' }
+    })
+  }
+
+  const out = { statusCode: 200, headers: {} }
+  const res = {
+    setHeader(k, v) {
+      out.headers[k.toLowerCase()] = v
+    },
+    status(code) {
+      out.statusCode = code
+      return this
+    },
+    json(payload) {
+      out.body = payload
+      return this
+    },
+    end() {
+      return this
+    }
+  }
+
+  try {
+    await downloadHandler(
+      { method: 'GET', query: { target: 'windows' }, headers: {} },
+      res
+    )
+    assert.equal(out.statusCode, 302)
+    assert.equal(
+      out.headers.location,
+      'https://objects.githubusercontent.com/signed-exe-download?sig=abc'
+    )
+    assert.equal(calls.length, 2)
+    assert.equal(calls[1].headers.Accept, 'application/octet-stream')
+    assert.equal(calls[1].headers.Authorization, 'Bearer ghp_test_private_token')
+    assert.equal(calls[1].redirect, 'manual')
+  } finally {
+    globalThis.fetch = originalFetch
+    if (originalToken === undefined) delete process.env.GITHUB_TOKEN
+    else process.env.GITHUB_TOKEN = originalToken
   }
 })

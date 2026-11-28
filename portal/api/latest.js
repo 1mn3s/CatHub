@@ -32,6 +32,17 @@ export default async function handler(req, res) {
 
   const origin = requestOrigin(req)
   const directLinks = buildDirectLinks(origin, result.latest)
+  const latestWithPortalDownloads = result.latest
+    ? {
+        ...result.latest,
+        assets: (result.latest.assets || []).map((asset) => ({
+          ...asset,
+          githubDownloadUrl: asset.downloadUrl,
+          downloadUrl:
+            origin && asset.slug ? `${origin}/download/${asset.slug}` : asset.downloadUrl
+        }))
+      }
+    : null
 
   res.setHeader(
     'Cache-Control',
@@ -42,7 +53,7 @@ export default async function handler(req, res) {
     repo,
     source: result.source,
     fetchedAt: new Date().toISOString(),
-    latest: result.latest,
+    latest: latestWithPortalDownloads,
     directLinks,
     releases: result.releases
   })
