@@ -102,13 +102,31 @@ export function question(user: string, id: string) {
   return { ...row, ...(JSON.parse(rev.data_json) as Question), revisionId: rev.id }
 }
 export function list(user: string, context?: string) {
-  return (
-    db.prepare('SELECT id FROM exercises WHERE user_id=? ORDER BY rowid DESC').all(user) as {
-      id: string
-    }[]
-  )
-    .map((r) => question(user, r.id))
-    .filter((q) => !context || q.context_id === context)
+  const sql = `
+    WITH latest AS (
+      SELECT exercise_id, id AS rev_id, data_json,
+             ROW_NUMBER() OVER (PARTITION BY exercise_id ORDER BY rowid DESC) AS rn
+      FROM exercise_revisions
+    )
+    SELECT e.id, e.user_id, e.context_id, e.archived, e.created_at, l.rev_id, l.data_json
+    FROM exercises e
+    JOIN latest l ON l.exercise_id = e.id AND l.rn = 1
+    WHERE e.user_id = ? ${context ? 'AND e.context_id = ?' : ''}
+    ORDER BY e.rowid DESC`
+  const rows = (context ? db.prepare(sql).all(user, context) : db.prepare(sql).all(user)) as Array<{
+    id: string
+    user_id: string
+    context_id: string | null
+    archived: number
+    created_at: string
+    rev_id: string
+    data_json: string
+  }>
+  return rows.map(({ rev_id, data_json, ...row }) => ({
+    ...row,
+    ...(JSON.parse(data_json) as Question),
+    revisionId: rev_id
+  }))
 }
 export function save(user: string, input: unknown, id?: string) {
   const d = object(input),
@@ -146,27 +164,36 @@ export function save(user: string, input: unknown, id?: string) {
 }
 export function attempts(user: string, id: string) {
   owned(user, id)
-  return (
-    db
-      .prepare(
-        'SELECT * FROM exercise_attempts WHERE exercise_id=? AND user_id=? ORDER BY rowid DESC'
-      )
-      .all(id, user) as any[]
-  ).map((a) => ({
+  const rows = db
+    .prepare(
+      `SELECT a.*, r.data_json AS rev_data_json
+       FROM exercise_attempts a
+       JOIN exercise_revisions r ON r.id = a.revision_id
+       WHERE a.exercise_id = ? AND a.user_id = ?
+       ORDER BY a.rowid DESC`
+    )
+    .all(id, user) as any[]
+  if (!rows.length) return []
+  const placeholders = rows.map(() => '?').join(',')
+  const allCorrections = db
+    .prepare(
+      `SELECT * FROM exercise_corrections WHERE attempt_id IN (${placeholders}) ORDER BY rowid DESC`
+    )
+    .all(...rows.map((r) => r.id)) as any[]
+  const corrMap = new Map<string, any[]>()
+  for (const c of allCorrections) {
+    let arr = corrMap.get(c.attempt_id)
+    if (!arr) {
+      arr = []
+      corrMap.set(c.attempt_id, arr)
+    }
+    arr.push({ ...c, ...JSON.parse(c.data_json) })
+  }
+  return rows.map(({ rev_data_json, ...a }) => ({
     ...a,
     answer: JSON.parse(a.answer_json),
-    question: JSON.parse(
-      (
-        db.prepare('SELECT data_json FROM exercise_revisions WHERE id=?').get(a.revision_id) as {
-          data_json: string
-        }
-      ).data_json
-    ),
-    corrections: (
-      db
-        .prepare('SELECT * FROM exercise_corrections WHERE attempt_id=? ORDER BY rowid DESC')
-        .all(a.id) as any[]
-    ).map((c) => ({ ...c, ...JSON.parse(c.data_json) }))
+    question: JSON.parse(rev_data_json),
+    corrections: corrMap.get(a.id) || []
   }))
 }
 export function attempt(user: string, id: string, input: unknown) {
@@ -234,16 +261,58 @@ export function correct(user: string, id: string, input: unknown, date = new Dat
   return { ok: true }
 }
 export function errors(user: string) {
-  return list(user).flatMap((q) =>
-    attempts(user, q.id)
-      .filter(
-        (a) =>
-          a.result === 'incorrect' ||
-          a.corrections[0]?.assessment === 'incorrect' ||
-          a.corrections[0]?.status === 'review'
-      )
-      .map((a) => ({ ...a, exerciseTitle: q.title }))
-  )
+  const rows = db
+    .prepare(
+      `WITH latest_rev AS (
+         SELECT exercise_id, data_json,
+                ROW_NUMBER() OVER (PARTITION BY exercise_id ORDER BY rowid DESC) AS rn
+         FROM exercise_revisions
+       )
+       SELECT a.*, r.data_json AS rev_data_json, lr.data_json AS latest_data_json
+       FROM exercise_attempts a
+       JOIN exercises e ON e.id = a.exercise_id
+       JOIN exercise_revisions r ON r.id = a.revision_id
+       JOIN latest_rev lr ON lr.exercise_id = e.id AND lr.rn = 1
+       WHERE a.user_id = ?
+       ORDER BY e.rowid DESC, a.rowid DESC`
+    )
+    .all(user) as any[]
+  if (!rows.length) return []
+  const corrRows = db
+    .prepare(
+      `SELECT c.* FROM exercise_corrections c
+       JOIN exercise_attempts a ON a.id = c.attempt_id
+       WHERE a.user_id = ?
+       ORDER BY c.rowid DESC`
+    )
+    .all(user) as any[]
+  const corrMap = new Map<string, any[]>()
+  for (const c of corrRows) {
+    let arr = corrMap.get(c.attempt_id)
+    if (!arr) {
+      arr = []
+      corrMap.set(c.attempt_id, arr)
+    }
+    arr.push({ ...c, ...JSON.parse(c.data_json) })
+  }
+  const result: any[] = []
+  for (const { rev_data_json, latest_data_json, ...a } of rows) {
+    const corrections = corrMap.get(a.id) || []
+    if (
+      a.result === 'incorrect' ||
+      corrections[0]?.assessment === 'incorrect' ||
+      corrections[0]?.status === 'review'
+    ) {
+      result.push({
+        ...a,
+        answer: JSON.parse(a.answer_json),
+        question: JSON.parse(rev_data_json),
+        corrections,
+        exerciseTitle: (JSON.parse(latest_data_json) as Question).title
+      })
+    }
+  }
+  return result
 }
 export function archive(user: string, id: string) {
   owned(user, id)

@@ -12,6 +12,8 @@ type CatalogModel = {
   license: string
   requirements: string
   source: string
+  category?: string
+  description?: string
 }
 type Runtime = {
   endpoint: string
@@ -101,7 +103,7 @@ export function ModelManager({ onClose }: { onClose: () => void }) {
     }
   }
   async function settings(signal?: AbortSignal) {
-    const data = await api<Info>('/ai/settings', { signal })
+    const data = await ai.refresh(signal)
     if (mounted.current && !signal?.aborted) setInfo(data)
     return data
   }
@@ -308,7 +310,6 @@ export function ModelManager({ onClose }: { onClose: () => void }) {
                                 body: JSON.stringify({ model: item.name })
                               })
                               await settings(signal)
-                              await ai.refresh()
                               if (mounted.current)
                                 setNotice('Modelo padrão salvo. Nenhuma inferência foi iniciada.')
                             })
@@ -353,10 +354,16 @@ export function ModelManager({ onClose }: { onClose: () => void }) {
                 .map((item) => (
                   <li key={item.name}>
                     <div>
-                      <strong>{item.name}</strong>
+                      <div className="models-item-head">
+                        <strong>{item.name}</strong>
+                        {item.category && (
+                          <span className="models-badge">{item.category}</span>
+                        )}
+                      </div>
                       <small>
                         {bytes(item.estimatedBytes)} · {item.license}
                       </small>
+                      {item.description && <p className="models-desc">{item.description}</p>}
                       <p>{item.requirements}</p>
                       <a href={item.source} target="_blank" rel="noreferrer">
                         Origem e licença
@@ -502,7 +509,6 @@ export function ModelManager({ onClose }: { onClose: () => void }) {
                       body: JSON.stringify({ model, confirm: true })
                     })
                     await settings(signal)
-                    await ai.refresh()
                     await probe(signal)
                     if (mounted.current) setNotice('Modelo excluído do runtime.')
                   })

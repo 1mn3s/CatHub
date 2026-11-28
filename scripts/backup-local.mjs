@@ -2,9 +2,9 @@ import Database from 'better-sqlite3'
 import { config as dotenv } from 'dotenv'
 import { createHash } from 'node:crypto'
 import {
+  createReadStream,
   mkdirSync,
   readdirSync,
-  readFileSync,
   writeFileSync,
   copyFileSync,
   existsSync
@@ -16,7 +16,14 @@ const root = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 dotenv({ path: join(root, '.env'), quiet: true })
 const source = resolve(root, process.env.DATA_DIR || './data')
 const target = join(root, `data-backup-${new Date().toISOString().replace(/[:.]/g, '-')}`)
-const hash = (path) => createHash('sha256').update(readFileSync(path)).digest('hex')
+const hash = (path) =>
+  new Promise((resolveHash, rejectHash) => {
+    const h = createHash('sha256')
+    const stream = createReadStream(path)
+    stream.on('data', (chunk) => h.update(chunk))
+    stream.on('error', rejectHash)
+    stream.on('end', () => resolveHash(h.digest('hex')))
+  })
 function files(dir, prefix = '') {
   if (!existsSync(dir)) return []
   return readdirSync(dir, { withFileTypes: true })
@@ -34,32 +41,34 @@ mkdirSync(join(target, 'uploads'), { recursive: true })
 const db = new Database(join(source, 'study-hub.sqlite'), { readonly: true, fileMustExist: true })
 try {
   const uploads = join(source, 'uploads')
-  const before = files(uploads).map((path) => ({ path, sha256: hash(join(uploads, path)) }))
+  const before = await Promise.all(
+    files(uploads).map(async (path) => ({ path, sha256: await hash(join(uploads, path)) }))
+  )
   const workspace = join(source, '.cathub')
-  const workspaceBefore = files(workspace).map((path) => ({
-    path,
-    sha256: hash(join(workspace, path))
-  }))
+  const workspaceBefore = await Promise.all(
+    files(workspace).map(async (path) => ({ path, sha256: await hash(join(workspace, path)) }))
+  )
   await db.backup(join(target, 'study-hub.sqlite'))
   for (const entry of before) {
     const destination = join(target, 'uploads', entry.path)
     mkdirSync(dirname(destination), { recursive: true })
     copyFileSync(join(uploads, entry.path), destination)
-    if (hash(destination) !== entry.sha256) throw Error('Upload changed while backing up')
+    if ((await hash(destination)) !== entry.sha256) throw Error('Upload changed while backing up')
   }
-  const after = files(uploads).map((path) => ({ path, sha256: hash(join(uploads, path)) }))
+  const after = await Promise.all(
+    files(uploads).map(async (path) => ({ path, sha256: await hash(join(uploads, path)) }))
+  )
   if (JSON.stringify(before) !== JSON.stringify(after))
     throw Error('Uploads changed; repeat backup')
   for (const entry of workspaceBefore) {
     const destination = join(target, '.cathub', entry.path)
     mkdirSync(dirname(destination), { recursive: true })
     copyFileSync(join(workspace, entry.path), destination)
-    if (hash(destination) !== entry.sha256) throw Error('Workspace changed while backing up')
+    if ((await hash(destination)) !== entry.sha256) throw Error('Workspace changed while backing up')
   }
-  const workspaceAfter = files(workspace).map((path) => ({
-    path,
-    sha256: hash(join(workspace, path))
-  }))
+  const workspaceAfter = await Promise.all(
+    files(workspace).map(async (path) => ({ path, sha256: await hash(join(workspace, path)) }))
+  )
   if (JSON.stringify(workspaceBefore) !== JSON.stringify(workspaceAfter))
     throw Error('Workspace changed; repeat backup')
   const copy = new Database(join(target, 'study-hub.sqlite'), { readonly: true })
@@ -75,7 +84,10 @@ try {
     JSON.stringify(
       {
         createdAt: new Date().toISOString(),
-        database: { path: 'study-hub.sqlite', sha256: hash(join(target, 'study-hub.sqlite')) },
+        database: {
+          path: 'study-hub.sqlite',
+          sha256: await hash(join(target, 'study-hub.sqlite'))
+        },
         uploads: before,
         localWorkspace: workspaceBefore,
         integrity: 'ok'

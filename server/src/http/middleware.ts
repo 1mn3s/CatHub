@@ -49,7 +49,15 @@ export const apiMiddleware: MiddlewareHandler<AppEnv> = async (c, next) => {
       return c.json({ error: 'Requisição muito grande' }, 413)
   }
   if (
-    ['/api/health', '/api/auth/status', '/api/auth/setup', '/api/auth/login'].includes(c.req.path)
+    [
+      '/api/health',
+      '/api/auth/status',
+      '/api/auth/setup',
+      '/api/auth/login',
+      '/api/sync/handshake',
+      '/api/sync/pull',
+      '/api/sync/push'
+    ].includes(c.req.path)
   )
     return next()
   const token = getCookie(c, SESSION_COOKIE)

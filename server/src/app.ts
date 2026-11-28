@@ -3,6 +3,7 @@ import { dashboardRoutes } from './modules/dashboard/routes.js'
 import { exerciseRoutes } from './modules/exercises/routes.js'
 import { assessmentRoutes } from './modules/assessment/routes.js'
 import { Hono } from 'hono'
+import { compress } from 'hono/compress'
 import { serveStatic } from '@hono/node-server/serve-static'
 import { join } from 'node:path'
 import { existsSync, readFileSync } from 'node:fs'
@@ -23,10 +24,26 @@ import { backupRoutes } from './modules/backup/routes.js'
 import { curriculumRoutes } from './modules/curriculum/routes.js'
 import { aiRoutes } from './modules/ai/routes.js'
 import { workspaceRoutes } from './modules/local-workspace/routes.js'
+import { flashcardRoutes } from './modules/flashcards/routes.js'
+import { knowledgeRoutes } from './modules/knowledge/routes.js'
+import { syncRoutes } from './modules/sync/routes.js'
+
+const compressMiddleware = compress()
+const STREAM_PATHS = new Set(['/api/ai/chat', '/api/ai/models/pull'])
 
 // Construir a aplicação não abre uma porta. Testes usam app.request().
 export function createApp() {
   const app = new Hono<AppEnv>()
+  app.use('*', async (c, next) => {
+    const path = c.req.path
+    if (
+      STREAM_PATHS.has(path) ||
+      path.startsWith('/api/uploads/') ||
+      path.startsWith('/api/workspace/assets/')
+    )
+      return next()
+    return compressMiddleware(c, next)
+  })
   if (config.personalLocal) {
     app.use('*', localSecurity())
     const profile = resolveLocalProfile(db, config.localOwnerId, (id) => {
@@ -67,11 +84,24 @@ export function createApp() {
   app.route('/api', curriculumImportRoutes())
   app.route('/api', aiRoutes())
   app.route('/api', workspaceRoutes())
+  app.route('/api', flashcardRoutes())
+  app.route('/api', knowledgeRoutes())
+  app.route('/api', syncRoutes())
   app.all('/api/*', (c) => c.json({ error: 'Rota não encontrada' }, 404))
   const webDist = join(PROJECT_DIR, 'web/dist')
   if (existsSync(webDist)) {
+    const indexPath = join(webDist, 'index.html')
+    const cachedIndexHtml = existsSync(indexPath) ? readFileSync(indexPath, 'utf8') : null
+    app.use('/assets/*', async (c, next) => {
+      await next()
+      if (c.res.status === 200)
+        c.header('Cache-Control', 'public, max-age=31536000, immutable')
+    })
     app.use('/*', serveStatic({ root: webDist }))
-    app.get('*', (c) => c.html(readFileSync(join(webDist, 'index.html'), 'utf8')))
+    app.get('*', (c) => {
+      c.header('Cache-Control', 'no-cache')
+      return c.html(cachedIndexHtml ?? readFileSync(indexPath, 'utf8'))
+    })
   }
   return app
 }

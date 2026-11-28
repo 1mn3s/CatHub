@@ -23,5 +23,16 @@ export function useEditorPreferences() {
       /* optional */
     }
   }, [preferences])
+  useEffect(() => {
+    const onExternal = (event: Event) => {
+      const detail = (event as CustomEvent<EditorPreferences>).detail
+      if (!detail) return
+      setPreferences((prev) =>
+        prev.mode === detail.mode && prev.fontSize === detail.fontSize ? prev : detail
+      )
+    }
+    window.addEventListener('cathub:editor-prefs-changed', onExternal)
+    return () => window.removeEventListener('cathub:editor-prefs-changed', onExternal)
+  }, [])
   return [preferences, setPreferences] as const
 }

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { ArrowDown, ArrowUp, Plus, Search, Settings2, RefreshCw } from 'lucide-react'
+import { ArrowDown, ArrowUp, Calendar, Play, Plus, Search, Settings2, RefreshCw } from 'lucide-react'
 import { api } from '../../api'
 import { Dialog } from '../../components/Dialog'
 import { useLearning } from '../learning/LearningContext'
@@ -13,7 +13,7 @@ import type {
 } from '../../../../server/src/modules/local-workspace/planning'
 import type { Item } from './types'
 import { priorities, labels } from './types'
-import { planningMetrics } from './planner'
+import { createPlanningIndex, planningMetricsFromIndex } from './planner'
 import './planner.css'
 
 type Props = {
@@ -40,7 +40,7 @@ export function StudyPlanner({
   onCreate,
   onReload
 }: Props) {
-  const { data: learning } = useLearning()
+  const { data: learning, startQuickSession } = useLearning()
   const [presentation, setPresentation] = useState<PlannerPresentation>(defaultPresentation)
   const [ready, setReady] = useState(false),
     [saving, setSaving] = useState(false),
@@ -87,18 +87,31 @@ export function StudyPlanner({
       setSaving(false)
     }
   }
-  const roots = items.filter((item) => !item.parentId)
-  const metricsById = useMemo(
-    () =>
-      new Map(
-        items
-          .filter((item) => !item.parentId)
-          .map((item) => [item.id, planningMetrics(item.id, items, learning?.sessions || [])])
-      ),
-    [items, learning?.sessions]
-  )
+  const roots = useMemo(() => items.filter((item) => !item.parentId), [items])
+  const metricsById = useMemo(() => {
+    const index = createPlanningIndex(items, learning?.sessions || [])
+    return new Map(roots.map((item) => [item.id, planningMetricsFromIndex(item.id, index)]))
+  }, [items, roots, learning?.sessions])
   const state = (id: string) => presentation.cards[id]?.status || 'planned'
   const order = (item: Item) => presentation.cards[item.id]?.order ?? item.position
+  const dueDateOf = (id: string) => presentation.cards[id]?.dueDate || ''
+  const setDeadline = (id: string, dueDate: string) =>
+    update({ action: 'deadline', id, dueDate: dueDate || null })
+  const deadlineBadge = (iso: string) => {
+    if (!iso) return null
+    const today = new Date().toISOString().slice(0, 10)
+    const diffDays = Math.round(
+      (Date.parse(iso + 'T12:00:00Z') - Date.parse(today + 'T12:00:00Z')) / 86_400_000
+    )
+    const cls = diffDays < 0 ? 'is-overdue' : diffDays <= 3 ? 'is-soon' : ''
+    const label =
+      diffDays < 0
+        ? `Atrasado (${Math.abs(diffDays)}d)`
+        : diffDays === 0
+          ? 'Vence hoje'
+          : `${iso.slice(8, 10)}/${iso.slice(5, 7)}`
+    return { cls, label }
+  }
   const displayed = roots
     .filter(
       (item) =>
@@ -111,7 +124,9 @@ export function StudyPlanner({
         ? a.title.localeCompare(b.title, 'pt-BR')
         : sort === 'updated'
           ? b.updatedAt.localeCompare(a.updatedAt)
-          : order(a) - order(b) || a.id.localeCompare(b.id)
+          : sort === 'deadline'
+            ? (dueDateOf(a.id) || '9999-12-31').localeCompare(dueDateOf(b.id) || '9999-12-31')
+            : order(a) - order(b) || a.id.localeCompare(b.id)
     )
   const disabled = busy || saving || !ready
   const move = (id: string, target: PlanStatus, beforeId?: string) =>
@@ -231,6 +246,7 @@ export function StudyPlanner({
             onChange={(event) => setSort(event.target.value)}
           >
             <option value="order">Ordem manual</option>
+            <option value="deadline">Prazo</option>
             <option value="title">Nome</option>
             <option value="updated">Atualização</option>
           </select>
@@ -330,6 +346,14 @@ export function StudyPlanner({
                                 <span>Domínio: {mastery(item)}</span>
                                 <span>Previsto: {hours(metrics.plannedMinutes)}</span>
                                 <span>Realizado: {hours(metrics.performedMinutes)}</span>
+                                {(() => {
+                                  const badge = deadlineBadge(dueDateOf(item.id))
+                                  return badge ? (
+                                    <span className={`planner-due-badge ${badge.cls}`}>
+                                      <Calendar size={11} /> {badge.label}
+                                    </span>
+                                  ) : null
+                                })()}
                               </div>
                               {metrics.next && (
                                 <button
@@ -341,6 +365,22 @@ export function StudyPlanner({
                               )}
                               <div className="planner-card-controls">
                                 {chooseStatus(item)}
+                                <button
+                                  type="button"
+                                  className="icon-btn"
+                                  title={`Estudar ${item.title} agora (Pomodoro)`}
+                                  aria-label={`Estudar ${item.title}`}
+                                  onClick={() =>
+                                    void startQuickSession({
+                                      source: 'pomodoro',
+                                      minutes: 25,
+                                      subjectId: item.id,
+                                      subjectTitle: item.title
+                                    })
+                                  }
+                                >
+                                  <Play size={15} />
+                                </button>
                                 <button
                                   className="icon-btn"
                                   aria-label={`Subir ${item.title}`}
@@ -432,7 +472,16 @@ export function StudyPlanner({
                           </select>
                         </td>
                         <td>{mastery(item)}</td>
-                        <td>—</td>
+                        <td>
+                          <input
+                            type="date"
+                            className="planner-date-input"
+                            aria-label={`Prazo de ${item.title}`}
+                            value={dueDateOf(item.id)}
+                            disabled={disabled}
+                            onChange={(e) => void setDeadline(item.id, e.target.value)}
+                          />
+                        </td>
                         <td>{hours(metrics.plannedMinutes)}</td>
                         <td>{hours(metrics.performedMinutes)}</td>
                       </tr>

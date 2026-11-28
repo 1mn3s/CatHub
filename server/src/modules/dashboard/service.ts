@@ -102,16 +102,19 @@ export function stats(user: string, timezoneOverride?: string) {
         start = new Date(today + 'T12:00:00Z'),
         weekday = (start.getUTCDay() + 6) % 7,
         monday = plus(today, -weekday)
-      // SQLite aggregates receive a deterministic local-day function, not the host timezone.
+      // Convert timestamps to the user's configured timezone in JS using a single
+      // Intl.DateTimeFormat, allowing SQLite range scans on indexed timestamp columns.
       const formatter = new Intl.DateTimeFormat('en-CA', {
         timeZone: timezone,
         year: 'numeric',
         month: '2-digit',
         day: '2-digit'
       })
-      db.function('dashboard_day', { deterministic: true }, (value: any) =>
-        value ? formatter.format(new Date(String(value))) : null
-      )
+      const toLocalDay = (value: string | null | undefined) => {
+        if (!value) return null
+        const ms = Date.parse(String(value))
+        return Number.isNaN(ms) ? null : formatter.format(new Date(ms))
+      }
       const counts = one(
         `SELECT SUM(kind='subject') subjects,SUM(kind='course') courses,SUM(kind='module') modules,SUM(kind='topic') topics,COALESCE(SUM(CASE WHEN kind='topic' THEN estimated_minutes ELSE 0 END),0)/60.0 plannedHours FROM curriculum_items WHERE user_id=?`,
         user
@@ -144,37 +147,85 @@ export function stats(user: string, timezoneOverride?: string) {
           ` SELECT c.id,c.title,COUNT(t.item_id) total,COALESCE(SUM(t.status='mastered'),0) mastered FROM curriculum_items c LEFT JOIN ancestry a ON a.ancestor_id=c.id LEFT JOIN curriculum_topics t ON t.item_id=a.node_id WHERE c.user_id=@user AND c.kind='area' GROUP BY c.id ORDER BY c.position`,
         { user }
       )
-      const dailyTime = all(
-        'SELECT dashboard_day(recorded_at) date,SUM(seconds)/3600.0 hours FROM dashboard_time WHERE user_id=? AND dashboard_day(recorded_at)>=? GROUP BY date ORDER BY date',
+      const timeMinDay = plus(today, -55)
+      const monthFirstDay = `${month}-01`
+      const timeScanBound = `${plus(timeMinDay < monthFirstDay ? timeMinDay : monthFirstDay, -1)}T00:00:00.000Z`
+      const timeRows = all(
+        'SELECT recorded_at, seconds FROM dashboard_time WHERE user_id=? AND recorded_at>=?',
         user,
-        plus(today, -55)
+        timeScanBound
       )
+      const dailyTimeMap = new Map<string, number>()
+      let monthSeconds = 0
+      for (const r of timeRows) {
+        const d = toLocalDay(r.recorded_at)
+        if (!d) continue
+        if (d >= timeMinDay) dailyTimeMap.set(d, (dailyTimeMap.get(d) || 0) + (r.seconds || 0))
+        if (d.slice(0, 7) === month) monthSeconds += r.seconds || 0
+      }
+      const dailyTime = [...dailyTimeMap.entries()]
+        .sort((a, b) => a[0].localeCompare(b[0]))
+        .map(([date, secs]) => ({ date, hours: secs / 3600.0 }))
+      const monthHours = monthSeconds / 3600.0
       const weekly = Array.from({ length: 8 }, (_, i) => {
         const date = plus(monday, (i - 7) * 7)
+        const endDate = plus(date, 6)
         return {
           date,
           hours: dailyTime
-            .filter((r) => r.date >= date && r.date <= plus(date, 6))
+            .filter((r) => r.date >= date && r.date <= endDate)
             .reduce((s, r) => s + r.hours, 0)
         }
       })
-      const accuracy = all(
-        'SELECT dashboard_day(recorded_at) date,COUNT(score) graded,AVG(score)*100 percent FROM dashboard_observations WHERE user_id=? AND dashboard_day(recorded_at)>=? GROUP BY date ORDER BY date',
+      const obsScanBound = `${plus(from < monthFirstDay ? from : monthFirstDay, -1)}T00:00:00.000Z`
+      const obsRows = all(
+        'SELECT recorded_at, score FROM dashboard_observations WHERE user_id=? AND recorded_at>=?',
         user,
-        from
+        obsScanBound
       )
+      const accBuckets = new Map<string, { graded: number; sum: number }>()
+      let monthExercises = 0
+      let todayAnswered = 0
+      for (const r of obsRows) {
+        const d = toLocalDay(r.recorded_at)
+        if (!d) continue
+        if (d >= from) {
+          let b = accBuckets.get(d)
+          if (!b) {
+            b = { graded: 0, sum: 0 }
+            accBuckets.set(d, b)
+          }
+          if (r.score !== null && r.score !== undefined) {
+            b.graded++
+            b.sum += Number(r.score)
+          }
+        }
+        if (d.slice(0, 7) === month) monthExercises++
+        if (d === today) todayAnswered++
+      }
+      const accuracy = [...accBuckets.entries()]
+        .sort((a, b) => a[0].localeCompare(b[0]))
+        .map(([date, b]) => ({
+          date,
+          graded: b.graded,
+          percent: b.graded ? (b.sum / b.graded) * 100 : null
+        }))
       const distribution = all(
         ancestry +
           ` SELECT COALESCE(c.id,'unassigned') id,COALESCE(c.title,'Sem disciplina') title,SUM(t.seconds)/3600.0 hours FROM dashboard_time t LEFT JOIN ancestry a ON a.node_id=t.context_id AND a.ancestor_id IN (SELECT id FROM curriculum_items WHERE kind='subject' AND user_id=@user) LEFT JOIN curriculum_items c ON c.id=a.ancestor_id WHERE t.user_id=@user GROUP BY c.id ORDER BY hours DESC`,
         { user }
       )
-      const activityMap = new Map(
-        all(
-          'SELECT dashboard_day(recorded_at) date,COUNT(*) count FROM dashboard_activity WHERE user_id=? AND dashboard_day(recorded_at)>=? GROUP BY date',
-          user,
-          from
-        ).map((r) => [r.date, r.count])
+      const activityBound = `${plus(from, -1)}T00:00:00.000Z`
+      const activityRows = all(
+        'SELECT recorded_at FROM dashboard_activity WHERE user_id=? AND recorded_at>=?',
+        user,
+        activityBound
       )
+      const activityMap = new Map<string, any>()
+      for (const r of activityRows) {
+        const d = toLocalDay(r.recorded_at)
+        if (d && d >= from) activityMap.set(d, (activityMap.get(d) || 0) + 1)
+      }
       const activity = Array.from({ length: 30 }, (_, i) => ({
         date: plus(from, i),
         count: activityMap.get(plus(from, i)) || 0
@@ -190,21 +241,27 @@ export function stats(user: string, timezoneOverride?: string) {
         return {
           date,
           reviews: agendas.filter((r) => r.due === date),
-          hours: dailyTime.find((r) => r.date === date)?.hours || 0
+          hours: (dailyTimeMap.get(date) || 0) / 3600.0
         }
       })
       const target =
         one('SELECT * FROM monthly_goals WHERE user_id=? AND month=?', user, month) || null
-      const monthHours = one(
-        'SELECT COALESCE(SUM(seconds),0)/3600.0 hours FROM dashboard_time WHERE user_id=? AND substr(dashboard_day(recorded_at),1,7)=?',
-        user,
-        month
-      ).hours
-      const monthExercises = one(
-        'SELECT COUNT(*) count FROM dashboard_observations WHERE user_id=? AND substr(dashboard_day(recorded_at),1,7)=?',
-        user,
-        month
-      ).count
+      const completedAttempts = all(
+        `SELECT a.id,a.exercise_id,a.created_at,a.seconds,a.result,e.context_id,json_extract(r.data_json,'$.title') title FROM exercise_attempts a JOIN exercises e ON e.id=a.exercise_id JOIN exercise_revisions r ON r.id=a.revision_id WHERE a.user_id=? AND (a.result<>'manual' OR EXISTS(SELECT 1 FROM exercise_corrections c WHERE c.attempt_id=a.id)) ORDER BY a.created_at DESC`,
+        user
+      )
+      const exerciseDailyMap = new Map<string, number>()
+      const completedExerciseIds = new Set<string>()
+      const exerciseRecords = completedAttempts.map((r) => {
+        const d = toLocalDay(r.created_at)
+        completedExerciseIds.add(r.exercise_id)
+        if (d) exerciseDailyMap.set(d, (exerciseDailyMap.get(d) || 0) + 1)
+        return { ...r, date: d }
+      })
+      const exerciseDaily = [...exerciseDailyMap.entries()]
+        .sort((a, b) => a[0].localeCompare(b[0]))
+        .map(([date, count]) => ({ date, count }))
+      const languageTitles = new Set(['Português', 'Inglês', 'Alemão', 'Japonês'])
       return {
         today,
         timezone,
@@ -221,20 +278,11 @@ export function stats(user: string, timezoneOverride?: string) {
         weekly,
         accuracy,
         exerciseProgress: {
-          completed: one(
-            `SELECT COUNT(DISTINCT a.exercise_id) count FROM exercise_attempts a WHERE a.user_id=? AND (a.result<>'manual' OR EXISTS(SELECT 1 FROM exercise_corrections c WHERE c.attempt_id=a.id))`,
-            user
-          ).count,
-          daily: all(
-            `SELECT dashboard_day(a.created_at) date,COUNT(*) count FROM exercise_attempts a WHERE a.user_id=? AND (a.result<>'manual' OR EXISTS(SELECT 1 FROM exercise_corrections c WHERE c.attempt_id=a.id)) GROUP BY date ORDER BY date`,
-            user
-          ),
-          records: all(
-            `SELECT a.id,a.exercise_id,a.created_at,a.seconds,a.result,e.context_id,json_extract(r.data_json,'$.title') title,dashboard_day(a.created_at) date FROM exercise_attempts a JOIN exercises e ON e.id=a.exercise_id JOIN exercise_revisions r ON r.id=a.revision_id WHERE a.user_id=? AND (a.result<>'manual' OR EXISTS(SELECT 1 FROM exercise_corrections c WHERE c.attempt_id=a.id)) ORDER BY a.created_at DESC`,
-            user
-          ),
+          completed: completedExerciseIds.size,
+          daily: exerciseDaily,
+          records: exerciseRecords,
           pending: all(
-            `SELECT e.id,e.context_id,json_extract(r.data_json,'$.title') title FROM exercises e JOIN exercise_revisions r ON r.id=(SELECT id FROM exercise_revisions WHERE exercise_id=e.id ORDER BY rowid DESC LIMIT 1) WHERE e.user_id=? AND e.archived=0 AND NOT EXISTS(SELECT 1 FROM exercise_attempts a WHERE a.exercise_id=e.id) ORDER BY e.created_at DESC LIMIT 20`,
+            `SELECT e.id,e.context_id,json_extract(r.data_json,'$.title') title FROM exercises e JOIN exercise_revisions r ON r.id=(SELECT id FROM exercise_revisions WHERE exercise_id=e.id ORDER BY rowid DESC LIMIT 1) WHERE e.user_id=? AND e.archived=0 AND NOT EXISTS(SELECT 1 FROM exercise_attempts a WHERE a.user_id=e.user_id AND a.exercise_id=e.id) ORDER BY e.created_at DESC LIMIT 20`,
             user
           )
         },
@@ -247,12 +295,8 @@ export function stats(user: string, timezoneOverride?: string) {
           completed: one('SELECT COUNT(*) count FROM review_events WHERE user_id=?', user).count
         },
         todayPlan: {
-          hours: dailyTime.find((r) => r.date === today)?.hours || 0,
-          answered: one(
-            'SELECT COUNT(*) count FROM dashboard_observations WHERE user_id=? AND dashboard_day(recorded_at)=?',
-            user,
-            today
-          ).count,
+          hours: (dailyTimeMap.get(today) || 0) / 3600.0,
+          answered: todayAnswered,
           reviews: all(
             'SELECT p.id,p.topic_id,p.due,c.title FROM review_plans p LEFT JOIN curriculum_items c ON c.id=p.topic_id WHERE p.user_id=? AND p.due<=? ORDER BY p.due LIMIT 20',
             user,
@@ -279,11 +323,7 @@ export function stats(user: string, timezoneOverride?: string) {
           'SELECT r.id,r.started_at,COUNT(*) count FROM assessment_items i JOIN assessment_runs r ON r.id=i.run_id WHERE r.user_id=? AND r.finished_at IS NOT NULL AND i.score IS NULL GROUP BY r.id LIMIT 10',
           user
         ),
-        languages: all(
-          ancestry +
-            ` SELECT c.id,c.title,COUNT(t.item_id) total,COALESCE(SUM(t.status='mastered'),0) mastered FROM curriculum_items c LEFT JOIN ancestry a ON a.ancestor_id=c.id LEFT JOIN curriculum_topics t ON t.item_id=a.node_id WHERE c.user_id=@user AND c.kind='area' AND c.title IN ('Português','Inglês','Alemão','Japonês') GROUP BY c.id`,
-          { user }
-        ),
+        languages: areas.filter((a) => languageTitles.has(a.title)),
         records: all(
           'SELECT id,kind,title,status,source FROM learning_records WHERE user_id=? ORDER BY created_at DESC',
           user

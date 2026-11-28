@@ -10,6 +10,10 @@ import { knowledgeAccess } from './012-knowledge-access.js'
 import { knowledgeSearch } from './013-knowledge-search.js'
 import { knowledgeMcp } from './014-knowledge-mcp.js'
 import { chatSources } from './015-chat-sources.js'
+import { performanceIndexesFts } from './016-performance-indexes-fts.js'
+import { trashAndRevisions } from './017-trash-and-revisions.js'
+import { flashcards } from './018-flashcards.js'
+import { notesSync } from './019-notes-sync.js'
 import { dashboard } from './005-dashboard.js'
 import { assessment } from './004-assessment.js'
 import type Database from 'better-sqlite3'
@@ -33,7 +37,11 @@ export const migrations: readonly Migration[] = [
   knowledgeAccess,
   knowledgeSearch,
   knowledgeMcp,
-  chatSources
+  chatSources,
+  performanceIndexesFts,
+  trashAndRevisions,
+  flashcards,
+  notesSync
 ]
 
 export function migrate(db: Database.Database, steps: readonly Migration[] = migrations) {

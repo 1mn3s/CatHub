@@ -27,6 +27,8 @@
   --sidebar: #ffffff;
   --surface: #ffffff;
   --surface2: #f3f5f7;
+  --surface-2: var(--surface2);
+  --bg-soft: var(--surface2);
   --surface3: #eaf0f2;
   --text: #202b36;
   --muted: #5e6c7b;

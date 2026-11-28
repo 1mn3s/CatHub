@@ -5,7 +5,7 @@ import { seedPages } from '../library/service.js'
 import { seedAreas } from '../curriculum/default-areas.js'
 import { db } from '../../persistence/connection.js'
 import { credentials } from './validation.js'
-import { passwordHash, verifyPassword } from './passwords.js'
+import { passwordHash, passwordHashAsync, verifyPasswordAsync } from './passwords.js'
 import {
   createSession,
   deleteExpiredSessions,
@@ -14,11 +14,12 @@ import {
   insertAccount
 } from './repository.js'
 
-export function setupAccount(input: unknown) {
+export async function setupAccount(input: unknown) {
   const { username, password } = credentials(input, true)
   if (hasAccount()) throw new AppError('O sistema já possui uma conta; faça login.', 409)
   const id = randomUUID()
-  insertAccount(id, username, passwordHash(password), () => {
+  const hash = await passwordHashAsync(password)
+  insertAccount(id, username, hash, () => {
     seedPages(id)
     seedAreas(db, id)
   })
@@ -27,18 +28,20 @@ export function setupAccount(input: unknown) {
 
 export function createLoginService() {
   const attempts = new Map<string, { count: number; until: number }>()
-  return (input: unknown) => {
+  return async (input: unknown) => {
     const { username, password } = credentials(input)
+    const now = Date.now()
+    if (attempts.size > 100) {
+      for (const [k, v] of attempts) if (v.until <= now) attempts.delete(k)
+    }
     const key = username.toLowerCase().slice(0, 60),
       existing = attempts.get(key)
-    if (existing && existing.until > Date.now() && existing.count >= 6)
+    if (existing && existing.until > now && existing.count >= 6)
       throw new AppError('Muitas tentativas. Aguarde 15 minutos.', 429)
     const user = findAccount(username)
-    if (!user || !verifyPassword(password, user.password_hash)) {
+    if (!user || !(await verifyPasswordAsync(password, user.password_hash))) {
       const active =
-        existing && existing.until > Date.now()
-          ? existing
-          : { count: 0, until: Date.now() + 15 * 60_000 }
+        existing && existing.until > now ? existing : { count: 0, until: now + 15 * 60_000 }
       active.count++
       attempts.set(key, active)
       throw new AppError('Usuário ou senha incorretos', 401)
@@ -54,7 +57,7 @@ export function createLocalUnlockService() {
   const hash = passwordHash(config.localPassword)
   let attempts = 0,
     until = 0
-  return (input: unknown, user: { id: string; username: string }) => {
+  return async (input: unknown, user: { id: string; username: string }) => {
     if (until <= Date.now()) {
       attempts = 0
       until = Date.now() + 15 * 60_000
@@ -62,7 +65,11 @@ export function createLocalUnlockService() {
     if (attempts >= 6) throw new AppError('Muitas tentativas. Aguarde 15 minutos.', 429)
     const password =
       input && typeof input === 'object' && 'password' in input ? input.password : null
-    if (typeof password !== 'string' || password.length > 1024 || !verifyPassword(password, hash)) {
+    if (
+      typeof password !== 'string' ||
+      password.length > 1024 ||
+      !(await verifyPasswordAsync(password, hash))
+    ) {
       attempts++
       throw new AppError('Senha incorreta.', 401)
     }

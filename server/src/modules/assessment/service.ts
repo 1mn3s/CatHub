@@ -199,7 +199,25 @@ export function getRun(user: string, id: string, expire = true): any {
   let run = runRow(user, id)
   if (expire && !run.finished_at && run.deadline && Date.now() >= Date.parse(run.deadline))
     return finish(user, id)
-  const data = items(id).map((i) => {
+  const rawItems = items(id)
+  const gradesByItem = new Map<string, any[]>()
+  if (run.finished_at && rawItems.length) {
+    const placeholders = rawItems.map(() => '?').join(',')
+    const allGrades = db
+      .prepare(
+        `SELECT * FROM assessment_grades WHERE item_id IN (${placeholders}) ORDER BY rowid DESC`
+      )
+      .all(...rawItems.map((i) => i.id)) as any[]
+    for (const g of allGrades) {
+      let arr = gradesByItem.get(g.item_id)
+      if (!arr) {
+        arr = []
+        gradesByItem.set(g.item_id, arr)
+      }
+      arr.push(g)
+    }
+  }
+  const data = rawItems.map((i) => {
     let q = JSON.parse(i.snapshot_json)
     if (!run.finished_at) {
       const { expected, solution, correctIndex, ...safe } = q
@@ -211,11 +229,7 @@ export function getRun(user: string, id: string, expire = true): any {
       question: q,
       answer: i.answer_json ? JSON.parse(i.answer_json) : null,
       score: run.finished_at ? i.score : null,
-      grades: run.finished_at
-        ? db
-            .prepare('SELECT * FROM assessment_grades WHERE item_id=? ORDER BY rowid DESC')
-            .all(i.id)
-        : []
+      grades: run.finished_at ? gradesByItem.get(i.id) || [] : []
     }
   })
   const pending = data.filter((i) => i.score === null).length,
@@ -230,7 +244,7 @@ export function getRun(user: string, id: string, expire = true): any {
           percent: (100 * scored) / data.length,
           final: pending === 0,
           passed: pending === 0 && (100 * scored) / data.length >= 80,
-          topics: topicStats(items(id))
+          topics: topicStats(rawItems)
         }
       : null
   }
@@ -314,41 +328,45 @@ export function topicStats(data: any[]) {
 }
 function evidence(user: string, id: string) {
   const r = runRow(user, id)
-  if (!r.finished_at || items(id).some((i) => i.score === null)) return
-  for (const t of topicStats(items(id))) {
-    if (
-      !db
-        .prepare("SELECT 1 FROM curriculum_items WHERE id=? AND user_id=? AND kind='topic'")
-        .get(t.topicId, user)
-    )
-      continue
-    schedule(user, t.topicId)
-    const all = db
+  const runItems = items(id)
+  if (!r.finished_at || runItems.some((i) => i.score === null)) return
+  const stats = topicStats(runItems)
+  if (!stats.length) return
+  const allCompleted = (
+    db
       .prepare(
-        'SELECT i.*,r.id AS evidence_run FROM assessment_items i JOIN assessment_runs r ON r.id=i.run_id WHERE r.user_id=? AND r.finished_at IS NOT NULL AND NOT EXISTS(SELECT 1 FROM assessment_items p WHERE p.run_id=r.id AND p.score IS NULL)'
+        'SELECT i.score,i.snapshot_json,r.id AS evidence_run FROM assessment_items i JOIN assessment_runs r ON r.id=i.run_id WHERE r.user_id=? AND r.finished_at IS NOT NULL AND NOT EXISTS(SELECT 1 FROM assessment_items p WHERE p.run_id=r.id AND p.score IS NULL)'
       )
-      .all(user) as any[]
-    const relevant = all.filter((i) => JSON.parse(i.snapshot_json).topicIds.includes(t.topicId))
+      .all(user) as Array<{ score: number; snapshot_json: string; evidence_run: string }>
+  ).map((row) => ({
+    score: row.score,
+    evidence_run: row.evidence_run,
+    snapshot: JSON.parse(row.snapshot_json) as { id: string; topicIds: string[] }
+  }))
+  const checkTopic = db.prepare(
+    "SELECT 1 FROM curriculum_items WHERE id=? AND user_id=? AND kind='topic'"
+  )
+  const checkOverride = db.prepare(
+    'SELECT 1 FROM topic_overrides WHERE topic_id=? AND user_id=?'
+  )
+  const updateTopic = db.prepare(
+    'UPDATE curriculum_topics SET status=? WHERE item_id=? AND user_id=?'
+  )
+  for (const t of stats) {
+    if (!checkTopic.get(t.topicId, user)) continue
+    schedule(user, t.topicId)
+    const relevant = allCompleted.filter((i) => i.snapshot.topicIds.includes(t.topicId))
     const count = relevant.length,
       runs = new Set(relevant.map((i) => i.evidence_run)).size,
       percent = (relevant.reduce((s, i) => s + i.score, 0) / count) * 100
     const status =
       count >= 3 &&
-      new Set(relevant.map((i) => JSON.parse(i.snapshot_json).id)).size >= 3 &&
+      new Set(relevant.map((i) => i.snapshot.id)).size >= 3 &&
       runs >= 2 &&
       percent >= 80
         ? 'mastered'
         : 'review'
-    if (
-      !db
-        .prepare('SELECT 1 FROM topic_overrides WHERE topic_id=? AND user_id=?')
-        .get(t.topicId, user)
-    )
-      db.prepare('UPDATE curriculum_topics SET status=? WHERE item_id=? AND user_id=?').run(
-        status,
-        t.topicId,
-        user
-      )
+    if (!checkOverride.get(t.topicId, user)) updateTopic.run(status, t.topicId, user)
   }
 }
 export function completeReview(user: string, id: string, input: unknown) {
@@ -458,14 +476,19 @@ export function dashboard(user: string) {
     .map((v) => ({ ...v, percent: (100 * v.correct) / v.total }))
     .filter((v) => v.percent < 80)
     .sort((a, b) => a.percent - b.percent)
+  const nodesById = new Map(
+    (
+      db
+        .prepare('SELECT id,parent_id,kind,title FROM curriculum_items WHERE user_id=?')
+        .all(user) as Array<{ id: string; parent_id: string | null; kind: string; title: string }>
+    ).map((n) => [n.id, n])
+  )
   const evolution = new Map<string, any>()
   for (const r of history) {
-    let c = r.context_id,
-      subject: any = null
+    let c: string | null = r.context_id,
+      subject: { id: string; title: string } | null = null
     for (let depth = 0; c && depth < 6; depth++) {
-      const node = db
-        .prepare('SELECT * FROM curriculum_items WHERE id=? AND user_id=?')
-        .get(c, user) as any
+      const node = nodesById.get(c)
       if (!node) break
       if (node.kind === 'subject') {
         subject = node

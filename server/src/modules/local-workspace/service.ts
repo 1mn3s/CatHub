@@ -129,30 +129,49 @@ export class LocalWorkspaceService {
     )
       bad('Faixas de intensidade devem ser crescentes')
   }
+  private parsedSessionFiles = new Map<string, { source: string; entries: StudySession[] }>()
+  private parseSessionFile(file: string): StudySession[] {
+    const source = this.store.text(`learning/sessions/${file}`)
+    const cached = this.parsedSessionFiles.get(file)
+    if (cached && cached.source === source) return cached.entries
+    const entries: StudySession[] = []
+    for (const line of source.split('\n').filter(Boolean)) {
+      try {
+        entries.push(validateSession(JSON.parse(line)))
+      } catch {
+        conflict(
+          `Histórico inválido: ${file}. O original foi preservado; restaure o backup .bak.`
+        )
+      }
+    }
+    this.parsedSessionFiles.set(file, { source, entries })
+    return entries
+  }
   private history(): StudySession[] {
     const latest = new Map<string, StudySession>()
     for (const file of this.store
       .list('learning/sessions')
       .filter((file) => /^\d{4}\.jsonl$/.test(file))) {
-      const source = this.store.text(`learning/sessions/${file}`)
-      for (const line of source.split('\n').filter(Boolean)) {
-        try {
-          const session = validateSession(JSON.parse(line))
-          const previous = latest.get(session.id)
-          if (
-            previous?.revision === session.revision &&
-            JSON.stringify(previous) !== JSON.stringify(session)
-          )
-            throw Error('Revisão divergente')
-          if (!previous || session.revision > previous.revision) latest.set(session.id, session)
-        } catch {
+      for (const session of this.parseSessionFile(file)) {
+        const previous = latest.get(session.id)
+        if (
+          previous?.revision === session.revision &&
+          JSON.stringify(previous) !== JSON.stringify(session)
+        )
           conflict(
             `Histórico inválido: ${file}. O original foi preservado; restaure o backup .bak.`
           )
-        }
+        if (!previous || session.revision > previous.revision) latest.set(session.id, session)
       }
     }
     return [...latest.values()].sort((a, b) => b.startedAt.localeCompare(a.startedAt))
+  }
+  private isArchived(id: string, startedAt?: string): boolean {
+    if (startedAt && /^\d{4}/.test(startedAt)) {
+      const file = `${startedAt.slice(0, 4)}.jsonl`
+      if (this.parseSessionFile(file).some((entry) => entry.id === id)) return true
+    }
+    return this.history().some((entry) => entry.id === id)
   }
   private runtime(): Runtime | null {
     const value = this.store.read<Runtime | null>('learning/runtime.json', null)
@@ -182,13 +201,17 @@ export class LocalWorkspaceService {
       endedAt: end,
       durationMs: intervalDuration(runtime.intervals)
     }
-    if (!this.history().some((entry) => entry.id === session.id)) this.append(session)
+    if (!this.isArchived(session.id, session.startedAt)) this.append(session)
     this.store.write('learning/runtime.json', null)
     return session
   }
   private append(session: StudySession) {
     validateSession(session)
     const path = `learning/sessions/${session.startedAt.slice(0, 4)}.jsonl`
+    if (this.store.appendLine) {
+      this.store.appendLine(path, JSON.stringify(session))
+      return
+    }
     const previous = this.store.text(path)
     if (previous && !previous.endsWith('\n'))
       conflict('Histórico incompleto. Restaure o backup antes de registrar mais sessões.')
@@ -206,7 +229,7 @@ export class LocalWorkspaceService {
   private settle(): { runtime: Runtime | null; recovered: boolean } {
     const runtime = this.runtime()
     if (!runtime) return { runtime: null, recovered: false }
-    if (this.history().some((session) => session.id === runtime.id)) {
+    if (this.isArchived(runtime.id, runtime.startedAt)) {
       this.store.write('learning/runtime.json', null)
       return { runtime: null, recovered: true }
     }
@@ -241,22 +264,23 @@ export class LocalWorkspaceService {
     }
     return { runtime, recovered: false }
   }
+  private dayTasks(file: string): Task[] {
+    return this.store.read<Task[]>(`learning/tasks/${file}`, []).map((task) => {
+      identifier(task.id)
+      number(task.revision, 1, 1e9)
+      validDay(task.date)
+      text(task.title, 300)
+      if (typeof task.completed !== 'boolean') bad('Tarefa inválida')
+      optionalId(task.subjectId)
+      optionalId(task.documentId)
+      return task
+    })
+  }
   private allTasks() {
     return this.store
       .list('learning/tasks')
       .filter((file) => /^\d{4}-\d{2}-\d{2}\.json$/.test(file))
-      .flatMap((file) =>
-        this.store.read<Task[]>(`learning/tasks/${file}`, []).map((task) => {
-          identifier(task.id)
-          number(task.revision, 1, 1e9)
-          validDay(task.date)
-          text(task.title, 300)
-          if (typeof task.completed !== 'boolean') bad('Tarefa inválida')
-          optionalId(task.subjectId)
-          optionalId(task.documentId)
-          return task
-        })
-      )
+      .flatMap((file) => this.dayTasks(file))
   }
   async snapshot(): Promise<LearningSnapshot> {
     return this.store.transaction(() => {
@@ -518,7 +542,7 @@ export class LocalWorkspaceService {
     return this.store.transaction(() => {
       const day = validDay(data.date),
         path = `learning/tasks/${day}.json`,
-        tasks = this.allTasks().filter((task) => task.date === day)
+        tasks = this.dayTasks(`${day}.json`).filter((task) => task.date === day)
       const existing = data.id ? tasks.find((task) => task.id === data.id) : undefined
       if (data.id && !existing) conflict('Tarefa não encontrada nesta data')
       if (existing) sameRevision(data, existing)
@@ -536,29 +560,101 @@ export class LocalWorkspaceService {
       return task
     })
   }
-  async library(input?: unknown): Promise<LibraryMetadata> {
+  async deleteTask(date: string, id: string) {
+    const day = validDay(date)
+    const taskId = identifier(id)
     return this.store.transaction(() => {
-      const metadata = this.store.read<LibraryMetadata>('library.json', {})
-      for (const [id, entry] of Object.entries(metadata)) {
-        identifier(id)
-        if (
-          !['folder', 'document'].includes(entry.kind) ||
-          !['folder', 'file', 'book', 'code', 'brain', 'network', 'globe'].includes(entry.icon)
-        )
-          conflict('Metadados de biblioteca inválidos')
-      }
-      if (input !== undefined) {
-        const value = record(input),
-          id = identifier(value.id)
-        if (
-          !['folder', 'document'].includes(value.kind) ||
-          !['folder', 'file', 'book', 'code', 'brain', 'network', 'globe'].includes(value.icon)
-        )
-          bad('Ícone ou tipo inválido')
-        metadata[id] = { kind: value.kind, icon: value.icon }
-        this.store.write('library.json', metadata)
-      }
+      const path = `learning/tasks/${day}.json`
+      const tasks = this.dayTasks(`${day}.json`).filter((task) => task.date === day)
+      const next = tasks.filter((entry) => entry.id !== taskId)
+      if (next.length === tasks.length) throw new AppError('Tarefa não encontrada', 404)
+      this.store.write(path, next)
+      return { ok: true, id: taskId, date: day }
+    })
+  }
+  private static readonly ALLOWED_LIBRARY_ICONS = new Set([
+    'folder',
+    'file',
+    'book',
+    'code',
+    'brain',
+    'network',
+    'globe',
+    'terminal',
+    'database',
+    'cpu',
+    'atom',
+    'flask',
+    'sigma',
+    'palette',
+    'music',
+    'gamepad',
+    'rocket',
+    'flame',
+    'sparkles',
+    'star',
+    'heart',
+    'bookmark',
+    'shield',
+    'graduation',
+    'compass',
+    'coffee',
+    'wrench'
+  ])
+  private readLibraryMetadata(): LibraryMetadata {
+    const metadata = this.store.read<LibraryMetadata>('library.json', {})
+    for (const [id, entry] of Object.entries(metadata)) {
+      identifier(id)
+      if (
+        !['folder', 'document'].includes(entry.kind) ||
+        !LocalWorkspaceService.ALLOWED_LIBRARY_ICONS.has(entry.icon)
+      )
+        conflict('Metadados de biblioteca inválidos')
+    }
+    return metadata
+  }
+  async library(input?: unknown): Promise<LibraryMetadata> {
+    if (input === undefined) return this.readLibraryMetadata()
+    return this.store.transaction(() => {
+      const metadata = this.readLibraryMetadata()
+      const value = record(input),
+        id = identifier(value.id)
+      if (
+        !['folder', 'document'].includes(value.kind) ||
+        !LocalWorkspaceService.ALLOWED_LIBRARY_ICONS.has(value.icon)
+      )
+        bad('Ícone ou tipo inválido')
+      metadata[id] = { kind: value.kind, icon: value.icon }
+      this.store.write('library.json', metadata)
       return metadata
+    })
+  }
+  async pruneLibrary(ids: string[]) {
+    if (!ids.length) return
+    return this.store.transaction(() => {
+      const metadata = this.readLibraryMetadata()
+      let changed = false
+      for (const id of ids) {
+        if (Object.hasOwn(metadata, id)) {
+          delete metadata[id]
+          changed = true
+        }
+      }
+      if (changed) this.store.write('library.json', metadata)
+    })
+  }
+  async copyLibraryMetadata(pairs: Array<{ sourceId: string; id: string }>) {
+    if (!pairs.length) return
+    return this.store.transaction(() => {
+      const metadata = this.readLibraryMetadata()
+      let changed = false
+      for (const { sourceId, id } of pairs) {
+        if (Object.hasOwn(metadata, sourceId)) {
+          metadata[id] = { ...metadata[sourceId] }
+          changed = true
+        }
+      }
+      if (changed) this.store.write('library.json', metadata)
     })
   }
   async saveAsset(bytes: Uint8Array, name: string) {
@@ -577,13 +673,69 @@ export class LocalWorkspaceService {
   }
   async asset(id: string) {
     identifier(id)
+    const item = this.store.read<Record<string, { name: string; size: number }>>(
+      'assets/index.json',
+      {}
+    )[id]
+    if (!item) throw new AppError('Anexo não encontrado', 404)
+    return { ...item, bytes: this.store.bytes(`assets/${id}.bin`) }
+  }
+  async deleteAsset(id: string) {
+    identifier(id)
     return this.store.transaction(() => {
-      const item = this.store.read<Record<string, { name: string; size: number }>>(
+      const index = this.store.read<Record<string, { name: string; size: number }>>(
         'assets/index.json',
         {}
-      )[id]
-      if (!item) throw new AppError('Anexo não encontrado', 404)
-      return { ...item, bytes: this.store.bytes(`assets/${id}.bin`) }
+      )
+      if (!Object.hasOwn(index, id)) throw new AppError('Anexo não encontrado', 404)
+      const size = index[id].size
+      delete index[id]
+      this.store.write('assets/index.json', index)
+      this.store.remove?.(`assets/${id}.bin`)
+      return { ok: true, id, freedBytes: size }
+    })
+  }
+  findOrphanAssets(referencedTexts: string[]) {
+    const index = this.store.read<Record<string, { name: string; size: number }>>(
+      'assets/index.json',
+      {}
+    )
+    const ids = Object.keys(index)
+    if (!ids.length)
+      return { count: 0, totalBytes: 0, items: [] as Array<{ id: string; name: string; size: number }> }
+    const referenced = new Set<string>()
+    const assetRe = /\/api\/workspace\/assets\/([a-z0-9_-]{1,100})/gi
+    for (const source of referencedTexts) {
+      assetRe.lastIndex = 0
+      let match: RegExpExecArray | null
+      while ((match = assetRe.exec(source))) referenced.add(match[1].toLowerCase())
+    }
+    const items = ids
+      .filter((id) => !referenced.has(id.toLowerCase()))
+      .map((id) => ({ id, name: index[id].name, size: index[id].size }))
+    const totalBytes = items.reduce((sum, item) => sum + item.size, 0)
+    return { count: items.length, totalBytes, items }
+  }
+  async deleteOrphanAssets(referencedTexts: string[]) {
+    return this.store.transaction(() => {
+      const { items } = this.findOrphanAssets(referencedTexts)
+      if (!items.length) return { deleted: 0, freedBytes: 0 }
+      const index = this.store.read<Record<string, { name: string; size: number }>>(
+        'assets/index.json',
+        {}
+      )
+      let deleted = 0
+      let freedBytes = 0
+      for (const item of items) {
+        if (Object.hasOwn(index, item.id)) {
+          freedBytes += index[item.id].size
+          delete index[item.id]
+          deleted++
+        }
+        this.store.remove?.(`assets/${item.id}.bin`)
+      }
+      this.store.write('assets/index.json', index)
+      return { deleted, freedBytes }
     })
   }
   async backup() {

@@ -41,10 +41,13 @@ export function TimerTools({
   useEffect(() => {
     if (data) setFocus(String(data.preferences.focusMinutes))
   }, [data?.preferences.focusMinutes])
+  const activeTicking = data?.runtime?.status === 'running' || breakUntil > 0
   useEffect(() => {
+    if (!activeTicking) return
+    setTick(Date.now())
     const interval = window.setInterval(() => setTick(Date.now()), 1000)
     return () => clearInterval(interval)
-  }, [])
+  }, [activeTicking])
   useEffect(() => {
     try {
       sessionStorage.setItem(`cathub.break.${clientToken}`, String(breakUntil))

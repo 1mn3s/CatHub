@@ -1,7 +1,7 @@
 import type { CSSProperties, ReactNode } from 'react'
 import { useEffect, useState } from 'react'
 import { useMobileDrawer } from './useMobileDrawer'
-import { useAI } from '../features/ai/AIContext'
+import { useAIActions } from '../features/ai/AIContext'
 import { PanelResize, usePanelWidth } from './PanelResize'
 
 export function DetailsPanel({
@@ -47,7 +47,7 @@ export function NoteDetailsToggle({
   onOpen: () => void
   children: ReactNode
 }) {
-  const ai = useAI()
+  const ai = useAIActions()
   const [mobile, setMobile] = useState(() => matchMedia('(max-width:840px)').matches)
   useEffect(() => {
     const query = matchMedia('(max-width:840px)'),

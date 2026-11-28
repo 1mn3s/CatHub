@@ -1,12 +1,16 @@
-import { useState } from 'react'
+import { memo, useMemo, useState } from 'react'
 import { dailyTotals, plusDay } from '../../../../server/src/modules/local-workspace/model'
 import type { StudySession } from '../../../../server/src/modules/local-workspace/model'
-export default function LearningCharts({
+
+type Row = { label: string; value: number; date?: string; end?: string; subject?: string }
+
+export default memo(function LearningCharts({
   sessions,
   timezone,
   today,
   dailyGoal,
   observations,
+  totals: precomputedTotals,
   onDay,
   onSubject
 }: {
@@ -15,79 +19,96 @@ export default function LearningCharts({
   today: string
   dailyGoal: number
   observations: { date: string; graded: number; percent: number | null }[]
+  totals?: Record<string, number>
   onDay: (date: string, end?: string) => void
   onSubject: (id: string) => void
 }) {
   const [mode, setMode] = useState('daily')
-  const totals = dailyTotals(sessions, timezone)
-  type Row = { label: string; value: number; date?: string; end?: string; subject?: string }
-  let rows: Row[] = []
-  const days = Array.from({ length: 30 }, (_, i) => plusDay(today, i - 29))
-  if (['daily', 'goals', 'consistency', 'exercises'].includes(mode))
-    rows = days.map((date) => ({
-      label: date,
-      date,
-      value:
-        mode === 'goals'
-          ? dailyGoal
-            ? Math.min(100, ((totals[date] || 0) / 60000 / dailyGoal) * 100)
-            : 0
-          : mode === 'consistency'
-            ? (totals[date] || 0) > 0
-              ? 1
-              : 0
-            : mode === 'exercises'
-              ? observations.find((row) => row.date === date)?.graded || 0
-              : (totals[date] || 0) / 60000
-    }))
-  else if (mode === 'weekly')
-    rows = Array.from({ length: 12 }, (_, i) => {
-      const date = plusDay(today, (i - 11) * 7 - 6)
-      return {
-        label: `${date} a ${plusDay(date, 6)}`,
-        date,
-        end: plusDay(date, 6),
-        value:
-          Object.entries(totals)
-            .filter(([day]) => day >= date && day <= plusDay(date, 6))
-            .reduce((sum, [, value]) => sum + value, 0) / 60000
+  const totals = useMemo(
+    () => precomputedTotals ?? dailyTotals(sessions, timezone),
+    [precomputedTotals, sessions, timezone]
+  )
+  const obsByDate = useMemo(
+    () => new Map(observations.map((row) => [row.date, row.graded || 0])),
+    [observations]
+  )
+  const sessionCountByDate = useMemo(() => {
+    if (mode !== 'sessions') return null
+    const counts = new Map<string, number>()
+    for (const session of sessions) {
+      for (const date of Object.keys(dailyTotals([session], timezone))) {
+        counts.set(date, (counts.get(date) || 0) + 1)
       }
-    })
-  else if (mode === 'monthly' || mode === 'yearly') {
-    const years = [
-      ...new Set([today.slice(0, 4), ...Object.keys(totals).map((day) => day.slice(0, 4))])
-    ].sort()
-    const keys =
-      mode === 'yearly'
-        ? years
-        : Array.from(
-            { length: 12 },
-            (_, i) => `${today.slice(0, 4)}-${String(i + 1).padStart(2, '0')}`
-          )
-    rows = keys.map((key) => ({
-      label: key,
-      date: mode === 'yearly' ? key + '-01-01' : key + '-01',
-      end:
+    }
+    return counts
+  }, [mode, sessions, timezone])
+
+  const rows = useMemo<Row[]>(() => {
+    const days = Array.from({ length: 30 }, (_, i) => plusDay(today, i - 29))
+    if (['daily', 'goals', 'consistency', 'exercises'].includes(mode))
+      return days.map((date) => ({
+        label: date,
+        date,
+        value:
+          mode === 'goals'
+            ? dailyGoal
+              ? Math.min(100, ((totals[date] || 0) / 60000 / dailyGoal) * 100)
+              : 0
+            : mode === 'consistency'
+              ? (totals[date] || 0) > 0
+                ? 1
+                : 0
+              : mode === 'exercises'
+                ? obsByDate.get(date) || 0
+                : (totals[date] || 0) / 60000
+      }))
+    if (mode === 'weekly') {
+      const entries = Object.entries(totals)
+      return Array.from({ length: 12 }, (_, i) => {
+        const date = plusDay(today, (i - 11) * 7 - 6)
+        const end = plusDay(date, 6)
+        let sum = 0
+        for (const [day, val] of entries) if (day >= date && day <= end) sum += val
+        return { label: `${date} a ${end}`, date, end, value: sum / 60000 }
+      })
+    }
+    if (mode === 'monthly' || mode === 'yearly') {
+      const entries = Object.entries(totals)
+      const years = [
+        ...new Set([today.slice(0, 4), ...entries.map(([day]) => day.slice(0, 4))])
+      ].sort()
+      const keys =
         mode === 'yearly'
-          ? key + '-12-31'
-          : plusDay(
-              `${key}-01`,
-              new Date(Date.UTC(Number(key.slice(0, 4)), Number(key.slice(5, 7)), 0)).getUTCDate() -
-                1
-            ),
-      value:
-        Object.entries(totals)
-          .filter(([day]) => day.startsWith(key))
-          .reduce((sum, [, value]) => sum + value, 0) / 60000
-    }))
-  } else if (mode === 'sessions')
-    rows = days.map((date) => ({
-      label: date,
-      date,
-      value: sessions.filter((session) => Object.hasOwn(dailyTotals([session], timezone), date))
-        .length
-    }))
-  else {
+          ? years
+          : Array.from(
+              { length: 12 },
+              (_, i) => `${today.slice(0, 4)}-${String(i + 1).padStart(2, '0')}`
+            )
+      return keys.map((key) => {
+        let sum = 0
+        for (const [day, val] of entries) if (day.startsWith(key)) sum += val
+        return {
+          label: key,
+          date: mode === 'yearly' ? key + '-01-01' : key + '-01',
+          end:
+            mode === 'yearly'
+              ? key + '-12-31'
+              : plusDay(
+                  `${key}-01`,
+                  new Date(
+                    Date.UTC(Number(key.slice(0, 4)), Number(key.slice(5, 7)), 0)
+                  ).getUTCDate() - 1
+                ),
+          value: sum / 60000
+        }
+      })
+    }
+    if (mode === 'sessions')
+      return days.map((date) => ({
+        label: date,
+        date,
+        value: sessionCountByDate?.get(date) || 0
+      }))
     const subjects = new Map<string, { label: string; value: number }>()
     for (const session of sessions) {
       const id = session.subjectId || ''
@@ -95,10 +116,11 @@ export default function LearningCharts({
       previous.value += session.durationMs / 60000
       subjects.set(id, previous)
     }
-    rows = [...subjects]
+    return [...subjects]
       .map(([subject, row]) => ({ ...row, subject }))
       .sort((a, b) => b.value - a.value)
-  }
+  }, [mode, today, dailyGoal, totals, obsByDate, sessionCountByDate, sessions])
+
   const max = Math.max(1, ...rows.map((row) => row.value))
   const unit =
     mode === 'goals' ? '%' : ['consistency', 'exercises', 'sessions'].includes(mode) ? '' : ' min'
@@ -145,4 +167,4 @@ export default function LearningCharts({
       </div>
     </div>
   )
-}
+})

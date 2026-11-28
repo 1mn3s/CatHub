@@ -1,0 +1,128 @@
+.graph-main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  padding: 16px 24px 24px;
+  gap: 12px;
+  overflow: hidden;
+}
+
+.graph-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+
+.graph-toolbar label.graph-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.graph-canvas-wrap {
+  position: relative;
+  flex: 1;
+  min-height: 420px;
+  border-radius: 16px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  overflow: hidden;
+}
+
+.graph-svg {
+  width: 100%;
+  height: 100%;
+  display: block;
+  user-select: none;
+  touch-action: none;
+  cursor: grab;
+}
+
+.graph-svg.is-panning {
+  cursor: grabbing;
+}
+
+.graph-edge {
+  stroke: var(--border);
+  stroke-width: 1.4;
+  opacity: 0.72;
+}
+
+.graph-edge.kind-wikilink {
+  stroke: var(--accent);
+  stroke-width: 1.8;
+  opacity: 0.8;
+}
+
+.graph-edge.kind-lesson {
+  stroke: #a855f7;
+  stroke-dasharray: 4 3;
+}
+
+.graph-node circle {
+  cursor: pointer;
+  transition: r 0.12s ease;
+}
+
+.graph-node text {
+  font-size: 11px;
+  fill: var(--text);
+  pointer-events: none;
+}
+
+.graph-node.kind-note circle {
+  fill: var(--accent);
+}
+
+.graph-node.kind-folder circle {
+  fill: #f59e0b;
+}
+
+.graph-node.kind-lesson circle {
+  fill: #a855f7;
+}
+
+.graph-node.is-orphan circle {
+  fill: var(--muted);
+  opacity: 0.65;
+}
+
+.graph-node.is-focus circle {
+  stroke: var(--text);
+  stroke-width: 2.5;
+}
+
+.graph-legend {
+  position: absolute;
+  bottom: 12px;
+  left: 12px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  padding: 6px 12px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--surface) 88%, transparent);
+  border: 1px solid var(--border);
+  font-size: 12px;
+}
+
+.graph-dot {
+  display: inline-block;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  margin-right: 5px;
+}
+
+.graph-local-box {
+  height: 210px;
+  border-radius: 12px;
+  border: 1px solid var(--border);
+  background: var(--surface2);
+  overflow: hidden;
+  margin-top: 6px;
+}

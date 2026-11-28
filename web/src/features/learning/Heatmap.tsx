@@ -1,3 +1,4 @@
+import { memo, useMemo } from 'react'
 import {
   calendarDays,
   consistency,
@@ -5,9 +6,13 @@ import {
   plusDay
 } from '../../../../server/src/modules/local-workspace/model'
 
+const dateFormatter = new Intl.DateTimeFormat('pt-BR', { timeZone: 'UTC' })
+const labels = ['Dom', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb']
+
 export const minutes = (milliseconds: number) =>
   (milliseconds / 60000).toLocaleString('pt-BR', { maximumFractionDigits: 1 })
-export function Heatmap({
+
+export const Heatmap = memo(function Heatmap({
   year,
   period,
   month,
@@ -26,22 +31,37 @@ export function Heatmap({
   today: string
   onSelect: (date: string) => void
 }) {
-  const days = calendarDays(year).filter(
-    (date) =>
-      period === 'year' ||
-      (period === 'month' && Number(date.slice(5, 7)) === month) ||
-      (period === 'quarter' &&
-        Math.floor((Number(date.slice(5, 7)) - 1) / 3) === Math.floor((month - 1) / 3))
+  const days = useMemo(
+    () =>
+      calendarDays(year).filter(
+        (date) =>
+          period === 'year' ||
+          (period === 'month' && Number(date.slice(5, 7)) === month) ||
+          (period === 'quarter' &&
+            Math.floor((Number(date.slice(5, 7)) - 1) / 3) === Math.floor((month - 1) / 3))
+      ),
+    [year, period, month]
   )
-  const sum = days.reduce((total, day) => total + (totals[day] || 0), 0)
-  const active = days.filter((day) => totals[day] > 0).length
-  const elapsed = days.filter((day) => day <= today).length
-  const streak = consistency(
-    Object.fromEntries(days.map((day) => [day, totals[day] || 0])),
-    today < days[days.length - 1] ? today : days[days.length - 1]
-  )
-  const labels = ['Dom', 'Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb']
-  const startDay = new Date(days[0] + 'T12:00Z').getUTCDay()
+  const { sum, active, elapsed, streak, startDay, selectedInDays } = useMemo(() => {
+    let sum = 0,
+      active = 0,
+      elapsed = 0
+    const subset: Record<string, number> = {}
+    let selectedInDays = false
+    for (const day of days) {
+      const value = totals[day] || 0
+      subset[day] = value
+      sum += value
+      if (value > 0) active++
+      if (day <= today) elapsed++
+      if (day === selected) selectedInDays = true
+    }
+    const lastDay = days[days.length - 1]
+    const streak = consistency(subset, today < lastDay ? today : lastDay)
+    const startDay = new Date(days[0] + 'T12:00Z').getUTCDay()
+    return { sum, active, elapsed, streak, startDay, selectedInDays }
+  }, [days, totals, today, selected])
+
   return (
     <div className="learning-heatmap">
       <div className="heatmap-statistics">
@@ -76,7 +96,7 @@ export function Heatmap({
           aria-colcount={Math.ceil(days.length / 7)}
         >
           {days.map((day, index) => {
-            const label = `${new Date(day + 'T12:00Z').toLocaleDateString('pt-BR', { timeZone: 'UTC' })}: ${minutes(totals[day] || 0)} minutos de estudo`
+            const label = `${dateFormatter.format(new Date(day + 'T12:00Z'))}: ${minutes(totals[day] || 0)} minutos de estudo`
             return (
               <button
                 type="button"
@@ -88,7 +108,7 @@ export function Heatmap({
                 aria-selected={day === selected}
                 data-date={day}
                 data-level={intensity(totals[day] || 0, thresholds)}
-                tabIndex={day === selected || (!days.includes(selected) && index === 0) ? 0 : -1}
+                tabIndex={day === selected || (!selectedInDays && index === 0) ? 0 : -1}
                 onClick={() => onSelect(day)}
                 onKeyDown={(event) => {
                   const step = { ArrowLeft: -7, ArrowRight: 7, ArrowUp: -1, ArrowDown: 1 }[
@@ -133,4 +153,4 @@ export function Heatmap({
       </button>
     </div>
   )
-}
+})

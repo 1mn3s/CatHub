@@ -1,9 +1,60 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import { Clock } from 'lucide-react'
 import { api } from '../../api'
 import { EditorPane } from '../../EditorPane'
-import { View } from '../exercises/Exercises'
+import { NoteDocView as View } from '../../components/NoteDocView'
 import type { Item } from '../curriculum/types'
 import type { NoteDoc } from '../../types'
+import '../exercises/study-ux.css'
+
+function formatRemaining(totalSeconds: number) {
+  const s = Math.max(0, totalSeconds)
+  const h = Math.floor(s / 3600)
+  const m = Math.floor((s % 3600) / 60)
+  const sec = s % 60
+  return h > 0
+    ? `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}:${String(sec).padStart(2, '0')}`
+    : `${String(m).padStart(2, '0')}:${String(sec).padStart(2, '0')}`
+}
+
+function AssessmentDeadline({
+  runId,
+  deadline,
+  onExpired,
+  onError
+}: {
+  runId: string
+  deadline: string
+  onExpired: (run: any) => void
+  onError: (msg: string) => void
+}) {
+  const [clock, setClock] = useState(() => Date.now())
+  const fetching = useRef(false)
+  useEffect(() => {
+    const deadlineMs = Date.parse(deadline)
+    const timer = window.setInterval(() => {
+      const now = Date.now()
+      setClock(now)
+      if (now >= deadlineMs && !fetching.current) {
+        fetching.current = true
+        void api('/learning/runs/' + runId)
+          .then(onExpired)
+          .catch((e: any) => onError(e.message))
+          .finally(() => {
+            fetching.current = false
+          })
+      }
+    }, 1000)
+    return () => window.clearInterval(timer)
+  }, [runId, deadline, onExpired, onError])
+  const remainingSec = Math.max(0, Math.ceil((Date.parse(deadline) - clock) / 1000))
+  const urgent = remainingSec <= 300
+  return (
+    <p className={`study-deadline-pill ${urgent ? 'is-urgent' : ''}`} role="timer">
+      <Clock size={15} /> Tempo restante: {formatRemaining(remainingSec)} ({remainingSec}s)
+    </p>
+  )
+}
 const empty = (): NoteDoc => ({ type: 'doc', content: [{ type: 'paragraph' }] })
 function RunItem({
   item,
@@ -51,7 +102,11 @@ function RunItem({
     }
   }
   return (
-    <article className="surface-section" style={{ marginTop: 16 }}>
+    <article
+      id={`assessment-item-${item.id}`}
+      className="surface-section"
+      style={{ marginTop: 16 }}
+    >
       <h3>
         {item.position + 1}. {item.question.title}
       </h3>
@@ -59,21 +114,42 @@ function RunItem({
       {!run.finished_at ? (
         <>
           {objective && (
-            <label>
-              Alternativa
-              <select
-                aria-label="Alternativa da avaliação"
-                value={selection}
-                onChange={(e) => setSelection(e.target.value)}
-              >
-                <option value="">Selecione</option>
-                {item.question.options.map((o: string, i: number) => (
-                  <option key={i} value={i}>
-                    {o}
-                  </option>
-                ))}
-              </select>
-            </label>
+            <div>
+              <div className="study-option-cards" role="radiogroup" aria-label="Opções da questão">
+                {item.question.options.map((o: string, i: number) => {
+                  const chosen = selection === String(i)
+                  const letter = String.fromCharCode(65 + i)
+                  return (
+                    <button
+                      type="button"
+                      key={i}
+                      role="radio"
+                      aria-checked={chosen}
+                      className={`study-option-card ${chosen ? 'is-selected' : ''}`}
+                      onClick={() => setSelection(String(i))}
+                    >
+                      <span className="study-option-letter">{letter}</span>
+                      <span>{o}</span>
+                    </button>
+                  )
+                })}
+              </div>
+              <label className="study-sr-select">
+                Alternativa
+                <select
+                  aria-label="Alternativa da avaliação"
+                  value={selection}
+                  onChange={(e) => setSelection(e.target.value)}
+                >
+                  <option value="">Selecione</option>
+                  {item.question.options.map((o: string, i: number) => (
+                    <option key={i} value={i}>
+                      {o}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            </div>
           )}
           <EditorPane content={content} onChange={setContent} onError={error} />
           <button disabled={busy} className="btn primary" onClick={() => void save()}>
@@ -193,8 +269,7 @@ export function Learning({ items, onChange }: { items: Item[]; onChange?: () => 
     [intervals, setIntervals] = useState('1,7,30,90'),
     [zone, setZone] = useState('America/Sao_Paulo'),
     [topic, setTopic] = useState(''),
-    [status, setStatus] = useState('review'),
-    [clock, setClock] = useState(Date.now())
+    [status, setStatus] = useState('review')
   async function load() {
     const [a, d, q] = await Promise.all([
       api<any>('/learning/assessments'),
@@ -211,17 +286,6 @@ export function Learning({ items, onChange }: { items: Item[]; onChange?: () => 
   useEffect(() => {
     void load().catch((e) => setMessage(e.message))
   }, [])
-  useEffect(() => {
-    if (!run || run.finished_at || !run.deadline) return
-    const timer = window.setInterval(() => {
-      setClock(Date.now())
-      if (Date.now() >= Date.parse(run.deadline))
-        void api('/learning/runs/' + run.id)
-          .then(setRun)
-          .catch((e: any) => setMessage(e.message))
-    }, 1000)
-    return () => window.clearInterval(timer)
-  }, [run?.id, run?.finished_at, run?.deadline])
   async function action(work: () => Promise<void>) {
     setBusy(true)
     setMessage('')
@@ -233,7 +297,8 @@ export function Learning({ items, onChange }: { items: Item[]; onChange?: () => 
       setBusy(false)
     }
   }
-  const name = (id: string) => items.find((i) => i.id === id)?.title || 'Tópico removido'
+  const itemTitles = useMemo(() => new Map(items.map((i) => [i.id, i.title])), [items])
+  const name = (id: string) => itemTitles.get(id) || 'Tópico removido'
   return (
     <section className="surface-section learning-module" style={{ marginTop: 25 }}>
       <h2>Avaliações e revisão espaçada</h2>
@@ -377,13 +442,61 @@ export function Learning({ items, onChange }: { items: Item[]; onChange?: () => 
         <>
           <h3>Tentativa iniciada em {run.started_at}</h3>
           {run.deadline && !run.finished_at && (
-            <p>
-              Tempo restante: {Math.max(0, Math.ceil((Date.parse(run.deadline) - clock) / 1000))}{' '}
-              segundos
-            </p>
+            <AssessmentDeadline
+              runId={run.id}
+              deadline={run.deadline}
+              onExpired={setRun}
+              onError={setMessage}
+            />
           )}
           {!run.finished_at && (
             <>
+              <div className="study-run-progress" aria-label="Progresso da avaliação">
+                {(() => {
+                  const total = run.items.length || 1
+                  const answered = run.items.filter(
+                    (it: any) =>
+                      it.answer &&
+                      (it.answer.selection !== null && it.answer.selection !== undefined
+                        ? true
+                        : JSON.stringify(it.answer.content || '').length > 55)
+                  ).length
+                  const pct = Math.round((answered / total) * 100)
+                  return (
+                    <>
+                      <strong>
+                        {answered}/{total} salvas ({pct}%)
+                      </strong>
+                      <div className="study-run-bar">
+                        <span style={{ width: `${pct}%` }} />
+                      </div>
+                      <div className="study-run-jumps">
+                        {run.items.map((it: any, idx: number) => {
+                          const hasAns =
+                            it.answer &&
+                            (it.answer.selection !== null && it.answer.selection !== undefined
+                              ? true
+                              : JSON.stringify(it.answer.content || '').length > 55)
+                          return (
+                            <button
+                              type="button"
+                              key={it.id}
+                              className={`study-run-jump ${hasAns ? 'is-answered' : ''}`}
+                              onClick={() =>
+                                document
+                                  .getElementById(`assessment-item-${it.id}`)
+                                  ?.scrollIntoView({ behavior: 'smooth', block: 'start' })
+                              }
+                            >
+                              {idx + 1}
+                            </button>
+                          )
+                        })}
+                      </div>
+                    </>
+                  )
+                })()}
+              </div>
               <p>Salve cada resposta antes de encerrar. Itens não respondidos recebem zero.</p>
               <button
                 disabled={busy}
@@ -428,7 +541,7 @@ export function Learning({ items, onChange }: { items: Item[]; onChange?: () => 
               run={run}
               reload={(r) => {
                 setRun(r)
-                void load()
+                if (r?.finished_at) void load()
               }}
               error={setMessage}
             />

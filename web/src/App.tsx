@@ -1,25 +1,33 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   Plus,
   Search,
-  LogOut,
   Settings2,
   Menu,
   X,
   ChevronRight,
-  FileText,
   Pin,
-  PinOff,
   Trash2,
   Save,
   CheckCircle2,
   AlertCircle,
   Download,
-  Upload,
-  Cloud,
   MoreHorizontal,
   Sun,
-  Moon
+  Moon,
+  Command,
+  Columns2,
+  FolderPlus,
+  Bot,
+  CalendarDays,
+  Layers,
+  Network,
+  NotebookPen,
+  RefreshCw,
+  ScanText,
+  Sparkles,
+  Edit3,
+  Eye
 } from 'lucide-react'
 import type { CSSProperties } from 'react'
 import { useEditorPreferences } from './features/library/editorPreferences'
@@ -27,22 +35,68 @@ import { DocumentTabs } from './features/library/DocumentTabs'
 import { api, download } from './api'
 import type { NoteDoc, Page, PageMeta, User } from './api'
 import { EditorPane } from './EditorPane'
-import { AppSidebar, SidebarProfile } from './components/AppSidebar'
+import type { EditorMetrics } from './EditorPane'
+import { AppSidebar, HeaderNav } from './components/AppSidebar'
+import { SidebarTools } from './components/SidebarTools'
 import { Logo } from './components/Logo'
-import { Login } from './features/auth/Login'
-import { LocalAccess } from './features/auth/LocalAccess'
 import { TreeItem } from './features/library/PageTree'
-import { LearningProvider, LearningIndicator } from './features/learning/LearningContext'
-import { LibraryHome } from './features/library/LibraryHome'
+import { LearningProvider, LearningIndicator, useLearning } from './features/learning/LearningContext'
+import { LibraryHome, libraryIcon } from './features/library/LibraryHome'
 import type { LibraryMetadata } from './features/library/LibraryHome'
 import { SaveQueue } from './features/library/saveQueue'
+import { NOTE_TEMPLATES, todayIsoLocal } from './features/library/templates'
+import type { NoteTemplate } from './features/library/templates'
+import { computeDocMetrics, estimateReadingMinutes, formatBytes } from './features/library/docMetrics'
+import { NoteDetailsContent } from './features/library/NoteDetailsContent'
+import type { BacklinksData } from './features/library/NoteDetailsContent'
+import { formatHash, parseHash } from './navigation/router'
+import type { AppRoute } from './navigation/router'
+import {
+  countDescendants,
+  hasExternalFiles,
+  readDraggedPages
+} from './features/library/organization'
 import type { LibraryBatch } from './features/library/organization'
+import {
+  collectDroppedTree,
+  downloadLibraryItem,
+  textToNoteDoc,
+  uploadLibraryTree
+} from './features/library/fileImport'
 import { AsyncFeature } from './components/AsyncFeature'
 import { Dialog } from './components/Dialog'
 import { LoadingState } from './components/LoadingState'
-import { DetailsPanel, NoteDetailsToggle } from './components/DetailsPanel'
-import { AIProvider } from './features/ai/AIContext'
-import { ModelManagerLauncher } from './features/ai/ModelManagerLauncher'
+import { NoteDetailsToggle } from './components/DetailsPanel'
+import { NoteDocView } from './components/NoteDocView'
+import { CommandPalette } from './components/CommandPalette'
+import { AIProvider, useAIActions } from './features/ai/AIContext'
+import type { AIAdminTab } from './features/ai/AIContext'
+import { useAppearance } from './features/appearance/AppearanceContext'
+import { UnifiedSettingsModal } from './features/settings/UnifiedSettingsModal'
+import type { SettingsSectionId } from './features/settings/UnifiedSettingsModal'
+
+const TemplatePickerDialog = lazy(() =>
+  import('./features/library/TemplatePickerDialog').then((m) => ({ default: m.TemplatePickerDialog }))
+)
+const TrashDialog = lazy(() =>
+  import('./features/library/TrashDialog').then((m) => ({ default: m.TrashDialog }))
+)
+const RevisionHistoryDialog = lazy(() =>
+  import('./features/library/RevisionHistoryDialog').then((m) => ({
+    default: m.RevisionHistoryDialog
+  }))
+)
+const QuickFlashcardDialog = lazy(() =>
+  import('./features/flashcards/QuickFlashcardDialog').then((m) => ({
+    default: m.QuickFlashcardDialog
+  }))
+)
+const OcrStudioDialog = lazy(() =>
+  import('./features/ocr/OcrStudioDialog').then((m) => ({ default: m.OcrStudioDialog }))
+)
+const ScratchpadDrawer = lazy(() =>
+  import('./components/ScratchpadDrawer').then((m) => ({ default: m.ScratchpadDrawer }))
+)
 
 const loadDashboard = () =>
   import('./features/dashboard/Dashboard').then((module) => ({ default: module.Dashboard }))
@@ -52,63 +106,239 @@ const loadCurriculum = () =>
     default: module.CurriculumWorkspace
   }))
 
+const loadChat = () =>
+  import('./features/chat/ChatWorkspace').then((module) => ({
+    default: module.ChatWorkspace
+  }))
+
+const loadAIAdmin = () =>
+  import('./features/ai/AIAdminWorkspace').then((module) => ({
+    default: module.AIAdminWorkspace
+  }))
+
+const loadFlashcards = () =>
+  import('./features/flashcards/FlashcardsWorkspace').then((module) => ({
+    default: module.FlashcardsWorkspace
+  }))
+
+const loadGraph = () =>
+  import('./features/graph/KnowledgeGraph').then((module) => ({
+    default: module.KnowledgeGraphWorkspace
+  }))
+
+const loadLogin = () =>
+  import('./features/auth/Login').then((module) => ({ default: module.Login }))
+
+const loadLocalAccess = () =>
+  import('./features/auth/LocalAccess').then((module) => ({ default: module.LocalAccess }))
+
 type AuthStatus = {
   setupNeeded: boolean
   user: User | null
   mode?: 'PERSONAL_LOCAL' | 'PERSONAL_PASSWORD' | 'AUTHENTICATED'
 }
 type SaveStatus = 'saved' | 'saving' | 'error'
+type OrphanReport = {
+  count: number
+  totalBytes: number
+  imagesCount: number
+  imagesBytes: number
+  assetsCount: number
+  assetsBytes: number
+  items: Array<{ id: string; name: string; size: number; createdAt?: string }>
+}
+
+function AIHeaderToggle() {
+  const { open, setOpen } = useAIActions()
+  return (
+    <button
+      type="button"
+      className={`icon-btn header-icon-btn ${open ? 'active-action' : ''}`}
+      title="CatHub AI (IA local)"
+      aria-label="CatHub AI"
+      aria-pressed={open}
+      onClick={() => setOpen(!open)}
+    >
+      <Bot size={21} />
+    </button>
+  )
+}
+
+function PaletteHost(
+  props: Omit<Parameters<typeof CommandPalette>[0], 'onToggleAI' | 'onStartPomodoro'>
+) {
+  const ai = useAIActions()
+  const learning = useLearning()
+  return (
+    <CommandPalette
+      {...props}
+      onToggleAI={() => ai.setOpen(!ai.open)}
+      onStartPomodoro={() => void learning.startQuickSession({ source: 'pomodoro', minutes: 25 })}
+    />
+  )
+}
+
 export default function App() {
   const [editorPreferences, setEditorPreferences] = useEditorPreferences()
   const [openTabs, setOpenTabs] = useState<string[]>([])
   const [showFullDashboard, setShowFullDashboard] = useState(false)
   const [curriculumInitialId, setCurriculumInitialId] = useState<string | undefined>()
   const [showCurriculum, setShowCurriculum] = useState(false)
+  const [showChat, setShowChat] = useState(false)
+  const [showFlashcards, setShowFlashcards] = useState(false)
+  const [showGraph, setShowGraph] = useState(false)
+  const [aiAdminTab, setAiAdminTab] = useState<AIAdminTab | null>(null)
+  const [aiAdminReturn, setAiAdminReturn] = useState<'library' | 'chat' | 'curriculum' | 'dashboard'>('chat')
+  const [splitEditMode, setSplitEditMode] = useState(false)
+  const [splitAsset, setSplitAsset] = useState<{ href: string; name: string } | null>(null)
+  const [templateOpen, setTemplateOpen] = useState(false)
+  const [trashOpen, setTrashOpen] = useState(false)
+  const [revisionsOpen, setRevisionsOpen] = useState(false)
+  const [quickFlashcardText, setQuickFlashcardText] = useState<string | null>(null)
+  const [ocrStudio, setOcrStudio] = useState<{
+    open: boolean
+    asset?: { href: string; name: string } | null
+  }>({ open: false, asset: null })
+  const [autoPreviewBlocks, setAutoPreviewBlocks] = useState(() => {
+    try {
+      return localStorage.getItem('cathub.editor.autopreview.v1') === 'true'
+    } catch {
+      return false
+    }
+  })
+  const initialHashApplied = useRef(false)
+  const suppressHashChange = useRef(false)
+  const fromBrowserHistory = useRef(false)
+  const dailyNoteBusy = useRef(false)
   const [auth, setAuth] = useState<AuthStatus | null>(null),
     [authLoading, setAuthLoading] = useState(true)
   const [pages, setPages] = useState<PageMeta[]>([]),
     [current, setCurrent] = useState<Page | null>(null),
     [selected, setSelected] = useState<string | null>(null)
+  const [docMetrics, setDocMetrics] = useState<EditorMetrics>({
+    chars: 0,
+    words: 0,
+    headings: []
+  })
+  const [backlinks, setBacklinks] = useState<BacklinksData | null>(null)
+  const [splitId, setSplitId] = useState<string | null>(null)
+  const [splitPage, setSplitPage] = useState<Page | null>(null)
+  const [paletteOpen, setPaletteOpen] = useState(false)
+  const [orphanReport, setOrphanReport] = useState<OrphanReport | null>(null)
+  const [orphanBusy, setOrphanBusy] = useState(false)
   const [query, setQuery] = useState(''),
     [searchResults, setSearchResults] = useState<PageMeta[]>([])
   const [favoritesOnly, setFavoritesOnly] = useState(false)
-  const characters = useMemo(() => {
-    const count = (node: NoteDoc): number =>
-      (node.text?.length || 0) + (node.content || []).reduce((sum, child) => sum + count(child), 0)
-    return current ? count(current.content) : 0
-  }, [current?.content])
   const focused = !!selected && editorPreferences.mode === 'focus'
   const [searchBusy, setSearchBusy] = useState(false)
   const [collapsed, setCollapsed] = useState<Set<string>>(new Set()),
     [saveState, setSaveState] = useState<SaveStatus>('saved')
   const [alert, setAlert] = useState(''),
+    [toastAction, setToastAction] = useState<{ label: string; run: () => void } | null>(null),
+    [scratchpadOpen, setScratchpadOpen] = useState(false),
+    [readProgress, setReadProgress] = useState(0),
+    [syncMeta, setSyncMeta] = useState<{ role: 'off' | 'client' | 'server'; autoSyncMinutes: number }>({
+      role: 'off',
+      autoSyncMinutes: 0
+    }),
+    [syncBusy, setSyncBusy] = useState(false),
     [loadingPage, setLoadingPage] = useState(false)
   const [libraryMetadata, setLibraryMetadata] = useState<LibraryMetadata>({})
   const [libraryLoading, setLibraryLoading] = useState(true)
   const [libraryFolder, setLibraryFolder] = useState<string | null>(null)
   const [settings, setSettings] = useState(false),
+    [settingsSection, setSettingsSection] = useState<SettingsSectionId>('general'),
     [showRight, setShowRight] = useState(false),
     [mobileSidebar, setMobileSidebar] = useState(false),
     [mobileDetails, setMobileDetails] = useState(false)
-  const [theme, setTheme] = useState<'dark' | 'light'>(() =>
-    localStorage.getItem('lm-study-theme') === 'dark' ? 'dark' : 'light'
-  )
+  const { theme, toggleLightDark } = useAppearance()
+  const openSettings = useCallback((section: SettingsSectionId = 'general') => {
+    setSettingsSection(section)
+    setSettings(true)
+  }, [])
   const [restoreBusy, setRestoreBusy] = useState(false)
   const [backupBusy, setBackupBusy] = useState(false)
-  const activeId = useRef<string | null>(null),
-    importRef = useRef<HTMLInputElement>(null)
+  const [treeMenu, setTreeMenu] = useState<{ page: PageMeta; x: number; y: number } | null>(null)
+  const [treeRootDrop, setTreeRootDrop] = useState(false)
+  const [treeDialog, setTreeDialog] = useState<{
+    mode: 'folder' | 'rename'
+    parentId: string | null
+    page?: PageMeta
+  } | null>(null)
+  const [treeDialogName, setTreeDialogName] = useState('')
+  const [treeDialogBusy, setTreeDialogBusy] = useState(false)
+  const [deleteDialog, setDeleteDialog] = useState<{
+    ids: string[]
+    title: string
+    recursive: boolean
+    busy: boolean
+  } | null>(null)
+  const activeId = useRef<string | null>(null)
   const pageRequest = useRef(0)
   const alertTimer = useRef<number | undefined>(undefined)
   const saves = useRef<SaveQueue<Page, Page> | null>(null)
+  // In-memory SWR page cache for instant 0ms tab switching & hover prefetch.
+  const pageCache = useRef<Map<string, Page>>(new Map())
+  const prefetching = useRef<Set<string>>(new Set())
+  const tabsLoadedFor = useRef<string | null>(null)
+
   useEffect(() => {
-    document.documentElement.dataset.theme = theme
-    localStorage.setItem('lm-study-theme', theme)
-  }, [theme])
-  const message = (str: string) => {
+    setReadProgress(0)
+  }, [selected])
+
+  useEffect(() => {
+    if (!auth?.user) return
+    let alive = true
+    void api<{ role: 'off' | 'client' | 'server'; autoSyncMinutes: number }>('/sync/status')
+      .then((res) => {
+        if (alive) setSyncMeta({ role: res.role, autoSyncMinutes: res.autoSyncMinutes || 0 })
+      })
+      .catch(() => {})
+    const onChanged = (e: Event) => {
+      const detail = (e as CustomEvent<{ role: 'off' | 'client' | 'server'; autoSyncMinutes: number }>).detail
+      if (detail) setSyncMeta({ role: detail.role, autoSyncMinutes: detail.autoSyncMinutes || 0 })
+    }
+    window.addEventListener('cathub:sync-config-changed', onChanged)
+    return () => {
+      alive = false
+      window.removeEventListener('cathub:sync-config-changed', onChanged)
+    }
+  }, [auth?.user])
+
+  useEffect(() => {
+    const onOpenPalette = () => setPaletteOpen(true)
+    const onShortcut = (event: KeyboardEvent) => {
+      if ((event.ctrlKey || event.metaKey) && !event.altKey && !event.shiftKey && event.key === ',') {
+        event.preventDefault()
+        openSettings('general')
+        return
+      }
+      if (event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey && event.key.toLowerCase() === 'n') {
+        event.preventDefault()
+        setScratchpadOpen((v) => !v)
+      }
+    }
+    window.addEventListener('cathub:open-palette', onOpenPalette)
+    window.addEventListener('keydown', onShortcut)
+    return () => {
+      window.removeEventListener('cathub:open-palette', onOpenPalette)
+      window.removeEventListener('keydown', onShortcut)
+    }
+  }, [openSettings])
+
+  const message = useCallback((str: string, action?: { label: string; run: () => void }) => {
     window.clearTimeout(alertTimer.current)
     setAlert(str)
-    alertTimer.current = window.setTimeout(() => setAlert(''), 6500)
-  }
+    setToastAction(action || null)
+    alertTimer.current = window.setTimeout(
+      () => {
+        setAlert('')
+        setToastAction(null)
+      },
+      action ? 7500 : 6500
+    )
+  }, [])
+
   const refreshList = useCallback(async () => {
     setLibraryLoading(true)
     try {
@@ -118,19 +348,90 @@ export default function App() {
       ])
       setPages(list.pages)
       setLibraryMetadata(metadata)
+      // Drop deleted page entries from cache & restored openTabs.
+      const existingIds = new Set(list.pages.map((p) => p.id))
+      for (const cachedId of pageCache.current.keys()) {
+        if (!existingIds.has(cachedId)) pageCache.current.delete(cachedId)
+      }
+      setOpenTabs((tabs) => {
+        const next = tabs.filter((id) => existingIds.has(id))
+        return next.length === tabs.length ? tabs : next
+      })
     } finally {
       setLibraryLoading(false)
     }
   }, [])
+
+  const triggerQuickSync = useCallback(
+    async (silent = false) => {
+      if (syncBusy) return
+      setSyncBusy(true)
+      try {
+        if (saves.current) await saves.current.flushAll()
+        const res = await api<{ ok: boolean; summary: string }>('/sync/now', { method: 'POST' })
+        pageCache.current.clear()
+        await refreshList()
+        if (activeId.current) {
+          const refreshed = await api<{ page: Page }>(`/pages/${activeId.current}`).catch(() => null)
+          if (refreshed?.page && activeId.current === refreshed.page.id) {
+            pageCache.current.set(refreshed.page.id, refreshed.page)
+            setCurrent(refreshed.page)
+            setDocMetrics(computeDocMetrics(refreshed.page.content))
+          }
+        }
+        if (!silent) message(`Sincronizado: ${res.summary}`)
+      } catch (err) {
+        if (!silent) message(err instanceof Error ? err.message : 'Falha ao sincronizar notas.')
+      } finally {
+        setSyncBusy(false)
+      }
+    },
+    [syncBusy, refreshList, message]
+  )
+
+  useEffect(() => {
+    if (!auth?.user || syncMeta.role !== 'client' || syncMeta.autoSyncMinutes <= 0) return
+    const ms = syncMeta.autoSyncMinutes * 60_000
+    const timer = window.setInterval(() => {
+      if (document.visibilityState === 'visible' && saveState !== 'saving') {
+        void triggerQuickSync(true)
+      }
+    }, ms)
+    return () => window.clearInterval(timer)
+  }, [auth?.user, syncMeta.role, syncMeta.autoSyncMinutes, saveState, triggerQuickSync])
+
   useEffect(() => {
     api<AuthStatus>('/auth/status')
       .then(setAuth)
       .catch((e) => message(e.message))
       .finally(() => setAuthLoading(false))
-  }, [])
+  }, [message])
+
   useEffect(() => {
-    if (auth?.user) void refreshList().catch((e) => message(e.message))
-  }, [auth?.user?.id, refreshList])
+    const uid = auth?.user?.id
+    if (!uid) return
+    if (tabsLoadedFor.current !== uid) {
+      tabsLoadedFor.current = uid
+      try {
+        const raw = localStorage.getItem(`cathub.tabs.v1.${uid}`)
+        if (raw) {
+          const parsed = JSON.parse(raw)
+          if (Array.isArray(parsed))
+            setOpenTabs(parsed.filter((x): x is string => typeof x === 'string').slice(0, 20))
+        }
+      } catch {}
+    }
+    void refreshList().catch((e) => message(e.message))
+  }, [auth?.user?.id, refreshList, message])
+
+  useEffect(() => {
+    const uid = auth?.user?.id
+    if (!uid || tabsLoadedFor.current !== uid) return
+    try {
+      localStorage.setItem(`cathub.tabs.v1.${uid}`, JSON.stringify(openTabs))
+    } catch {}
+  }, [openTabs, auth?.user?.id])
+
   useEffect(() => {
     if (!auth?.user || !query.trim()) {
       setSearchResults([])
@@ -152,12 +453,52 @@ export default function App() {
         .finally(() => {
           if (!controller.signal.aborted) setSearchBusy(false)
         })
-    }, 270)
+    }, 240)
     return () => {
       window.clearTimeout(timer)
       controller.abort()
     }
-  }, [query, auth?.user?.id])
+  }, [query, auth?.user?.id, message])
+
+  // Load backlinks only when DetailsPanel is open on a page.
+  useEffect(() => {
+    if (!current?.id || !showRight || focused) {
+      setBacklinks(null)
+      return
+    }
+    const controller = new AbortController()
+    void api<BacklinksData>(`/pages/${current.id}/backlinks`, { signal: controller.signal })
+      .then((res) => {
+        if (!controller.signal.aborted) setBacklinks(res)
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) setBacklinks(null)
+      })
+    return () => controller.abort()
+  }, [current?.id, showRight, focused])
+
+  // Load split reference page when splitId changes.
+  useEffect(() => {
+    if (!splitId) {
+      setSplitPage(null)
+      return
+    }
+    const cached = pageCache.current.get(splitId)
+    if (cached) setSplitPage(cached)
+    const controller = new AbortController()
+    void api<{ page: Page }>(`/pages/${splitId}`, { signal: controller.signal })
+      .then((res) => {
+        if (!controller.signal.aborted) {
+          pageCache.current.set(splitId, res.page)
+          setSplitPage(res.page)
+        }
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) setSplitId(null)
+      })
+    return () => controller.abort()
+  }, [splitId])
+
   if (!saves.current)
     saves.current = new SaveQueue<Page, Page>({
       persist: async (id, partial) =>
@@ -167,7 +508,12 @@ export default function App() {
             body: JSON.stringify(partial)
           })
         ).page,
-      saved: (id, result, newer) =>
+      saved: (id, result, newer) => {
+        const merged: Page = {
+          ...result,
+          ...(newer || {})
+        }
+        pageCache.current.set(id, merged)
         setPages((previous) =>
           previous.map((page) =>
             page.id === id
@@ -182,7 +528,8 @@ export default function App() {
                 }
               : page
           )
-        ),
+        )
+      },
       state: (id, state) => {
         if (activeId.current === id) setSaveState(state)
       },
@@ -214,146 +561,301 @@ export default function App() {
       window.removeEventListener('keydown', keyboard)
     }
   }, [flush])
-  const openPage = async (id: string) => {
-    const request = ++pageRequest.current
-    if (selected && !(await flush(selected))) return
-    if (request !== pageRequest.current) return
-    activeId.current = id
-    setSelected(id)
-    setCurrent(null)
-    setLoadingPage(true)
-    setMobileSidebar(false)
-    setMobileDetails(false)
-    setSaveState('saved')
-    try {
-      const p = await api<{ page: Page }>(`/pages/${id}`)
+
+  const pageById = useMemo(() => new Map(pages.map((p) => [p.id, p])), [pages])
+
+  const prefetchPage = useCallback(
+    (id: string) => {
+      if (pageCache.current.has(id) || prefetching.current.has(id)) return
+      if (libraryMetadata[id]?.kind === 'folder') return
+      prefetching.current.add(id)
+      void api<{ page: Page }>(`/pages/${id}`)
+        .then((res) => {
+          pageCache.current.set(id, res.page)
+        })
+        .catch(() => {})
+        .finally(() => {
+          prefetching.current.delete(id)
+        })
+    },
+    [libraryMetadata]
+  )
+
+  const openPage = useCallback(
+    async (id: string) => {
+      const request = ++pageRequest.current
+      if (activeId.current && !(await flush(activeId.current))) return
       if (request !== pageRequest.current) return
-      setCurrent(p.page)
+      activeId.current = id
+      setSelected(id)
+      setMobileSidebar(false)
+      setMobileDetails(false)
+      setSaveState('saved')
       setOpenTabs((tabs) => (tabs.includes(id) ? tabs : [...tabs, id]))
-    } catch (e) {
-      if (request !== pageRequest.current) return
-      message(e instanceof Error ? e.message : 'Página não carregada')
-      setSelected(null)
-      activeId.current = null
-    } finally {
-      if (request === pageRequest.current) setLoadingPage(false)
-    }
-  }
-  const closeTab = async (id: string) => {
-    if (!(await flush(id))) return
-    const remaining = openTabs.filter((tab) => tab !== id)
-    if (selected === id) {
-      const next = remaining[Math.min(openTabs.indexOf(id), remaining.length - 1)]
-      if (next) await openPage(next)
-      else await goHome()
-      if (activeId.current === id) return
-    }
-    setOpenTabs((tabs) => tabs.filter((tab) => tab !== id))
-  }
-  const goHome = async () => {
+      const cached = pageCache.current.get(id)
+      if (cached) {
+        setCurrent(cached)
+        setDocMetrics(computeDocMetrics(cached.content))
+        setLoadingPage(false)
+        // True SWR: render cached page in 0ms and revalidate in background.
+        void api<{ page: Page }>(`/pages/${id}`)
+          .then((p) => {
+            pageCache.current.set(id, p.page)
+            if (request === pageRequest.current && !saves.current?.hasUnsaved()) {
+              setCurrent((prev) =>
+                prev && prev.id === p.page.id && prev.updatedAt === p.page.updatedAt ? prev : p.page
+              )
+              setDocMetrics(computeDocMetrics(p.page.content))
+            }
+          })
+          .catch(() => {})
+        return
+      }
+      setCurrent(null)
+      setLoadingPage(true)
+      try {
+        const p = await api<{ page: Page }>(`/pages/${id}`)
+        if (request !== pageRequest.current) return
+        pageCache.current.set(id, p.page)
+        setCurrent(p.page)
+        setDocMetrics(computeDocMetrics(p.page.content))
+      } catch (e) {
+        if (request !== pageRequest.current) return
+        message(e instanceof Error ? e.message : 'Página não carregada')
+        setSelected(null)
+        activeId.current = null
+      } finally {
+        if (request === pageRequest.current) setLoadingPage(false)
+      }
+    },
+    [flush, message]
+  )
+
+  const goHome = useCallback(async () => {
     if (!(await saves.current!.flushAll())) return
     pageRequest.current++
     activeId.current = null
     setSelected(null)
     setCurrent(null)
+    setSplitId(null)
+    setSplitAsset(null)
+    setSplitEditMode(false)
     setShowFullDashboard(false)
+    setShowCurriculum(false)
+    setShowChat(false)
+    setShowFlashcards(false)
+    setShowGraph(false)
     setMobileSidebar(false)
     setMobileDetails(false)
+  }, [])
+
+  const closeTab = useCallback(
+    async (id: string) => {
+      if (!(await flush(id))) return
+      const remaining = openTabs.filter((tab) => tab !== id)
+      if (splitId === id) setSplitId(null)
+      if (selected === id) {
+        const next = remaining[Math.min(openTabs.indexOf(id), remaining.length - 1)]
+        if (next) await openPage(next)
+        else await goHome()
+        if (activeId.current === id) return
+      }
+      setOpenTabs((tabs) => tabs.filter((tab) => tab !== id))
+    },
+    [flush, openTabs, selected, splitId, openPage, goHome]
+  )
+
+  const addPage = useCallback(
+    async (parentId: string | null = null) => {
+      if (activeId.current && !(await flush(activeId.current))) return
+      try {
+        const r = await api<{ page: Page }>('/pages', {
+          method: 'POST',
+          body: JSON.stringify({ title: 'Nova página', parentId })
+        })
+        pageCache.current.set(r.page.id, r.page)
+        await refreshList()
+        pageRequest.current++
+        activeId.current = r.page.id
+        setSelected(r.page.id)
+        setCurrent(r.page)
+        setDocMetrics(computeDocMetrics(r.page.content))
+        setOpenTabs((tabs) => [...tabs, r.page.id])
+        setSaveState('saved')
+        setMobileSidebar(false)
+        setMobileDetails(false)
+        if (parentId) {
+          setCollapsed((prev) => {
+            const s = new Set(prev)
+            s.delete(parentId)
+            return s
+          })
+        }
+      } catch (e) {
+        message(e instanceof Error ? e.message : 'Não foi possível criar a página')
+      }
+    },
+    [flush, refreshList, message]
+  )
+
+  // Metadata edits (title, parentId, pinned, tags) update React state immediately.
+  const updatePage = useCallback(
+    (partial: Partial<Page>) => {
+      const id = activeId.current
+      if (!id) return
+      setCurrent((p) => {
+        if (!p || p.id !== id) return p
+        const next = { ...p, ...partial }
+        pageCache.current.set(id, next)
+        return next
+      })
+      if (partial.title !== undefined || partial.pinned !== undefined || partial.parentId !== undefined)
+        setPages((p) =>
+          p.map((x) =>
+            x.id === id
+              ? {
+                  ...x,
+                  ...(partial.title !== undefined ? { title: partial.title } : {}),
+                  ...(partial.pinned !== undefined ? { pinned: partial.pinned } : {}),
+                  ...(partial.parentId !== undefined ? { parentId: partial.parentId } : {})
+                }
+              : x
+          )
+        )
+      queueSave(id, partial)
+    },
+    [queueSave]
+  )
+
+  // Content keystrokes bypass root React state completely -> zero sidebar/tabs/app re-renders!
+  const handleContentChange = useCallback(
+    (doc: NoteDoc) => {
+      const id = activeId.current
+      if (!id) return
+      const cached = pageCache.current.get(id)
+      if (cached) pageCache.current.set(id, { ...cached, content: doc })
+      queueSave(id, { content: doc })
+    },
+    [queueSave]
+  )
+
+  const requestDeletePages = useCallback((ids: string[], title: string) => {
+    setTreeMenu(null)
+    setDeleteDialog({ ids, title, recursive: false, busy: false })
+  }, [])
+
+  const removePage = () => {
+    if (!current) return
+    requestDeletePages([current.id], current.title)
   }
-  const addPage = async (parentId: string | null = null) => {
-    if (selected && !(await flush(selected))) return
-    try {
-      const r = await api<{ page: Page }>('/pages', {
+
+  const organizePages = useCallback(
+    async (batch: LibraryBatch) => {
+      if (!(await saves.current!.flushAll()))
+        throw new Error('Salve as alterações pendentes antes de organizar a biblioteca.')
+      const result = await api<{ ok: boolean; ids?: string[] }>('/pages/batch', {
         method: 'POST',
-        body: JSON.stringify({ title: 'Nova página', parentId })
+        body: JSON.stringify(batch)
+      })
+      if (batch.action === 'delete') {
+        const deletedList = Array.isArray(result.ids) && result.ids.length ? result.ids : batch.ids
+        const deleted = new Set(deletedList)
+        deletedList.forEach((id) => {
+          saves.current!.forget(id)
+          pageCache.current.delete(id)
+        })
+        if (splitId && deleted.has(splitId)) setSplitId(null)
+        setOpenTabs((tabs) => tabs.filter((id) => !deleted.has(id)))
+        if (activeId.current && deleted.has(activeId.current)) {
+          pageRequest.current++
+          activeId.current = null
+          setSelected(null)
+          setCurrent(null)
+        }
+        setSearchResults((results) => results.filter((page) => !deleted.has(page.id)))
+        if (libraryFolder && deleted.has(libraryFolder)) setLibraryFolder(null)
+      } else if (batch.action === 'move' && activeId.current && batch.ids.includes(activeId.current)) {
+        const refreshed = await api<{ page: Page }>(`/pages/${activeId.current}`)
+        pageCache.current.set(refreshed.page.id, refreshed.page)
+        setCurrent((previous) =>
+          previous?.id === refreshed.page.id
+            ? { ...previous, parentId: refreshed.page.parentId }
+            : previous
+        )
+      } else if (
+        (batch.action === 'pin' || batch.action === 'unpin') &&
+        activeId.current &&
+        batch.ids.includes(activeId.current)
+      ) {
+        const pinned = batch.action === 'pin'
+        const cached = pageCache.current.get(activeId.current)
+        if (cached) pageCache.current.set(activeId.current, { ...cached, pinned })
+        setCurrent((previous) => (previous ? { ...previous, pinned } : previous))
+      }
+    },
+    [libraryFolder, splitId]
+  )
+
+  const confirmDeleteDialog = async () => {
+    if (!deleteDialog || deleteDialog.busy) return
+    setDeleteDialog((prev) => (prev ? { ...prev, busy: true } : null))
+    try {
+      await organizePages({
+        action: 'delete',
+        ids: deleteDialog.ids,
+        recursive: deleteDialog.recursive
       })
       await refreshList()
-      pageRequest.current++
-      activeId.current = r.page.id
-      setSelected(r.page.id)
-      setCurrent(r.page)
-      setOpenTabs((tabs) => [...tabs, r.page.id])
-      setSaveState('saved')
-      setMobileSidebar(false)
-      setMobileDetails(false)
-      if (parentId) {
-        const s = new Set(collapsed)
-        s.delete(parentId)
-        setCollapsed(s)
+      const hadRecursive = deleteDialog.recursive
+      const singleDeletedId = !hadRecursive && deleteDialog.ids.length === 1 ? deleteDialog.ids[0] : null
+      setDeleteDialog(null)
+      if (singleDeletedId) {
+        message('Página movida para a Lixeira.', {
+          label: 'Desfazer',
+          run: () => {
+            void (async () => {
+              try {
+                await api(`/trash/${singleDeletedId}/restore`, { method: 'POST' })
+                await refreshList()
+                await openPage(singleDeletedId)
+                message('Página restaurada da Lixeira.')
+              } catch (err) {
+                message(err instanceof Error ? err.message : 'Falha ao desfazer exclusão')
+              }
+            })()
+          }
+        })
+      } else {
+        message(
+          hadRecursive
+            ? 'Exclusão concluída, incluindo subitens internos.'
+            : 'Página excluída. As subpáginas foram preservadas.'
+        )
       }
     } catch (e) {
-      message(e instanceof Error ? e.message : 'Não foi possível criar a página')
-    }
-  }
-  const updatePage = (partial: Partial<Page>) => {
-    if (!current) return
-    setCurrent((p) => (p ? { ...p, ...partial } : p))
-    if (partial.title !== undefined)
-      setPages((p) => p.map((x) => (x.id === current.id ? { ...x, title: partial.title! } : x)))
-    queueSave(current.id, partial)
-  }
-  const removePage = async () => {
-    if (!current) return
-    if (
-      !confirm(
-        `Excluir "${current.title}"? As subpáginas serão movidas para a raiz. Esta ação não pode ser desfeita.`
-      )
-    )
-      return
-    const id = current.id
-    try {
-      if (!(await flush(id))) return
-      await api(`/pages/${id}`, { method: 'DELETE' })
-      saves.current!.forget(id)
-      setOpenTabs((tabs) => tabs.filter((tab) => tab !== id))
-      pageRequest.current++
-      activeId.current = null
-      setSelected(null)
-      setCurrent(null)
-      await refreshList()
-      message('Página excluída. As subpáginas foram preservadas.')
-    } catch (e) {
+      setDeleteDialog((prev) => (prev ? { ...prev, busy: false } : null))
       message(e instanceof Error ? e.message : 'Falha ao excluir')
     }
   }
-  const organizePages = async (batch: LibraryBatch) => {
-    if (!(await saves.current!.flushAll()))
-      throw new Error('Salve as alterações pendentes antes de organizar a biblioteca.')
-    await api('/pages/batch', { method: 'POST', body: JSON.stringify(batch) })
-    if (batch.action === 'delete') {
-      const deleted = new Set(batch.ids)
-      batch.ids.forEach((id) => saves.current!.forget(id))
-      setOpenTabs((tabs) => tabs.filter((id) => !deleted.has(id)))
-      if (activeId.current && deleted.has(activeId.current)) {
-        pageRequest.current++
-        activeId.current = null
-        setSelected(null)
-        setCurrent(null)
-      }
-      setSearchResults((results) => results.filter((page) => !deleted.has(page.id)))
-      if (libraryFolder && deleted.has(libraryFolder)) setLibraryFolder(null)
-    } else if (current && batch.ids.includes(current.id)) {
-      const result = await api<{ page: Page }>(`/pages/${current.id}`)
-      setCurrent((previous) =>
-        previous?.id === result.page.id ? { ...previous, parentId: result.page.parentId } : previous
-      )
-    }
-  }
+
   const logout = async () => {
     if (!(await saves.current!.flushAll())) return
     pageRequest.current++
     try {
       await api('/auth/logout', { method: 'POST' })
+      pageCache.current.clear()
       setAuth((previous) => ({ ...previous, setupNeeded: false, user: null }))
       setPages([])
       setOpenTabs([])
       setCurrent(null)
       setSelected(null)
+      setSplitId(null)
       setSettings(false)
     } catch (e) {
       message(e instanceof Error ? e.message : 'Erro')
     }
   }
+
   const backup = async () => {
     if (backupBusy) return
     setBackupBusy(true)
@@ -366,6 +868,7 @@ export default function App() {
       setBackupBusy(false)
     }
   }
+
   const importBackup = async (file: File) => {
     if (
       !confirm(
@@ -381,6 +884,7 @@ export default function App() {
         importedPages: number
         importedImages: number
         importedCurriculum?: number
+        importedFlashcards?: number
       }>('/backup/import', {
         method: 'POST',
         body,
@@ -388,7 +892,7 @@ export default function App() {
       })
       await refreshList()
       message(
-        `Importação concluída: ${data.importedPages} páginas e ${data.importedImages} imagens e ${data.importedCurriculum || 0} itens de currículo.`
+        `Importação concluída: ${data.importedPages} páginas, ${data.importedImages} imagens, ${data.importedCurriculum || 0} itens de currículo${data.importedFlashcards ? ` e ${data.importedFlashcards} flashcards` : ''}.`
       )
       setSettings(false)
     } catch (e) {
@@ -397,16 +901,438 @@ export default function App() {
       setRestoreBusy(false)
     }
   }
+
+  const checkOrphans = async () => {
+    setOrphanBusy(true)
+    try {
+      const [uploads, assets] = await Promise.all([
+        api<{ count: number; totalBytes: number; items: Array<{ id: string; name: string; size: number; createdAt: string }> }>('/uploads/orphans'),
+        api<{ count: number; totalBytes: number; items: Array<{ id: string; name: string; size: number }> }>('/workspace/assets/orphans')
+      ])
+      setOrphanReport({
+        count: uploads.count + assets.count,
+        totalBytes: uploads.totalBytes + assets.totalBytes,
+        imagesCount: uploads.count,
+        imagesBytes: uploads.totalBytes,
+        assetsCount: assets.count,
+        assetsBytes: assets.totalBytes,
+        items: [...uploads.items, ...assets.items]
+      })
+    } catch (e) {
+      message(e instanceof Error ? e.message : 'Falha ao verificar anexos')
+    } finally {
+      setOrphanBusy(false)
+    }
+  }
+
+  const cleanOrphans = async () => {
+    if (
+      !orphanReport?.count ||
+      !confirm(
+        `Remover ${orphanReport.count} arquivo(s) não referenciado(s) (${formatBytes(orphanReport.totalBytes)}) do armazenamento local?`
+      )
+    )
+      return
+    setOrphanBusy(true)
+    try {
+      const [uploadsRes, assetsRes] = await Promise.all([
+        api<{ deleted: number; freedBytes: number }>('/uploads/orphans', { method: 'DELETE' }),
+        api<{ deleted: number; freedBytes: number }>('/workspace/assets/orphans', {
+          method: 'DELETE'
+        })
+      ])
+      const totalDeleted = uploadsRes.deleted + assetsRes.deleted
+      const totalFreed = uploadsRes.freedBytes + assetsRes.freedBytes
+      setOrphanReport({
+        count: 0,
+        totalBytes: 0,
+        imagesCount: 0,
+        imagesBytes: 0,
+        assetsCount: 0,
+        assetsBytes: 0,
+        items: []
+      })
+      message(
+        `Limpeza concluída: ${totalDeleted} arquivo(s) removido(s) (${formatBytes(totalFreed)}).`
+      )
+    } catch (e) {
+      message(e instanceof Error ? e.message : 'Falha ao limpar anexos')
+    } finally {
+      setOrphanBusy(false)
+    }
+  }
+
   const filtered = useMemo(() => {
     const src = query.trim() ? searchResults : pages
     return favoritesOnly ? src.filter((p) => p.pinned) : src
   }, [query, searchResults, pages, favoritesOnly])
-  const roots = filtered
-    .filter(
-      (p) =>
-        query.trim() || favoritesOnly || !p.parentId || !filtered.some((x) => x.id === p.parentId)
-    )
-    .sort((a, b) => Number(b.pinned) - Number(a.pinned) || a.title.localeCompare(b.title))
+
+  const childrenMap = useMemo(() => {
+    const map = new Map<string | null, PageMeta[]>()
+    for (const p of pages) {
+      let list = map.get(p.parentId)
+      if (!list) {
+        list = []
+        map.set(p.parentId, list)
+      }
+      list.push(p)
+    }
+    for (const list of map.values())
+      list.sort((a, b) => Number(b.pinned) - Number(a.pinned) || a.title.localeCompare(b.title))
+    return map
+  }, [pages])
+
+  const roots = useMemo(() => {
+    if (!query.trim() && !favoritesOnly) return childrenMap.get(null) || []
+    const ids = new Set(filtered.map((p) => p.id))
+    return filtered
+      .filter((p) => query.trim() || favoritesOnly || !p.parentId || !ids.has(p.parentId))
+      .sort((a, b) => Number(b.pinned) - Number(a.pinned) || a.title.localeCompare(b.title))
+  }, [query, favoritesOnly, childrenMap, filtered])
+
+  const noteAncestors = useMemo(() => {
+    if (!current) return [] as PageMeta[]
+    const trail: PageMeta[] = []
+    let cursor = current.parentId ? pageById.get(current.parentId) : undefined
+    const seen = new Set<string>([current.id])
+    while (cursor && !seen.has(cursor.id)) {
+      seen.add(cursor.id)
+      trail.unshift(cursor)
+      cursor = cursor.parentId ? pageById.get(cursor.parentId) : undefined
+    }
+    return trail
+  }, [current?.id, current?.parentId, pageById])
+
+  const handleTreeSelect = useCallback(
+    (id: string) => {
+      if (libraryMetadata[id]?.kind !== 'folder') {
+        void openPage(id)
+        return
+      }
+      void (async () => {
+        await goHome()
+        setLibraryFolder(id)
+      })()
+    },
+    [libraryMetadata, openPage, goHome]
+  )
+
+  const handleTreeAdd = useCallback((id: string) => void addPage(id), [addPage])
+  const handleTreeMove = useCallback(
+    (ids: string[], parentId: string | null) => {
+      const needsMove = ids.some((id) => (pageById.get(id)?.parentId ?? null) !== parentId)
+      if (!needsMove) return
+      void organizePages({ action: 'move', ids, parentId })
+        .then(refreshList)
+        .then(() =>
+          message(
+            parentId === null
+              ? 'Itens movidos para a raiz da biblioteca.'
+              : 'Itens movidos com sucesso.'
+          )
+        )
+        .catch((error) => message(error.message))
+    },
+    [organizePages, refreshList, message, pageById]
+  )
+
+  const handleTreeDropFiles = useCallback(
+    (transfer: DataTransfer, parentId: string | null) => {
+      void collectDroppedTree(transfer)
+        .then((nodes) => uploadLibraryTree(nodes, parentId))
+        .then(async (summary) => {
+          await refreshList()
+          if (summary.errors.length) message(summary.errors[0])
+          else if (summary.importedFiles || summary.createdFolders) {
+            const dest = parentId ? pageById.get(parentId)?.title || 'pasta' : 'Biblioteca'
+            message(`Importação concluída em ${dest}.`)
+          }
+        })
+        .catch((error) =>
+          message(error instanceof Error ? error.message : 'Falha ao importar arquivos')
+        )
+    },
+    [refreshList, message, pageById]
+  )
+
+  const handleTreeContextMenu = useCallback((page: PageMeta, x: number, y: number) => {
+    setTreeMenu({ page, x, y })
+  }, [])
+
+  const submitTreeDialog = async () => {
+    if (!treeDialog || treeDialogBusy) return
+    const trimmed = treeDialogName.trim()
+    if (!trimmed) return
+    setTreeDialogBusy(true)
+    try {
+      if (treeDialog.mode === 'folder') {
+        const created = await api<{ page: Page }>('/pages', {
+          method: 'POST',
+          body: JSON.stringify({ title: trimmed, parentId: treeDialog.parentId })
+        })
+        await api('/workspace/library', {
+          method: 'PATCH',
+          body: JSON.stringify({ id: created.page.id, kind: 'folder', icon: 'folder' })
+        })
+        if (treeDialog.parentId) {
+          setCollapsed((prev) => {
+            const next = new Set(prev)
+            next.delete(treeDialog.parentId!)
+            return next
+          })
+        }
+        await refreshList()
+        message(`Pasta "${trimmed}" criada.`)
+      } else if (treeDialog.page) {
+        await api(`/pages/${treeDialog.page.id}`, {
+          method: 'PATCH',
+          body: JSON.stringify({ title: trimmed })
+        })
+        if (activeId.current === treeDialog.page.id) {
+          setCurrent((prev) => (prev ? { ...prev, title: trimmed } : prev))
+          const cached = pageCache.current.get(treeDialog.page.id)
+          if (cached) pageCache.current.set(treeDialog.page.id, { ...cached, title: trimmed })
+        }
+        await refreshList()
+        message('Nome atualizado.')
+      }
+      setTreeDialog(null)
+    } catch (e) {
+      message(e instanceof Error ? e.message : 'Não foi possível salvar')
+    } finally {
+      setTreeDialogBusy(false)
+    }
+  }
+
+  const nonFolderPages = useMemo(
+    () => pages.filter((page) => libraryMetadata[page.id]?.kind !== 'folder'),
+    [pages, libraryMetadata]
+  )
+
+  // Hash routing: apply route on initial load (after auth + list) and browser Back/Forward
+  const applyRoute = useCallback(
+    async (route: AppRoute) => {
+      if (route.section === 'plan') {
+        if (activeId.current && !(await flush(activeId.current))) return
+        setCurriculumInitialId(route.itemId)
+        setShowCurriculum(true)
+        setShowFullDashboard(false)
+        setShowChat(false)
+        setShowFlashcards(false)
+        setShowGraph(false)
+      } else if (route.section === 'dashboard') {
+        if (activeId.current && !(await flush(activeId.current))) return
+        activeId.current = null
+        setSelected(null)
+        setCurrent(null)
+        setShowCurriculum(false)
+        setShowFullDashboard(true)
+        setShowChat(false)
+        setShowFlashcards(false)
+        setShowGraph(false)
+      } else if (route.section === 'chat') {
+        if (activeId.current && !(await flush(activeId.current))) return
+        setShowCurriculum(false)
+        setShowFullDashboard(false)
+        setShowFlashcards(false)
+        setShowGraph(false)
+        setShowChat(true)
+      } else if (route.section === 'flashcards') {
+        if (activeId.current && !(await flush(activeId.current))) return
+        setShowCurriculum(false)
+        setShowFullDashboard(false)
+        setShowChat(false)
+        setShowGraph(false)
+        setShowFlashcards(true)
+      } else if (route.section === 'graph') {
+        if (activeId.current && !(await flush(activeId.current))) return
+        setShowCurriculum(false)
+        setShowFullDashboard(false)
+        setShowChat(false)
+        setShowFlashcards(false)
+        setShowGraph(true)
+      } else {
+        setShowCurriculum(false)
+        setShowFullDashboard(false)
+        setShowChat(false)
+        setShowFlashcards(false)
+        setShowGraph(false)
+        if (route.pageId) {
+          await openPage(route.pageId)
+        } else {
+          await goHome()
+        }
+      }
+    },
+    [flush, openPage, goHome]
+  )
+
+  useEffect(() => {
+    if (!auth?.user || libraryLoading || initialHashApplied.current) return
+    initialHashApplied.current = true
+    if (window.location.hash && window.location.hash !== '#/' && window.location.hash !== '#/library') {
+      void applyRoute(parseHash(window.location.hash))
+    }
+  }, [auth?.user, libraryLoading, applyRoute])
+
+  useEffect(() => {
+    const onNav = () => {
+      if (suppressHashChange.current || !auth?.user) return
+      fromBrowserHistory.current = true
+      void applyRoute(parseHash(window.location.hash)).finally(() => {
+        window.setTimeout(() => {
+          fromBrowserHistory.current = false
+        }, 0)
+      })
+    }
+    window.addEventListener('hashchange', onNav)
+    window.addEventListener('popstate', onNav)
+    return () => {
+      window.removeEventListener('hashchange', onNav)
+      window.removeEventListener('popstate', onNav)
+    }
+  }, [auth?.user, applyRoute])
+
+  useEffect(() => {
+    if (!auth?.user || !initialHashApplied.current) return
+    const nextRoute: AppRoute = showFlashcards
+      ? { section: 'flashcards' }
+      : showGraph
+        ? { section: 'graph' }
+        : showChat
+          ? { section: 'chat' }
+          : showCurriculum
+            ? { section: 'plan', view: 'overview', itemId: curriculumInitialId }
+            : showFullDashboard && !selected
+              ? { section: 'dashboard' }
+              : { section: 'library', pageId: selected }
+    const targetHash = formatHash(nextRoute)
+    if (window.location.hash !== targetHash && (window.location.hash || targetHash !== '#/library')) {
+      suppressHashChange.current = true
+      if (fromBrowserHistory.current) {
+        window.history.replaceState(null, '', targetHash)
+      } else {
+        window.history.pushState(null, '', targetHash)
+      }
+      window.setTimeout(() => {
+        suppressHashChange.current = false
+      }, 0)
+    }
+    document.title = showFlashcards
+      ? 'Flashcards · LM Study Hub'
+      : showGraph
+        ? 'Grafo de Conhecimento · LM Study Hub'
+        : showChat
+          ? 'Chat de IA · LM Study Hub'
+          : showCurriculum
+            ? 'Planejamento de estudos · LM Study Hub'
+            : showFullDashboard
+              ? 'Painel · LM Study Hub'
+              : current?.title
+                ? `${current.title} · LM Study Hub`
+                : 'LM Study Hub'
+  }, [
+    auth?.user,
+    showFlashcards,
+    showGraph,
+    showChat,
+    showCurriculum,
+    curriculumInitialId,
+    showFullDashboard,
+    selected,
+    current?.title
+  ])
+
+  const scrollToHeading = useCallback((headingIndex: number) => {
+    const headings = document.querySelectorAll('.tiptap-body h1, .tiptap-body h2, .tiptap-body h3')
+    const target = headings[headingIndex]
+    if (target instanceof HTMLElement) target.scrollIntoView({ behavior: 'smooth', block: 'start' })
+  }, [])
+
+  const addPageFromTemplate = useCallback(
+    async (template: NoteTemplate, parentId: string | null = libraryFolder) => {
+      if (activeId.current && !(await flush(activeId.current))) return
+      try {
+        const res = await api<{ page: Page }>('/pages', {
+          method: 'POST',
+          body: JSON.stringify({
+            title: template.defaultTitle,
+            parentId,
+            content: template.buildDoc()
+          })
+        })
+        pageCache.current.set(res.page.id, res.page)
+        await refreshList()
+        setTemplateOpen(false)
+        setShowCurriculum(false)
+        setShowFullDashboard(false)
+        setShowChat(false)
+        setShowFlashcards(false)
+        setShowGraph(false)
+        await openPage(res.page.id)
+        message(`Página criada com template "${template.name}".`)
+      } catch (e) {
+        message(e instanceof Error ? e.message : 'Falha ao criar página com template')
+      }
+    },
+    [flush, libraryFolder, refreshList, openPage, message]
+  )
+
+  const openDailyNote = useCallback(async () => {
+    if (dailyNoteBusy.current) return
+    dailyNoteBusy.current = true
+    try {
+      if (activeId.current && !(await flush(activeId.current))) return
+      const today = todayIsoLocal()
+      const existing = pages.find((p) => p.title === today && libraryMetadata[p.id]?.kind !== 'folder')
+      if (existing) {
+        setShowCurriculum(false)
+        setShowFullDashboard(false)
+        setShowChat(false)
+        setShowFlashcards(false)
+        setShowGraph(false)
+        await openPage(existing.id)
+        return
+      }
+      let diaryFolder = pages.find(
+        (p) => p.title === 'Diário de Estudos' && libraryMetadata[p.id]?.kind === 'folder'
+      )?.id
+      if (!diaryFolder) {
+        const createdFolder = await api<{ page: Page }>('/pages', {
+          method: 'POST',
+          body: JSON.stringify({ title: 'Diário de Estudos', parentId: null })
+        })
+        await api('/workspace/library', {
+          method: 'PATCH',
+          body: JSON.stringify({ id: createdFolder.page.id, kind: 'folder', icon: 'book' })
+        })
+        diaryFolder = createdFolder.page.id
+      }
+      const dailyTpl = NOTE_TEMPLATES.find((t) => t.id === 'daily-log')!
+      const res = await api<{ page: Page }>('/pages', {
+        method: 'POST',
+        body: JSON.stringify({
+          title: today,
+          parentId: diaryFolder,
+          content: dailyTpl.buildDoc(today)
+        })
+      })
+      pageCache.current.set(res.page.id, res.page)
+      await refreshList()
+      setShowCurriculum(false)
+      setShowFullDashboard(false)
+      setShowChat(false)
+      setShowFlashcards(false)
+      setShowGraph(false)
+      await openPage(res.page.id)
+      message(`Nota diária ${today} pronta.`)
+    } catch (e) {
+      message(e instanceof Error ? e.message : 'Falha ao abrir nota de hoje')
+    } finally {
+      dailyNoteBusy.current = false
+    }
+  }, [flush, pages, libraryMetadata, refreshList, openPage, message])
+
   if (authLoading)
     return (
       <div className="full-loading">
@@ -416,16 +1342,225 @@ export default function App() {
       </div>
     )
   if (!auth?.user && auth?.mode === 'PERSONAL_PASSWORD')
-    return <LocalAccess onUnlock={(user) => setAuth({ ...auth, setupNeeded: false, user })} />
+    return (
+      <AsyncFeature loader={loadLocalAccess} label="acesso local">
+        {(LocalAccess) => (
+          <LocalAccess onUnlock={(user) => setAuth({ ...auth, setupNeeded: false, user })} />
+        )}
+      </AsyncFeature>
+    )
   if (!auth?.user)
     return (
-      <Login
-        setupNeeded={auth?.setupNeeded ?? false}
-        onAuth={(user) => setAuth({ ...auth, setupNeeded: false, user })}
-      />
+      <AsyncFeature loader={loadLogin} label="autenticação">
+        {(Login) => (
+          <Login
+            setupNeeded={auth?.setupNeeded ?? false}
+            onAuth={(user) => setAuth({ ...auth, setupNeeded: false, user })}
+          />
+        )}
+      </AsyncFeature>
     )
   const user = auth.user
+
+  const openCurriculumView = (id?: string) =>
+    void (async () => {
+      if (activeId.current && !(await flush(activeId.current))) return
+      pageRequest.current++
+      setCurriculumInitialId(id)
+      setShowCurriculum(true)
+      setShowFullDashboard(false)
+      setShowChat(false)
+      setShowFlashcards(false)
+      setShowGraph(false)
+      setMobileSidebar(false)
+    })()
+
+  const openDashboardView = () =>
+    void (async () => {
+      if (activeId.current && !(await flush(activeId.current))) return
+      pageRequest.current++
+      activeId.current = null
+      setSelected(null)
+      setCurrent(null)
+      setSplitId(null)
+      setSplitAsset(null)
+      setShowCurriculum(false)
+      setShowFullDashboard(true)
+      setShowChat(false)
+      setShowFlashcards(false)
+      setShowGraph(false)
+      setMobileSidebar(false)
+    })()
+
+  const openChatView = () =>
+    void (async () => {
+      if (activeId.current && !(await flush(activeId.current))) return
+      pageRequest.current++
+      setShowCurriculum(false)
+      setShowFullDashboard(false)
+      setShowFlashcards(false)
+      setShowGraph(false)
+      setAiAdminTab(null)
+      setShowChat(true)
+      setMobileSidebar(false)
+    })()
+
+  const openFlashcardsView = () =>
+    void (async () => {
+      if (activeId.current && !(await flush(activeId.current))) return
+      pageRequest.current++
+      setShowCurriculum(false)
+      setShowFullDashboard(false)
+      setShowChat(false)
+      setShowGraph(false)
+      setAiAdminTab(null)
+      setShowFlashcards(true)
+      setMobileSidebar(false)
+    })()
+
+  const openGraphView = () =>
+    void (async () => {
+      if (activeId.current && !(await flush(activeId.current))) return
+      pageRequest.current++
+      setShowCurriculum(false)
+      setShowFullDashboard(false)
+      setShowChat(false)
+      setShowFlashcards(false)
+      setAiAdminTab(null)
+      setShowGraph(true)
+      setMobileSidebar(false)
+    })()
+
+  const openAIAdminView = (tab: AIAdminTab = 'models') =>
+    void (async () => {
+      if (activeId.current && !(await flush(activeId.current))) return
+      const origin = showChat
+        ? 'chat'
+        : showCurriculum
+          ? 'curriculum'
+          : showFullDashboard
+            ? 'dashboard'
+            : 'library'
+      setAiAdminReturn(origin)
+      setAiAdminTab(tab)
+      setMobileSidebar(false)
+    })()
+
   const workspace = () => {
+    if (aiAdminTab)
+      return (
+        <AsyncFeature
+          loader={loadAIAdmin}
+          label="Central de IA Local"
+          onExit={() => setAiAdminTab(null)}
+        >
+          {(AIAdminWorkspace) => (
+            <AIAdminWorkspace
+              initialTab={aiAdminTab}
+              theme={theme}
+              onTheme={toggleLightDark}
+              onBack={() => {
+                setAiAdminTab(null)
+                if (aiAdminReturn === 'chat') setShowChat(true)
+                else if (aiAdminReturn === 'curriculum') setShowCurriculum(true)
+                else if (aiAdminReturn === 'dashboard') setShowFullDashboard(true)
+              }}
+            />
+          )}
+        </AsyncFeature>
+      )
+    if (showFlashcards)
+      return (
+        <AsyncFeature
+          loader={loadFlashcards}
+          label="Flashcards"
+          onExit={() => {
+            setShowFlashcards(false)
+            void goHome()
+          }}
+        >
+          {(FlashcardsWorkspace) => (
+            <FlashcardsWorkspace
+              theme={theme}
+              pages={nonFolderPages}
+              onTheme={toggleLightDark}
+              onSettings={() => openSettings('general')}
+              onLibrary={() => void goHome()}
+              onCurriculum={() => openCurriculumView()}
+              onDashboard={openDashboardView}
+              onChat={openChatView}
+              onOpenNote={(id) => {
+                setShowFlashcards(false)
+                void openPage(id)
+              }}
+            />
+          )}
+        </AsyncFeature>
+      )
+    if (showGraph)
+      return (
+        <AsyncFeature
+          loader={loadGraph}
+          label="Grafo de Conhecimento"
+          onExit={() => {
+            setShowGraph(false)
+            void goHome()
+          }}
+        >
+          {(KnowledgeGraphWorkspace) => (
+            <KnowledgeGraphWorkspace
+              theme={theme}
+              onTheme={toggleLightDark}
+              onSettings={() => openSettings('general')}
+              onLibrary={() => void goHome()}
+              onCurriculum={() => openCurriculumView()}
+              onDashboard={openDashboardView}
+              onChat={openChatView}
+              onOpenNote={(id) => {
+                setShowGraph(false)
+                void openPage(id)
+              }}
+              onOpenFolder={(id) => {
+                setShowGraph(false)
+                void goHome().then(() => setLibraryFolder(id))
+              }}
+              onOpenLesson={(id) => openCurriculumView(id)}
+            />
+          )}
+        </AsyncFeature>
+      )
+    if (showChat)
+      return (
+        <AsyncFeature
+          loader={loadChat}
+          label="Chat de IA"
+          onExit={() => {
+            setShowChat(false)
+            void goHome()
+          }}
+        >
+          {(ChatWorkspace) => (
+            <ChatWorkspace
+              theme={theme}
+              pages={nonFolderPages}
+              onTheme={toggleLightDark}
+              onSettings={() => openSettings('general')}
+              onLibrary={() => {
+                setShowChat(false)
+                void goHome()
+              }}
+              onCurriculum={() => openCurriculumView()}
+              onDashboard={openDashboardView}
+              onOpenNote={(id) => {
+                setShowChat(false)
+                setShowFullDashboard(false)
+                setShowCurriculum(false)
+                void openPage(id)
+              }}
+            />
+          )}
+        </AsyncFeature>
+      )
     if (showCurriculum)
       return (
         <AsyncFeature
@@ -441,27 +1576,32 @@ export default function App() {
               initialItemId={curriculumInitialId}
               username={user.username}
               theme={theme}
-              onTheme={() => setTheme((t) => (t === 'dark' ? 'light' : 'dark'))}
+              onTheme={toggleLightDark}
+              onSettings={() => openSettings('general')}
               onExit={() => {
                 setShowFullDashboard(false)
                 setCurriculumInitialId(undefined)
                 setShowCurriculum(false)
+                setShowChat(false)
                 void goHome()
                 void refreshList().catch((e) => message(e.message))
               }}
               onDashboard={() => {
                 setShowCurriculum(false)
                 setCurriculumInitialId(undefined)
+                setShowChat(false)
                 pageRequest.current++
                 activeId.current = null
                 setSelected(null)
                 setCurrent(null)
                 setShowFullDashboard(true)
               }}
+              onChat={openChatView}
               onOpenNote={(id) => {
                 setShowFullDashboard(false)
                 setCurriculumInitialId(undefined)
                 setShowCurriculum(false)
+                setShowChat(false)
                 void openPage(id)
               }}
             />
@@ -475,17 +1615,22 @@ export default function App() {
             <Dashboard
               username={user.username}
               theme={theme}
-              onTheme={() => setTheme((t) => (t === 'dark' ? 'light' : 'dark'))}
+              onTheme={toggleLightDark}
+              onSettings={() => openSettings('general')}
               onLegacy={() => void goHome()}
-              pages={pages.filter((page) => libraryMetadata[page.id]?.kind !== 'folder')}
+              pages={nonFolderPages}
               onOpenPage={(id) => {
                 setShowFullDashboard(false)
+                setShowChat(false)
                 void openPage(id)
               }}
               onCurriculum={(id) => {
                 setCurriculumInitialId(id)
                 setShowCurriculum(true)
+                setShowChat(false)
               }}
+              onChat={openChatView}
+              onFlashcards={openFlashcardsView}
             />
           )}
         </AsyncFeature>
@@ -495,6 +1640,9 @@ export default function App() {
         className={`app-shell ${selected ? 'note-workspace' : ''} ${focused ? 'workspace-focus' : ''}`}
         data-document-mode={editorPreferences.mode}
         style={{ '--editor-font-size': `${editorPreferences.fontSize}px` } as CSSProperties}
+        onClick={() => {
+          if (treeMenu) setTreeMenu(null)
+        }}
       >
         <AppSidebar
           onOpen={() => setMobileSidebar(true)}
@@ -502,115 +1650,228 @@ export default function App() {
           open={mobileSidebar}
           onClose={() => setMobileSidebar(false)}
           onLibrary={() => void goHome()}
-          onCurriculum={() =>
-            void (async () => {
-              if (selected && !(await flush(selected))) return
-              pageRequest.current++
-              setShowCurriculum(true)
-              setMobileSidebar(false)
-            })()
-          }
-          onDashboard={() =>
-            void (async () => {
-              if (selected && !(await flush(selected))) return
-              pageRequest.current++
-              activeId.current = null
-              setSelected(null)
-              setCurrent(null)
-              setShowFullDashboard(true)
-              setMobileSidebar(false)
-            })()
-          }
+          onCurriculum={() => openCurriculumView()}
+          onDashboard={openDashboardView}
+          onChat={openChatView}
           footer={
-            <SidebarProfile
-              username={user.username}
-              actions={
-                <button
-                  className="icon-btn"
-                  title="Configurações"
-                  onClick={() => setSettings(true)}
-                >
-                  <Settings2 size={18} />
-                </button>
-              }
-            />
+            <div className="sidebar-quick-links" aria-label="Atalhos da biblioteca">
+              <button
+                type="button"
+                className="sidebar-quick-btn"
+                title="Abrir ou criar nota de hoje"
+                aria-label="Nota de hoje"
+                onClick={() => void openDailyNote()}
+              >
+                <CalendarDays size={14} /> <span>Hoje</span>
+              </button>
+              <button
+                type="button"
+                className="sidebar-quick-btn"
+                title="Criar página com template"
+                aria-label="Templates"
+                onClick={() => setTemplateOpen(true)}
+              >
+                <Sparkles size={14} /> <span>Templates</span>
+              </button>
+              <button
+                type="button"
+                className="sidebar-quick-btn"
+                title="Revisão ativa com Flashcards (SM-2)"
+                aria-label="Flashcards"
+                onClick={openFlashcardsView}
+              >
+                <Layers size={14} /> <span>Flashcards</span>
+              </button>
+              <button
+                type="button"
+                className="sidebar-quick-btn"
+                title="Grafo de conhecimento"
+                aria-label="Grafo de conhecimento"
+                onClick={openGraphView}
+              >
+                <Network size={14} /> <span>Grafo</span>
+              </button>
+              <button
+                type="button"
+                className="sidebar-quick-btn"
+                title="OCR de livros, fotos e consulta em PDFs (com ou sem IA)"
+                aria-label="OCR e PDFs"
+                onClick={() => setOcrStudio({ open: true, asset: null })}
+              >
+                <ScanText size={14} /> <span>OCR / PDF</span>
+              </button>
+              <button
+                type="button"
+                className="sidebar-quick-btn"
+                title="Rascunho rápido (Alt+N)"
+                aria-label="Rascunho rápido"
+                onClick={() => setScratchpadOpen((v) => !v)}
+              >
+                <NotebookPen size={14} /> <span>Rascunho</span>
+              </button>
+              <button
+                type="button"
+                className="sidebar-quick-btn"
+                title="Abrir Lixeira"
+                aria-label="Lixeira"
+                onClick={() => setTrashOpen(true)}
+              >
+                <Trash2 size={14} /> <span>Lixeira</span>
+              </button>
+            </div>
           }
         >
-          <div className="sidebar-search">
-            <Search size={17} />
-            <input
-              data-global-search
-              aria-label="Buscar páginas"
-              placeholder="Buscar em tudo..."
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-            />
-            {query && (
-              <button title="Limpar busca" onClick={() => setQuery('')}>
-                <X size={14} />
-              </button>
-            )}
-          </div>
-          <button
-            className={`nav-item ${favoritesOnly ? 'active' : ''}`}
-            aria-pressed={favoritesOnly}
-            onClick={() => setFavoritesOnly((value) => !value)}
-          >
-            <Pin size={17} /> Favoritos
-          </button>
-          <div className="sidebar-section-title">
-            <span>{favoritesOnly ? 'FAVORITOS' : 'MINHA BIBLIOTECA'}</span>
-            <button className="icon-btn sm" title="Nova página" onClick={() => void addPage()}>
-              <Plus size={18} />
+          <div className="sidebar-search-row">
+            <div className="sidebar-search">
+              <Search size={18} />
+              <input
+                data-global-search
+                aria-label="Buscar páginas"
+                placeholder="Buscar…"
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+              />
+              {query && (
+                <button title="Limpar busca" onClick={() => setQuery('')}>
+                  <X size={15} />
+                </button>
+              )}
+            </div>
+            <button
+              type="button"
+              className={`icon-btn sidebar-fav-btn ${favoritesOnly ? 'active-action' : ''}`}
+              title="Favoritos"
+              aria-label="Favoritos"
+              aria-pressed={favoritesOnly}
+              onClick={() => setFavoritesOnly((value) => !value)}
+            >
+              <Pin size={19} />
             </button>
           </div>
-          <div className="tree-list" aria-busy={searchBusy}>
+          <div
+            className={`sidebar-section-title ${treeRootDrop ? 'is-drop-target' : ''}`}
+            onDragOver={(event) => {
+              if (
+                event.dataTransfer.types.includes('application/x-cathub-pages') ||
+                hasExternalFiles(event.dataTransfer)
+              ) {
+                event.preventDefault()
+                event.dataTransfer.dropEffect = hasExternalFiles(event.dataTransfer)
+                  ? 'copy'
+                  : 'move'
+                setTreeRootDrop(true)
+              }
+            }}
+            onDragLeave={(event) => {
+              if (!event.currentTarget.contains(event.relatedTarget as Node | null))
+                setTreeRootDrop(false)
+            }}
+            onDrop={(event) => {
+              event.preventDefault()
+              event.stopPropagation()
+              setTreeRootDrop(false)
+              const ids = readDraggedPages(event.dataTransfer)
+              if (ids.length) handleTreeMove(ids, null)
+              else if (event.dataTransfer.items?.length || event.dataTransfer.files?.length)
+                handleTreeDropFiles(event.dataTransfer, null)
+            }}
+          >
+            <span>{favoritesOnly ? 'FAVORITOS' : 'ARQUIVOS'}</span>
+            <div className="sidebar-section-actions">
+              <button
+                className="icon-btn sm"
+                title="Nova pasta na raiz"
+                aria-label="Nova pasta na raiz"
+                onClick={() => {
+                  setTreeDialogName('')
+                  setTreeDialog({ mode: 'folder', parentId: null })
+                }}
+              >
+                <FolderPlus size={18} />
+              </button>
+              <button className="icon-btn sm" title="Nova página" onClick={() => void addPage()}>
+                <Plus size={19} />
+              </button>
+            </div>
+          </div>
+          <div
+            className={`tree-list ${treeRootDrop ? 'is-drop-target' : ''}`}
+            aria-busy={searchBusy}
+            onDragOver={(event) => {
+              if (event.target !== event.currentTarget) return
+              if (
+                event.dataTransfer.types.includes('application/x-cathub-pages') ||
+                hasExternalFiles(event.dataTransfer)
+              ) {
+                event.preventDefault()
+                event.dataTransfer.dropEffect = hasExternalFiles(event.dataTransfer)
+                  ? 'copy'
+                  : 'move'
+                setTreeRootDrop(true)
+              }
+            }}
+            onDragLeave={(event) => {
+              if (!event.currentTarget.contains(event.relatedTarget as Node | null))
+                setTreeRootDrop(false)
+            }}
+            onDrop={(event) => {
+              if (event.target !== event.currentTarget) return
+              event.preventDefault()
+              setTreeRootDrop(false)
+              const ids = readDraggedPages(event.dataTransfer)
+              if (ids.length) handleTreeMove(ids, null)
+              else if (event.dataTransfer.items?.length || event.dataTransfer.files?.length)
+                handleTreeDropFiles(event.dataTransfer, null)
+            }}
+          >
             {searchBusy ? (
               <p className="empty-mini" role="status">
                 Buscando páginas…
               </p>
             ) : roots.length ? (
-              roots.map((p) =>
-                query || favoritesOnly ? (
-                  <div
-                    key={p.id}
-                    className={`tree-item search-tree-item ${selected === p.id ? 'selected' : ''}`}
-                  >
-                    <button className="tree-select" onClick={() => void openPage(p.id)}>
-                      <FileText size={16} />
-                      <span>{p.title}</span>
-                    </button>
-                  </div>
-                ) : (
+              roots.map((p) => {
+                if (query || favoritesOnly) {
+                  const SearchIcon = libraryIcon(p, libraryMetadata)
+                  return (
+                    <div
+                      key={p.id}
+                      className={`tree-item search-tree-item ${selected === p.id ? 'selected' : ''}`}
+                      onContextMenu={(event) => {
+                        event.preventDefault()
+                        handleTreeContextMenu(p, event.clientX, event.clientY)
+                      }}
+                    >
+                      <button
+                        className="tree-select"
+                        onClick={() => handleTreeSelect(p.id)}
+                        onMouseEnter={() => prefetchPage(p.id)}
+                      >
+                        <SearchIcon size={16} />
+                        <span>{p.title}</span>
+                      </button>
+                    </div>
+                  )
+                }
+                return (
                   <TreeItem
                     key={p.id}
                     page={p}
                     pages={pages}
+                    childrenMap={childrenMap}
                     metadata={libraryMetadata}
                     depth={0}
                     selected={selected}
-                    onSelect={(id) => {
-                      if (libraryMetadata[id]?.kind !== 'folder') {
-                        void openPage(id)
-                        return
-                      }
-                      void (async () => {
-                        await goHome()
-                        setLibraryFolder(id)
-                      })()
-                    }}
-                    onAdd={(id) => void addPage(id)}
-                    onMove={(ids, parentId) => {
-                      void organizePages({ action: 'move', ids, parentId })
-                        .then(refreshList)
-                        .then(() => message('Itens movidos com sucesso.'))
-                        .catch((error) => message(error.message))
-                    }}
+                    onSelect={handleTreeSelect}
+                    onPrefetch={prefetchPage}
+                    onAdd={handleTreeAdd}
+                    onMove={handleTreeMove}
+                    onDropFiles={handleTreeDropFiles}
+                    onContextMenu={handleTreeContextMenu}
                     collapsed={collapsed}
                     setCollapsed={setCollapsed}
                   />
                 )
-              )
+              })
             ) : (
               <div className="empty-mini" role="status">
                 {query || favoritesOnly
@@ -633,16 +1894,59 @@ export default function App() {
                 aria-expanded={mobileSidebar}
                 onClick={() => setMobileSidebar(true)}
               >
-                <Menu size={20} />
+                <Menu size={22} />
               </button>
-              <span className="breadcrumb">
-                <span>Minha biblioteca</span>
-                <ChevronRight size={14} />
-                <strong>{current ? current.title : 'Início'}</strong>
-              </span>
+              <HeaderNav
+                active="library"
+                onLibrary={() => void goHome()}
+                onCurriculum={() => openCurriculumView()}
+                onDashboard={openDashboardView}
+                onChat={openChatView}
+              />
+              {current && (
+                <span className="breadcrumb">
+                  <button
+                    type="button"
+                    className="breadcrumb-link"
+                    onClick={() => {
+                      void goHome()
+                      setLibraryFolder(null)
+                    }}
+                  >
+                    Início
+                  </button>
+                  {noteAncestors.map((ancestor) => (
+                    <span key={ancestor.id} className="breadcrumb-segment">
+                      <ChevronRight size={14} />
+                      <button
+                        type="button"
+                        className="breadcrumb-link"
+                        onClick={() => {
+                          if (libraryMetadata[ancestor.id]?.kind === 'folder') {
+                            void (async () => {
+                              await goHome()
+                              setLibraryFolder(ancestor.id)
+                            })()
+                          } else {
+                            void openPage(ancestor.id)
+                          }
+                        }}
+                      >
+                        {ancestor.title}
+                      </button>
+                    </span>
+                  ))}
+                  <ChevronRight size={14} />
+                  <strong>{current.title}</strong>
+                </span>
+              )}
             </div>
             <div className="topbar-actions">
-              {!selected && <LearningIndicator />}
+              <LearningIndicator
+                allowQuickStart
+                documentId={selected}
+                documentTitle={current?.title || ''}
+              />
               {selected && (
                 <div className="document-view-controls">
                   <select
@@ -713,14 +2017,69 @@ export default function App() {
                   >
                     {Math.round((editorPreferences.fontSize / 18) * 100)}%
                   </button>
+                  {nonFolderPages.length > 1 && (
+                    <button
+                      type="button"
+                      className={`icon-btn ${splitId || splitAsset ? 'active-action' : ''}`}
+                      title={
+                        splitId || splitAsset
+                          ? 'Fechar visualização dividida'
+                          : 'Dividir tela com outra nota'
+                      }
+                      aria-label="Dividir tela"
+                      aria-pressed={!!(splitId || splitAsset)}
+                      onClick={() => {
+                        if (splitAsset) {
+                          setSplitAsset(null)
+                          return
+                        }
+                        if (splitId) {
+                          setSplitId(null)
+                          setSplitEditMode(false)
+                          return
+                        }
+                        const candidate =
+                          openTabs.find((id) => id !== selected) ||
+                          nonFolderPages.find((p) => p.id !== selected)?.id ||
+                          null
+                        setSplitId(candidate)
+                      }}
+                    >
+                      <Columns2 size={18} />
+                    </button>
+                  )}
                 </div>
               )}
               <button
-                className="icon-btn"
-                title="Trocar tema"
-                onClick={() => setTheme((t) => (t === 'dark' ? 'light' : 'dark'))}
+                type="button"
+                className="icon-btn header-icon-btn"
+                title="Paleta de comandos (Ctrl+Shift+K)"
+                aria-label="Paleta de comandos"
+                onClick={() => setPaletteOpen(true)}
               >
-                {theme === 'dark' ? <Sun size={19} /> : <Moon size={19} />}
+                <Command size={21} />
+              </button>
+              <AIHeaderToggle />
+              {syncMeta.role === 'client' && (
+                <button
+                  type="button"
+                  className="icon-btn header-icon-btn"
+                  title="Sincronizar notas agora"
+                  aria-label="Sincronizar notas agora"
+                  disabled={syncBusy}
+                  onClick={() => void triggerQuickSync(false)}
+                >
+                  <RefreshCw size={20} className={syncBusy ? 'spin' : ''} />
+                </button>
+              )}
+              <SidebarTools />
+              <button
+                className="icon-btn header-icon-btn"
+                title="Trocar tema"
+                aria-label="Trocar tema"
+                onClick={toggleLightDark}
+              >
+                {theme === 'dark' ? <Sun size={21} /> : <Moon size={21} />}
               </button>
               {current && (
                 <NoteDetailsToggle
@@ -734,11 +2093,16 @@ export default function App() {
                     } else setShowRight((v) => !v)
                   }}
                 >
-                  <MoreHorizontal size={21} />
+                  <MoreHorizontal size={22} />
                 </NoteDetailsToggle>
               )}
-              <button className="icon-btn" title="Configurações" onClick={() => setSettings(true)}>
-                <Settings2 size={19} />
+              <button
+                className="icon-btn header-icon-btn"
+                title="Configurações"
+                aria-label="Configurações"
+                onClick={() => openSettings('general')}
+              >
+                <Settings2 size={21} />
               </button>
             </div>
           </header>
@@ -747,7 +2111,9 @@ export default function App() {
               ids={openTabs}
               pages={pages}
               selected={selected}
+              dirtyId={saveState === 'saving' ? selected : null}
               onSelect={(id) => void openPage(id)}
+              onPrefetch={prefetchPage}
               onClose={(id) => void closeTab(id)}
             />
           )}
@@ -769,8 +2135,23 @@ export default function App() {
               onBatch={organizePages}
             />
           ) : (
-            <div className="editor-layout">
-              <main id="main-content" tabIndex={-1} className="note-main" aria-busy={loadingPage}>
+            <div className={`editor-layout ${splitId || splitAsset ? 'has-split-pane' : ''}`}>
+              <main
+                id="main-content"
+                tabIndex={-1}
+                className="note-main"
+                aria-busy={loadingPage}
+                onScroll={(e) => {
+                  const el = e.currentTarget
+                  const max = el.scrollHeight - el.clientHeight
+                  setReadProgress(max > 40 ? Math.min(100, Math.round((el.scrollTop / max) * 100)) : 0)
+                }}
+              >
+                {readProgress > 0 && (
+                  <div className="reading-progress-track" aria-hidden="true">
+                    <div className="reading-progress-bar" style={{ width: `${readProgress}%` }} />
+                  </div>
+                )}
                 {loadingPage || !current ? (
                   <LoadingState label="Abrindo nota…" />
                 ) : (
@@ -789,85 +2170,169 @@ export default function App() {
                       onError={message}
                       documents={pages}
                       onOpenDocument={(id) => void openPage(id)}
-                      onChange={(doc: NoteDoc) => updatePage({ content: doc })}
+                      onChange={handleContentChange}
+                      onMetrics={setDocMetrics}
+                      onCreateFlashcard={(text) => setQuickFlashcardText(text)}
+                      onOpenAssetPreview={(asset) => {
+                        setSplitId(null)
+                        setSplitAsset(asset)
+                      }}
                     />
                   </div>
                 )}
               </main>
-              {current && showRight && !focused && (
-                <DetailsPanel open={mobileDetails} onClose={() => setMobileDetails(false)}>
-                  <div className="right-title">
-                    <span>DETALHES DA PÁGINA</span>
+              {splitAsset && !focused && (
+                <aside className="split-reference-pane" aria-label="Visualizador de anexo lado a lado">
+                  <div className="split-pane-header">
+                    <strong style={{ flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                      {splitAsset.name}
+                    </strong>
                     <button
-                      className="icon-btn"
-                      title="Fechar detalhes"
-                      onClick={() => {
-                        setShowRight(false)
-                        setMobileDetails(false)
-                      }}
+                      type="button"
+                      className="btn secondary sm"
+                      title="Extrair texto (OCR / PDF) ou analisar com Visão IA"
+                      onClick={() => setOcrStudio({ open: true, asset: splitAsset })}
                     >
-                      <X size={17} />
+                      <ScanText size={14} /> OCR / Extrair
+                    </button>
+                    <button
+                      type="button"
+                      className="btn quiet sm"
+                      onClick={() =>
+                        void download(splitAsset.href.slice(4), splitAsset.name).catch((e) =>
+                          message(e.message)
+                        )
+                      }
+                    >
+                      <Download size={14} /> Baixar
+                    </button>
+                    <button
+                      type="button"
+                      className="icon-btn"
+                      aria-label="Fechar visualizador"
+                      onClick={() => setSplitAsset(null)}
+                    >
+                      <X size={16} />
                     </button>
                   </div>
-                  <div className="right-section">
-                    <label htmlFor="note-parent">LOCALIZAÇÃO</label>
+                  <div className="split-pane-body">
+                    {splitAsset.name.toLowerCase().endsWith('.pdf') ? (
+                      <iframe
+                        className="split-pdf-frame"
+                        title={splitAsset.name}
+                        src={`${splitAsset.href}?inline=1`}
+                      />
+                    ) : (
+                      <img
+                        className="split-image-preview"
+                        alt={splitAsset.name}
+                        src={`${splitAsset.href}?inline=1`}
+                      />
+                    )}
+                  </div>
+                </aside>
+              )}
+              {splitId && !splitAsset && !focused && (
+                <aside className="split-reference-pane" aria-label="Nota de referência lado a lado">
+                  <div className="split-pane-header">
                     <select
-                      id="note-parent"
-                      value={current.parentId || ''}
-                      onChange={(e) => updatePage({ parentId: e.target.value || null })}
+                      aria-label="Escolher nota de referência"
+                      value={splitId}
+                      onChange={(e) => setSplitId(e.target.value)}
                     >
-                      <option value="">Raiz da biblioteca</option>
-                      {pages
-                        .filter((p) => p.id !== current.id)
+                      {nonFolderPages
+                        .filter((p) => p.id !== selected)
                         .map((p) => (
                           <option key={p.id} value={p.id}>
                             {p.title}
                           </option>
                         ))}
                     </select>
-                  </div>
-                  <div className="right-section">
-                    <label>DESTAQUE</label>
                     <button
-                      className="option-line"
-                      onClick={() => updatePage({ pinned: !current.pinned })}
+                      type="button"
+                      className={`btn sm ${splitEditMode ? 'primary' : 'quiet'}`}
+                      title={splitEditMode ? 'Voltar para modo leitura' : 'Editar nota dividida'}
+                      onClick={() => setSplitEditMode((v) => !v)}
                     >
-                      {current.pinned ? <PinOff size={17} /> : <Pin size={17} />}{' '}
-                      {current.pinned ? 'Remover dos fixados' : 'Fixar na biblioteca'}
+                      {splitEditMode ? <Eye size={14} /> : <Edit3 size={14} />}{' '}
+                      {splitEditMode ? 'Leitura' : 'Editar'}
                     </button>
-                  </div>
-                  <div className="right-section">
-                    <label>HIERARQUIA</label>
-                    <button className="option-line" onClick={() => void addPage(current.id)}>
-                      <Plus size={17} /> Criar subpágina
-                    </button>
-                  </div>
-                  <div className="right-section">
-                    <label>EXPORTAR</label>
                     <button
-                      className="option-line"
-                      onClick={() =>
-                        void (async () => {
-                          if (!(await flush(current.id))) return
-                          await download(
-                            `/pages/${current.id}/markdown`,
-                            `${current.title.replace(/\W+/g, '-')}.md`
-                          ).catch((e) => message(e.message))
-                        })()
-                      }
+                      type="button"
+                      className="btn quiet sm"
+                      onClick={() => {
+                        const target = splitId
+                        setSplitId(selected)
+                        void openPage(target)
+                      }}
                     >
-                      <Download size={17} /> Baixar Markdown
+                      Focar esta
+                    </button>
+                    <button
+                      type="button"
+                      className="icon-btn"
+                      aria-label="Fechar visualização dividida"
+                      onClick={() => {
+                        setSplitId(null)
+                        setSplitEditMode(false)
+                      }}
+                    >
+                      <X size={16} />
                     </button>
                   </div>
-                  <div className="right-section delete-area">
-                    <button className="option-line danger" onClick={() => void removePage()}>
-                      <Trash2 size={17} /> Excluir página
-                    </button>
+                  <div className="split-pane-body">
+                    {splitPage ? (
+                      splitEditMode ? (
+                        <>
+                          <h2 className="split-pane-title">{splitPage.title}</h2>
+                          <EditorPane
+                            key={`split-edit-${splitPage.id}`}
+                            content={splitPage.content}
+                            documents={pages}
+                            onOpenDocument={(id) => setSplitId(id)}
+                            onError={message}
+                            onChange={(doc) => {
+                              const cached = pageCache.current.get(splitPage.id)
+                              if (cached) pageCache.current.set(splitPage.id, { ...cached, content: doc })
+                              queueSave(splitPage.id, { content: doc })
+                            }}
+                          />
+                        </>
+                      ) : (
+                        <>
+                          <h2 className="split-pane-title">{splitPage.title}</h2>
+                          <NoteDocView doc={splitPage.content} />
+                        </>
+                      )
+                    ) : (
+                      <LoadingState label="Carregando referência…" />
+                    )}
                   </div>
-                  <div className="right-bottom">
-                    <Cloud size={16} /> Armazenada no seu servidor
-                  </div>
-                </DetailsPanel>
+                </aside>
+              )}
+              {current && showRight && !focused && (
+                <NoteDetailsContent
+                  open={mobileDetails}
+                  current={current}
+                  pages={pages}
+                  docMetrics={docMetrics}
+                  backlinks={backlinks}
+                  onClose={() => {
+                    setShowRight(false)
+                    setMobileDetails(false)
+                  }}
+                  onCloseMobile={() => setMobileDetails(false)}
+                  onScrollToHeading={scrollToHeading}
+                  onOpenPage={(id) => void openPage(id)}
+                  onOpenFolder={(id) => void goHome().then(() => setLibraryFolder(id))}
+                  onOpenCurriculum={(id) => openCurriculumView(id)}
+                  onUpdatePage={(patch) => updatePage(patch)}
+                  onAddSubpage={(parentId) => void addPage(parentId)}
+                  onOpenRevisions={() => setRevisionsOpen(true)}
+                  onFlush={flush}
+                  onRemovePage={() => void removePage()}
+                  onMessage={message}
+                />
               )}
             </div>
           )}
@@ -911,7 +2376,9 @@ export default function App() {
                 </div>
               )}
               <span className="status-document">
-                {current ? `${characters} caracteres` : 'Carregando…'}
+                {current
+                  ? `${docMetrics.words} palavras · ${docMetrics.chars} caracteres · ~${estimateReadingMinutes(docMetrics.words)} min`
+                  : 'Carregando…'}
               </span>
               <span>Local · {editorPreferences.fontSize} px</span>
               {focused && (
@@ -931,108 +2398,264 @@ export default function App() {
           <div role="status" className="toast">
             <AlertCircle size={19} />
             <span>{alert}</span>
-            <button aria-label="Fechar aviso" onClick={() => setAlert('')}>
+            {toastAction && (
+              <button
+                type="button"
+                className="toast-action-btn"
+                onClick={() => {
+                  const fn = toastAction.run
+                  setToastAction(null)
+                  setAlert('')
+                  fn()
+                }}
+              >
+                {toastAction.label}
+              </button>
+            )}
+            <button
+              aria-label="Fechar aviso"
+              onClick={() => {
+                setAlert('')
+                setToastAction(null)
+              }}
+            >
               <X size={15} />
             </button>
           </div>
         )}
-        {settings && (
+        {treeMenu && (
+          <div
+            className="library-context-menu"
+            role="menu"
+            aria-label={`Ações na árvore para ${treeMenu.page.title}`}
+            style={{
+              left: Math.min(treeMenu.x, Math.max(8, innerWidth - 245)),
+              top: Math.min(treeMenu.y, Math.max(8, innerHeight - 320))
+            }}
+            onClick={(event) => event.stopPropagation()}
+          >
+            <button
+              role="menuitem"
+              onClick={() => {
+                handleTreeSelect(treeMenu.page.id)
+                setTreeMenu(null)
+              }}
+            >
+              Abrir
+            </button>
+            <button
+              role="menuitem"
+              onClick={() => {
+                const parentId = treeMenu.page.id
+                setTreeMenu(null)
+                void addPage(parentId)
+              }}
+            >
+              Nova subpágina
+            </button>
+            <button
+              role="menuitem"
+              onClick={() => {
+                const parentId = treeMenu.page.id
+                setTreeMenu(null)
+                setTreeDialogName('')
+                setTreeDialog({ mode: 'folder', parentId })
+              }}
+            >
+              Nova subpasta
+            </button>
+            <button
+              role="menuitem"
+              onClick={() => {
+                const page = treeMenu.page
+                setTreeMenu(null)
+                setTreeDialogName(page.title)
+                setTreeDialog({ mode: 'rename', parentId: page.parentId, page })
+              }}
+            >
+              Renomear
+            </button>
+            <button
+              role="menuitem"
+              onClick={() => {
+                const id = treeMenu.page.id
+                setTreeMenu(null)
+                void organizePages({ action: 'duplicate', ids: [id], recursive: true })
+                  .then(refreshList)
+                  .then(() => message('Item duplicado com sucesso.'))
+                  .catch((error) => message(error.message))
+              }}
+            >
+              Duplicar
+            </button>
+            <button
+              role="menuitem"
+              onClick={() => {
+                const page = treeMenu.page
+                setTreeMenu(null)
+                void organizePages({
+                  action: page.pinned ? 'unpin' : 'pin',
+                  ids: [page.id]
+                })
+                  .then(refreshList)
+                  .catch((error) => message(error.message))
+              }}
+            >
+              {treeMenu.page.pinned ? 'Desfavoritar' : 'Favoritar'}
+            </button>
+            {libraryMetadata[treeMenu.page.id]?.kind !== 'folder' && (
+              <button
+                role="menuitem"
+                onClick={() => {
+                  const page = treeMenu.page
+                  setTreeMenu(null)
+                  void downloadLibraryItem(page.id, page.title).catch((error) =>
+                    message(error instanceof Error ? error.message : 'Falha ao baixar')
+                  )
+                }}
+              >
+                Baixar arquivo / Markdown
+              </button>
+            )}
+            {treeMenu.page.parentId && (
+              <button
+                role="menuitem"
+                onClick={() => {
+                  const id = treeMenu.page.id
+                  setTreeMenu(null)
+                  handleTreeMove([id], null)
+                }}
+              >
+                Mover para a raiz
+              </button>
+            )}
+            <button
+              role="menuitem"
+              className="danger-text"
+              onClick={() => requestDeletePages([treeMenu.page.id], treeMenu.page.title)}
+            >
+              Excluir
+            </button>
+          </div>
+        )}
+        {treeDialog && (
           <Dialog
+            labelledBy="tree-dialog-title"
             className="settings-modal"
-            labelledBy="settings-title"
-            busy={restoreBusy}
-            onClose={() => setSettings(false)}
+            busy={treeDialogBusy}
+            onClose={() => setTreeDialog(null)}
           >
             <div className="modal-heading">
-              <span className="modal-icon">
-                <Settings2 size={21} />
-              </span>
-              <div>
-                <h2 id="settings-title">Configurações e dados</h2>
-              </div>
+              <h2 id="tree-dialog-title">
+                {treeDialog.mode === 'folder' ? 'Criar nova pasta' : 'Renomear item'}
+              </h2>
               <button
                 className="icon-btn"
-                aria-label="Fechar configurações"
-                disabled={restoreBusy}
-                onClick={() => setSettings(false)}
+                aria-label="Fechar janela"
+                disabled={treeDialogBusy}
+                onClick={() => setTreeDialog(null)}
               >
-                <X size={19} />
+                <X size={18} />
               </button>
             </div>
-            <section className="settings-block">
-              <h3>Inteligência artificial</h3>
-              <ModelManagerLauncher onAssistantOpen={() => setSettings(false)} />
-            </section>
-            <section className="settings-block">
-              {alert && (
-                <p role="status" className="settings-feedback">
-                  {alert}
-                </p>
-              )}
-              <h3>
-                <Download size={18} /> Backup completo
-              </h3>
-              <p>Limite de 40 MB de imagens por arquivo.</p>
-              <button className="btn secondary" disabled={backupBusy} onClick={() => void backup()}>
-                <Download size={17} /> {backupBusy ? 'Preparando backup…' : 'Exportar backup'}
-              </button>
-            </section>
-            <section className="settings-block">
-              <h3>
-                <Upload size={18} /> Importar backup
-              </h3>
-              <p>A importação mantém os dados atuais e pode gerar duplicatas.</p>
-              <button
-                className="btn secondary"
-                disabled={restoreBusy}
-                onClick={() => importRef.current?.click()}
-              >
-                <Upload size={17} /> {restoreBusy ? 'Importando…' : 'Selecionar backup JSON'}
-              </button>
-              <input
-                ref={importRef}
-                hidden
-                type="file"
-                accept="application/json,.json"
-                onChange={(e) => {
-                  const file = e.target.files?.[0]
-                  if (file) void importBackup(file)
-                  e.target.value = ''
-                }}
-              />
-            </section>
-            <section className="settings-block">
-              <h3>
-                <Sun size={18} /> Aparência
-              </h3>
-              <div className="theme-choices">
+            <form
+              className="library-edit-form"
+              onSubmit={(event) => {
+                event.preventDefault()
+                void submitTreeDialog()
+              }}
+            >
+              <label>
+                Nome
+                <input
+                  autoFocus
+                  value={treeDialogName}
+                  required
+                  maxLength={160}
+                  onChange={(event) => setTreeDialogName(event.target.value)}
+                />
+              </label>
+              <div className="library-dialog-actions">
                 <button
-                  className={`btn ${theme === 'dark' ? 'primary' : 'secondary'}`}
-                  aria-pressed={theme === 'dark'}
-                  onClick={() => setTheme('dark')}
+                  type="button"
+                  className="btn secondary"
+                  disabled={treeDialogBusy}
+                  onClick={() => setTreeDialog(null)}
                 >
-                  <Moon size={16} /> Escuro
+                  Cancelar
                 </button>
-                <button
-                  className={`btn ${theme === 'light' ? 'primary' : 'secondary'}`}
-                  aria-pressed={theme === 'light'}
-                  onClick={() => setTheme('light')}
-                >
-                  <Sun size={16} /> Claro
+                <button className="btn primary" disabled={treeDialogBusy}>
+                  Salvar
                 </button>
               </div>
-            </section>
-            <div className="modal-bottom">
-              <span>
-                {auth.mode?.startsWith('PERSONAL_') ? 'Biblioteca local · ' : 'Conectado como '}
-                <strong>{user.username}</strong>
-              </span>
-              {auth.mode !== 'PERSONAL_LOCAL' && (
-                <button className="btn quiet" onClick={() => void logout()}>
-                  <LogOut size={16} />{' '}
-                  {auth.mode === 'PERSONAL_PASSWORD' ? 'Bloquear biblioteca' : 'Sair'}
-                </button>
-              )}
+            </form>
+          </Dialog>
+        )}
+        {deleteDialog && (
+          <Dialog
+            labelledBy="confirm-delete-title"
+            className="settings-modal library-batch-dialog"
+            busy={deleteDialog.busy}
+            onClose={() => setDeleteDialog(null)}
+          >
+            <div className="modal-heading">
+              <h2 id="confirm-delete-title">Excluir “{deleteDialog.title}”</h2>
+              <button
+                className="icon-btn"
+                aria-label="Fechar confirmação"
+                disabled={deleteDialog.busy}
+                onClick={() => setDeleteDialog(null)}
+              >
+                <X size={18} />
+              </button>
+            </div>
+            {(() => {
+              const nestedCount = countDescendants(deleteDialog.ids, pages)
+              return (
+                <>
+                  <p>
+                    {nestedCount > 0 && deleteDialog.recursive
+                      ? `Os itens serão movidos para a Lixeira ("${deleteDialog.title}" e ${nestedCount} subitem(ns)) e poderão ser restaurados depois.`
+                      : 'A página será movida para a Lixeira (você pode restaurá-la depois). As subpáginas serão movidas para a raiz da biblioteca.'}
+                  </p>
+                  {nestedCount > 0 && (
+                    <label className="library-recursive-option">
+                      <input
+                        type="checkbox"
+                        checked={deleteDialog.recursive}
+                        disabled={deleteDialog.busy}
+                        onChange={(event) =>
+                          setDeleteDialog((prev) =>
+                            prev ? { ...prev, recursive: event.target.checked } : null
+                          )
+                        }
+                      />
+                      <span>
+                        Excluir também os <strong>{nestedCount}</strong>{' '}
+                        {nestedCount === 1 ? 'subitem interno' : 'subitens internos'}
+                      </span>
+                    </label>
+                  )}
+                </>
+              )
+            })()}
+            <div className="library-dialog-actions">
+              <button
+                type="button"
+                className="btn secondary"
+                disabled={deleteDialog.busy}
+                onClick={() => setDeleteDialog(null)}
+              >
+                Cancelar
+              </button>
+              <button
+                type="button"
+                className="btn danger"
+                disabled={deleteDialog.busy}
+                onClick={() => void confirmDeleteDialog()}
+              >
+                <Trash2 size={16} /> Excluir permanentemente
+              </button>
             </div>
           </Dialog>
         )}
@@ -1046,8 +2669,265 @@ export default function App() {
       documentId={selected}
       documentTitle={current?.title || ''}
     >
-      <AIProvider key={user.id} hidePanel={focused}>
+      <AIProvider
+        key={user.id}
+        hidePanel={focused}
+        workspaceActive={showChat || !!aiAdminTab}
+        activePage={current ? { id: current.id, title: current.title } : null}
+        onOpenFullChat={openChatView}
+        onOpenAIAdmin={openAIAdminView}
+        onOpenPage={(id) => {
+          setShowChat(false)
+          setShowCurriculum(false)
+          setShowFullDashboard(false)
+          void openPage(id)
+        }}
+        onCreateNote={async (title, markdown) => {
+          const content = textToNoteDoc(markdown, true)
+          const res = await api<{ page: Page }>('/pages', {
+            method: 'POST',
+            body: JSON.stringify({
+              title: title.trim() || 'Nota da CatHub AI',
+              parentId: libraryFolder,
+              content
+            })
+          })
+          pageCache.current.set(res.page.id, res.page)
+          await refreshList()
+          setShowChat(false)
+          setShowCurriculum(false)
+          setShowFullDashboard(false)
+          await openPage(res.page.id)
+          message(`Nota "${res.page.title}" criada a partir da IA`)
+        }}
+        onInsertIntoNote={(markdown) => {
+          if (!current) return false
+          const doc = textToNoteDoc(markdown, true)
+          const nodes = Array.isArray(doc.content) ? doc.content : []
+          if (!nodes.length) return false
+          window.dispatchEvent(new CustomEvent('cathub:editor-insert', { detail: { nodes } }))
+          message('Resposta inserida na nota atual')
+          return true
+        }}
+      >
         {workspace()}
+        <PaletteHost
+          open={paletteOpen}
+          onClose={() => setPaletteOpen(false)}
+          pages={pages}
+          theme={theme}
+          onOpenPage={(id) => {
+            setShowCurriculum(false)
+            setShowFullDashboard(false)
+            setShowChat(false)
+            setShowFlashcards(false)
+            setShowGraph(false)
+            handleTreeSelect(id)
+          }}
+          onOpenSplit={(id) => {
+            setShowCurriculum(false)
+            setShowFullDashboard(false)
+            setShowChat(false)
+            setShowFlashcards(false)
+            setShowGraph(false)
+            setSplitAsset(null)
+            if (selected && selected !== id) setSplitId(id)
+            else void openPage(id)
+          }}
+          onNewPage={() => {
+            setShowCurriculum(false)
+            setShowFullDashboard(false)
+            setShowChat(false)
+            setShowFlashcards(false)
+            setShowGraph(false)
+            void addPage(libraryFolder)
+          }}
+          onNewFolder={() => {
+            setTreeDialogName('')
+            setTreeDialog({ mode: 'folder', parentId: libraryFolder })
+          }}
+          onDailyNote={() => void openDailyNote()}
+          onLibrary={() => void goHome()}
+          onCurriculum={(id) => openCurriculumView(id)}
+          onDashboard={openDashboardView}
+          onChat={openChatView}
+          onFlashcards={openFlashcardsView}
+          onGraph={openGraphView}
+          onOcr={() => setOcrStudio({ open: true, asset: null })}
+          onTrash={() => setTrashOpen(true)}
+          onPrint={selected ? () => window.print() : undefined}
+          onToggleTheme={toggleLightDark}
+          onSettings={() => openSettings('general')}
+          onOpenAppearance={() => openSettings('appearance')}
+          onToggleScratchpad={() => setScratchpadOpen((v) => !v)}
+          onSyncNow={syncMeta.role === 'client' ? () => void triggerQuickSync(false) : undefined}
+          onToggleFocus={
+            selected
+              ? () =>
+                  setEditorPreferences((prev) => ({
+                    ...prev,
+                    mode: prev.mode === 'focus' ? 'full' : 'focus'
+                  }))
+              : undefined
+          }
+        />
+        {templateOpen && (
+          <Suspense fallback={null}>
+            <TemplatePickerDialog
+              open={templateOpen}
+              onClose={() => setTemplateOpen(false)}
+              onPick={(tpl) => void addPageFromTemplate(tpl)}
+            />
+          </Suspense>
+        )}
+        {trashOpen && (
+          <Suspense fallback={null}>
+            <TrashDialog
+              open={trashOpen}
+              onClose={() => setTrashOpen(false)}
+              onRestored={refreshList}
+              onMessage={message}
+            />
+          </Suspense>
+        )}
+        {revisionsOpen && (
+          <Suspense fallback={null}>
+            <RevisionHistoryDialog
+              open={revisionsOpen}
+              pageId={current?.id || null}
+              pageTitle={current?.title || ''}
+              currentPlainText={current?.plainText || ''}
+              onClose={() => setRevisionsOpen(false)}
+              onRestored={(restoredPage) => {
+                pageCache.current.set(restoredPage.id, restoredPage)
+                setCurrent(restoredPage)
+                setDocMetrics(computeDocMetrics(restoredPage.content))
+                void refreshList()
+              }}
+              onMessage={message}
+            />
+          </Suspense>
+        )}
+        {quickFlashcardText !== null && (
+          <Suspense fallback={null}>
+            <QuickFlashcardDialog
+              open={quickFlashcardText !== null}
+              initialText={quickFlashcardText || ''}
+              pageId={current?.id || null}
+              pageTitle={current?.title || ''}
+              onClose={() => setQuickFlashcardText(null)}
+              onCreated={message}
+            />
+          </Suspense>
+        )}
+        {ocrStudio.open && (
+          <Suspense fallback={null}>
+            <OcrStudioDialog
+              open={ocrStudio.open}
+              initialAsset={ocrStudio.asset}
+              activePageId={current?.id || null}
+              onClose={() => setOcrStudio({ open: false, asset: null })}
+              onInsertIntoNote={
+                current
+                  ? (rawText) => {
+                      const doc = textToNoteDoc(rawText, true)
+                      const nodes = Array.isArray(doc.content) ? doc.content : []
+                      if (nodes.length) {
+                        window.dispatchEvent(
+                          new CustomEvent('cathub:editor-insert', { detail: { nodes } })
+                        )
+                      }
+                    }
+                  : undefined
+              }
+              onCreateNote={async (title, rawText) => {
+                const content = textToNoteDoc(rawText, true)
+                const res = await api<{ page: Page }>('/pages', {
+                  method: 'POST',
+                  body: JSON.stringify({
+                    title: title.trim() || 'Texto OCR',
+                    parentId: libraryFolder,
+                    content
+                  })
+                })
+                pageCache.current.set(res.page.id, res.page)
+                await refreshList()
+                setShowChat(false)
+                setShowCurriculum(false)
+                setShowFullDashboard(false)
+                setShowFlashcards(false)
+                setShowGraph(false)
+                await openPage(res.page.id)
+                message(`Página "${res.page.title}" criada a partir do texto extraído.`)
+              }}
+              onCreateFlashcard={(text) => setQuickFlashcardText(text)}
+              onMessage={message}
+            />
+          </Suspense>
+        )}
+        {scratchpadOpen && (
+          <Suspense fallback={null}>
+            <ScratchpadDrawer
+              open={scratchpadOpen}
+              onClose={() => setScratchpadOpen(false)}
+              onCreateNote={async (title, rawText) => {
+                const content = textToNoteDoc(rawText, true)
+                const res = await api<{ page: Page }>('/pages', {
+                  method: 'POST',
+                  body: JSON.stringify({
+                    title: title.trim() || 'Rascunho rápido',
+                    parentId: libraryFolder,
+                    content
+                  })
+                })
+                pageCache.current.set(res.page.id, res.page)
+                await refreshList()
+                setShowChat(false)
+                setShowCurriculum(false)
+                setShowFullDashboard(false)
+                setShowFlashcards(false)
+                setShowGraph(false)
+                await openPage(res.page.id)
+                message(`Rascunho salvo como nota "${res.page.title}".`)
+              }}
+            />
+          </Suspense>
+        )}
+        {settings && (
+          <UnifiedSettingsModal
+            initialSection={settingsSection}
+            username={user.username}
+            authMode={auth.mode}
+            alert={alert}
+            backupBusy={backupBusy}
+            restoreBusy={restoreBusy}
+            orphanBusy={orphanBusy}
+            orphanReport={orphanReport}
+            autoPreviewBlocks={autoPreviewBlocks}
+            onToggleAutoPreview={(next) => {
+              setAutoPreviewBlocks(next)
+              try {
+                localStorage.setItem('cathub.editor.autopreview.v1', String(next))
+              } catch {
+                /* ignore */
+              }
+            }}
+            onBackup={() => void backup()}
+            onImportBackup={(file) => void importBackup(file)}
+            onCheckOrphans={() => void checkOrphans()}
+            onCleanOrphans={() => void cleanOrphans()}
+            onOpenTrash={() => setTrashOpen(true)}
+            onOpenTemplates={() => setTemplateOpen(true)}
+            onOpenAIAdmin={() => openAIAdminView()}
+            onSynced={(summary) => {
+              pageCache.current.clear()
+              void refreshList()
+              message(`Sincronizado: ${summary}`)
+            }}
+            onLogout={() => void logout()}
+            onClose={() => setSettings(false)}
+          />
+        )}
       </AIProvider>
     </LearningProvider>
   )

@@ -9,6 +9,7 @@ import {
   Move,
   Plus,
   Search,
+  Settings2,
   Sun,
   Moon,
   Trash2,
@@ -16,7 +17,9 @@ import {
 } from 'lucide-react'
 import { api, download } from '../../api'
 import type { PageMeta } from '../../types'
-import { AppSidebar, SidebarProfile } from '../../components/AppSidebar'
+import { AppSidebar, HeaderNav } from '../../components/AppSidebar'
+import { SidebarTools } from '../../components/SidebarTools'
+import { LearningIndicator } from '../learning/LearningContext'
 import { iconForCurriculum } from '../../components/icons'
 import { CurriculumTree } from './CurriculumTree'
 import { CurriculumEditor } from './CurriculumEditor'
@@ -50,8 +53,10 @@ type Props = {
   username: string
   theme: 'dark' | 'light'
   onTheme: () => void
+  onSettings?: () => void
   onExit: () => void
   onDashboard: () => void
+  onChat?: () => void
   onOpenNote: (id: string) => void
 }
 function Progress({ item }: { item: Item }) {
@@ -69,11 +74,13 @@ function Progress({ item }: { item: Item }) {
 }
 export function CurriculumWorkspace({
   initialItemId,
-  username,
+  username: _username,
   theme,
   onTheme,
+  onSettings,
   onExit,
   onDashboard,
+  onChat,
   onOpenNote
 }: Props) {
   const [section, setSection] = useState<'overview' | 'learning' | 'exercises' | 'import'>(
@@ -354,7 +361,14 @@ export function CurriculumWorkspace({
             if (await guard.current()) onDashboard()
           })()
         }
-        footer={<SidebarProfile username={username} />}
+        onChat={
+          onChat
+            ? () =>
+                void (async () => {
+                  if (await guard.current()) onChat()
+                })()
+            : undefined
+        }
       >
         <div className="curr-search">
           <Search size={16} />
@@ -498,12 +512,32 @@ export function CurriculumWorkspace({
             aria-expanded={sidebar}
             onClick={() => setSidebar(true)}
           >
-            <Menu size={20} />
+            <Menu size={22} />
           </button>
+          <HeaderNav
+            active="curriculum"
+            onLibrary={() => void exit()}
+            onCurriculum={() => void open(null)}
+            onDashboard={() =>
+              void (async () => {
+                if (await guard.current()) onDashboard()
+              })()
+            }
+            onChat={
+              onChat
+                ? () =>
+                    void (async () => {
+                      if (await guard.current()) onChat()
+                    })()
+                : undefined
+            }
+          />
           <nav className="curr-breadcrumbs" aria-label="Caminho do conteúdo">
-            <button type="button" onClick={() => void open(null)}>
-              Planejamento de estudos
-            </button>
+            {crumbs.length > 0 && (
+              <button type="button" onClick={() => void open(null)}>
+                Planejamento de estudos
+              </button>
+            )}
             {crumbs.map((item, index) => (
               <span key={item.id}>
                 <ChevronRight size={13} />
@@ -518,9 +552,11 @@ export function CurriculumWorkspace({
             ))}
           </nav>
           <div className="curr-top-actions">
+            <LearningIndicator allowQuickStart />
+            <SidebarTools />
             <button
               type="button"
-              className="icon-btn"
+              className="icon-btn header-icon-btn"
               aria-label="Exportar backup completo"
               title="Exportar backup completo"
               onClick={() =>
@@ -532,11 +568,28 @@ export function CurriculumWorkspace({
                 })
               }
             >
-              <Download size={18} />
+              <Download size={21} />
             </button>
-            <button type="button" className="icon-btn" aria-label="Trocar tema" onClick={onTheme}>
-              {theme === 'dark' ? <Sun size={18} /> : <Moon size={18} />}
+            <button
+              type="button"
+              className="icon-btn header-icon-btn"
+              aria-label="Trocar tema"
+              title="Trocar tema"
+              onClick={onTheme}
+            >
+              {theme === 'dark' ? <Sun size={21} /> : <Moon size={21} />}
             </button>
+            {onSettings && (
+              <button
+                type="button"
+                className="icon-btn header-icon-btn"
+                aria-label="Configurações"
+                title="Configurações"
+                onClick={onSettings}
+              >
+                <Settings2 size={21} />
+              </button>
+            )}
           </div>
         </header>
         <main id="main-content" tabIndex={-1} className="curr-main" aria-busy={busy || loading}>

@@ -131,8 +131,12 @@ try {
     assert.equal(await page.locator('.right-panel').count(), 0)
     assert.equal(await page.locator('.document-tabs').isVisible(), false)
     await page.reload()
-    await page.locator('.home-content-grid').waitFor()
-    await page.locator('.recent-item').filter({ hasText: 'Nota preservada' }).click()
+    await page.waitForFunction(
+      () =>
+        !!document.querySelector('.tiptap-body') || !!document.querySelector('.home-content-grid')
+    )
+    const preserved = page.locator('.recent-item').filter({ hasText: 'Nota preservada' })
+    if (await preserved.isVisible()) await preserved.click()
     await editor.waitFor()
     assert.equal(await mode.inputValue(), 'focus')
     assert.equal(await font.inputValue(), '28')

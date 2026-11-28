@@ -1,3 +1,4 @@
+import { memo, useMemo } from 'react'
 import { ChevronDown, ChevronRight } from 'lucide-react'
 import { iconForCurriculum } from '../../components/icons'
 import type { Item } from './types'
@@ -13,7 +14,7 @@ type Props = {
   onSelect: (id: string) => void
   onToggle: (id: string) => void
 }
-export function CurriculumTree({
+export const CurriculumTree = memo(function CurriculumTree({
   items,
   visible,
   matches,
@@ -23,12 +24,23 @@ export function CurriculumTree({
   onSelect,
   onToggle
 }: Props) {
-  const children = new Map<string | null, Item[]>()
-  for (const item of items)
-    if (visible.has(item.id))
-      children.set(item.parentId, [...(children.get(item.parentId) || []), item])
+  const children = useMemo(() => {
+    const map = new Map<string | null, Item[]>()
+    for (const item of items) {
+      if (!visible.has(item.id)) continue
+      let list = map.get(item.parentId)
+      if (!list) {
+        list = []
+        map.set(item.parentId, list)
+      }
+      list.push(item)
+    }
+    for (const list of map.values()) list.sort(sortItems)
+    return map
+  }, [items, visible])
+
   function branch(item: Item, depth: number) {
-    const nested = (children.get(item.id) || []).sort(sortItems),
+    const nested = children.get(item.id) || [],
       open = filtering || expanded.has(item.id)
     const Icon = iconForCurriculum(item.kind, item.title)
     return (
@@ -81,8 +93,8 @@ export function CurriculumTree({
   }
   return (
     <nav aria-label="Árvore do currículo">
-      {(children.get(null) || []).sort(sortItems).map((item) => branch(item, 0))}
+      {(children.get(null) || []).map((item) => branch(item, 0))}
       {!visible.size && <p className="empty-mini">Nenhum conteúdo encontrado.</p>}
     </nav>
   )
-}
+})

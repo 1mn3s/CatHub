@@ -253,7 +253,13 @@ try {
   await page.screenshot({ path: 'artifacts/editor-blocks-mobile.png' })
   await page.setViewportSize({ width: 1920, height: 1080 })
   await page.reload()
-  await page.locator('.recent-item').filter({ hasText: 'Nota preservada' }).click()
+  await page.waitForFunction(
+    () =>
+      document.querySelector('[aria-label="Título da página"]')?.value === 'Nota preservada' ||
+      !!document.querySelector('.recent-item')
+  )
+  const recentCard = page.locator('.recent-item').filter({ hasText: 'Nota preservada' })
+  if (await recentCard.isVisible()) await recentCard.click()
   await editor.waitFor()
   assert.equal(await editor.getByRole('checkbox').isChecked(), true)
   await editor.getByRole('button', { name: 'Expandir bloco', exact: true }).waitFor()

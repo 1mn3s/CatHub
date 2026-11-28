@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import type { MutableRefObject } from 'react'
-import { Save, Link2, X, ExternalLink } from 'lucide-react'
+import { Save, Link2, X, ExternalLink, Play } from 'lucide-react'
 import { EditorPane } from '../../EditorPane'
+import { useLearning } from '../learning/LearningContext'
 import { api } from '../../api'
 import type { NoteDoc, PageMeta } from '../../types'
 import type { Detail } from './types'
@@ -25,6 +26,7 @@ export function CurriculumEditor({
   onOpenNote,
   onError
 }: Props) {
+  const { startQuickSession } = useLearning()
   const [draft, setDraft] = useState(() => ({
     title: item.title,
     description: item.description,
@@ -100,6 +102,15 @@ export function CurriculumEditor({
     }
   }, [guard, save])
   useEffect(() => {
+    if (!dirty || saving) return
+    const hours = Number(draft.hours)
+    if (!draft.title.trim() || !Number.isFinite(hours) || hours < 0 || hours > 10000) return
+    const timer = window.setTimeout(() => {
+      void save()
+    }, 1500)
+    return () => window.clearTimeout(timer)
+  }, [dirty, saving, draft, save])
+  useEffect(() => {
     const handler = (event: BeforeUnloadEvent) => {
       if (dirty || inFlight.current) {
         event.preventDefault()
@@ -137,9 +148,26 @@ export function CurriculumEditor({
   }
   return (
     <section className="curr-edit-section">
-      <div className="curr-kicker">
-        {labels[item.kind]}
-        {item.topicType === 'activity' ? ' · Atividade' : ''}
+      <div className="curr-kicker" style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+        <span>
+          {labels[item.kind]}
+          {item.topicType === 'activity' ? ' · Atividade' : ''}
+        </span>
+        <button
+          type="button"
+          className="btn secondary sm curr-quick-study-btn"
+          title="Iniciar Pomodoro de 25 min vinculado a este conteúdo"
+          onClick={() =>
+            void startQuickSession({
+              source: 'pomodoro',
+              minutes: 25,
+              subjectId: item.id,
+              subjectTitle: draft.title || item.title
+            })
+          }
+        >
+          <Play size={13} /> Estudar agora (25m)
+        </button>
       </div>
       <label className="curr-title-label">
         <span className="curr-sr-only">Título</span>

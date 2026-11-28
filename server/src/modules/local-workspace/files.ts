@@ -1,5 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto'
 import {
+  appendFileSync,
   closeSync,
   copyFileSync,
   existsSync,
@@ -24,12 +25,15 @@ export interface WorkspaceStore {
   text(path: string): string
   write(path: string, data: unknown): void
   writeText(path: string, text: string): void
+  appendLine?(path: string, line: string): void
   binary(path: string, bytes: Uint8Array): void
   bytes(path: string): Buffer
   list(path: string): string[]
+  remove?(path: string): boolean
 }
 export class FileWorkspace implements WorkspaceStore {
   readonly root: string
+  private readonly textCache = new Map<string, { mtimeMs: number; size: number; text: string }>()
   constructor(
     base: string,
     userId: string,
@@ -47,7 +51,8 @@ export class FileWorkspace implements WorkspaceStore {
           if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error
         }
       }
-      if (lstatSync(directory).isSymbolicLink() || !lstatSync(directory).isDirectory())
+      const st = lstatSync(directory)
+      if (st.isSymbolicLink() || !st.isDirectory())
         throw new AppError('Diretório de workspace inseguro', 409)
     }
     this.root = directory
@@ -67,9 +72,11 @@ export class FileWorkspace implements WorkspaceStore {
       throw new AppError('Workspace redirecionado', 409)
     for (let i = 0; i < segments.length; i++) {
       cursor = join(cursor, segments[i])
-      if (!existsSync(cursor) && create && i < segments.length - 1) mkdirSync(cursor)
-      if (existsSync(cursor) && lstatSync(cursor).isSymbolicLink())
+      if (!existsSync(cursor)) {
+        if (create && i < segments.length - 1) mkdirSync(cursor)
+      } else if (lstatSync(cursor).isSymbolicLink()) {
         throw new AppError('Links simbólicos não são permitidos', 409)
+      }
     }
     return target
   }
@@ -101,7 +108,16 @@ export class FileWorkspace implements WorkspaceStore {
   }
   text(path: string) {
     const target = this.path(path)
-    return existsSync(target) ? readFileSync(target, 'utf8') : ''
+    if (!existsSync(target)) {
+      this.textCache.delete(target)
+      return ''
+    }
+    const st = lstatSync(target)
+    const cached = this.textCache.get(target)
+    if (cached && cached.mtimeMs === st.mtimeMs && cached.size === st.size) return cached.text
+    const value = readFileSync(target, 'utf8')
+    this.textCache.set(target, { mtimeMs: st.mtimeMs, size: st.size, text: value })
+    return value
   }
   read<T>(path: string, fallback: T): T {
     const text = this.text(path)
@@ -121,6 +137,23 @@ export class FileWorkspace implements WorkspaceStore {
   writeText(path: string, text: string) {
     this.binary(path, Buffer.from(text, 'utf8'))
   }
+  appendLine(path: string, line: string) {
+    const target = this.path(path, true)
+    if (!existsSync(target)) {
+      this.writeText(path, line + '\n')
+      return
+    }
+    const existing = this.text(path)
+    if (existing && !existing.endsWith('\n'))
+      throw new AppError(
+        'Histórico incompleto. Restaure o backup antes de registrar mais sessões.',
+        409
+      )
+    const chunk = line + '\n'
+    appendFileSync(target, chunk, 'utf8')
+    const st = lstatSync(target)
+    this.textCache.set(target, { mtimeMs: st.mtimeMs, size: st.size, text: existing + chunk })
+  }
   binary(path: string, bytes: Uint8Array) {
     const target = this.path(path, true),
       temporary = `${target}.${randomUUID()}.tmp`
@@ -138,6 +171,7 @@ export class FileWorkspace implements WorkspaceStore {
       }
       this.beforeRename?.()
       renameSync(temporary, target)
+      this.textCache.delete(target)
       // Directory fsync is available on Unix; Windows rejects directory handles.
       if (process.platform !== 'win32') {
         const directory = openSync(dirname(target), 'r')
@@ -158,5 +192,17 @@ export class FileWorkspace implements WorkspaceStore {
   list(path: string) {
     const target = this.path(path)
     return existsSync(target) ? readdirSync(target).sort() : []
+  }
+  remove(path: string) {
+    const target = this.path(path)
+    let removed = false
+    if (existsSync(target)) {
+      unlinkSync(target)
+      this.textCache.delete(target)
+      removed = true
+    }
+    const backup = this.path(path + '.bak')
+    if (existsSync(backup)) unlinkSync(backup)
+    return removed
   }
 }

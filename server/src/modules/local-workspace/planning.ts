@@ -14,7 +14,7 @@ export type PlannerPresentation = {
   version: 1
   revision: number
   columns: { id: PlanStatus; title: string; visible: boolean }[]
-  cards: Record<string, { status: PlanStatus; order: number }>
+  cards: Record<string, { status: PlanStatus; order: number; dueDate?: string | null }>
 }
 export const defaultPresentation = (): PlannerPresentation => ({
   version: 1,
@@ -57,6 +57,7 @@ function validate(value: unknown): PlannerPresentation {
   }
   if (!data.columns.some((column: any) => column.visible))
     invalid('Mantenha ao menos uma coluna visível')
+  const isoDate = /^\d{4}-\d{2}-\d{2}$/
   for (const [id, raw] of Object.entries(object(data.cards))) {
     const card = object(raw)
     if (
@@ -64,7 +65,10 @@ function validate(value: unknown): PlannerPresentation {
       !planStatuses.includes(card.status) ||
       !Number.isInteger(card.order) ||
       card.order < 0 ||
-      card.order > 10000
+      card.order > 10000 ||
+      (card.dueDate !== undefined &&
+        card.dueDate !== null &&
+        (typeof card.dueDate !== 'string' || !isoDate.test(card.dueDate)))
     )
       invalid()
   }
@@ -83,7 +87,7 @@ export class PlanningPresentationService {
     }
   }
   async snapshot() {
-    return this.store.transaction(() => this.read())
+    return this.read()
   }
   async update(input: unknown, roots: { id: string; position: number }[]) {
     const data = object(input)
@@ -115,8 +119,25 @@ export class PlanningPresentationService {
         if (before < 0) invalid('Destino do cartão inválido')
         ordered.splice(before, 0, data.id)
         ordered.forEach((id, order) => {
-          cards[id] = { status, order }
+          cards[id] = {
+            ...(cards[id]?.dueDate ? { dueDate: cards[id].dueDate } : {}),
+            status,
+            order
+          }
         })
+      } else if (data.action === 'deadline') {
+        if (typeof data.id !== 'string' || !allowed.has(data.id))
+          invalid('Planejamento não encontrado nesta conta')
+        const rawDue = data.dueDate
+        if (rawDue !== null && rawDue !== '' && (typeof rawDue !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(rawDue)))
+          invalid('Data de prazo inválida (use YYYY-MM-DD)')
+        const root = roots.find((r) => r.id === data.id)
+        const existing = cards[data.id] || { status: 'planned' as PlanStatus, order: root?.position ?? 0 }
+        cards[data.id] = {
+          status: existing.status,
+          order: existing.order,
+          ...(rawDue ? { dueDate: rawDue } : {})
+        }
       } else invalid('Operação de planejamento inválida')
       next = validate(next)
       this.store.write('planning/presentation.json', next)

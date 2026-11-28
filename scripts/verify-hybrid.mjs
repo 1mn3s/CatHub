@@ -298,8 +298,13 @@ try {
   await timer.getByRole('button', { name: 'Finalizar sess\u00e3o', exact: true }).click()
   await timer.getByRole('button', { name: 'Iniciar sess\u00e3o', exact: true }).waitFor()
   await page.reload()
-  await page.locator('.home-content-grid').waitFor()
-  await page.getByRole('button', { name: 'Painel de aprendizagem', exact: true }).click()
+  await page.waitForFunction(
+    () =>
+      !!document.querySelector('.hybrid-main') || !!document.querySelector('.home-content-grid')
+  )
+  if (await page.locator('.home-content-grid').isVisible()) {
+    await page.getByRole('button', { name: 'Painel de aprendizagem', exact: true }).click()
+  }
   await page.getByRole('tab', { name: 'Estudar', exact: true }).waitFor()
   assert.equal(
     await page.getByRole('tab', { name: 'Estudar', exact: true }).getAttribute('aria-selected'),
@@ -337,13 +342,16 @@ try {
   await page.setViewportSize({ width: 1920, height: 1080 })
   await page.getByRole('button', { name: 'Trocar tema', exact: true }).click()
   await page.screenshot({ animations: 'disabled', path: 'artifacts/learning-hybrid-1920-dark.png' })
-  await page.getByRole('button', { name: 'Prefer\u00eancias de aprendizagem', exact: true }).click()
+  await page.getByRole('button', { name: 'Configura\u00e7\u00f5es', exact: true }).click()
   const preferences = page.getByRole('dialog', {
-    name: 'Prefer\u00eancias de aprendizagem',
+    name: 'Configura\u00e7\u00f5es e dados',
     exact: true
   })
+  await preferences.getByRole('button', { name: 'Estudo & Timer', exact: true }).click()
   await preferences.getByRole('checkbox', { name: /Registrar edi\u00e7\u00e3o ativa/ }).check()
-  await preferences.getByRole('button', { name: 'Salvar prefer\u00eancias' }).click()
+  await preferences.getByRole('button', { name: 'Salvar prefer\u00eancias de estudo' }).click()
+  await preferences.getByText('Prefer\u00eancias de estudo salvas com sucesso.').waitFor()
+  await page.keyboard.press('Escape')
   await preferences.waitFor({ state: 'hidden' })
   assert.equal((await request('/workspace/learning')).runtime, null)
   await page.getByRole('button', { name: 'Biblioteca', exact: true }).click()

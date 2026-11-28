@@ -21,5 +21,6 @@ export const config = {
   port: Number(process.env.PORT || 8787),
   host,
   cookieSecure: process.env.COOKIE_SECURE === 'true',
-  publicOrigin: process.env.PUBLIC_ORIGIN?.trim().replace(/\/$/, '') || ''
+  publicOrigin: process.env.PUBLIC_ORIGIN?.trim().replace(/\/$/, '') || '',
+  aiKeepAlive: process.env.CATSTUDY_AI_KEEP_ALIVE?.trim() || '5m'
 }

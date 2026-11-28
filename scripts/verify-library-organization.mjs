@@ -154,7 +154,38 @@ try {
     0
   )
   await page.getByRole('button', { name: 'Cancelar', exact: true }).click()
-  await page.getByRole('button', { name: 'Limpar seleção' }).click()
+  // Batch duplicate & pin/unpin on selected folder
+  await page.getByRole('button', { name: 'Favoritar', exact: true }).click()
+  await page.getByRole('status').filter({ hasText: 'favoritado' }).waitFor()
+  await page.getByRole('button', { name: 'Duplicar', exact: true }).click()
+  await page.getByRole('status').filter({ hasText: 'duplicado' }).waitFor()
+  await page.getByLabel('Selecionar Projetos (cópia)', { exact: true }).waitFor()
+  // Recursive delete of duplicated folder removes its nested children too
+  await page.getByLabel('Selecionar Projetos (cópia)', { exact: true }).check()
+  await page.getByRole('button', { name: 'Excluir', exact: true }).click()
+  await page.getByLabel(/Excluir também os/, { exact: false }).check()
+  await page.getByRole('button', { name: 'Excluir permanentemente' }).click()
+  await page.getByRole('status').filter({ hasText: 'excluídos permanentemente' }).waitFor()
+  assert.equal(await page.getByLabel('Selecionar Projetos (cópia)', { exact: true }).count(), 0)
+  // Drop external Markdown file directly onto folder card Projetos
+  const mdDrop = await page.evaluateHandle(() => {
+    const dt = new DataTransfer()
+    dt.items.add(new File(['# Titulo MD\n\nParagrafo importado'], 'guia.md', { type: 'text/markdown' }))
+    return dt
+  })
+  await card('Projetos').dispatchEvent('drop', { dataTransfer: mdDrop })
+  await page.getByRole('status').filter({ hasText: 'Importação concluída' }).waitFor()
+  const afterMd = (await request('/pages')).pages
+  const importedMd = afterMd.find((p) => p.title === 'guia')
+  assert.ok(importedMd, 'guia.md should be imported')
+  assert.equal(importedMd.parentId, folder)
+  const importedFull = (await request(`/pages/${importedMd.id}`)).page
+  assert.equal(importedFull.content.content[0].type, 'heading')
+  // Sidebar tree context menu + drag to root
+  await page.getByRole('button', { name: 'Mais ações de Projetos', exact: true }).click()
+  await page.getByRole('menu', { name: 'Ações na árvore para Projetos' }).waitFor()
+  await page.keyboard.press('Escape')
+  await page.getByRole('button', { name: 'Limpar seleção' }).click().catch(() => {})
   mkdirSync('artifacts', { recursive: true })
   await page.screenshot({ path: 'artifacts/library-organization-dark.png', fullPage: true })
   await page.setViewportSize({ width: 390, height: 844 })

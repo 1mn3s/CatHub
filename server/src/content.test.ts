@@ -125,3 +125,37 @@ test('novos atributos são limitados; links internos não liberam protocolos arb
   assert.equal(doc.content?.[2].content?.[1].marks?.[0].attrs, undefined)
   assert.doesNotMatch(JSON.stringify(doc), /onerror|position:fixed|etc\/passwd/)
 })
+
+test('callout, inlineMath e highlight são sanitizados e exportados corretamente', () => {
+  const doc = normalizeDoc({
+    type: 'doc',
+    content: [
+      {
+        type: 'callout',
+        attrs: { variant: 'tip', malicious: 'x' },
+        content: [
+          {
+            type: 'paragraph',
+            content: [
+              { type: 'text', text: 'Fórmula: ' },
+              { type: 'inlineMath', attrs: { formula: 'E = mc^2' } },
+              { type: 'text', text: ' ' },
+              {
+                type: 'text',
+                text: 'destaque',
+                marks: [{ type: 'highlight', attrs: { color: 'yellow' } }]
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  })
+  assert.equal(doc.content?.[0].attrs?.variant, 'tip')
+  assert.equal(doc.content?.[0].attrs?.malicious, undefined)
+  assert.match(plainText(doc), /E = mc\^2/)
+  const md = toMarkdown(doc)
+  assert.match(md, /> \[!TIP\]/)
+  assert.match(md, /\$E = mc\^2\$/)
+  assert.match(md, /==destaque==/)
+})

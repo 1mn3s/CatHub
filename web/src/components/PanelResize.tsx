@@ -12,15 +12,26 @@ export function usePanelWidth(key: string, fallback: number, min: number, max: n
     }
   })
   useEffect(() => {
-    try {
-      localStorage.setItem(key, String(width))
-    } catch { /* Layout persistence is best effort. */ }
+    const timer = window.setTimeout(() => {
+      try {
+        localStorage.setItem(key, String(width))
+      } catch {
+        /* Layout persistence is best effort. */
+      }
+    }, 250)
+    return () => window.clearTimeout(timer)
   }, [key, width])
   return [width, setWidth] as const
 }
 
 export function PanelResize({
-  label, controls, width, onChange, min, max, direction = 1
+  label,
+  controls,
+  width,
+  onChange,
+  min,
+  max,
+  direction = 1
 }: {
   label: string
   controls: string
@@ -31,7 +42,21 @@ export function PanelResize({
   direction?: 1 | -1
 }) {
   const drag = useRef<{ x: number; width: number } | null>(null)
-  const update = (value: number) => onChange(Math.max(min, Math.min(max, value)))
+  const raf = useRef<number | null>(null)
+  const pending = useRef<number | null>(null)
+  const update = (value: number) => onChange(Math.max(min, Math.min(max, Math.round(value))))
+  const flush = () => {
+    if (raf.current !== null) {
+      cancelAnimationFrame(raf.current)
+      raf.current = null
+    }
+    if (pending.current !== null) {
+      const next = pending.current
+      pending.current = null
+      update(next)
+    }
+  }
+  useEffect(() => () => flush(), [])
   return (
     <div
       className="panel-resize"
@@ -51,15 +76,33 @@ export function PanelResize({
         drag.current = { x: event.clientX, width }
       }}
       onPointerMove={(event) => {
-        if (drag.current) update(drag.current.width + (event.clientX - drag.current.x) * direction)
+        if (!drag.current) return
+        pending.current = drag.current.width + (event.clientX - drag.current.x) * direction
+        if (raf.current === null) {
+          raf.current = requestAnimationFrame(() => {
+            raf.current = null
+            if (pending.current !== null) {
+              const next = pending.current
+              pending.current = null
+              update(next)
+            }
+          })
+        }
       }}
       onPointerUp={(event) => {
         drag.current = null
+        flush()
         if (event.currentTarget.hasPointerCapture(event.pointerId))
           event.currentTarget.releasePointerCapture(event.pointerId)
       }}
-      onLostPointerCapture={() => { drag.current = null }}
-      onPointerCancel={() => { drag.current = null }}
+      onLostPointerCapture={() => {
+        drag.current = null
+        flush()
+      }}
+      onPointerCancel={() => {
+        drag.current = null
+        flush()
+      }}
       onKeyDown={(event) => {
         const delta = { ArrowLeft: -16, ArrowRight: 16 }[event.key]
         if (delta !== undefined) {

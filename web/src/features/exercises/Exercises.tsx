@@ -1,12 +1,17 @@
-import { useEffect, useState } from 'react'
-import { useEditor, EditorContent } from '@tiptap/react'
-import StarterKit from '@tiptap/starter-kit'
-import Image from '@tiptap/extension-image'
+import { useEffect, useMemo, useState } from 'react'
+import { Search } from 'lucide-react'
 import { EditorPane } from '../../EditorPane'
+import { NoteDocView } from '../../components/NoteDocView'
 import { api } from '../../api'
 import type { NoteDoc } from '../../types'
 import type { Item } from '../curriculum/types'
+import './study-ux.css'
 const empty = (): NoteDoc => ({ type: 'doc', content: [{ type: 'paragraph' }] })
+const diffLabels: Record<string, string> = {
+  beginner: 'Inicial',
+  intermediate: 'Intermediário',
+  advanced: 'Avançado'
+}
 const names: Record<string, string> = {
   choice: 'Múltipla escolha',
   boolean: 'Verdadeiro ou falso',
@@ -17,13 +22,7 @@ const names: Record<string, string> = {
   image: 'Imagem / diagrama'
 }
 export function View({ doc }: { doc: NoteDoc }) {
-  const editor = useEditor({
-    extensions: [StarterKit, Image],
-    content: doc,
-    editable: false,
-    immediatelyRender: false
-  })
-  return <EditorContent editor={editor} />
+  return <NoteDocView doc={doc} />
 }
 export function Exercises({ contextId, items }: { contextId: string | null; items: Item[] }) {
   const [list, setList] = useState<any[]>([]),
@@ -33,7 +32,10 @@ export function Exercises({ contextId, items }: { contextId: string | null; item
     [history, setHistory] = useState<any[]>([]),
     [message, setMessage] = useState(''),
     [busy, setBusy] = useState(false),
-    [selected, setSelected] = useState<string[]>([])
+    [selected, setSelected] = useState<string[]>([]),
+    [searchText, setSearchText] = useState(''),
+    [filterType, setFilterType] = useState(''),
+    [filterDiff, setFilterDiff] = useState('')
   const [draft, setDraft] = useState<any>({}),
     [answer, setAnswer] = useState(empty),
     [selection, setSelection] = useState(''),
@@ -98,6 +100,16 @@ export function Exercises({ contextId, items }: { contextId: string | null; item
     setCurrent(q || null)
     setEditing(true)
   }
+  const filteredList = useMemo(() => {
+    const q = searchText.trim().toLocaleLowerCase('pt-BR')
+    return list.filter((item) => {
+      if (filterType && item.type !== filterType) return false
+      if (filterDiff && item.difficulty !== filterDiff) return false
+      if (q && !String(item.title || '').toLocaleLowerCase('pt-BR').includes(q)) return false
+      return true
+    })
+  }, [list, searchText, filterType, filterDiff])
+
   return (
     <section className="surface-section exercises-module" style={{ marginTop: 25 }}>
       <div className="curr-actions">
@@ -123,14 +135,68 @@ export function Exercises({ contextId, items }: { contextId: string | null; item
       </div>
       {message && <p role="alert">{message}</p>}
       {!editing && !errors && (
-        <div className="curr-actions">
-          {list.map((q) => (
-            <button className="btn secondary" key={q.id} onClick={() => void run(() => open(q))}>
-              {q.title}
-              {q.archived ? ' (arquivada)' : ''}
-            </button>
-          ))}
-        </div>
+        <>
+          {list.length > 0 && (
+            <div className="study-ux-toolbar">
+              <label className="study-ux-search">
+                <Search size={15} />
+                <input
+                  aria-label="Filtrar questões por título"
+                  placeholder="Buscar questões…"
+                  value={searchText}
+                  onChange={(e) => setSearchText(e.target.value)}
+                />
+              </label>
+              <select
+                aria-label="Filtrar por tipo de questão"
+                value={filterType}
+                onChange={(e) => setFilterType(e.target.value)}
+              >
+                <option value="">Todos os tipos</option>
+                {Object.entries(names).map(([key, label]) => (
+                  <option key={key} value={key}>
+                    {label}
+                  </option>
+                ))}
+              </select>
+              <select
+                aria-label="Filtrar por dificuldade"
+                value={filterDiff}
+                onChange={(e) => setFilterDiff(e.target.value)}
+              >
+                <option value="">Todas dificuldades</option>
+                {Object.entries(diffLabels).map(([key, label]) => (
+                  <option key={key} value={key}>
+                    {label}
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
+          <div className="study-ux-grid">
+            {filteredList.map((q) => (
+              <button
+                type="button"
+                className={`study-ux-card ${current?.id === q.id ? 'is-active' : ''}`}
+                key={q.id}
+                onClick={() => void run(() => open(q))}
+              >
+                <strong>
+                  {q.title}
+                  {q.archived ? ' (arquivada)' : ''}
+                </strong>
+                <div className="study-ux-badges">
+                  <span className="study-ux-badge">{names[q.type] || q.type}</span>
+                  {q.difficulty && (
+                    <span className={`study-ux-badge diff-${q.difficulty}`}>
+                      {diffLabels[q.difficulty] || q.difficulty}
+                    </span>
+                  )}
+                </div>
+              </button>
+            ))}
+          </div>
+        </>
       )}
       {editing && (
         <div className="curr-form">
@@ -308,17 +374,38 @@ export function Exercises({ contextId, items }: { contextId: string | null; item
           </div>
           <h3>Nova tentativa</h3>
           {['choice', 'boolean'].includes(current.type) && (
-            <label>
-              Minha alternativa
-              <select value={selection} onChange={(e) => setSelection(e.target.value)}>
-                <option value="">Selecione</option>
-                {current.options.map((o: string, i: number) => (
-                  <option key={i} value={i}>
-                    {o}
-                  </option>
-                ))}
-              </select>
-            </label>
+            <div>
+              <div className="study-option-cards" role="radiogroup" aria-label="Opções da questão">
+                {current.options.map((o: string, i: number) => {
+                  const chosen = selection === String(i)
+                  const letter = String.fromCharCode(65 + i)
+                  return (
+                    <button
+                      type="button"
+                      key={i}
+                      role="radio"
+                      aria-checked={chosen}
+                      className={`study-option-card ${chosen ? 'is-selected' : ''}`}
+                      onClick={() => setSelection(String(i))}
+                    >
+                      <span className="study-option-letter">{letter}</span>
+                      <span>{o}</span>
+                    </button>
+                  )
+                })}
+              </div>
+              <label className="study-sr-select">
+                Minha alternativa
+                <select value={selection} onChange={(e) => setSelection(e.target.value)}>
+                  <option value="">Selecione</option>
+                  {current.options.map((o: string, i: number) => (
+                    <option key={i} value={i}>
+                      {o}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            </div>
           )}
           <EditorPane
             key={'answer' + current.id + started}

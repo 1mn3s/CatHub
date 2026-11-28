@@ -10,3 +10,5 @@ data/
 
 data-backup-*/
 artifacts/
+src-tauri/target/
+src-tauri/bundle/

@@ -1,17 +1,63 @@
 import { AppError } from '../../http/errors.js'
 import * as repo from './repository.js'
-import { approvedEndpoint, approvedEndpoints, settingsInput } from './validation.js'
+import {
+  approvedEndpoint,
+  approvedEndpoints,
+  conversationIdInput,
+  conversationPatchInput,
+  modelProfileInput,
+  settingsInput
+} from './validation.js'
 import { OllamaAdapter } from './ollama.js'
+import { OpenAICompatAdapter } from './openai-compat.js'
+import { searchWebForAi } from './web-search.js'
 import { AIError, MAX_RESPONSE } from './types.js'
-import type { AISettings, ChatInput, ProviderAdapter } from './types.js'
+import type { AISettings, ChatInput, ChatSource, Model, ProviderAdapter } from './types.js'
 import { cancelModels } from './model-manager.js'
+
+const MODELS_CACHE_TTL_MS = 15_000
+const modelsCache = new Map<string, { at: number; models: Model[]; adapterId: string }>()
+export function invalidateModelsCache(endpoint?: string) {
+  if (endpoint) modelsCache.delete(endpoint)
+  else modelsCache.clear()
+}
 
 export function providerFor(settings: AISettings): ProviderAdapter {
   if (settings.mode !== 'LOCAL_SERVER' || !settings.consent)
     throw new AppError('IA desligada ou modo indisponível. Nenhum modelo foi chamado.', 409)
-  approvedEndpoint(settings.endpoint) // Revalidate if administrator revokes an endpoint.
+  const endpoint = approvedEndpoint(settings.endpoint) // Revalidate if administrator revokes an endpoint.
+  const cached = modelsCache.get(endpoint)
+  if (cached?.adapterId === 'openai-compat') return new OpenAICompatAdapter()
   return new OllamaAdapter()
 }
+
+async function detectModelsWithFallback(
+  endpoint: string,
+  signal: AbortSignal
+): Promise<{ models: Model[]; adapter: ProviderAdapter }> {
+  const ollama = new OllamaAdapter()
+  try {
+    const list = await ollama.models(endpoint, signal)
+    modelsCache.set(endpoint, { at: Date.now(), models: list, adapterId: ollama.id })
+    return { models: list, adapter: ollama }
+  } catch (ollamaError) {
+    // Only try OpenAI-compatible fallback on non-default Ollama ports (e.g., LM Studio :1234, llama.cpp :8080)
+    // and never swallow redirects/timeouts/aborts.
+    const port = new URL(endpoint).port
+    if (signal.aborted || port === '11434') throw ollamaError
+    if (ollamaError instanceof AIError && ['PROTOCOL', 'LIMIT'].includes(ollamaError.code))
+      throw ollamaError
+    try {
+      const openai = new OpenAICompatAdapter()
+      const list = await openai.models(endpoint, signal)
+      modelsCache.set(endpoint, { at: Date.now(), models: list, adapterId: openai.id })
+      return { models: list, adapter: openai }
+    } catch {
+      throw ollamaError
+    }
+  }
+}
+
 const active = new Map<string, { id: string; controller: AbortController }>()
 export function stop(uid: string, id?: string) {
   const operation = active.get(uid)
@@ -19,17 +65,21 @@ export function stop(uid: string, id?: string) {
   operation?.controller.abort(new AIError('CANCELLED', 'Operação cancelada.'))
 }
 export function settings(uid: string) {
+  const current = repo.readSettings(uid)
+  const profile = repo.readModelProfile(uid, current.endpoint, current.model)
   return {
-    settings: repo.readSettings(uid),
+    settings: current,
+    profile,
     endpoints: approvedEndpoints(),
     supportedModes: ['OFF', 'LOCAL_SERVER'],
-    provider: 'ollama'
+    provider: modelsCache.get(current.endpoint)?.adapterId || 'ollama'
   }
 }
 export function configure(uid: string, input: unknown) {
   const value = settingsInput(input)
   stop(uid)
   cancelModels(uid)
+  invalidateModelsCache()
   repo.writeSettings(uid, value)
   return settings(uid)
 }
@@ -44,12 +94,132 @@ export function exportData(uid: string) {
     version: 1,
     exportedAt: new Date().toISOString(),
     settings: repo.readSettings(uid),
-    history: repo.history(uid)
+    history: repo.history(uid),
+    conversations: repo.listConversations(uid)
   }
 }
+export function listConversations(
+  uid: string,
+  options?: { q?: string; archived?: 'false' | 'true' | 'all' }
+) {
+  return repo.listConversations(uid, options)
+}
+export function createConversation(uid: string, input: unknown) {
+  const current = repo.readSettings(uid)
+  const title =
+    input &&
+    typeof input === 'object' &&
+    'title' in input &&
+    typeof (input as { title?: unknown }).title === 'string' &&
+    (input as { title: string }).title.trim()
+      ? (input as { title: string }).title.trim()
+      : 'Nova conversa'
+  return repo.createConversation(uid, title, current.model)
+}
+export function getConversation(uid: string, rawId: string) {
+  const id = conversationIdInput(rawId)
+  const conv = repo.getConversation(uid, id)
+  if (!conv) throw new AppError('Conversa não encontrada', 404)
+  return conv
+}
+export function updateConversation(uid: string, rawId: string, input: unknown) {
+  const id = conversationIdInput(rawId)
+  const patch = conversationPatchInput(input)
+  let found = false
+  if (patch.title !== undefined) {
+    found = repo.renameConversation(uid, id, patch.title) || found
+  }
+  if (patch.archived !== undefined) {
+    found = repo.setConversationArchived(uid, id, patch.archived) || found
+  }
+  if (!found) throw new AppError('Conversa não encontrada', 404)
+  return getConversation(uid, id)
+}
+export function exportConversation(uid: string, rawId: string, format: 'markdown' | 'json') {
+  const conv = getConversation(uid, rawId)
+  const slug =
+    conv.title
+      .toLowerCase()
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/^-|-$/g, '')
+      .slice(0, 60) || 'conversa-ia'
+  if (format === 'json') {
+    return {
+      filename: `${slug}.json`,
+      contentType: 'application/json; charset=utf-8',
+      body: JSON.stringify(
+        {
+          format: 'cathub-chat-conversation',
+          version: 1,
+          exportedAt: new Date().toISOString(),
+          conversation: conv
+        },
+        null,
+        2
+      )
+    }
+  }
+  const lines: string[] = [
+    `# ${conv.title}`,
+    '',
+    `- Modelo: ${conv.model || 'local'}`,
+    `- Atualizada em: ${conv.updatedAt}`,
+    ''
+  ]
+  for (const msg of conv.messages) {
+    lines.push(`## ${msg.role === 'user' ? 'Você' : msg.model || 'CatHub AI'}`)
+    lines.push('')
+    lines.push(msg.content)
+    if (msg.sources?.length) {
+      lines.push('')
+      lines.push(
+        `Fontes: ${msg.sources
+          .map((s) => (s.origin === 'web' && s.url ? `[${s.title}](${s.url})` : s.title))
+          .join(', ')}`
+      )
+    }
+    lines.push('')
+  }
+  return {
+    filename: `${slug}.md`,
+    contentType: 'text/markdown; charset=utf-8',
+    body: lines.join('\n')
+  }
+}
+export function deleteConversation(uid: string, rawId: string) {
+  const id = conversationIdInput(rawId)
+  if (!repo.deleteConversation(uid, id)) throw new AppError('Conversa não encontrada', 404)
+  return { ok: true }
+}
+export function getProfile(uid: string, modelParam?: string) {
+  const current = repo.readSettings(uid)
+  const model = modelParam?.trim() || current.model
+  return {
+    model,
+    endpoint: current.endpoint,
+    profile: repo.readModelProfile(uid, current.endpoint, model)
+  }
+}
+export function saveProfile(uid: string, input: unknown) {
+  const current = repo.readSettings(uid)
+  if (current.mode !== 'LOCAL_SERVER' || !current.consent || !current.endpoint)
+    throw new AppError('Ative o servidor local antes de salvar perfis de modelo.', 409)
+  const { model, profile } = modelProfileInput(input)
+  repo.writeModelProfile(uid, current.endpoint, model, profile)
+  return { model, endpoint: current.endpoint, profile }
+}
+export function searchSources(uid: string, input: unknown) {
+  const query =
+    input && typeof input === 'object' && typeof (input as { query?: unknown }).query === 'string'
+      ? (input as { query: string }).query
+      : ''
+  return { sources: repo.searchNotesForRag(uid, query) }
+}
 function timeoutMs() {
-  const value = Number(process.env.CATSTUDY_AI_TIMEOUT_MS || 60000)
-  return Number.isFinite(value) ? Math.max(50, Math.min(value, 120000)) : 60000
+  const value = Number(process.env.CATSTUDY_AI_TIMEOUT_MS || 120000)
+  return Number.isFinite(value) ? Math.max(50, Math.min(value, 300000)) : 120000
 }
 export function aiError(error: unknown, signal?: AbortSignal) {
   const reason = signal?.aborted ? signal.reason : error
@@ -57,16 +227,16 @@ export function aiError(error: unknown, signal?: AbortSignal) {
     ? reason
     : new AIError(
         'UNAVAILABLE',
-        'Não foi possível conectar ao Ollama local. Verifique se está em execução.'
+        'Não foi possível conectar ao servidor local de IA. Verifique se o Ollama está em execução.'
       )
 }
 export async function models(uid: string, signal: AbortSignal) {
-  const value = repo.readSettings(uid),
-    adapter = providerFor(value)
+  const value = repo.readSettings(uid)
+  providerFor(value)
   const deadline = AbortSignal.timeout(Math.min(timeoutMs(), 10000))
   const combined = AbortSignal.any([signal, deadline])
   try {
-    return await adapter.models(value.endpoint, combined)
+    return (await detectModelsWithFallback(value.endpoint, combined)).models
   } catch (error) {
     throw new AppError(
       deadline.aborted ? 'Tempo esgotado ao consultar Ollama.' : aiError(error, signal).message,
@@ -74,36 +244,97 @@ export async function models(uid: string, signal: AbortSignal) {
     )
   }
 }
+
+export type StreamChunk =
+  | { type: 'sources'; sources: ChatSource[] }
+  | { type: 'token'; text: string }
+
 export function start(uid: string, input: ChatInput) {
-  const value = repo.readSettings(uid),
-    adapter = providerFor(value)
+  const value = repo.readSettings(uid)
+  providerFor(value)
   if (!value.model) throw new AppError('Selecione um modelo instalado e salve a configuração', 400)
+  if (input.conversationId && !repo.getConversation(uid, input.conversationId))
+    throw new AppError('Conversa não encontrada', 404)
   if (active.has(uid))
     throw new AppError('Já existe uma geração ativa. Cancele antes de iniciar outra.', 409)
   const controller = new AbortController()
   active.set(uid, { id: input.requestId, controller })
-  const timer = setTimeout(
+  const idleLimit = timeoutMs()
+  let timer: ReturnType<typeof setTimeout>
+  const resetTimer = () => {
+    clearTimeout(timer)
+    timer = setTimeout(
+      () =>
+        controller.abort(
+          new AIError('TIMEOUT', 'Tempo de geração esgotado. Tente um modelo menor.')
+        ),
+      idleLimit
+    )
+  }
+  const hardLimit = setTimeout(
     () =>
-      controller.abort(new AIError('TIMEOUT', 'Tempo de geração esgotado. Tente um modelo menor.')),
-    timeoutMs()
+      controller.abort(
+        new AIError('TIMEOUT', 'Tempo máximo de geração esgotado. Tente um modelo menor.')
+      ),
+    Math.max(idleLimit * 4, idleLimit >= 1000 ? 300_000 : idleLimit * 4)
   )
+  resetTimer()
   const dispose = () => {
     clearTimeout(timer)
+    clearTimeout(hardLimit)
     if (active.get(uid)?.controller === controller) active.delete(uid)
   }
-  async function* output() {
+  const profile = repo.readModelProfile(uid, value.endpoint, value.model)
+  const attachedSources = input.sourcePageIds?.length
+    ? repo.readPagesForContext(uid, input.sourcePageIds)
+    : []
+  const lastUserMessage =
+    [...input.messages].reverse().find((m) => m.role === 'user')?.content || ''
+  const ragSources = input.useLibraryRag
+    ? repo.searchNotesForRag(
+        uid,
+        lastUserMessage,
+        new Set(attachedSources.map((s) => s.id))
+      )
+    : []
+  const localSources = [...attachedSources, ...ragSources]
+
+  async function* output(): AsyncGenerator<StreamChunk> {
     let response = ''
     try {
-      const installed = await adapter.models(value.endpoint, controller.signal)
+      const webSources =
+        input.useWebSearch && lastUserMessage.trim()
+          ? await searchWebForAi(lastUserMessage, controller.signal)
+          : []
+      const sources = [...localSources, ...webSources]
+      const cached = modelsCache.get(value.endpoint)
+      let installed: Model[]
+      let adapter: ProviderAdapter
+      if (cached && Date.now() - cached.at < MODELS_CACHE_TTL_MS) {
+        installed = cached.models
+        adapter =
+          cached.adapterId === 'openai-compat' ? new OpenAICompatAdapter() : new OllamaAdapter()
+      } else {
+        const detected = await detectModelsWithFallback(value.endpoint, controller.signal)
+        installed = detected.models
+        adapter = detected.adapter
+      }
       if (!installed.some((model) => model.name === value.model))
         throw new AIError(
           'MODEL',
           'Modelo local não instalado ou não permitido. Atualize a lista de modelos.'
         )
-      for await (const token of adapter.generate(value, input, controller.signal)) {
+      if (sources.length) {
+        yield { type: 'sources', sources }
+      }
+      for await (const token of adapter.generate(value, input, controller.signal, {
+        profile,
+        sources
+      })) {
+        resetTimer()
         const text = token.slice(0, MAX_RESPONSE - response.length)
         response += text
-        if (text) yield text
+        if (text) yield { type: 'token', text }
         if (response.length >= MAX_RESPONSE)
           throw new AIError(
             'LIMIT',
@@ -114,22 +345,34 @@ export function start(uid: string, input: ChatInput) {
       if (!response.trim()) throw new AIError('EMPTY', 'O modelo não retornou texto.')
       const current = repo.readSettings(uid)
       // Never store cancelled/partial answers, or data after consent was revoked.
-      if (
-        value.historyEnabled &&
-        current.mode === 'LOCAL_SERVER' &&
-        current.consent &&
-        current.historyEnabled
-      )
-        repo.saveExchange(
-          uid,
-          JSON.stringify({
-            messages: input.messages,
-            selection: input.selection,
-            action: input.action
-          }),
-          response,
-          value.model
-        )
+      if (current.mode === 'LOCAL_SERVER' && current.consent) {
+        if (input.conversationId) {
+          if (input.regenerate) {
+            repo.replaceLastAssistantReply(uid, input.conversationId, response, value.model, sources)
+          } else {
+            repo.appendConversationTurn(
+              uid,
+              input.conversationId,
+              lastUserMessage,
+              response,
+              value.model,
+              sources
+            )
+          }
+        }
+        if (value.historyEnabled && current.historyEnabled) {
+          repo.saveExchange(
+            uid,
+            JSON.stringify({
+              messages: input.messages,
+              selection: input.selection,
+              action: input.action
+            }),
+            response,
+            value.model
+          )
+        }
+      }
     } finally {
       dispose()
     }

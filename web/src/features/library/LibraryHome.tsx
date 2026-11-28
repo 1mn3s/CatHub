@@ -1,27 +1,66 @@
-import { useRef, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import {
+  Atom,
+  Bookmark,
   BookOpen,
   Brain,
   Code2,
+  Coffee,
+  Compass,
+  Copy,
+  Cpu,
+  Database,
+  Download,
   FileText,
+  Flame,
+  FlaskConical,
   Folder,
+  FolderUp,
+  Gamepad2,
   Globe,
+  GraduationCap,
+  Heart,
+  LayoutGrid,
+  List,
   MoreHorizontal,
+  Music,
   Network,
+  Palette,
   Plus,
+  Rocket,
   Search,
+  ShieldCheck,
+  Sigma,
+  Sparkles,
   Star,
+  Terminal,
   Upload,
   FolderInput,
   Trash2,
+  Wrench,
   X
 } from 'lucide-react'
-import { api, uploadImage } from '../../api'
-import type { NoteDoc, Page, PageMeta } from '../../types'
+import { api } from '../../api'
+import type { Page, PageMeta } from '../../types'
 import { Dialog } from '../../components/Dialog'
 import './library.css'
-import { PAGE_DRAG_TYPE, readDraggedPages, canMoveTo, folderPath } from './organization'
+import {
+  PAGE_DRAG_TYPE,
+  attachmentBadge,
+  canMoveTo,
+  countDescendants,
+  folderPath,
+  hasExternalFiles,
+  readDraggedPages
+} from './organization'
 import type { LibraryBatch } from './organization'
+import {
+  collectDroppedTree,
+  collectInputTree,
+  downloadLibraryItem,
+  uploadLibraryTree
+} from './fileImport'
+import type { DroppedNode } from './fileImport'
 
 export type LibraryMetadata = Record<string, { kind: 'folder' | 'document'; icon: string }>
 export const libraryIcons = {
@@ -31,7 +70,27 @@ export const libraryIcons = {
   brain: Brain,
   network: Network,
   globe: Globe,
-  file: FileText
+  file: FileText,
+  terminal: Terminal,
+  database: Database,
+  cpu: Cpu,
+  atom: Atom,
+  flask: FlaskConical,
+  sigma: Sigma,
+  palette: Palette,
+  music: Music,
+  gamepad: Gamepad2,
+  rocket: Rocket,
+  flame: Flame,
+  sparkles: Sparkles,
+  star: Star,
+  heart: Heart,
+  bookmark: Bookmark,
+  shield: ShieldCheck,
+  graduation: GraduationCap,
+  compass: Compass,
+  coffee: Coffee,
+  wrench: Wrench
 }
 export function libraryIcon(page: PageMeta, metadata: LibraryMetadata) {
   return (
@@ -39,7 +98,8 @@ export function libraryIcon(page: PageMeta, metadata: LibraryMetadata) {
     (metadata[page.id]?.kind === 'folder' ? Folder : FileText)
   )
 }
-const date = (value: string) => new Date(value).toLocaleDateString('pt-BR')
+const ptDateFormatter = new Intl.DateTimeFormat('pt-BR')
+const date = (value: string) => ptDateFormatter.format(new Date(value))
 const initialPreference = (key: string, fallback: string) => {
   try {
     return localStorage.getItem(key) || fallback
@@ -47,6 +107,16 @@ const initialPreference = (key: string, fallback: string) => {
     return fallback
   }
 }
+
+type MarqueeRect = {
+  startX: number
+  startY: number
+  currentX: number
+  currentY: number
+  additive: boolean
+  base: Set<string>
+}
+
 export function LibraryHome({
   pages,
   metadata,
@@ -81,6 +151,7 @@ export function LibraryHome({
   const [view, setView] = useState(() => initialPreference('cathub.library.view.v1', 'grid'))
   const [sort, setSort] = useState(() => initialPreference('cathub.library.sort.v1', 'updated'))
   const [filter, setFilter] = useState('all'),
+    [activeTag, setActiveTag] = useState<string | null>(null),
     [busy, setBusy] = useState(false)
   const [menu, setMenu] = useState<{ id: string; x: number; y: number } | null>(null)
   const [checked, setChecked] = useState<Set<string>>(new Set())
@@ -88,14 +159,22 @@ export function LibraryHome({
     action: 'move' | 'delete'
     ids: string[]
   } | null>(null)
+  const [recursiveDelete, setRecursiveDelete] = useState(false)
   const [destination, setDestination] = useState('')
   const [dropTarget, setDropTarget] = useState<string | null>(null)
+  const [externalDragOver, setExternalDragOver] = useState(false)
+  const [draggingIds, setDraggingIds] = useState<Set<string>>(new Set())
   const [notice, setNotice] = useState('')
+  const [progressText, setProgressText] = useState('')
+  const [marquee, setMarquee] = useState<MarqueeRect | null>(null)
   const anchor = useRef<string | null>(null)
+  const entriesRef = useRef<HTMLElement>(null)
   const [dialog, setDialog] = useState<{ kind: 'folder' | 'edit'; id?: string } | null>(null)
   const [name, setName] = useState(''),
     [icon, setIcon] = useState('folder')
   const importRef = useRef<HTMLInputElement>(null)
+  const folderImportRef = useRef<HTMLInputElement>(null)
+
   const preference = (key: string, value: string, update: (value: string) => void) => {
     update(value)
     try {
@@ -108,6 +187,7 @@ export function LibraryHome({
     if (busy) return
     setBusy(true)
     setNotice('')
+    setProgressText('')
     try {
       await action()
       await onRefresh()
@@ -115,12 +195,21 @@ export function LibraryHome({
       onError(error instanceof Error ? error.message : 'Não foi possível concluir')
     } finally {
       setBusy(false)
+      setProgressText('')
     }
   }
   const patch = (id: string, partial: object) =>
     api(`/pages/${id}`, { method: 'PATCH', body: JSON.stringify(partial) })
-  const move = (ids: string[], parentId: string | null) =>
-    work(async () => {
+
+  const pageById = useMemo(() => new Map(pages.map((p) => [p.id, p])), [pages])
+
+  const move = (ids: string[], parentId: string | null) => {
+    const needsMove = ids.some((id) => (pageById.get(id)?.parentId ?? null) !== parentId)
+    if (!needsMove) {
+      setBatchDialog(null)
+      return
+    }
+    return work(async () => {
       if (!canMoveTo(ids, parentId, pages))
         throw Error('Uma pasta não pode ser movida para dentro dela mesma ou de suas subpastas.')
       await onBatch({ action: 'move', ids, parentId })
@@ -128,88 +217,148 @@ export function LibraryHome({
       setBatchDialog(null)
       setNotice(`${ids.length} ${ids.length === 1 ? 'item movido' : 'itens movidos'} com sucesso.`)
     })
-  const importFiles = (files: FileList | File[]) =>
+  }
+
+  const runPinBatch = (ids: string[], pin: boolean) =>
     work(async () => {
-      for (const file of Array.from(files)) {
-        if (file.size > 20 * 1024 * 1024) throw Error(`${file.name}: limite de 20 MB por arquivo`)
-        let content: NoteDoc
-        if (/\.(txt|md|markdown)$/i.test(file.name)) {
-          const text = await file.text()
-          content = {
-            type: 'doc',
-            content: [{ type: 'paragraph', content: text ? [{ type: 'text', text }] : [] }]
-          }
-        } else if (file.type.startsWith('image/')) {
-          const src = await uploadImage(file)
-          content = {
-            type: 'doc',
-            content: [{ type: 'image', attrs: { src, alt: file.name } }, { type: 'paragraph' }]
-          }
-        } else {
-          const body = new FormData()
-          body.append('file', file)
-          const attachment = await api<{ id: string }>('/workspace/assets', {
-            method: 'POST',
-            body
-          })
-          content = {
-            type: 'doc',
-            content: [
-              {
-                type: 'paragraph',
-                content: [
-                  {
-                    type: 'text',
-                    text: file.name,
-                    marks: [
-                      { type: 'link', attrs: { href: `/api/workspace/assets/${attachment.id}` } }
-                    ]
-                  }
-                ]
-              }
-            ]
-          }
-        }
-        await api('/pages', {
-          method: 'POST',
-          body: JSON.stringify({
-            title: file.name.replace(/\.(md|markdown|txt)$/i, ''),
-            parentId: folder,
-            content
-          })
-        })
+      await onBatch({ action: pin ? 'pin' : 'unpin', ids })
+      setMenu(null)
+      setNotice(
+        pin
+          ? `${ids.length} ${ids.length === 1 ? 'item favoritado' : 'itens favoritados'}.`
+          : `${ids.length} ${ids.length === 1 ? 'item removido' : 'itens removidos'} dos favoritos.`
+      )
+    })
+
+  const runDuplicateBatch = (ids: string[]) =>
+    work(async () => {
+      await onBatch({ action: 'duplicate', ids, recursive: true })
+      setChecked(new Set())
+      setMenu(null)
+      setNotice(
+        `${ids.length} ${ids.length === 1 ? 'item duplicado' : 'itens duplicados'} com sucesso.`
+      )
+    })
+
+  const runDownloadBatch = (ids: string[]) =>
+    work(async () => {
+      const targets = ids.filter((id) => metadata[id]?.kind !== 'folder')
+      if (!targets.length) {
+        setNotice('Selecione ao menos um documento ou anexo para baixar.')
+        return
+      }
+      for (const id of targets.slice(0, 20)) {
+        const meta = pageById.get(id)
+        await downloadLibraryItem(id, meta?.title || 'documento')
+      }
+      setNotice(
+        targets.length > 20
+          ? 'Baixados os primeiros 20 documentos selecionados.'
+          : `${targets.length} ${targets.length === 1 ? 'arquivo baixado' : 'arquivos baixados'}.`
+      )
+    })
+
+  const importNodes = (nodes: DroppedNode[], targetParentId: string | null) => {
+    if (!nodes.length) return
+    return work(async () => {
+      const summary = await uploadLibraryTree(nodes, targetParentId, (_done, _total, label) => {
+        setProgressText(label)
+      })
+      const parts: string[] = []
+      if (summary.createdFolders)
+        parts.push(
+          `${summary.createdFolders} ${summary.createdFolders === 1 ? 'pasta' : 'pastas'}`
+        )
+      if (summary.importedFiles)
+        parts.push(
+          `${summary.importedFiles} ${summary.importedFiles === 1 ? 'arquivo importado' : 'arquivos importados'}`
+        )
+      if (summary.errors.length) {
+        onError(
+          summary.errors.length === 1
+            ? summary.errors[0]
+            : `${summary.errors.length} falha(s) na importação: ${summary.errors[0]}`
+        )
+      }
+      if (parts.length) {
+        const destName = targetParentId ? pageById.get(targetParentId)?.title : 'Biblioteca'
+        setNotice(`Importação concluída (${parts.join(' e ')}) em ${destName}.`)
       }
     })
+  }
+
   const open = (page: PageMeta) =>
     metadata[page.id]?.kind === 'folder' ? changeFolder(page.id) : onOpen(page.id)
-  const selected = menu ? pages.find((page) => page.id === menu.id) : null
-  const shown = (
-    query.trim()
-      ? searchResults
-      : favoritesOnly || filter === 'favorites'
-        ? pages
-        : pages.filter((page) => page.parentId === folder)
+
+  const childCountByParent = useMemo(() => {
+    const map = new Map<string, number>()
+    for (const p of pages) if (p.parentId) map.set(p.parentId, (map.get(p.parentId) || 0) + 1)
+    return map
+  }, [pages])
+
+  const popularTags = useMemo(() => {
+    const counts = new Map<string, number>()
+    for (const p of pages) {
+      for (const tag of p.tags || []) {
+        const clean = tag.trim()
+        if (clean) counts.set(clean, (counts.get(clean) || 0) + 1)
+      }
+    }
+    return [...counts.entries()]
+      .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0], 'pt-BR'))
+      .slice(0, 8)
+  }, [pages])
+
+  const selected = menu ? pageById.get(menu.id) || null : null
+  const shown = useMemo(
+    () =>
+      (query.trim()
+        ? searchResults
+        : activeTag
+          ? pages.filter((page) => (page.tags || []).includes(activeTag))
+          : favoritesOnly || filter === 'favorites'
+            ? pages
+            : pages.filter((page) => page.parentId === folder)
+      )
+        .filter((page) => !(favoritesOnly || filter === 'favorites') || page.pinned)
+        .sort((a, b) =>
+          sort === 'name'
+            ? a.title.localeCompare(b.title, 'pt-BR')
+            : sort === 'created'
+              ? b.createdAt.localeCompare(a.createdAt)
+              : b.updatedAt.localeCompare(a.updatedAt)
+        ),
+    [query, searchResults, activeTag, favoritesOnly, filter, pages, folder, sort]
   )
-    .filter((page) => !(favoritesOnly || filter === 'favorites') || page.pinned)
-    .sort((a, b) =>
-      sort === 'name'
-        ? a.title.localeCompare(b.title, 'pt-BR')
-        : sort === 'created'
-          ? b.createdAt.localeCompare(a.createdAt)
-          : b.updatedAt.localeCompare(a.updatedAt)
-    )
-  const recent = [...pages]
-    .filter((page) => metadata[page.id]?.kind !== 'folder')
-    .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
-    .slice(0, 6)
+  const recent = useMemo(
+    () =>
+      pages
+        .filter((page) => metadata[page.id]?.kind !== 'folder')
+        .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
+        .slice(0, 6),
+    [pages, metadata]
+  )
   // Keep selection scoped to the current search, filter and folder.
-  const selectedIds = shown.filter((page) => checked.has(page.id)).map((page) => page.id)
+  const selectedIds = useMemo(
+    () => shown.filter((page) => checked.has(page.id)).map((page) => page.id),
+    [shown, checked]
+  )
+  const selectedSet = useMemo(() => new Set(selectedIds), [selectedIds])
   const allChecked = shown.length > 0 && selectedIds.length === shown.length
+  const allSelectedPinned = useMemo(
+    () => selectedIds.length > 0 && selectedIds.every((id) => pageById.get(id)?.pinned),
+    [selectedIds, pageById]
+  )
+  const hasSelectedDownloadables = useMemo(
+    () => selectedIds.some((id) => metadata[id]?.kind !== 'folder'),
+    [selectedIds, metadata]
+  )
+
   const toggle = (id: string, range = false) => {
     const next = new Set(selectedIds)
     const start = shown.findIndex((page) => page.id === anchor.current)
     const end = shown.findIndex((page) => page.id === id)
-    if (range && start >= 0) {
+    if (range && start >= 0 && end >= 0) {
       shown
         .slice(Math.min(start, end), Math.max(start, end) + 1)
         .forEach((page) => next.add(page.id))
@@ -218,47 +367,142 @@ export function LibraryHome({
     anchor.current = id
     setChecked(next)
   }
+
   const changeFolder = (id: string | null) => {
     setChecked(new Set())
+    setActiveTag(null)
     onQuery('')
     setFilter('all')
     onFolder(id)
   }
+
   const requestBatch = (action: 'move' | 'delete', ids = selectedIds) => {
     setDestination('')
+    setRecursiveDelete(false)
     setBatchDialog({ action, ids })
     setMenu(null)
   }
+
   const drop = (event: React.DragEvent, parentId: string | null) => {
     event.preventDefault()
     event.stopPropagation()
     setDropTarget(null)
+    setExternalDragOver(false)
+    setDraggingIds(new Set())
     if (busy) return
     const ids = readDraggedPages(event.dataTransfer)
-    if (ids.length) void move(ids, parentId)
-    else if (event.dataTransfer.files.length && parentId === folder)
-      void importFiles(event.dataTransfer.files)
+    if (ids.length) {
+      void move(ids, parentId)
+      return
+    }
+    if (event.dataTransfer.items?.length || event.dataTransfer.files?.length) {
+      void collectDroppedTree(event.dataTransfer)
+        .then((nodes) => importNodes(nodes, parentId))
+        .catch((error) =>
+          onError(error instanceof Error ? error.message : 'Falha ao ler arquivos arrastados')
+        )
+    }
   }
-  const crumbs: PageMeta[] = []
-  let ancestor = pages.find((page) => page.id === folder)
-  const visited = new Set<string>()
-  while (ancestor && !visited.has(ancestor.id)) {
-    visited.add(ancestor.id)
-    crumbs.unshift(ancestor)
-    ancestor = pages.find((page) => page.id === ancestor!.parentId)
-  }
+
+  // Marquee / lasso selection when dragging on empty space of the library grid/list.
+  useEffect(() => {
+    if (!marquee) return
+    const onMove = (event: MouseEvent) => {
+      setMarquee((previous) => {
+        if (!previous) return null
+        const next = { ...previous, currentX: event.clientX, currentY: event.clientY }
+        const left = Math.min(next.startX, next.currentX)
+        const right = Math.max(next.startX, next.currentX)
+        const top = Math.min(next.startY, next.currentY)
+        const bottom = Math.max(next.startY, next.currentY)
+        if (right - left > 6 || bottom - top > 6) {
+          const hit = new Set<string>(next.additive ? next.base : [])
+          entriesRef.current
+            ?.querySelectorAll<HTMLElement>('[data-entry-id]')
+            .forEach((element) => {
+              const box = element.getBoundingClientRect()
+              if (box.right >= left && box.left <= right && box.bottom >= top && box.top <= bottom) {
+                const entryId = element.dataset.entryId
+                if (entryId) hit.add(entryId)
+              }
+            })
+          setChecked(hit)
+        }
+        return next
+      })
+    }
+    const onUp = () => setMarquee(null)
+    window.addEventListener('mousemove', onMove)
+    window.addEventListener('mouseup', onUp)
+    return () => {
+      window.removeEventListener('mousemove', onMove)
+      window.removeEventListener('mouseup', onUp)
+    }
+  }, [marquee !== null])
+
+  const crumbs = useMemo(() => {
+    const list: PageMeta[] = []
+    let ancestor = folder ? pageById.get(folder) : undefined
+    const visited = new Set<string>()
+    while (ancestor && !visited.has(ancestor.id)) {
+      visited.add(ancestor.id)
+      list.unshift(ancestor)
+      ancestor = ancestor.parentId ? pageById.get(ancestor.parentId) : undefined
+    }
+    return list
+  }, [folder, pageById])
+
+  const batchDescendantCount = useMemo(
+    () =>
+      batchDialog?.action === 'delete' ? countDescendants(batchDialog.ids, pages) : 0,
+    [batchDialog, pages]
+  )
+
+  const currentFolderName = folder ? pageById.get(folder)?.title || 'Pasta atual' : 'Biblioteca'
+  const contextMultiSelected =
+    !!selected && selectedSet.has(selected.id) && selectedIds.length > 1
+
   if (loading && !pages.length)
     return (
       <main id="main-content" className="library-home">
         <p role="status">Carregando documentos…</p>
       </main>
     )
+
+  const marqueeStyle =
+    marquee &&
+    (Math.abs(marquee.currentX - marquee.startX) > 6 ||
+      Math.abs(marquee.currentY - marquee.startY) > 6)
+      ? {
+          left: Math.min(marquee.startX, marquee.currentX),
+          top: Math.min(marquee.startY, marquee.currentY),
+          width: Math.abs(marquee.currentX - marquee.startX),
+          height: Math.abs(marquee.currentY - marquee.startY)
+        }
+      : null
+
   return (
     <main
       id="main-content"
       tabIndex={-1}
-      className="dashboard-main library-home"
+      className={`dashboard-main library-home ${externalDragOver ? 'is-external-drag' : ''}`}
       onClick={() => setMenu(null)}
+      onDragOver={(event) => {
+        if (hasExternalFiles(event.dataTransfer)) {
+          event.preventDefault()
+          event.dataTransfer.dropEffect = 'copy'
+          setExternalDragOver(true)
+        }
+      }}
+      onDragLeave={(event) => {
+        if (!event.currentTarget.contains(event.relatedTarget as Node | null)) {
+          setExternalDragOver(false)
+          setDropTarget(null)
+        }
+      }}
+      onDrop={(event) => {
+        if (hasExternalFiles(event.dataTransfer)) drop(event, folder)
+      }}
       onKeyDown={(event) => {
         if (
           (event.target as HTMLElement).closest(
@@ -336,20 +580,33 @@ export function LibraryHome({
             <option value="created">Data de criação</option>
           </select>
           <button
-            className="btn secondary"
+            className="icon-btn library-tool-icon"
+            title={view === 'grid' ? 'Ver como lista' : 'Ver como grade'}
+            aria-label={view === 'grid' ? 'Ver como lista' : 'Ver como grade'}
             aria-pressed={view === 'grid'}
             onClick={() =>
               preference('cathub.library.view.v1', view === 'grid' ? 'list' : 'grid', setView)
             }
           >
-            {view === 'grid' ? 'Ver como lista' : 'Ver como grade'}
+            {view === 'grid' ? <List size={20} /> : <LayoutGrid size={20} />}
           </button>
           <button
-            className="btn secondary"
+            className="icon-btn library-tool-icon"
             disabled={busy}
+            title="Importar arquivos"
+            aria-label="Importar arquivos"
             onClick={() => importRef.current?.click()}
           >
-            <Upload size={17} /> Importar arquivos
+            <Upload size={20} />
+          </button>
+          <button
+            className="icon-btn library-tool-icon"
+            disabled={busy}
+            title="Importar pasta"
+            aria-label="Importar pasta"
+            onClick={() => folderImportRef.current?.click()}
+          >
+            <FolderUp size={20} />
           </button>
           <input
             type="file"
@@ -358,7 +615,26 @@ export function LibraryHome({
             hidden
             aria-label="Arquivos para a biblioteca"
             onChange={(event) => {
-              if (event.target.files) void importFiles(event.target.files)
+              if (event.target.files?.length)
+                void importNodes(collectInputTree(event.target.files), folder)
+              event.target.value = ''
+            }}
+          />
+          <input
+            type="file"
+            multiple
+            ref={(node) => {
+              folderImportRef.current = node
+              if (node) {
+                node.setAttribute('webkitdirectory', '')
+                node.setAttribute('directory', '')
+              }
+            }}
+            hidden
+            aria-label="Pasta do computador para a biblioteca"
+            onChange={(event) => {
+              if (event.target.files?.length)
+                void importNodes(collectInputTree(event.target.files), folder)
               event.target.value = ''
             }}
           />
@@ -369,6 +645,8 @@ export function LibraryHome({
             onClick={() => changeFolder(null)}
             onDragOver={(event) => {
               event.preventDefault()
+              event.stopPropagation()
+              event.dataTransfer.dropEffect = hasExternalFiles(event.dataTransfer) ? 'copy' : 'move'
               setDropTarget('root')
             }}
             onDragLeave={() => setDropTarget(null)}
@@ -383,6 +661,10 @@ export function LibraryHome({
               onClick={() => changeFolder(page.id)}
               onDragOver={(event) => {
                 event.preventDefault()
+                event.stopPropagation()
+                event.dataTransfer.dropEffect = hasExternalFiles(event.dataTransfer)
+                  ? 'copy'
+                  : 'move'
                 setDropTarget(`crumb-${page.id}`)
               }}
               onDragLeave={() => setDropTarget(null)}
@@ -392,6 +674,31 @@ export function LibraryHome({
             </button>
           ))}
         </nav>
+        {popularTags.length > 0 && !query.trim() && !folder && (
+          <div className="library-tags-strip" role="group" aria-label="Filtrar por tags populares">
+            <span className="library-tags-label">Tags</span>
+            {popularTags.map(([tag, count]) => (
+              <button
+                key={tag}
+                type="button"
+                className={`tag-pill ${activeTag === tag ? 'tag-active' : ''}`}
+                aria-pressed={activeTag === tag}
+                onClick={() => setActiveTag((cur) => (cur === tag ? null : tag))}
+              >
+                #{tag} ({count})
+              </button>
+            ))}
+            {activeTag && (
+              <button
+                type="button"
+                className="tag-pill"
+                onClick={() => setActiveTag(null)}
+              >
+                Limpar tag
+              </button>
+            )}
+          </div>
+        )}
         <div
           className={`library-selection-bar ${selectedIds.length ? 'has-selection' : ''}`}
           role="region"
@@ -421,6 +728,30 @@ export function LibraryHome({
                 <FolderInput size={16} /> Mover
               </button>
               <button
+                className="btn secondary"
+                disabled={busy}
+                onClick={() => void runPinBatch(selectedIds, !allSelectedPinned)}
+              >
+                <Star size={16} fill={allSelectedPinned ? 'currentColor' : 'none'} />{' '}
+                {allSelectedPinned ? 'Desfavoritar' : 'Favoritar'}
+              </button>
+              <button
+                className="btn secondary"
+                disabled={busy}
+                onClick={() => void runDuplicateBatch(selectedIds)}
+              >
+                <Copy size={16} /> Duplicar
+              </button>
+              {hasSelectedDownloadables && (
+                <button
+                  className="btn secondary"
+                  disabled={busy}
+                  onClick={() => void runDownloadBatch(selectedIds)}
+                >
+                  <Download size={16} /> Baixar
+                </button>
+              )}
+              <button
                 className="btn secondary danger-text"
                 disabled={busy}
                 onClick={() => requestBatch('delete')}
@@ -439,36 +770,89 @@ export function LibraryHome({
           ) : null}
         </div>
         <p className="library-operation-status" role="status" aria-live="polite">
-          {busy ? 'Organizando biblioteca…' : notice}
+          {busy ? progressText || 'Organizando biblioteca…' : notice}
         </p>
+        {externalDragOver && (
+          <div className="library-drop-banner" aria-live="polite">
+            <Upload size={18} />
+            <span>
+              Solte arquivos ou pastas para importar em{' '}
+              <strong>
+                {dropTarget && dropTarget !== 'root' && !dropTarget.startsWith('crumb-')
+                  ? pageById.get(dropTarget)?.title || currentFolderName
+                  : dropTarget === 'root'
+                    ? 'Biblioteca'
+                    : currentFolderName}
+              </strong>
+            </span>
+          </div>
+        )}
         <section
+          ref={entriesRef}
           className={`knowledge-entries ${view}`}
           aria-label="Áreas de conhecimento e documentos"
           aria-busy={busy}
-          onDragOver={(event) => event.preventDefault()}
+          onMouseDown={(event) => {
+            if (event.button !== 0 || busy) return
+            if ((event.target as HTMLElement).closest('.knowledge-entry, button, input, label, a'))
+              return
+            setMenu(null)
+            setMarquee({
+              startX: event.clientX,
+              startY: event.clientY,
+              currentX: event.clientX,
+              currentY: event.clientY,
+              additive: event.ctrlKey || event.metaKey || event.shiftKey,
+              base: new Set(selectedIds)
+            })
+          }}
+          onDragOver={(event) => {
+            event.preventDefault()
+            event.dataTransfer.dropEffect = hasExternalFiles(event.dataTransfer) ? 'copy' : 'move'
+          }}
           onDrop={(event) => drop(event, folder)}
         >
           {!shown.length && (
             <div className="library-empty">
               <Folder size={30} />
               <h2>{query ? 'Nenhum documento encontrado' : 'Pasta vazia'}</h2>
+              {!query && (
+                <p>Arraste arquivos ou pastas do computador para cá, ou crie uma nova página.</p>
+              )}
             </div>
           )}
           {shown.map((page) => {
             const Icon = libraryIcon(page, metadata)
             const isFolder = metadata[page.id]?.kind === 'folder'
-            const children = pages.filter((child) => child.parentId === page.id).length
+            const children = childCountByParent.get(page.id) || 0
+            const isChecked = selectedSet.has(page.id)
+            const isDragging = draggingIds.has(page.id)
+            const extBadge = !isFolder ? attachmentBadge(page) : null
             return (
               <article
                 key={page.id}
-                className={`knowledge-entry ${selectedIds.includes(page.id) ? 'is-checked' : ''} ${dropTarget === page.id ? 'is-drop-target' : ''}`}
+                data-entry-id={page.id}
+                className={`knowledge-entry ${isChecked ? 'is-checked' : ''} ${isDragging ? 'is-dragging' : ''} ${dropTarget === page.id ? 'is-drop-target' : ''}`}
                 draggable={!busy}
                 onDragStart={(event) => {
-                  const ids = selectedIds.includes(page.id) ? selectedIds : [page.id]
+                  const ids = isChecked ? selectedIds : [page.id]
+                  setDraggingIds(new Set(ids))
                   event.dataTransfer.effectAllowed = 'move'
                   event.dataTransfer.setData(PAGE_DRAG_TYPE, JSON.stringify(ids))
+                  if (ids.length > 1 && typeof document !== 'undefined') {
+                    const badge = document.createElement('div')
+                    badge.className = 'library-drag-badge'
+                    badge.textContent = `Movendo ${ids.length} itens`
+                    document.body.appendChild(badge)
+                    event.dataTransfer.setDragImage(badge, 16, 16)
+                    window.setTimeout(() => badge.remove(), 0)
+                  }
                 }}
-                onDragEnd={() => setDropTarget(null)}
+                onDragEnd={() => {
+                  setDropTarget(null)
+                  setExternalDragOver(false)
+                  setDraggingIds(new Set())
+                }}
                 onContextMenu={(event) => {
                   event.preventDefault()
                   setMenu({ id: page.id, x: event.clientX, y: event.clientY })
@@ -477,7 +861,9 @@ export function LibraryHome({
                   if (isFolder) {
                     event.preventDefault()
                     event.stopPropagation()
-                    event.dataTransfer.dropEffect = 'move'
+                    event.dataTransfer.dropEffect = hasExternalFiles(event.dataTransfer)
+                      ? 'copy'
+                      : 'move'
                     setDropTarget(page.id)
                   }
                 }}
@@ -494,7 +880,7 @@ export function LibraryHome({
                   <input
                     type="checkbox"
                     aria-label={`Selecionar ${page.title}`}
-                    checked={selectedIds.includes(page.id)}
+                    checked={isChecked}
                     disabled={busy}
                     onChange={(event) =>
                       toggle(page.id, (event.nativeEvent as MouseEvent).shiftKey)
@@ -504,6 +890,10 @@ export function LibraryHome({
                 <button
                   className="knowledge-open"
                   disabled={busy}
+                  onDoubleClick={() => {
+                    setChecked(new Set())
+                    open(page)
+                  }}
                   onClick={(event) => {
                     if (event.ctrlKey || event.metaKey || event.shiftKey || selectedIds.length)
                       toggle(page.id, event.shiftKey)
@@ -515,7 +905,10 @@ export function LibraryHome({
                 >
                   <Icon size={26} />
                   <span>
-                    <strong>{page.title}</strong>
+                    <strong>
+                      {page.title}
+                      {extBadge && <em className="knowledge-ext-badge">{extBadge}</em>}
+                    </strong>
                     <small>
                       {isFolder ? `${children} itens` : page.preview || 'Documento vazio'}
                     </small>
@@ -566,77 +959,137 @@ export function LibraryHome({
             )}
           </div>
         </section>
+        {marqueeStyle && <div className="library-marquee" style={marqueeStyle} aria-hidden="true" />}
         {menu && selected && (
           <div
             className="library-context-menu"
             role="menu"
-            aria-label={`Ações de ${selected.title}`}
+            aria-label={
+              contextMultiSelected
+                ? `Ações para ${selectedIds.length} itens selecionados`
+                : `Ações de ${selected.title}`
+            }
             style={{
-              left: Math.min(menu.x, Math.max(8, innerWidth - 240)),
-              top: Math.min(menu.y, Math.max(8, innerHeight - 260))
+              left: Math.min(menu.x, Math.max(8, innerWidth - 250)),
+              top: Math.min(menu.y, Math.max(8, innerHeight - 340))
             }}
             onClick={(event) => event.stopPropagation()}
           >
-            <button
-              role="menuitem"
-              onClick={() => {
-                open(selected)
-                setMenu(null)
-              }}
-            >
-              Abrir
-            </button>
-            <button
-              role="menuitem"
-              onClick={() => {
-                setName(selected.title)
-                setIcon(metadata[selected.id]?.icon || 'file')
-                setDialog({ kind: 'edit', id: selected.id })
-                setMenu(null)
-              }}
-            >
-              Renomear ou escolher ícone
-            </button>
-            <button
-              role="menuitem"
-              onClick={() => {
-                void move([selected.id], null)
-                setMenu(null)
-              }}
-            >
-              Mover para a raiz
-            </button>
-            <label>
-              Mover para pasta
-              <select
-                aria-label="Mover para pasta"
-                value=""
-                onChange={(event) => {
-                  if (event.target.value) void move([selected.id], event.target.value)
-                  setMenu(null)
-                }}
-              >
-                <option value="">Escolha o destino</option>
-                {pages
-                  .filter(
-                    (page) =>
-                      metadata[page.id]?.kind === 'folder' &&
-                      canMoveTo([selected.id], page.id, pages)
-                  )
-                  .map((page) => (
-                    <option key={page.id} value={page.id}>
-                      {folderPath(page.id, pages)}
-                    </option>
-                  ))}
-              </select>
-            </label>
-            <button
-              role="menuitem"
-              className="danger-text"
-              onClick={() => requestBatch('delete', [selected.id])}
-            >
-              Excluir
-            </button>
+            {contextMultiSelected ? (
+              <>
+                <div className="library-context-header">{selectedIds.length} itens selecionados</div>
+                <button role="menuitem" onClick={() => requestBatch('move', selectedIds)}>
+                  Mover {selectedIds.length} itens…
+                </button>
+                <button
+                  role="menuitem"
+                  onClick={() => void runPinBatch(selectedIds, !allSelectedPinned)}
+                >
+                  {allSelectedPinned ? 'Desfavoritar selecionados' : 'Favoritar selecionados'}
+                </button>
+                <button role="menuitem" onClick={() => void runDuplicateBatch(selectedIds)}>
+                  Duplicar {selectedIds.length} itens
+                </button>
+                {hasSelectedDownloadables && (
+                  <button
+                    role="menuitem"
+                    onClick={() => {
+                      setMenu(null)
+                      void runDownloadBatch(selectedIds)
+                    }}
+                  >
+                    Baixar selecionados
+                  </button>
+                )}
+                <button
+                  role="menuitem"
+                  className="danger-text"
+                  onClick={() => requestBatch('delete', selectedIds)}
+                >
+                  Excluir {selectedIds.length} itens
+                </button>
+              </>
+            ) : (
+              <>
+                <button
+                  role="menuitem"
+                  onClick={() => {
+                    open(selected)
+                    setMenu(null)
+                  }}
+                >
+                  Abrir
+                </button>
+                <button
+                  role="menuitem"
+                  onClick={() => {
+                    setName(selected.title)
+                    setIcon(metadata[selected.id]?.icon || 'file')
+                    setDialog({ kind: 'edit', id: selected.id })
+                    setMenu(null)
+                  }}
+                >
+                  Renomear ou escolher ícone
+                </button>
+                <button
+                  role="menuitem"
+                  onClick={() => void runDuplicateBatch([selected.id])}
+                >
+                  Duplicar
+                </button>
+                {metadata[selected.id]?.kind !== 'folder' && (
+                  <button
+                    role="menuitem"
+                    onClick={() => {
+                      setMenu(null)
+                      void runDownloadBatch([selected.id])
+                    }}
+                  >
+                    Baixar arquivo / Markdown
+                  </button>
+                )}
+                <button
+                  role="menuitem"
+                  onClick={() => {
+                    void move([selected.id], null)
+                    setMenu(null)
+                  }}
+                >
+                  Mover para a raiz
+                </button>
+                <label>
+                  Mover para pasta
+                  <select
+                    aria-label="Mover para pasta"
+                    value=""
+                    onChange={(event) => {
+                      if (event.target.value) void move([selected.id], event.target.value)
+                      setMenu(null)
+                    }}
+                  >
+                    <option value="">Escolha o destino</option>
+                    {pages
+                      .filter(
+                        (page) =>
+                          metadata[page.id]?.kind === 'folder' &&
+                          canMoveTo([selected.id], page.id, pages)
+                      )
+                      .map((page) => (
+                        <option key={page.id} value={page.id}>
+                          {folderPath(page.id, pages)}
+                        </option>
+                      ))}
+                  </select>
+                </label>
+                <button
+                  role="menuitem"
+                  className="danger-text"
+                  onClick={() => requestBatch('delete', [selected.id])}
+                >
+                  Excluir
+                </button>
+              </>
+            )}
           </div>
         )}
         {batchDialog && (
@@ -663,10 +1116,26 @@ export function LibraryHome({
             {batchDialog.action === 'delete' ? (
               <>
                 <p>
-                  Esta exclusão é permanente. Subpáginas e documentos dentro das pastas excluídas
-                  serão preservados na raiz da biblioteca, exceto os que também estiverem
-                  selecionados.
+                  {batchDescendantCount > 0 && recursiveDelete
+                    ? `Esta exclusão é permanente e removerá os ${batchDialog.ids.length} item(ns) selecionado(s) junto com todos os ${batchDescendantCount} subitem(ns) internos.`
+                    : 'Esta exclusão é permanente. Subpáginas e documentos dentro das pastas excluídas serão preservados na raiz da biblioteca, exceto os que também estiverem selecionados.'}
                 </p>
+                {batchDescendantCount > 0 && (
+                  <label className="library-recursive-option">
+                    <input
+                      type="checkbox"
+                      checked={recursiveDelete}
+                      disabled={busy}
+                      onChange={(event) => setRecursiveDelete(event.target.checked)}
+                    />
+                    <span>
+                      Excluir também os <strong>{batchDescendantCount}</strong>{' '}
+                      {batchDescendantCount === 1
+                        ? 'item dentro da pasta selecionada'
+                        : 'itens dentro das pastas selecionadas'}
+                    </span>
+                  </label>
+                )}
                 <div className="library-dialog-actions">
                   <button
                     className="btn secondary"
@@ -680,11 +1149,17 @@ export function LibraryHome({
                     disabled={busy}
                     onClick={() =>
                       void work(async () => {
-                        await onBatch({ action: 'delete', ids: batchDialog.ids })
+                        await onBatch({
+                          action: 'delete',
+                          ids: batchDialog.ids,
+                          recursive: recursiveDelete
+                        })
                         setChecked(new Set())
                         setBatchDialog(null)
                         setNotice(
-                          'Itens excluídos. As subpáginas não selecionadas foram preservadas.'
+                          recursiveDelete && batchDescendantCount > 0
+                            ? 'Itens e conteúdo das pastas excluídos permanentemente.'
+                            : 'Itens excluídos. As subpáginas não selecionadas foram preservadas.'
                         )
                       })
                     }
@@ -806,11 +1281,26 @@ export function LibraryHome({
                   value={icon}
                   onChange={(event) => setIcon(event.target.value)}
                 >
-                  {Object.keys(libraryIcons).map((name) => (
-                    <option key={name}>{name}</option>
+                  {Object.keys(libraryIcons).map((iconName) => (
+                    <option key={iconName}>{iconName}</option>
                   ))}
                 </select>
               </label>
+              <div className="library-icon-grid" role="group" aria-label="Grade de ícones">
+                {Object.entries(libraryIcons).map(([iconName, IconComp]) => (
+                  <button
+                    key={iconName}
+                    type="button"
+                    title={iconName}
+                    aria-label={`Ícone ${iconName}`}
+                    aria-pressed={icon === iconName}
+                    className={`library-icon-choice ${icon === iconName ? 'active' : ''}`}
+                    onClick={() => setIcon(iconName)}
+                  >
+                    <IconComp size={17} />
+                  </button>
+                ))}
+              </div>
               <button className="btn primary" disabled={busy}>
                 Salvar
               </button>

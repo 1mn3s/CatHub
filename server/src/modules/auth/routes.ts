@@ -53,15 +53,15 @@ export function authRoutes() {
     })
   })
   routes.post('/auth/setup', async (c) => {
-    const result = setupAccount(await c.req.json().catch(() => null))
+    const result = await setupAccount(await c.req.json().catch(() => null))
     authCookie(c, result.token)
     return c.json({ user: result.user }, 201)
   })
   routes.post('/auth/login', async (c) => {
     const input = await c.req.json().catch(() => null)
     const result = unlock
-      ? unlock(input, { id: c.get('userId'), username: c.get('username') })
-      : login(input)
+      ? await unlock(input, { id: c.get('userId'), username: c.get('username') })
+      : await login(input)
     authCookie(c, result.token)
     return c.json({ user: result.user })
   })

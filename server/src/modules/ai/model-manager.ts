@@ -3,6 +3,7 @@ import * as repo from './repository.js'
 import { approvedEndpoint, requestId } from './validation.js'
 import { AIError } from './types.js'
 import { ndjson, OllamaAdapter } from './ollama.js'
+import { invalidateModelsCache } from './service.js'
 
 const operations = new Map<string, { uid: string; id: string; controller: AbortController }>()
 function configured(uid: string) {
@@ -60,20 +61,24 @@ async function json(response: Response) {
     reader.releaseLock()
   }
 }
+const OLLAMA_PULL_RE = /^[a-z0-9][a-z0-9_-]*(?::[a-zA-Z0-9._-]+)?$/
+const HF_PULL_RE = /^hf\.co\/[a-zA-Z0-9][a-zA-Z0-9._-]*\/[a-zA-Z0-9][a-zA-Z0-9._-]*(?::[a-zA-Z0-9._-]+)?$/
+
 export function modelName(value: unknown, pull = false) {
   if (
     typeof value !== 'string' ||
     value.length > 160 ||
+    value.includes('..') ||
     /cloud/i.test(value) ||
-    !(pull ? /^[a-z0-9][a-z0-9_-]*(?::[a-zA-Z0-9._-]+)?$/ : /^[a-zA-Z0-9][a-zA-Z0-9_.:/-]*$/).test(
-      value
-    )
+    !(pull
+      ? OLLAMA_PULL_RE.test(value) || HF_PULL_RE.test(value)
+      : /^[a-zA-Z0-9][a-zA-Z0-9_.:/-]*$/.test(value))
   )
     throw new AppError(
-      'Identificador inválido. Downloads aceitam somente nome:tag da biblioteca oficial Ollama, sem URL ou registro alternativo.',
+      'Identificador inválido. Downloads aceitam nome:tag da biblioteca Ollama ou hf.co/autor/repositorio:quantizacao.',
       400
     )
-  return pull && !value.includes(':') ? `${value}:latest` : value
+  return pull && !value.includes(':') && !HF_PULL_RE.test(value) ? `${value}:latest` : value
 }
 function input(data: unknown) {
   if (!data || typeof data !== 'object' || Array.isArray(data))
@@ -169,6 +174,11 @@ export function pull(uid: string, data: unknown) {
   }
   async function* output() {
     const layers = new Map<string, { total: number; completed: number }>()
+    let aggTotal = 0
+    let aggCompleted = 0
+    let lastEmitAt = 0
+    let lastStatus = ''
+    let lastPercent: number | null = null
     try {
       const response = await call(value.endpoint, '/api/pull', controller.signal, 'POST', {
         model,
@@ -201,21 +211,37 @@ export function pull(uid: string, data: unknown) {
             completed > total
           )
             throw new AIError('PROTOCOL', 'Contagem de bytes inválida.')
+          aggTotal += total - (previous?.total || 0)
+          aggCompleted += completed - (previous?.completed || 0)
           layers.set(record.digest, { total, completed })
         }
-        const total = [...layers.values()].reduce((sum, layer) => sum + layer.total, 0)
-        const completed = [...layers.values()].reduce((sum, layer) => sum + layer.completed, 0)
-        if (!Number.isSafeInteger(total) || !Number.isSafeInteger(completed))
+        if (!Number.isSafeInteger(aggTotal) || !Number.isSafeInteger(aggCompleted))
           throw new AIError('LIMIT', 'Contagem agregada de bytes excessiva.')
-        yield {
-          type: 'progress',
-          status: record.status.slice(0, 200),
-          total,
-          completed,
-          percent: total ? Math.min(100, Math.floor((completed / total) * 100)) : null
+        const status = record.status.slice(0, 200)
+        const percent = aggTotal ? Math.min(100, Math.floor((aggCompleted / aggTotal) * 100)) : null
+        const nowMs = Date.now()
+        const isTerminal = record.status === 'success' || (aggTotal > 0 && aggCompleted === aggTotal)
+        const shouldEmit =
+          isTerminal ||
+          lastEmitAt === 0 ||
+          status !== lastStatus ||
+          percent !== lastPercent ||
+          nowMs - lastEmitAt >= 150
+        if (shouldEmit) {
+          lastEmitAt = nowMs
+          lastStatus = status
+          lastPercent = percent
+          yield {
+            type: 'progress',
+            status,
+            total: aggTotal,
+            completed: aggCompleted,
+            percent
+          }
         }
         if (record.status === 'success') {
           success = true
+          invalidateModelsCache(value.endpoint)
           break
         }
       }
@@ -264,6 +290,7 @@ export async function removeModel(uid: string, data: unknown, signal: AbortSigna
       throw new AppError('Modelo em execução. Aguarde sua liberação antes de excluir.', 409)
     const response = await call(value.endpoint, '/api/delete', combined, 'DELETE', { model })
     await response.body?.cancel()
+    invalidateModelsCache(value.endpoint)
     const current = repo.readSettings(uid)
     if (current.endpoint === value.endpoint && current.model === model)
       repo.writeSettings(uid, { ...current, model: '' })
@@ -271,6 +298,19 @@ export async function removeModel(uid: string, data: unknown, signal: AbortSigna
   } finally {
     if (operations.get(value.endpoint) === entry) operations.delete(value.endpoint)
   }
+}
+export async function unloadModel(uid: string, data: unknown, signal: AbortSignal) {
+  const value = configured(uid),
+    body = input(data),
+    model = modelName(body.model)
+  const combined = AbortSignal.any([signal, AbortSignal.timeout(Math.min(timeout(), 10000))])
+  const response = await call(value.endpoint, '/api/generate', combined, 'POST', {
+    model,
+    keep_alive: 0,
+    prompt: ''
+  })
+  await response.body?.cancel()
+  return { ok: true, model }
 }
 export async function chooseModel(uid: string, data: unknown, signal: AbortSignal) {
   const value = configured(uid),

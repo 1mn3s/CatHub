@@ -28,6 +28,8 @@ const validNodeTypes = new Set([
   'detailsContent',
   'columns',
   'column',
+  'callout',
+  'inlineMath',
   'image'
 ])
 const validMarkTypes = new Set([
@@ -57,8 +59,13 @@ const validAttrs = new Set([
   'rowspan',
   'colwidth',
   'width',
-  'height'
+  'height',
+  'variant',
+  'formula',
+  'color'
 ])
+const validCalloutVariants = new Set(['note', 'tip', 'warning', 'important', 'definition'])
+const validHighlightColors = new Set(['yellow', 'green', 'blue', 'pink', 'purple'])
 const safeLink = (href: string) =>
   href.length < 1800 &&
   (/^(https?:\/\/|mailto:)/i.test(href) || /^#document=[a-z0-9-]{1,100}$/i.test(href) || /^\/api\/workspace\/assets\/[a-z0-9-]{1,100}$/i.test(href))
@@ -135,6 +142,20 @@ function sanitizeNode(node: unknown, depth = 0, state = { count: 0 }): RichNode 
         attrs.colwidth = value
       else if (['target', 'rel'].includes(key) && typeof value === 'string' && value.length < 80)
         attrs[key] = value
+      else if (
+        key === 'variant' &&
+        n.type === 'callout' &&
+        typeof value === 'string' &&
+        validCalloutVariants.has(value)
+      )
+        attrs.variant = value
+      else if (
+        key === 'formula' &&
+        n.type === 'inlineMath' &&
+        typeof value === 'string' &&
+        value.length <= 500
+      )
+        attrs.formula = value
     }
     if (Object.keys(attrs).length) next.attrs = attrs
   }
@@ -149,6 +170,12 @@ function sanitizeNode(node: unknown, depth = 0, state = { count: 0 }): RichNode 
         const o: { type: string; attrs?: Record<string, unknown> } = { type: m.type }
         if (m.type === 'link' && typeof m.attrs?.href === 'string' && safeLink(m.attrs.href))
           o.attrs = { href: m.attrs.href, target: '_blank', rel: 'noopener noreferrer nofollow' }
+        else if (
+          m.type === 'highlight' &&
+          typeof m.attrs?.color === 'string' &&
+          validHighlightColors.has(m.attrs.color)
+        )
+          o.attrs = { color: m.attrs.color }
         return o
       })
   }
@@ -166,19 +193,26 @@ export function normalizeDoc(content: unknown): RichNode {
   return obj
 }
 export function plainText(node: RichNode): string {
-  return [node.text || '', ...(node.content || []).map(plainText)]
+  const formula =
+    node.type === 'inlineMath' && typeof node.attrs?.formula === 'string' ? node.attrs.formula : ''
+  return [node.text || '', formula, ...(node.content || []).map(plainText)]
     .filter(Boolean)
     .join(' ')
     .slice(0, 200_000)
 }
 const escapeMd = (s: string) => s.replace(/([\\*_[\]`])/g, '\\$1')
 function inline(node: RichNode): string {
+  if (node.type === 'inlineMath') {
+    const f = typeof node.attrs?.formula === 'string' ? node.attrs.formula.trim() : ''
+    return f ? `$${f}$` : ''
+  }
   let text =
     node.type === 'text' ? escapeMd(node.text || '') : (node.content || []).map(inline).join('')
   for (const mark of node.marks || []) {
     if (mark.type === 'bold') text = `**${text}**`
     if (mark.type === 'italic') text = `*${text}*`
     if (mark.type === 'strike') text = `~~${text}~~`
+    if (mark.type === 'highlight') text = `==${text}==`
     if (mark.type === 'code') text = '`' + (node.text || '') + '`'
     if (mark.type === 'link' && mark.attrs?.href) text = `[${text}](${mark.attrs.href})`
   }
@@ -246,6 +280,11 @@ export function toMarkdown(node: RichNode, depth = 0): string {
         .map((s) => '> ' + s)
         .join('\n') + '\n\n'
     )
+  if (node.type === 'callout') {
+    const tag = String(node.attrs?.variant || 'note').toUpperCase()
+    const lines = body().trim().split('\n')
+    return [`> [!${tag}]`, ...lines.map((s) => '> ' + s)].join('\n') + '\n\n'
+  }
   if (node.type === 'horizontalRule') return '---\n\n'
   if (node.type === 'image') return inline(node) + '\n\n'
   if (node.type === 'bulletList' || node.type === 'orderedList') {

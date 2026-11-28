@@ -10,13 +10,17 @@ import { AppError } from '../../http/errors.js'
 
 export function aiRoutes() {
   const r = new Hono<AppEnv>()
-  r.use(
-    '/ai/*',
-    bodyLimit({
-      maxSize: 48000,
-      onError: (c) => c.json({ error: 'Contexto de IA muito grande' }, 413)
-    })
-  )
+  r.use('/ai/chat', bodyLimit({
+    maxSize: 6_500_000,
+    onError: (c) => c.json({ error: 'Contexto ou imagens acima do limite de 6 MB' }, 413)
+  }))
+  r.use('/ai/*', async (c, next) => {
+    if (c.req.path === '/api/ai/chat') return next()
+    return bodyLimit({
+      maxSize: 128000,
+      onError: (ctx) => ctx.json({ error: 'Contexto de IA muito grande' }, 413)
+    })(c, next)
+  })
   r.use('/ai/*', async (c, next) => {
     // Existing middleware validates this Origin; AI mutations additionally require it.
     if (!['GET', 'HEAD'].includes(c.req.method) && !c.req.header('origin'))
@@ -48,6 +52,10 @@ export function aiRoutes() {
   r.delete('/ai/models', async (c) => {
     const data = await c.req.json().catch(() => null)
     return c.json(await managed(() => manager.removeModel(c.get('userId'), data, c.req.raw.signal)))
+  })
+  r.post('/ai/models/unload', async (c) => {
+    const data = await c.req.json().catch(() => null)
+    return c.json(await managed(() => manager.unloadModel(c.get('userId'), data, c.req.raw.signal)))
   })
   r.post('/ai/models/pull/cancel', async (c) => {
     const data = await c.req.json().catch(() => null)
@@ -84,6 +92,52 @@ export function aiRoutes() {
   r.get('/ai/models', async (c) =>
     c.json({ models: await service.models(c.get('userId'), c.req.raw.signal) })
   )
+  r.get('/ai/profiles', (c) => c.json(service.getProfile(c.get('userId'), c.req.query('model'))))
+  r.put('/ai/profiles', async (c) =>
+    c.json(service.saveProfile(c.get('userId'), await c.req.json().catch(() => null)))
+  )
+  r.get('/ai/conversations', (c) => {
+    const rawArchived = c.req.query('archived')
+    const archived =
+      rawArchived === 'true' || rawArchived === 'all' ? rawArchived : 'false'
+    return c.json({
+      conversations: service.listConversations(c.get('userId'), {
+        q: c.req.query('q'),
+        archived
+      })
+    })
+  })
+  r.post('/ai/conversations', async (c) =>
+    c.json(
+      { conversation: service.createConversation(c.get('userId'), await c.req.json().catch(() => null)) },
+      201
+    )
+  )
+  r.get('/ai/conversations/:id', (c) =>
+    c.json({ conversation: service.getConversation(c.get('userId'), c.req.param('id')) })
+  )
+  r.get('/ai/conversations/:id/export', (c) => {
+    const format = c.req.query('format') === 'json' ? 'json' : 'markdown'
+    const exported = service.exportConversation(c.get('userId'), c.req.param('id'), format)
+    c.header('Content-Type', exported.contentType)
+    c.header('Content-Disposition', `attachment; filename="${exported.filename}"`)
+    return c.body(exported.body)
+  })
+  r.patch('/ai/conversations/:id', async (c) =>
+    c.json({
+      conversation: service.updateConversation(
+        c.get('userId'),
+        c.req.param('id'),
+        await c.req.json().catch(() => null)
+      )
+    })
+  )
+  r.delete('/ai/conversations/:id', (c) =>
+    c.json(service.deleteConversation(c.get('userId'), c.req.param('id')))
+  )
+  r.post('/ai/sources/search', async (c) =>
+    c.json(service.searchSources(c.get('userId'), await c.req.json().catch(() => null)))
+  )
   r.get('/ai/export', (c) => {
     c.header('Content-Disposition', 'attachment; filename="catstudy-ai.json"')
     return c.json(service.exportData(c.get('userId')))
@@ -107,8 +161,8 @@ export function aiRoutes() {
     return stream(c, async (output) => {
       output.onAbort(operation.cancel)
       try {
-        for await (const text of operation.output)
-          await output.write(JSON.stringify({ type: 'token', text }) + '\n')
+        for await (const chunk of operation.output)
+          await output.write(JSON.stringify(chunk) + '\n')
         await output.write(JSON.stringify({ type: 'done' }) + '\n')
       } catch (error) {
         const safe = service.aiError(error, operation.signal)

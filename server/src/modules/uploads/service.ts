@@ -1,10 +1,18 @@
 import { randomUUID } from 'node:crypto'
 import { join } from 'node:path'
-import { existsSync, readFileSync, writeFileSync, unlinkSync } from 'node:fs'
+import { readFile, writeFile, unlink } from 'node:fs/promises'
 import { UPLOAD_DIR } from '../../config.js'
 import { AppError } from '../../http/errors.js'
-import { findUpload, insertUpload } from './repository.js'
+import {
+  deleteUploadsByIds,
+  findUpload,
+  insertUpload,
+  listReferencedUploadStrings,
+  listUploads
+} from './repository.js'
 import { validImage, extFromMime } from './validation.js'
+
+const UPLOAD_URL_RE = /\/api\/uploads\/([a-f0-9-]{36})/gi
 
 export async function saveImage(userId: string, file: unknown) {
   if (!(file instanceof File)) throw new AppError('Selecione uma imagem', 400)
@@ -14,7 +22,7 @@ export async function saveImage(userId: string, file: unknown) {
   const id = randomUUID(),
     storedName = id + extFromMime[file.type]
   const path = join(UPLOAD_DIR, storedName)
-  writeFileSync(path, bytes, { flag: 'wx' })
+  await writeFile(path, bytes, { flag: 'wx' })
   try {
     insertUpload({
       id,
@@ -26,15 +34,57 @@ export async function saveImage(userId: string, file: unknown) {
       created_at: new Date().toISOString()
     })
   } catch (error) {
-    unlinkSync(path)
+    await unlink(path).catch(() => {})
     throw error
   }
   return { id, url: `/api/uploads/${id}`, mime: file.type, size: bytes.length }
 }
-export function readImage(id: string, userId: string) {
+
+export async function readImage(id: string, userId: string) {
   const row = findUpload(id, userId)
   if (!row) throw new AppError('Arquivo não encontrado', 404)
   const path = join(UPLOAD_DIR, row.stored_name)
-  if (!existsSync(path)) throw new AppError('Arquivo não existe no disco', 404)
-  return { mime: row.mime, bytes: readFileSync(path) }
+  try {
+    const bytes = await readFile(path)
+    return { id: row.id, mime: row.mime, bytes }
+  } catch (err: any) {
+    if (err?.code === 'ENOENT') throw new AppError('Arquivo não existe no disco', 404)
+    throw err
+  }
+}
+
+export function findOrphanUploads(userId: string) {
+  const uploads = listUploads(userId)
+  if (!uploads.length) return { count: 0, totalBytes: 0, items: [] as Array<{ id: string; name: string; size: number; createdAt: string }> }
+  const referenced = new Set<string>()
+  for (const text of listReferencedUploadStrings(userId)) {
+    UPLOAD_URL_RE.lastIndex = 0
+    let match: RegExpExecArray | null
+    while ((match = UPLOAD_URL_RE.exec(text))) referenced.add(match[1].toLowerCase())
+  }
+  const orphans = uploads.filter((u) => !referenced.has(u.id.toLowerCase()))
+  const totalBytes = orphans.reduce((sum, u) => sum + u.size, 0)
+  return {
+    count: orphans.length,
+    totalBytes,
+    items: orphans.map((u) => ({
+      id: u.id,
+      name: u.original_name,
+      size: u.size,
+      createdAt: u.created_at
+    })),
+    rows: orphans
+  }
+}
+
+export async function deleteOrphanUploads(userId: string) {
+  const { rows } = findOrphanUploads(userId)
+  if (!rows || !rows.length) return { deleted: 0, freedBytes: 0 }
+  const ids = rows.map((r) => r.id)
+  const freedBytes = rows.reduce((sum, r) => sum + r.size, 0)
+  const deleted = deleteUploadsByIds(userId, ids)
+  await Promise.all(
+    rows.map((r) => unlink(join(UPLOAD_DIR, r.stored_name)).catch(() => {}))
+  )
+  return { deleted, freedBytes }
 }

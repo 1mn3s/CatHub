@@ -1,0 +1,1531 @@
+import { useEffect, useRef, useState } from 'react'
+import {
+  Archive,
+  ArchiveRestore,
+  BookOpen,
+  Bot,
+  Check,
+  Copy,
+  Download,
+  Edit3,
+  ExternalLink,
+  FileCode2,
+  FileJson,
+  FilePlus2,
+  FileText,
+  Globe,
+  GraduationCap,
+  HardDrive,
+  ImagePlus,
+  LoaderCircle,
+  Menu,
+  MessageSquare,
+  Moon,
+  MoreHorizontal,
+  Paperclip,
+  PlugZap,
+  Plus,
+  RefreshCw,
+  RotateCcw,
+  ScanText,
+  Search,
+  Send,
+  Settings2,
+  SlidersHorizontal,
+  Sparkles,
+  Square,
+  Sun,
+  Trash2,
+  X
+} from 'lucide-react'
+import { download } from '../../api'
+import type { PageMeta } from '../../types'
+import { AppSidebar, HeaderNav } from '../../components/AppSidebar'
+import { SidebarTools } from '../../components/SidebarTools'
+import { LearningIndicator } from '../learning/LearningContext'
+import { Dialog } from '../../components/Dialog'
+import { useAI } from '../ai/AIContext'
+import type { ArchiveFilter, ModelProfile, Settings } from '../ai/AIContext'
+import { MarkdownMessage } from '../ai/MarkdownMessage'
+import { ModelManagerLauncher } from '../ai/ModelManagerLauncher'
+import { ChatSourcePicker } from './ChatSourcePicker'
+import '../ai/ai.css'
+import './chat.css'
+
+type AsideTab = 'conversations' | 'models' | 'settings'
+
+type Props = {
+  theme: 'dark' | 'light'
+  pages: PageMeta[]
+  onTheme: () => void
+  onSettings: () => void
+  onLibrary: () => void
+  onCurriculum: () => void
+  onDashboard: () => void
+  onOpenNote: (id: string) => void
+}
+
+const offSettings: Settings = {
+  mode: 'OFF',
+  endpoint: '',
+  model: '',
+  consent: false,
+  historyEnabled: false
+}
+
+function defaultProfile(model: string): ModelProfile {
+  return {
+    model,
+    promptMode: 'standard',
+    keepAlive: '5m',
+    systemPrompt: '',
+    temperature: 0.55,
+    topP: 0.9,
+    repeatPenalty: 1.15,
+    numCtx: 4096,
+    numPredict: 2048,
+    think: false
+  }
+}
+
+const chatPresets = [
+  { id: 'code', label: 'Preciso / Código', temperature: 0.25, topP: 0.85, repeatPenalty: 1.15 },
+  { id: 'balanced', label: 'Equilibrado', temperature: 0.55, topP: 0.9, repeatPenalty: 1.15 },
+  { id: 'creative', label: 'Criativo', temperature: 0.85, topP: 0.95, repeatPenalty: 1.1 }
+]
+
+const isTinyLocalModel = (model: string) => /(^|[:_-])(0\.\d+|1(\.0)?)b\b/i.test(model)
+
+function deriveNoteTitle(markdown: string, fallback: string) {
+  const firstHeading = markdown.match(/^#{1,3}\s+(.+)$/m)?.[1]?.trim()
+  if (firstHeading) return firstHeading.slice(0, 80)
+  const firstLine = markdown
+    .split('\n')
+    .map((line) => line.replace(/[*_`>#-]/g, '').trim())
+    .find(Boolean)
+  return (firstLine || fallback || 'Nota do Chat de IA').slice(0, 80)
+}
+
+function formatRelativeDate(iso: string) {
+  try {
+    const date = new Date(iso)
+    const diffMs = Date.now() - date.getTime()
+    const mins = Math.floor(diffMs / 60000)
+    if (mins < 1) return 'agora'
+    if (mins < 60) return `${mins} min`
+    const hrs = Math.floor(mins / 60)
+    if (hrs < 24) return `${hrs}h`
+    return date.toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' })
+  } catch {
+    return ''
+  }
+}
+
+const starterPrompts = [
+  {
+    id: 'code',
+    title: 'Escrever ou revisar código',
+    subtitle: 'Crie, refatore ou depure código em qualquer linguagem',
+    prompt: 'Me ajude a escrever um código limpo e bem estruturado em '
+  },
+  {
+    id: 'general',
+    title: 'Pergunta geral ou ideia',
+    subtitle: 'Tire dúvidas, compare opções ou organize um plano',
+    prompt: 'Explique de forma clara e objetiva '
+  },
+  {
+    id: 'file',
+    title: 'Analisar um arquivo',
+    subtitle: 'Envie código, JSON, CSV, logs ou texto para análise',
+    prompt: ''
+  },
+  {
+    id: 'notes',
+    title: 'Consultar minhas notas',
+    subtitle: 'Busque informações na sua Biblioteca local (RAG)',
+    prompt: 'Com base nas minhas notas, encontre e resuma '
+  }
+]
+
+export function ChatWorkspace({
+  theme,
+  pages,
+  onTheme,
+  onSettings,
+  onLibrary,
+  onCurriculum,
+  onDashboard,
+  onOpenNote
+}: Props) {
+  const ai = useAI()
+  const [sidebarOpen, setSidebarOpen] = useState(false)
+  const [asideTab, setAsideTab] = useState<AsideTab>('conversations')
+  const [working, setWorking] = useState(false)
+  const [editingId, setEditingId] = useState<string | null>(null)
+  const [editingTitle, setEditingTitle] = useState('')
+  const [headerRenaming, setHeaderRenaming] = useState(false)
+  const [headerTitle, setHeaderTitle] = useState('')
+  const [sourcePickerOpen, setSourcePickerOpen] = useState(false)
+  const [profileDialogOpen, setProfileDialogOpen] = useState(false)
+  const [copiedIndex, setCopiedIndex] = useState<number | null>(null)
+  const [draft, setDraft] = useState<Settings>(offSettings)
+  const [profileDraft, setProfileDraft] = useState<ModelProfile>(defaultProfile(''))
+  const [fileDragOver, setFileDragOver] = useState(false)
+
+  const menuRef = useRef<HTMLDetailsElement>(null)
+  const viewportRef = useRef<HTMLDivElement>(null)
+  const textareaRef = useRef<HTMLTextAreaElement>(null)
+  const fileInputRef = useRef<HTMLInputElement>(null)
+  const imageInputRef = useRef<HTMLInputElement>(null)
+
+  const active = ai.activeConversation
+  const enabled = ai.info?.settings.mode === 'LOCAL_SERVER' && !!ai.info?.settings.consent
+  const currentModel = ai.info?.settings.model || ''
+  const readyToChat = enabled && !!currentModel && !ai.busy && !working
+  const availableModels = [
+    ...new Set([...(currentModel ? [currentModel] : []), ...ai.installedModels])
+  ]
+
+  useEffect(() => {
+    if (!ai.info) return
+    setDraft(ai.info.settings)
+  }, [ai.info])
+
+  useEffect(() => {
+    if (!currentModel) return
+    setProfileDraft({ ...defaultProfile(currentModel), ...(ai.profile || {}) })
+  }, [ai.profile, currentModel])
+
+  useEffect(() => {
+    if (active) {
+      setHeaderTitle(active.title)
+      setHeaderRenaming(false)
+    } else {
+      setHeaderTitle('')
+      setHeaderRenaming(false)
+    }
+  }, [active?.id, active?.title])
+
+  // Auto-scroll smoothly as messages arrive or stream
+  useEffect(() => {
+    const el = viewportRef.current
+    if (!el) return
+    el.scrollTop = el.scrollHeight
+  }, [ai.messages.length, ai.answer, ai.busy])
+
+  // Auto-resize composer textarea
+  useEffect(() => {
+    const el = textareaRef.current
+    if (!el) return
+    el.style.height = 'auto'
+    el.style.height = `${Math.min(el.scrollHeight, 180)}px`
+  }, [ai.prompt])
+
+  async function work(task: () => Promise<unknown>) {
+    setWorking(true)
+    ai.setError('')
+    try {
+      await task()
+    } catch (err) {
+      ai.setError(err instanceof Error ? err.message : 'Falha ao concluir a operação.')
+    } finally {
+      setWorking(false)
+    }
+  }
+
+  const closeMenu = () => {
+    if (menuRef.current) menuRef.current.open = false
+  }
+
+  const submitPrompt = () => {
+    if (
+      !readyToChat ||
+      (!ai.prompt.trim() && !ai.attachedFiles.length && !ai.attachedImages.length)
+    )
+      return
+    void (async () => {
+      if (await ai.generate(ai.prompt, 'português')) ai.setPrompt('')
+    })()
+  }
+
+  const handleCopy = (content: string, index: number) => {
+    void navigator.clipboard?.writeText(content).then(() => {
+      setCopiedIndex(index)
+      window.setTimeout(() => {
+        setCopiedIndex((curr) => (curr === index ? null : curr))
+      }, 1600)
+    })
+  }
+
+  const connectionLabel = !ai.info
+    ? 'Carregando…'
+    : !enabled
+      ? 'OFF · IA desligada'
+      : ai.connectionState === 'checking'
+        ? 'Verificando servidor…'
+        : ai.connectionState === 'connected'
+          ? 'Conectado localmente'
+          : ai.connectionState === 'error'
+            ? 'Servidor indisponível'
+            : 'Pronto (local)'
+
+  return (
+    <div className="app-shell chat-ws-shell">
+      <AppSidebar
+        active="chat"
+        open={sidebarOpen}
+        onOpen={() => setSidebarOpen(true)}
+        onClose={() => setSidebarOpen(false)}
+        onLibrary={onLibrary}
+        onCurriculum={onCurriculum}
+        onDashboard={onDashboard}
+        onChat={() => {}}
+      >
+        <div className="chat-aside-tabs" role="tablist" aria-label="Seções do chat">
+          {(
+            [
+              ['conversations', 'Conversas'],
+              ['models', 'Modelos'],
+              ['settings', 'Config']
+            ] as [AsideTab, string][]
+          ).map(([id, label]) => (
+            <button
+              key={id}
+              type="button"
+              role="tab"
+              aria-selected={asideTab === id}
+              className={`chat-aside-tab ${asideTab === id ? 'is-active' : ''}`}
+              onClick={() => setAsideTab(id)}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+
+        {asideTab === 'conversations' && (
+          <div className="chat-aside-body">
+            <div className="chat-aside-top">
+              <button
+                type="button"
+                className="btn primary chat-new-btn"
+                disabled={ai.busy || working}
+                onClick={() => {
+                  ai.newConversation()
+                  setSidebarOpen(false)
+                  textareaRef.current?.focus()
+                }}
+              >
+                <Plus size={16} /> Nova conversa
+              </button>
+
+              <div className="sidebar-search chat-search-box">
+                <Search size={15} aria-hidden="true" />
+                <input
+                  data-global-search
+                  aria-label="Buscar conversas"
+                  placeholder="Buscar conversas…"
+                  value={ai.searchQuery}
+                  onChange={(e) => ai.setSearchQuery(e.target.value)}
+                />
+                {ai.searchQuery && (
+                  <button
+                    type="button"
+                    aria-label="Limpar busca"
+                    onClick={() => ai.setSearchQuery('')}
+                  >
+                    <X size={13} />
+                  </button>
+                )}
+              </div>
+
+              <div className="chat-filter-pills" role="group" aria-label="Filtrar conversas">
+                {(
+                  [
+                    ['false', 'Ativas'],
+                    ['true', 'Arquivadas'],
+                    ['all', 'Todas']
+                  ] as [ArchiveFilter, string][]
+                ).map(([value, label]) => (
+                  <button
+                    key={value}
+                    type="button"
+                    className={`chat-filter-pill ${ai.archiveFilter === value ? 'is-active' : ''}`}
+                    onClick={() => ai.setArchiveFilter(value)}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="tree-list chat-conv-list">
+              {!ai.conversations.length ? (
+                <p className="empty-mini">
+                  {ai.searchQuery
+                    ? 'Nenhuma conversa encontrada.'
+                    : ai.archiveFilter === 'true'
+                      ? 'Nenhuma conversa arquivada.'
+                      : 'Inicie sua primeira conversa local.'}
+                </p>
+              ) : (
+                ai.conversations.map((conv) => {
+                  const selected = conv.id === ai.activeConversationId
+                  const editing = editingId === conv.id
+                  return (
+                    <div key={conv.id} className={`chat-conv-item ${selected ? 'selected' : ''}`}>
+                      {editing ? (
+                        <form
+                          className="chat-conv-rename"
+                          onSubmit={(e) => {
+                            e.preventDefault()
+                            void work(async () => {
+                              await ai.renameConversation(conv.id, editingTitle)
+                              setEditingId(null)
+                            })
+                          }}
+                        >
+                          <input
+                            aria-label="Novo título da conversa"
+                            value={editingTitle}
+                            maxLength={120}
+                            autoFocus
+                            onChange={(e) => setEditingTitle(e.target.value)}
+                          />
+                          <button type="submit" className="icon-btn sm" aria-label="Salvar título">
+                            <Check size={14} />
+                          </button>
+                          <button
+                            type="button"
+                            className="icon-btn sm"
+                            aria-label="Cancelar"
+                            onClick={() => setEditingId(null)}
+                          >
+                            <X size={14} />
+                          </button>
+                        </form>
+                      ) : (
+                        <>
+                          <button
+                            type="button"
+                            className="chat-conv-select"
+                            onClick={() => {
+                              void work(() => ai.selectConversation(conv.id))
+                              setSidebarOpen(false)
+                            }}
+                          >
+                            <MessageSquare size={15} aria-hidden="true" />
+                            <span className="chat-conv-text">
+                              <span className="chat-conv-title">{conv.title}</span>
+                              <small>
+                                {conv.messageCount} msg · {formatRelativeDate(conv.updatedAt)}
+                              </small>
+                            </span>
+                          </button>
+                          <div className="chat-conv-actions">
+                            <button
+                              type="button"
+                              className="icon-btn sm"
+                              title="Renomear"
+                              aria-label={`Renomear ${conv.title}`}
+                              disabled={ai.busy || working}
+                              onClick={() => {
+                                setEditingId(conv.id)
+                                setEditingTitle(conv.title)
+                              }}
+                            >
+                              <Edit3 size={13} />
+                            </button>
+                            <button
+                              type="button"
+                              className="icon-btn sm"
+                              title={conv.archived ? 'Desarquivar' : 'Arquivar'}
+                              aria-label={`${conv.archived ? 'Desarquivar' : 'Arquivar'} ${conv.title}`}
+                              disabled={ai.busy || working}
+                              onClick={() =>
+                                void work(() => ai.archiveConversation(conv.id, !conv.archived))
+                              }
+                            >
+                              {conv.archived ? <ArchiveRestore size={13} /> : <Archive size={13} />}
+                            </button>
+                            <button
+                              type="button"
+                              className="icon-btn sm"
+                              title="Excluir"
+                              aria-label={`Excluir ${conv.title}`}
+                              disabled={ai.busy || working}
+                              onClick={() => {
+                                if (window.confirm(`Excluir a conversa "${conv.title}"?`)) {
+                                  void work(() => ai.deleteConversation(conv.id))
+                                }
+                              }}
+                            >
+                              <Trash2 size={13} />
+                            </button>
+                          </div>
+                        </>
+                      )}
+                    </div>
+                  )
+                })
+              )}
+            </div>
+          </div>
+        )}
+
+        {asideTab === 'models' && (
+          <div className="chat-aside-body chat-aside-padded">
+            <div className={`chat-status-card ${enabled ? 'is-local' : ''}`}>
+              <div className="chat-status-line">
+                <span className="chat-status-dot" />
+                <strong>{connectionLabel}</strong>
+              </div>
+              <small>{ai.info?.settings.endpoint || 'Sem endpoint ativo'}</small>
+            </div>
+
+            {!enabled ? (
+              <button
+                type="button"
+                className="btn primary"
+                disabled={working || !ai.info?.endpoints.length}
+                onClick={() => void work(() => ai.quickConnectLocal())}
+              >
+                <PlugZap size={16} /> Conectar Ollama local
+              </button>
+            ) : (
+              <button
+                type="button"
+                className="btn secondary"
+                disabled={working || ai.busy}
+                onClick={() => void work(() => ai.probeModels())}
+              >
+                <RefreshCw size={15} /> Atualizar modelos locais
+              </button>
+            )}
+
+            <div className="chat-aside-section">
+              <span className="chat-aside-label">Modelos instalados</span>
+              {!availableModels.length ? (
+                <p className="empty-mini">
+                  {enabled
+                    ? 'Clique em "Atualizar modelos locais" ou baixe um modelo abaixo.'
+                    : 'Conecte o Ollama ou LM Studio para listar modelos.'}
+                </p>
+              ) : (
+                <ul className="chat-model-list">
+                  {availableModels.map((name) => {
+                    const isCurrent = name === currentModel
+                    return (
+                      <li key={name}>
+                        <button
+                          type="button"
+                          className={`chat-model-btn ${isCurrent ? 'is-active' : ''}`}
+                          disabled={ai.busy || working}
+                          onClick={() => void work(() => ai.switchModel(name))}
+                        >
+                          <HardDrive size={14} aria-hidden="true" />
+                          <span>{name}</span>
+                          {isCurrent && <Check size={14} aria-hidden="true" />}
+                        </button>
+                      </li>
+                    )
+                  })}
+                </ul>
+              )}
+            </div>
+
+            <ModelManagerLauncher />
+            {ai.onOpenAIAdmin && (
+              <button
+                type="button"
+                className="btn secondary"
+                onClick={() => ai.onOpenAIAdmin?.('models')}
+              >
+                <Settings2 size={15} /> Central de IA Local
+              </button>
+            )}
+          </div>
+        )}
+
+        {asideTab === 'settings' && (
+          <div className="chat-aside-body chat-aside-padded">
+            <form
+              className="chat-aside-form"
+              onSubmit={(e) => {
+                e.preventDefault()
+                void work(() => ai.save(draft))
+              }}
+            >
+              <label>
+                Modo de IA
+                <select
+                  aria-label="Modo de IA"
+                  value={draft.mode}
+                  disabled={working || !ai.info}
+                  onChange={(e) =>
+                    setDraft({
+                      ...draft,
+                      mode: e.target.value as Settings['mode'],
+                      endpoint:
+                        e.target.value === 'LOCAL_SERVER'
+                          ? draft.endpoint || ai.info?.endpoints[0] || ''
+                          : '',
+                      consent: e.target.value === 'LOCAL_SERVER' ? draft.consent : false,
+                      model: e.target.value === 'LOCAL_SERVER' ? draft.model : ''
+                    })
+                  }
+                >
+                  <option value="OFF">OFF — desligada</option>
+                  <option value="LOCAL_SERVER">LOCAL_SERVER — Ollama / LM Studio / llama.cpp</option>
+                </select>
+              </label>
+
+              {draft.mode === 'LOCAL_SERVER' && (
+                <>
+                  <label>
+                    Endpoint local aprovado
+                    <select
+                      aria-label="Endpoint local aprovado"
+                      value={draft.endpoint}
+                      onChange={(e) => setDraft({ ...draft, endpoint: e.target.value, model: '' })}
+                    >
+                      <option value="">Selecione</option>
+                      {ai.info?.endpoints.map((ep) => (
+                        <option key={ep} value={ep}>
+                          {ep}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                  <label className="ai-check">
+                    <input
+                      type="checkbox"
+                      checked={draft.consent}
+                      onChange={(e) => setDraft({ ...draft, consent: e.target.checked })}
+                    />
+                    Autorizo o envio 100% local ao servidor escolhido.
+                  </label>
+                  <label className="ai-check">
+                    <input
+                      type="checkbox"
+                      checked={draft.historyEnabled}
+                      onChange={(e) => setDraft({ ...draft, historyEnabled: e.target.checked })}
+                    />
+                    Também salvar log resumido no histórico de IA.
+                  </label>
+                </>
+              )}
+
+              <button
+                type="submit"
+                className="btn secondary"
+                disabled={
+                  working ||
+                  !ai.info ||
+                  (draft.mode === 'LOCAL_SERVER' && (!draft.consent || !draft.endpoint))
+                }
+              >
+                Salvar conexão
+              </button>
+            </form>
+
+            <div className="chat-aside-divider" />
+
+            <div className="chat-aside-data-links">
+              <button
+                type="button"
+                disabled={working || ai.busy}
+                onClick={() => void work(() => download('/ai/export', 'catstudy-ai.json'))}
+              >
+                <Download size={14} /> Exportar dados de IA
+              </button>
+              <button
+                type="button"
+                className="is-danger"
+                disabled={working}
+                onClick={() => {
+                  if (
+                    window.confirm(
+                      'Excluir todas as conversas, perfis e preferências de IA? Suas notas serão preservadas.'
+                    )
+                  ) {
+                    void work(() => ai.erase())
+                  }
+                }}
+              >
+                <Trash2 size={14} /> Limpar todos os dados de IA
+              </button>
+            </div>
+          </div>
+        )}
+      </AppSidebar>
+
+      <div className="workspace chat-ws-workspace">
+        <header className="topbar chat-ws-topbar">
+          <div className="topbar-left">
+            <button
+              type="button"
+              className="icon-btn mobile-only"
+              aria-label="Abrir menu"
+              aria-controls="app-sidebar"
+              aria-expanded={sidebarOpen}
+              onClick={() => setSidebarOpen(true)}
+            >
+              <Menu size={22} />
+            </button>
+            <HeaderNav
+              active="chat"
+              onLibrary={onLibrary}
+              onCurriculum={onCurriculum}
+              onDashboard={onDashboard}
+              onChat={() => {}}
+            />
+
+            <div className="chat-ws-title-area">
+              {headerRenaming && active ? (
+                <form
+                  className="chat-ws-title-form"
+                  onSubmit={(e) => {
+                    e.preventDefault()
+                    void work(async () => {
+                      await ai.renameConversation(active.id, headerTitle)
+                      setHeaderRenaming(false)
+                    })
+                  }}
+                >
+                  <input
+                    aria-label="Editar título da conversa"
+                    value={headerTitle}
+                    maxLength={120}
+                    autoFocus
+                    onChange={(e) => setHeaderTitle(e.target.value)}
+                  />
+                  <button type="submit" className="icon-btn sm" aria-label="Confirmar título">
+                    <Check size={15} />
+                  </button>
+                  <button
+                    type="button"
+                    className="icon-btn sm"
+                    aria-label="Cancelar edição"
+                    onClick={() => setHeaderRenaming(false)}
+                  >
+                    <X size={15} />
+                  </button>
+                </form>
+              ) : (
+                <>
+                  <h1 className="chat-ws-heading">{active?.title || 'Chat de IA'}</h1>
+                  {active && (
+                    <details ref={menuRef} className="chat-ws-menu">
+                      <summary className="icon-btn sm" aria-label="Ações da conversa">
+                        <MoreHorizontal size={17} />
+                      </summary>
+                      <div className="chat-ws-dropdown" role="menu">
+                        <button
+                          type="button"
+                          role="menuitem"
+                          onClick={() => {
+                            closeMenu()
+                            setHeaderTitle(active.title)
+                            setHeaderRenaming(true)
+                          }}
+                        >
+                          <Edit3 size={14} /> Renomear
+                        </button>
+                        <button
+                          type="button"
+                          role="menuitem"
+                          onClick={() => {
+                            closeMenu()
+                            void work(() => ai.archiveConversation(active.id, !active.archived))
+                          }}
+                        >
+                          {active.archived ? (
+                            <>
+                              <ArchiveRestore size={14} /> Desarquivar
+                            </>
+                          ) : (
+                            <>
+                              <Archive size={14} /> Arquivar
+                            </>
+                          )}
+                        </button>
+                        <button
+                          type="button"
+                          role="menuitem"
+                          onClick={() => {
+                            closeMenu()
+                            void work(() => ai.exportConversation(active.id, 'markdown'))
+                          }}
+                        >
+                          <FileCode2 size={14} /> Exportar Markdown
+                        </button>
+                        <button
+                          type="button"
+                          role="menuitem"
+                          onClick={() => {
+                            closeMenu()
+                            void work(() => ai.exportConversation(active.id, 'json'))
+                          }}
+                        >
+                          <FileJson size={14} /> Exportar JSON
+                        </button>
+                        <button
+                          type="button"
+                          role="menuitem"
+                          className="is-danger"
+                          onClick={() => {
+                            closeMenu()
+                            if (window.confirm(`Excluir a conversa "${active.title}"?`)) {
+                              void work(() => ai.deleteConversation(active.id))
+                            }
+                          }}
+                        >
+                          <Trash2 size={14} /> Excluir conversa
+                        </button>
+                      </div>
+                    </details>
+                  )}
+                </>
+              )}
+            </div>
+          </div>
+
+          <div className="topbar-actions">
+            <LearningIndicator allowQuickStart />
+            {enabled && (
+              <div className="chat-ws-model-pill">
+                <select
+                  aria-label="Modelo ativo do chat"
+                  value={currentModel}
+                  disabled={ai.busy || working}
+                  onChange={(e) => {
+                    if (e.target.value) void work(() => ai.switchModel(e.target.value))
+                  }}
+                >
+                  {!currentModel && <option value="">Selecionar modelo…</option>}
+                  {availableModels.map((name) => (
+                    <option key={name} value={name}>
+                      {name}
+                    </option>
+                  ))}
+                </select>
+                <button
+                  type="button"
+                  className="icon-btn sm"
+                  title="Parâmetros do modelo"
+                  aria-label="Parâmetros do modelo"
+                  disabled={!currentModel}
+                  onClick={() => setProfileDialogOpen(true)}
+                >
+                  <SlidersHorizontal size={15} />
+                </button>
+              </div>
+            )}
+
+            <button
+              type="button"
+              className={`icon-btn header-icon-btn chat-sources-topbtn ${ai.attachedPages.length ? 'active-action' : ''}`}
+              title={`Anexar notas da Biblioteca (${ai.attachedPages.length}/5)`}
+              aria-label="Fontes da Biblioteca"
+              onClick={() => setSourcePickerOpen(true)}
+            >
+              <BookOpen size={20} />
+              {ai.attachedPages.length > 0 && (
+                <span className="chat-badge-count">{ai.attachedPages.length}</span>
+              )}
+            </button>
+            <SidebarTools />
+            <button
+              type="button"
+              className="icon-btn header-icon-btn"
+              title="Trocar tema"
+              aria-label="Trocar tema"
+              onClick={onTheme}
+            >
+              {theme === 'dark' ? <Sun size={21} /> : <Moon size={21} />}
+            </button>
+            <button
+              type="button"
+              className="icon-btn header-icon-btn"
+              title="Administrar IA local (Modelos, GGUF e Modo Livre)"
+              aria-label="Administrar IA local"
+              onClick={() => (ai.onOpenAIAdmin ? ai.onOpenAIAdmin('models') : onSettings())}
+            >
+              <Settings2 size={21} />
+            </button>
+          </div>
+        </header>
+
+        <main id="main-content" className="chat-ws-main">
+          <div className="chat-mode-strip" role="group" aria-label="Modo de conversa da IA">
+            {(
+              [
+                ['unrestricted', 'Livre (Sem Amarras)', 'Aberto para qualquer assunto, manipulação de arquivos, código e ideias — sem persona pedagógica.'],
+                ['standard', 'Padrão', 'Assistente geral equilibrado e objetivo.'],
+                ['coding', 'Código', 'Engenheiro de software direto e técnico.'],
+                ['tutor', 'Modo Tutor', 'Atua explicitamente como tutor de estudos, explicando passo a passo e sugerindo perguntas de fixação.']
+              ] as const
+            ).map(([modeId, label, desc]) => (
+              <button
+                key={modeId}
+                type="button"
+                className={`chat-mode-pill mode-${modeId} ${ai.chatMode === modeId ? 'is-active' : ''}`}
+                aria-pressed={ai.chatMode === modeId}
+                title={desc}
+                onClick={() => ai.setChatMode(modeId)}
+              >
+                {modeId === 'tutor' && <GraduationCap size={13} aria-hidden="true" />}
+                <span>{label}</span>
+              </button>
+            ))}
+            <span className="chat-mode-desc">
+              {ai.chatMode === 'tutor'
+                ? 'Modo Tutor ativo · ensino guiado (troque para Livre quando quiser sem amarras)'
+                : ai.chatMode === 'unrestricted'
+                  ? 'Chat totalmente livre · sem amarras pedagógicas'
+                  : ai.chatMode === 'coding'
+                    ? 'Foco técnico em código e depuração'
+                    : 'Assistente geral equilibrado'}
+            </span>
+          </div>
+          <div ref={viewportRef} className="chat-ws-viewport">
+            <div className="chat-ws-stream">
+              {!ai.messages.length && !ai.answer ? (
+                <div className="chat-ws-welcome">
+                  <div className="chat-ws-welcome-icon" aria-hidden="true">
+                    <Bot size={32} />
+                  </div>
+                  <h2>CatHub Chat · IA Local</h2>
+                  {!enabled ? (
+                    <>
+                      <p>
+                        Assistente LLM 100% local (Ollama, LM Studio ou llama.cpp) para programar,
+                        responder qualquer pergunta, analisar arquivos e consultar suas notas.
+                      </p>
+                      <div className="chat-ws-welcome-cta">
+                        <button
+                          type="button"
+                          className="btn primary"
+                          disabled={working || !ai.info?.endpoints.length}
+                          onClick={() => void work(() => ai.quickConnectLocal())}
+                        >
+                          {working ? <LoaderCircle size={16} /> : <PlugZap size={16} />}
+                          Conectar Ollama local
+                        </button>
+                        <button
+                          type="button"
+                          className="btn secondary"
+                          onClick={() => {
+                            setAsideTab('models')
+                            setSidebarOpen(true)
+                          }}
+                        >
+                          Configurar modelos
+                        </button>
+                      </div>
+                    </>
+                  ) : (
+                    <>
+                      <p>
+                        Modelo ativo: <strong>{currentModel || 'nenhum selecionado'}</strong> ·
+                        Perguntas gerais, código, análise de arquivos e suas notas — 100% offline.
+                      </p>
+                      {isTinyLocalModel(currentModel) && (
+                        <div className="ai-tiny-tip">
+                          <span>
+                            <strong>{currentModel}</strong> é ultra-leve e pode repetir frases.
+                            Troque para <strong>qwen3:8b</strong> ou <strong>qwen3:4b</strong> na
+                            aba Modelos para qualidade muito superior.
+                          </span>
+                        </div>
+                      )}
+                      <div className="chat-ws-starters">
+                        {starterPrompts.map((item) => (
+                          <button
+                            key={item.id}
+                            type="button"
+                            className="chat-starter-card"
+                            onClick={() => {
+                              if (item.id === 'file') {
+                                fileInputRef.current?.click()
+                                return
+                              }
+                              if (item.id === 'notes') ai.setUseLibraryRag(true)
+                              ai.setPrompt(item.prompt)
+                              textareaRef.current?.focus()
+                            }}
+                          >
+                            <strong>{item.title}</strong>
+                            <span>{item.subtitle}</span>
+                          </button>
+                        ))}
+                      </div>
+                    </>
+                  )}
+                </div>
+              ) : (
+                <div className="chat-ws-thread" aria-label="Mensagens da conversa">
+                  {ai.messages.map((message, index) => {
+                    const isAssistant = message.role === 'assistant'
+                    const isLastAssistant = isAssistant && index === ai.messages.length - 1
+                    return (
+                      <article
+                        key={message.id || index}
+                        className={`chat-turn ${isAssistant ? 'is-assistant' : 'is-user'}`}
+                      >
+                        {isAssistant ? (
+                          <div className="chat-assistant-row">
+                            <div className="chat-avatar" aria-hidden="true">
+                              <Bot size={18} />
+                            </div>
+                            <div className="chat-assistant-body">
+                              <div className="chat-turn-meta">
+                                <strong>{message.model || currentModel || 'CatHub AI'}</strong>
+                              </div>
+                              <MarkdownMessage content={message.content} />
+                              {message.sources && message.sources.length > 0 && (
+                                <div className="ai-sources" aria-label="Fontes usadas">
+                                  <span className="ai-sources-label">Fontes:</span>
+                                  {message.sources.map((src) =>
+                                    src.origin === 'web' && src.url ? (
+                                      <a
+                                        key={src.id}
+                                        href={src.url}
+                                        target="_blank"
+                                        rel="noopener noreferrer"
+                                        className="ai-source-chip is-web"
+                                        title={src.snippet || src.url}
+                                      >
+                                        <Globe size={12} aria-hidden="true" />
+                                        <span>{src.title}</span>
+                                        <ExternalLink size={10} aria-hidden="true" />
+                                      </a>
+                                    ) : (
+                                      <button
+                                        key={src.id}
+                                        type="button"
+                                        className="ai-source-chip"
+                                        title={src.snippet || src.excerpt || src.title}
+                                        onClick={() => onOpenNote(src.id)}
+                                      >
+                                        <FileText size={12} aria-hidden="true" />
+                                        <span>{src.title}</span>
+                                      </button>
+                                    )
+                                  )}
+                                </div>
+                              )}
+                              <div className="chat-turn-actions">
+                                <button
+                                  type="button"
+                                  onClick={() => handleCopy(message.content, index)}
+                                >
+                                  {copiedIndex === index ? <Check size={13} /> : <Copy size={13} />}
+                                  {copiedIndex === index ? 'Copiado' : 'Copiar'}
+                                </button>
+                                {isLastAssistant && !ai.busy && (
+                                  <button
+                                    type="button"
+                                    disabled={working}
+                                    onClick={() => void ai.regenerateLast()}
+                                  >
+                                    <RotateCcw size={13} /> Regenerar
+                                  </button>
+                                )}
+                                {ai.onCreateNote && (
+                                  <button
+                                    type="button"
+                                    disabled={working}
+                                    onClick={() => {
+                                      const title = deriveNoteTitle(
+                                        message.content,
+                                        active?.title || 'Nota da IA'
+                                      )
+                                      void work(() => ai.onCreateNote!(title, message.content))
+                                    }}
+                                  >
+                                    <FilePlus2 size={13} /> Salvar como nota
+                                  </button>
+                                )}
+                              </div>
+                            </div>
+                          </div>
+                        ) : (
+                          <div className="chat-user-bubble">
+                            {message.attachments && message.attachments.length > 0 && (
+                              <div className="chat-user-files">
+                                {message.attachments.map((name) => (
+                                  <span key={name} className="chat-user-file-tag">
+                                    <FileCode2 size={12} aria-hidden="true" />
+                                    {name}
+                                  </span>
+                                ))}
+                              </div>
+                            )}
+                            <p>{message.content}</p>
+                          </div>
+                        )}
+                      </article>
+                    )
+                  })}
+
+                  {ai.busy && (
+                    <article className="chat-turn is-assistant is-streaming">
+                      <div className="chat-assistant-row">
+                        <div className="chat-avatar" aria-hidden="true">
+                          <Bot size={18} />
+                        </div>
+                        <div className="chat-assistant-body">
+                          <div className="chat-turn-meta">
+                            <strong>{currentModel || 'CatHub AI'}</strong>
+                            <span className="chat-streaming-tag">gerando…</span>
+                          </div>
+                          {ai.lastSources.length > 0 && (
+                            <div className="ai-sources">
+                              <span className="ai-sources-label">Fontes:</span>
+                              {ai.lastSources.map((src) =>
+                                src.origin === 'web' && src.url ? (
+                                  <a
+                                    key={src.id}
+                                    href={src.url}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    className="ai-source-chip is-web"
+                                    title={src.snippet || src.url}
+                                  >
+                                    <Globe size={12} aria-hidden="true" />
+                                    <span>{src.title}</span>
+                                    <ExternalLink size={10} aria-hidden="true" />
+                                  </a>
+                                ) : (
+                                  <button
+                                    key={src.id}
+                                    type="button"
+                                    className="ai-source-chip"
+                                    onClick={() => onOpenNote(src.id)}
+                                  >
+                                    <FileText size={12} aria-hidden="true" />
+                                    <span>{src.title}</span>
+                                  </button>
+                                )
+                              )}
+                            </div>
+                          )}
+                          {ai.answer ? (
+                            <MarkdownMessage content={ai.answer} />
+                          ) : (
+                            <p className="chat-thinking-placeholder">
+                              <LoaderCircle size={15} className="spin" />{' '}
+                              {ai.useWebSearch ? 'Pesquisando na internet…' : 'Pensando localmente…'}
+                            </p>
+                          )}
+                        </div>
+                      </div>
+                    </article>
+                  )}
+                </div>
+              )}
+
+              {ai.error && (
+                <p role="alert" className="ai-error chat-ws-alert">
+                  {ai.error}
+                </p>
+              )}
+            </div>
+          </div>
+
+          <div className="chat-ws-dock">
+            <form
+              className={`chat-ws-composer ${fileDragOver ? 'is-drop-target' : ''}`}
+              onDragOver={(e) => {
+                if (e.dataTransfer.types.includes('Files')) {
+                  e.preventDefault()
+                  e.dataTransfer.dropEffect = 'copy'
+                  setFileDragOver(true)
+                }
+              }}
+              onDragLeave={(e) => {
+                if (!e.currentTarget.contains(e.relatedTarget as Node | null)) {
+                  setFileDragOver(false)
+                }
+              }}
+              onDrop={(e) => {
+                if (e.dataTransfer.files?.length) {
+                  e.preventDefault()
+                  setFileDragOver(false)
+                  const all = Array.from(e.dataTransfer.files)
+                  const imgs = all.filter((f) => f.type.startsWith('image/'))
+                  const docs = all.filter((f) => !f.type.startsWith('image/'))
+                  if (imgs.length) void ai.addAttachedImages(imgs)
+                  if (docs.length) void ai.addAttachedFiles(docs)
+                }
+              }}
+              onSubmit={(e) => {
+                e.preventDefault()
+                submitPrompt()
+              }}
+            >
+              <input
+                ref={fileInputRef}
+                type="file"
+                multiple
+                hidden
+                accept=".txt,.md,.markdown,.json,.csv,.ts,.tsx,.js,.jsx,.mjs,.cjs,.py,.rs,.go,.java,.c,.cpp,.h,.hpp,.cs,.php,.rb,.html,.css,.scss,.sql,.yaml,.yml,.toml,.xml,.sh,.ps1,.bat,.log,.ini"
+                onChange={(e) => {
+                  if (e.target.files?.length) {
+                    void ai.addAttachedFiles(e.target.files)
+                    e.target.value = ''
+                  }
+                }}
+              />
+              <input
+                ref={imageInputRef}
+                type="file"
+                multiple
+                hidden
+                accept="image/png,image/jpeg,image/webp"
+                onChange={(e) => {
+                  if (e.target.files?.length) {
+                    void ai.addAttachedImages(e.target.files)
+                    e.target.value = ''
+                  }
+                }}
+              />
+              <div className="chat-composer-context">
+                <button
+                  type="button"
+                  className="chat-context-btn"
+                  disabled={ai.busy}
+                  onClick={() => imageInputRef.current?.click()}
+                >
+                  <ImagePlus size={13} /> Imagem / Foto
+                </button>
+                <button
+                  type="button"
+                  className="chat-context-btn"
+                  disabled={ai.busy}
+                  onClick={() => fileInputRef.current?.click()}
+                >
+                  <Paperclip size={13} /> Anexar arquivo
+                </button>
+                <button
+                  type="button"
+                  className="chat-context-btn"
+                  onClick={() => setSourcePickerOpen(true)}
+                >
+                  <Plus size={13} /> Anexar notas
+                </button>
+                <label className={`ai-context-chip ${ai.useLibraryRag ? 'is-active' : ''}`}>
+                  <input
+                    type="checkbox"
+                    checked={ai.useLibraryRag}
+                    disabled={ai.busy}
+                    onChange={(e) => ai.setUseLibraryRag(e.target.checked)}
+                  />
+                  <Sparkles size={13} aria-hidden="true" />
+                  <span>Buscar na biblioteca (RAG)</span>
+                </label>
+                <label
+                  className={`ai-context-chip ${ai.useWebSearch ? 'is-active' : ''}`}
+                  title="Consulta DuckDuckGo / Wikipédia (ou SearXNG próprio) e envia as fontes para a IA responder com fatos atualizados"
+                >
+                  <input
+                    type="checkbox"
+                    checked={ai.useWebSearch}
+                    disabled={ai.busy}
+                    onChange={(e) => ai.setUseWebSearch(e.target.checked)}
+                  />
+                  <Globe size={13} aria-hidden="true" />
+                  <span>Pesquisar na web</span>
+                </label>
+                {ai.attachedImages.map((img) => (
+                  <span key={img.id} className="chat-attached-chip chat-image-chip">
+                    <img src={img.dataUrl} alt={img.name} className="chat-image-thumb" />
+                    <span>{img.name}</span>
+                    <button
+                      type="button"
+                      className="chat-img-ocr-btn"
+                      title="Extrair texto desta imagem via OCR offline (para modelos sem visão)"
+                      disabled={img.ocrBusy || ai.busy}
+                      onClick={() => void ai.convertImageToOcrAttachment(img.id)}
+                    >
+                      <ScanText size={12} /> {img.ocrBusy ? 'OCR…' : 'OCR'}
+                    </button>
+                    <button
+                      type="button"
+                      aria-label={`Remover imagem ${img.name}`}
+                      onClick={() => ai.removeAttachedImage(img.id)}
+                    >
+                      <X size={12} />
+                    </button>
+                  </span>
+                ))}
+                {ai.attachedFiles.map((file) => (
+                  <span
+                    key={file.id}
+                    className="chat-attached-chip chat-file-chip"
+                    title={
+                      file.truncated
+                        ? `${file.name} (truncado aos primeiros ${file.content.length} caracteres)`
+                        : `${file.name} (${file.content.length} caracteres)`
+                    }
+                  >
+                    <FileCode2 size={12} aria-hidden="true" />
+                    <span>
+                      {file.name}
+                      {file.truncated ? ' · parcial' : ''}
+                    </span>
+                    <button
+                      type="button"
+                      aria-label={`Remover arquivo ${file.name}`}
+                      onClick={() => ai.removeAttachedFile(file.id)}
+                    >
+                      <X size={12} />
+                    </button>
+                  </span>
+                ))}
+                {ai.attachedPages.map((note) => (
+                  <span key={note.id} className="chat-attached-chip">
+                    <FileText size={12} aria-hidden="true" />
+                    <span>{note.title}</span>
+                    <button
+                      type="button"
+                      aria-label={`Remover nota ${note.title}`}
+                      onClick={() => ai.removeAttachedPage(note.id)}
+                    >
+                      <X size={12} />
+                    </button>
+                  </span>
+                ))}
+              </div>
+
+              <textarea
+                ref={textareaRef}
+                aria-label="Mensagem para o Chat de IA"
+                rows={2}
+                maxLength={4000}
+                value={ai.prompt}
+                disabled={!enabled || ai.busy}
+                placeholder={
+                  enabled
+                    ? 'Pergunte qualquer coisa, cole um código ou arraste arquivos aqui… (Enter envia, Shift+Enter quebra linha)'
+                    : 'Conecte o Ollama local acima para começar a conversar…'
+                }
+                onChange={(e) => ai.setPrompt(e.target.value)}
+                onPaste={(e) => {
+                  const cd = e.clipboardData
+                  if (!cd) return
+                  const fromItems: File[] = []
+                  if (cd.items?.length) {
+                    for (const item of Array.from(cd.items)) {
+                      if (item.kind === 'file' && item.type.startsWith('image/')) {
+                        const file = item.getAsFile()
+                        if (file) fromItems.push(file)
+                      }
+                    }
+                  }
+                  const imgs = fromItems.length
+                    ? fromItems
+                    : Array.from(cd.files || []).filter((f) => f.type.startsWith('image/'))
+                  if (imgs.length) {
+                    e.preventDefault()
+                    void ai.addAttachedImages(imgs)
+                  }
+                }}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
+                    e.preventDefault()
+                    submitPrompt()
+                  }
+                }}
+              />
+
+              <div className="chat-composer-bar">
+                <span className="chat-composer-hint">
+                  {ai.status || (currentModel ? `${currentModel} · 100% local` : 'IA local desligada')}
+                </span>
+                <div className="chat-composer-actions">
+                  {ai.busy ? (
+                    <button
+                      type="button"
+                      className="btn secondary chat-send-btn"
+                      aria-label="Parar geração"
+                      onClick={ai.cancel}
+                    >
+                      <Square size={15} /> Parar
+                    </button>
+                  ) : (
+                    <button
+                      type="submit"
+                      className="btn primary chat-send-btn"
+                      aria-label="Enviar mensagem"
+                      disabled={
+                        !readyToChat ||
+                        (!ai.prompt.trim() && !ai.attachedFiles.length && !ai.attachedImages.length)
+                      }
+                    >
+                      <Send size={15} /> Enviar
+                    </button>
+                  )}
+                </div>
+              </div>
+            </form>
+          </div>
+        </main>
+      </div>
+
+      {sourcePickerOpen && (
+        <ChatSourcePicker
+          pages={pages}
+          selected={ai.attachedPages}
+          onToggle={ai.toggleAttachedPage}
+          onClear={ai.clearAttachedPages}
+          onClose={() => setSourcePickerOpen(false)}
+        />
+      )}
+
+      {profileDialogOpen && currentModel && (
+        <Dialog
+          labelledBy="chat-profile-title"
+          className="chat-profile-dialog"
+          onClose={() => setProfileDialogOpen(false)}
+        >
+          <header className="modal-heading">
+            <div>
+              <h2 id="chat-profile-title">Perfil de {currentModel}</h2>
+            </div>
+            <button
+              type="button"
+              className="icon-btn"
+              aria-label="Fechar perfil"
+              onClick={() => setProfileDialogOpen(false)}
+            >
+              <X size={18} />
+            </button>
+          </header>
+          <form
+            className="ai-profile-card chat-profile-form"
+            onSubmit={(e) => {
+              e.preventDefault()
+              void work(async () => {
+                await ai.saveProfile({ ...profileDraft, model: currentModel })
+                setProfileDialogOpen(false)
+              })
+            }}
+          >
+            <div className="ai-presets-row" role="group" aria-label="Estilo de resposta">
+              {chatPresets.map((preset) => (
+                <button
+                  key={preset.id}
+                  type="button"
+                  className={`ai-preset-btn ${
+                    Math.abs(profileDraft.temperature - preset.temperature) < 0.05
+                      ? 'is-active'
+                      : ''
+                  }`}
+                  onClick={() =>
+                    setProfileDraft((p) => ({
+                      ...p,
+                      temperature: preset.temperature,
+                      topP: preset.topP,
+                      repeatPenalty: preset.repeatPenalty
+                    }))
+                  }
+                >
+                  {preset.label}
+                </button>
+              ))}
+            </div>
+            <div className="ai-profile-grid">
+              <label>
+                Temperatura ({profileDraft.temperature.toFixed(2)})
+                <input
+                  type="range"
+                  min={0}
+                  max={1.5}
+                  step={0.05}
+                  value={profileDraft.temperature}
+                  onChange={(e) =>
+                    setProfileDraft((p) => ({ ...p, temperature: Number(e.target.value) }))
+                  }
+                />
+              </label>
+              <label>
+                Anti-repetição ({profileDraft.repeatPenalty.toFixed(2)})
+                <input
+                  type="range"
+                  min={1}
+                  max={1.5}
+                  step={0.05}
+                  value={profileDraft.repeatPenalty}
+                  onChange={(e) =>
+                    setProfileDraft((p) => ({ ...p, repeatPenalty: Number(e.target.value) }))
+                  }
+                />
+              </label>
+              <label>
+                Contexto (tokens)
+                <input
+                  type="number"
+                  min={1024}
+                  max={32768}
+                  step={512}
+                  value={profileDraft.numCtx}
+                  onChange={(e) =>
+                    setProfileDraft((p) => ({ ...p, numCtx: Number(e.target.value) || 4096 }))
+                  }
+                />
+              </label>
+              <label>
+                Limite de resposta
+                <input
+                  type="number"
+                  min={128}
+                  max={8192}
+                  step={128}
+                  value={profileDraft.numPredict}
+                  onChange={(e) =>
+                    setProfileDraft((p) => ({ ...p, numPredict: Number(e.target.value) || 2048 }))
+                  }
+                />
+              </label>
+            </div>
+            <label className="ai-check">
+              <input
+                type="checkbox"
+                checked={profileDraft.think}
+                onChange={(e) => setProfileDraft((p) => ({ ...p, think: e.target.checked }))}
+              />
+              Modo de raciocínio estendido (Qwen3 / DeepSeek-R1)
+            </label>
+            <label className="ai-profile-prompt">
+              Instrução de sistema do modelo
+              <textarea
+                rows={3}
+                maxLength={2000}
+                placeholder="Ex.: Seja direto, use exemplos de código prontos para rodar e responda em português."
+                value={profileDraft.systemPrompt}
+                onChange={(e) =>
+                  setProfileDraft((p) => ({ ...p, systemPrompt: e.target.value }))
+                }
+              />
+            </label>
+            <div className="chat-source-footer">
+              <button
+                type="button"
+                className="btn secondary"
+                onClick={() => setProfileDialogOpen(false)}
+              >
+                Cancelar
+              </button>
+              <button type="submit" className="btn primary" disabled={working}>
+                Salvar perfil
+              </button>
+            </div>
+          </form>
+        </Dialog>
+      )}
+    </div>
+  )
+}

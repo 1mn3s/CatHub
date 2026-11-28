@@ -1,0 +1,338 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { Menu, Moon, Network, RotateCcw, Search, Settings2, Sun } from 'lucide-react'
+import { api } from '../../api'
+import { AppSidebar, HeaderNav } from '../../components/AppSidebar'
+import { SidebarTools } from '../../components/SidebarTools'
+import { LearningIndicator } from '../learning/LearningContext'
+import { computeForceLayout } from './LocalKnowledgeGraph'
+import type { GraphEdge, GraphNode, GraphPayload } from './LocalKnowledgeGraph'
+import './graph.css'
+
+export function KnowledgeGraphWorkspace({
+  theme,
+  onTheme,
+  onSettings,
+  onLibrary,
+  onCurriculum,
+  onDashboard,
+  onChat,
+  onOpenNote,
+  onOpenFolder,
+  onOpenLesson
+}: {
+  theme: 'dark' | 'light'
+  onTheme: () => void
+  onSettings?: () => void
+  onLibrary: () => void
+  onCurriculum: () => void
+  onDashboard: () => void
+  onChat: () => void
+  onOpenNote: (id: string) => void
+  onOpenFolder?: (id: string) => void
+  onOpenLesson: (id: string) => void
+}) {
+  const [sidebarOpen, setSidebarOpen] = useState(false)
+  const [data, setData] = useState<GraphPayload | null>(null)
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState('')
+  const [search, setSearch] = useState('')
+  const [showHierarchy, setShowHierarchy] = useState(true)
+  const [showOrphans, setShowOrphans] = useState(true)
+  const [pan, setPan] = useState({ x: 0, y: 0 })
+  const [zoom, setZoom] = useState(1)
+  const [positions, setPositions] = useState<Record<string, { x: number; y: number }>>({})
+  const draggingNode = useRef<{ id: string; moved: number } | null>(null)
+  const suppressClick = useRef(false)
+  const panning = useRef<{ x: number; y: number; origX: number; origY: number } | null>(null)
+
+  const load = useCallback(async () => {
+    setLoading(true)
+    setError('')
+    try {
+      const res = await api<GraphPayload>('/graph')
+      setData(res)
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Falha ao carregar grafo')
+    } finally {
+      setLoading(false)
+    }
+  }, [])
+
+  useEffect(() => {
+    void load()
+  }, [load])
+
+  const filtered = useMemo(() => {
+    if (!data) return { nodes: [] as GraphNode[], edges: [] as GraphEdge[] }
+    const edges = data.edges.filter((e) => showHierarchy || e.kind !== 'hierarchy')
+    const connected = new Set<string>()
+    for (const e of edges) {
+      connected.add(e.source)
+      connected.add(e.target)
+    }
+    const q = search.trim().toLocaleLowerCase('pt-BR')
+    const nodes = data.nodes.filter((n) => {
+      if (!showOrphans && !connected.has(n.id)) return false
+      if (q && !n.title.toLocaleLowerCase('pt-BR').includes(q)) return false
+      return true
+    })
+    const nodeIds = new Set(nodes.map((n) => n.id))
+    return {
+      nodes,
+      edges: edges.filter((e) => nodeIds.has(e.source) && nodeIds.has(e.target))
+    }
+  }, [data, showHierarchy, showOrphans, search])
+
+  const layout = useMemo(
+    () => computeForceLayout(filtered.nodes, filtered.edges, 960, 620),
+    [filtered.nodes, filtered.edges]
+  )
+
+  useEffect(() => {
+    const map: Record<string, { x: number; y: number }> = {}
+    for (const n of layout) map[n.id] = { x: n.x, y: n.y }
+    setPositions(map)
+  }, [layout])
+
+  const orphanCount = useMemo(() => (data?.nodes || []).filter((n) => n.orphan).length, [data])
+
+  const activateNode = (n: GraphNode) => {
+    if (suppressClick.current) {
+      suppressClick.current = false
+      return
+    }
+    if (n.kind === 'lesson') onOpenLesson(n.entityId)
+    else if (n.kind === 'folder' && onOpenFolder) onOpenFolder(n.entityId)
+    else onOpenNote(n.entityId)
+  }
+
+  return (
+    <div className="app-shell">
+      <AppSidebar
+        active="library"
+        open={sidebarOpen}
+        onOpen={() => setSidebarOpen(true)}
+        onClose={() => setSidebarOpen(false)}
+        onLibrary={onLibrary}
+        onCurriculum={onCurriculum}
+        onDashboard={onDashboard}
+        onChat={onChat}
+      >
+        <div className="sidebar-section-title">
+          <span>GRAFO DE CONHECIMENTO</span>
+        </div>
+        <div className="tree-list" style={{ padding: '0 10px' }}>
+          <p className="empty-mini">
+            {data
+              ? `${data.nodes.length} nós · ${data.edges.length} conexões · ${orphanCount} órfãos`
+              : 'Carregando…'}
+          </p>
+          <p className="empty-mini">
+            Clique em um nó para abrir a nota, pasta ou aula. Arraste nós para reorganizar ou use o
+            scroll para dar zoom.
+          </p>
+        </div>
+      </AppSidebar>
+      <div className="workspace">
+        <header className="topbar">
+          <div className="topbar-left">
+            <button
+              type="button"
+              className="icon-btn mobile-only"
+              aria-label="Abrir menu"
+              onClick={() => setSidebarOpen(true)}
+            >
+              <Menu size={22} />
+            </button>
+            <HeaderNav
+              active="library"
+              onLibrary={onLibrary}
+              onCurriculum={onCurriculum}
+              onDashboard={onDashboard}
+              onChat={onChat}
+            />
+            <span className="breadcrumb">
+              <Network size={15} /> <strong>Grafo de Conhecimento</strong>
+            </span>
+          </div>
+          <div className="topbar-actions">
+            <LearningIndicator allowQuickStart />
+            <SidebarTools />
+            <button
+              type="button"
+              className="icon-btn header-icon-btn"
+              title="Trocar tema"
+              aria-label="Trocar tema"
+              onClick={onTheme}
+            >
+              {theme === 'dark' ? <Sun size={21} /> : <Moon size={21} />}
+            </button>
+            {onSettings && (
+              <button
+                type="button"
+                className="icon-btn header-icon-btn"
+                title="Configurações"
+                aria-label="Configurações"
+                onClick={onSettings}
+              >
+                <Settings2 size={21} />
+              </button>
+            )}
+          </div>
+        </header>
+        <main id="main-content" tabIndex={-1} className="graph-main">
+          <div className="graph-toolbar">
+            <label className="study-ux-search">
+              <Search size={15} />
+              <input
+                aria-label="Filtrar nós do grafo"
+                placeholder="Filtrar notas e aulas…"
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+              />
+            </label>
+            <label className="graph-toggle">
+              <input
+                type="checkbox"
+                checked={showHierarchy}
+                onChange={(e) => setShowHierarchy(e.target.checked)}
+              />
+              Hierarquia de pastas
+            </label>
+            <label className="graph-toggle">
+              <input
+                type="checkbox"
+                checked={showOrphans}
+                onChange={(e) => setShowOrphans(e.target.checked)}
+              />
+              Mostrar órfãos ({orphanCount})
+            </label>
+            <button
+              type="button"
+              className="btn secondary sm"
+              onClick={() => {
+                setPan({ x: 0, y: 0 })
+                setZoom(1)
+              }}
+            >
+              <RotateCcw size={14} /> Centralizar
+            </button>
+          </div>
+          {error && (
+            <p role="alert" className="error-banner">
+              {error}
+            </p>
+          )}
+          <div className="graph-canvas-wrap">
+            {loading ? (
+              <p role="status" style={{ padding: 20 }}>
+                Montando grafo…
+              </p>
+            ) : (
+              <svg
+                className={`graph-svg ${panning.current ? 'is-panning' : ''}`}
+                viewBox="0 0 960 620"
+                onWheel={(e) => {
+                  e.preventDefault()
+                  setZoom((z) => Math.max(0.4, Math.min(2.6, z * (e.deltaY < 0 ? 1.1 : 0.91))))
+                }}
+                onPointerDown={(e) => {
+                  if ((e.target as Element).closest('.graph-node')) return
+                  panning.current = { x: e.clientX, y: e.clientY, origX: pan.x, origY: pan.y }
+                }}
+                onPointerMove={(e) => {
+                  if (draggingNode.current) {
+                    const drag = draggingNode.current
+                    drag.moved += Math.hypot(e.movementX, e.movementY)
+                    setPositions((prev) => {
+                      const cur = prev[drag.id]
+                      if (!cur) return prev
+                      return {
+                        ...prev,
+                        [drag.id]: { x: cur.x + e.movementX / zoom, y: cur.y + e.movementY / zoom }
+                      }
+                    })
+                    return
+                  }
+                  if (panning.current) {
+                    setPan({
+                      x: panning.current.origX + (e.clientX - panning.current.x),
+                      y: panning.current.origY + (e.clientY - panning.current.y)
+                    })
+                  }
+                }}
+                onPointerUp={() => {
+                  if (draggingNode.current && draggingNode.current.moved > 5) {
+                    suppressClick.current = true
+                  }
+                  draggingNode.current = null
+                  panning.current = null
+                }}
+                onPointerLeave={() => {
+                  draggingNode.current = null
+                  panning.current = null
+                }}
+              >
+                <g transform={`translate(${pan.x}, ${pan.y}) scale(${zoom})`}>
+                  {filtered.edges.map((e, i) => {
+                    const s = positions[e.source]
+                    const t = positions[e.target]
+                    if (!s || !t) return null
+                    return (
+                      <line
+                        key={i}
+                        x1={s.x}
+                        y1={s.y}
+                        x2={t.x}
+                        y2={t.y}
+                        className={`graph-edge kind-${e.kind}`}
+                      />
+                    )
+                  })}
+                  {filtered.nodes.map((n) => {
+                    const pos = positions[n.id]
+                    if (!pos) return null
+                    const r = Math.min(13, 5.5 + Math.sqrt(n.degree) * 2.2)
+                    return (
+                      <g
+                        key={n.id}
+                        className={`graph-node kind-${n.kind} ${n.orphan ? 'is-orphan' : ''}`}
+                        onPointerDown={(ev) => {
+                          ev.stopPropagation()
+                          suppressClick.current = false
+                          draggingNode.current = { id: n.id, moved: 0 }
+                        }}
+                        onClick={() => activateNode(n)}
+                      >
+                        <circle cx={pos.x} cy={pos.y} r={r}>
+                          <title>{`${n.title} (${n.degree} conexões)`}</title>
+                        </circle>
+                        <text x={pos.x + r + 5} y={pos.y + 4}>
+                          {n.title.slice(0, 28)}
+                        </text>
+                      </g>
+                    )
+                  })}
+                </g>
+              </svg>
+            )}
+            <div className="graph-legend" aria-label="Legenda do grafo">
+              <span>
+                <i className="graph-dot" style={{ background: 'var(--accent)' }} /> Nota
+              </span>
+              <span>
+                <i className="graph-dot" style={{ background: '#f59e0b' }} /> Pasta
+              </span>
+              <span>
+                <i className="graph-dot" style={{ background: '#a855f7' }} /> Aula vinculada
+              </span>
+              <span>
+                <i className="graph-dot" style={{ background: 'var(--muted)' }} /> Órfã
+              </span>
+            </div>
+          </div>
+        </main>
+      </div>
+    </div>
+  )
+}

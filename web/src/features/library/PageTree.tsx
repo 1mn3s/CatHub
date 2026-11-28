@@ -1,71 +1,119 @@
-import { ChevronRight, ChevronDown, Pin, Plus } from 'lucide-react'
+import { memo, useEffect, useMemo, useRef, useState } from 'react'
+import { ChevronRight, ChevronDown, MoreHorizontal, Pin, Plus } from 'lucide-react'
 import type { PageMeta } from '../../api'
 import { iconFor } from './presentation'
 import { libraryIcon } from './LibraryHome'
 import type { LibraryMetadata } from './LibraryHome'
-import { useState } from 'react'
-import { PAGE_DRAG_TYPE, readDraggedPages, canMoveTo } from './organization'
+import { PAGE_DRAG_TYPE, readDraggedPages, canMoveTo, hasExternalFiles } from './organization'
 
-export function TreeItem({
+export const TreeItem = memo(function TreeItem({
   page,
   pages,
+  childrenMap,
   metadata = {},
   depth,
   selected,
   onSelect,
+  onPrefetch,
   onAdd,
   onMove,
+  onDropFiles,
+  onContextMenu,
   collapsed,
   setCollapsed
 }: {
   page: PageMeta
   pages: PageMeta[]
+  childrenMap?: Map<string | null, PageMeta[]>
   metadata?: LibraryMetadata
   depth: number
   selected: string | null
   onSelect: (id: string) => void
+  onPrefetch?: (id: string) => void
   onAdd: (parentId: string) => void
-  onMove: (ids: string[], parentId: string) => void
+  onMove: (ids: string[], parentId: string | null) => void
+  onDropFiles?: (transfer: DataTransfer, parentId: string) => void
+  onContextMenu?: (page: PageMeta, x: number, y: number) => void
   collapsed: Set<string>
   setCollapsed: (val: Set<string>) => void
 }) {
   const [dropTarget, setDropTarget] = useState(false)
+  const expandTimer = useRef<number | undefined>(undefined)
   const isFolder = metadata[page.id]?.kind === 'folder'
-  const children = pages
-    .filter((p) => p.parentId === page.id)
-    .sort((a, b) => Number(b.pinned) - Number(a.pinned) || a.title.localeCompare(b.title))
+  const children = useMemo(() => {
+    if (childrenMap) return childrenMap.get(page.id) || []
+    return pages
+      .filter((p) => p.parentId === page.id)
+      .sort((a, b) => Number(b.pinned) - Number(a.pinned) || a.title.localeCompare(b.title))
+  }, [childrenMap, pages, page.id])
   const folded = collapsed.has(page.id),
     Icon = metadata[page.id] ? libraryIcon(page, metadata) : iconFor(page.title)
+
+  useEffect(() => () => window.clearTimeout(expandTimer.current), [])
+
+  const clearExpandTimer = () => {
+    window.clearTimeout(expandTimer.current)
+    expandTimer.current = undefined
+  }
+
   return (
     <div className="tree-subtree">
       <div
         className={`tree-item ${selected === page.id ? 'selected' : ''} ${dropTarget ? 'is-drop-target' : ''}`}
         style={{ paddingLeft: 12 + depth * 17 }}
         draggable
+        onContextMenu={(event) => {
+          if (!onContextMenu) return
+          event.preventDefault()
+          event.stopPropagation()
+          onContextMenu(page, event.clientX, event.clientY)
+        }}
         onDragStart={(event) => {
           event.stopPropagation()
           event.dataTransfer.effectAllowed = 'move'
           event.dataTransfer.setData(PAGE_DRAG_TYPE, JSON.stringify([page.id]))
         }}
         onDragOver={(event) => {
-          if (!isFolder || !event.dataTransfer.types.includes(PAGE_DRAG_TYPE)) return
+          const isInternal = event.dataTransfer.types.includes(PAGE_DRAG_TYPE)
+          const isExternal = hasExternalFiles(event.dataTransfer)
+          if (!isFolder || (!isInternal && !isExternal)) return
           event.preventDefault()
           event.stopPropagation()
-          event.dataTransfer.dropEffect = 'move'
+          event.dataTransfer.dropEffect = isExternal ? 'copy' : 'move'
           setDropTarget(true)
+          if (folded && children.length && expandTimer.current === undefined) {
+            expandTimer.current = window.setTimeout(() => {
+              const next = new Set(collapsed)
+              next.delete(page.id)
+              setCollapsed(next)
+              expandTimer.current = undefined
+            }, 600)
+          }
         }}
         onDragLeave={(event) => {
-          if (!event.currentTarget.contains(event.relatedTarget as Node | null))
+          if (!event.currentTarget.contains(event.relatedTarget as Node | null)) {
             setDropTarget(false)
+            clearExpandTimer()
+          }
         }}
         onDrop={(event) => {
           setDropTarget(false)
+          clearExpandTimer()
           if (!isFolder) return
           event.preventDefault()
           event.stopPropagation()
           const ids = readDraggedPages(event.dataTransfer)
-          if (ids.length && canMoveTo(ids, page.id, pages)) {
-            onMove(ids, page.id)
+          if (ids.length) {
+            if (canMoveTo(ids, page.id, pages)) {
+              onMove(ids, page.id)
+              const next = new Set(collapsed)
+              next.delete(page.id)
+              setCollapsed(next)
+            }
+            return
+          }
+          if (onDropFiles && (event.dataTransfer.items?.length || event.dataTransfer.files?.length)) {
+            onDropFiles(event.dataTransfer, page.id)
             const next = new Set(collapsed)
             next.delete(page.id)
             setCollapsed(next)
@@ -92,19 +140,39 @@ export function TreeItem({
             <span className="fold-spacer" />
           )}
         </button>
-        <button className="tree-select" onClick={() => onSelect(page.id)}>
+        <button
+          className="tree-select"
+          onClick={() => onSelect(page.id)}
+          onMouseEnter={() => onPrefetch?.(page.id)}
+        >
           <Icon size={16} strokeWidth={1.8} />
           <span>{page.title}</span>
           {page.pinned && <Pin size={12} className="pin-icon" />}
         </button>
-        <button
-          className="tree-add"
-          title={`Criar subpágina em ${page.title}`}
-          aria-label="Criar subpágina"
-          onClick={() => onAdd(page.id)}
-        >
-          <Plus size={15} />
-        </button>
+        <div className="tree-item-actions">
+          <button
+            className="tree-add"
+            title={`Criar subpágina em ${page.title}`}
+            aria-label="Criar subpágina"
+            onClick={() => onAdd(page.id)}
+          >
+            <Plus size={15} />
+          </button>
+          {onContextMenu && (
+            <button
+              className="tree-add"
+              title={`Mais ações de ${page.title}`}
+              aria-label={`Mais ações de ${page.title}`}
+              onClick={(event) => {
+                event.stopPropagation()
+                const rect = event.currentTarget.getBoundingClientRect()
+                onContextMenu(page, rect.right, rect.bottom)
+              }}
+            >
+              <MoreHorizontal size={15} />
+            </button>
+          )}
+        </div>
       </div>
       {!folded &&
         children.map((child) => (
@@ -112,16 +180,20 @@ export function TreeItem({
             key={child.id}
             page={child}
             pages={pages}
+            childrenMap={childrenMap}
             metadata={metadata}
             depth={depth + 1}
             selected={selected}
             onSelect={onSelect}
+            onPrefetch={onPrefetch}
             onAdd={onAdd}
             onMove={onMove}
+            onDropFiles={onDropFiles}
+            onContextMenu={onContextMenu}
             collapsed={collapsed}
             setCollapsed={setCollapsed}
           />
         ))}
     </div>
   )
-}
+})

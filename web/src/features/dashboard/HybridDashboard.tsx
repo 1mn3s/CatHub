@@ -1,6 +1,19 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { ArrowDown, ArrowUp, Menu, Moon, RefreshCw, Settings2, Sun } from 'lucide-react'
-import { AppSidebar, SidebarProfile } from '../../components/AppSidebar'
+import {
+  ArrowDown,
+  ArrowUp,
+  Calendar,
+  Layers,
+  Menu,
+  Moon,
+  RefreshCw,
+  Settings2,
+  SlidersHorizontal,
+  Sun,
+  Trash2
+} from 'lucide-react'
+import { AppSidebar, HeaderNav } from '../../components/AppSidebar'
+import { SidebarTools } from '../../components/SidebarTools'
 import { AsyncFeature } from '../../components/AsyncFeature'
 import { Dialog } from '../../components/Dialog'
 import { WorkspaceTabs } from '../../components/WorkspaceTabs'
@@ -24,7 +37,6 @@ import type {
   StudySession,
   WidgetId
 } from '../../../../server/src/modules/local-workspace/model'
-import './dashboard.css'
 import './hybrid.css'
 
 const Charts = lazy(() => import('../learning/LearningCharts'))
@@ -76,8 +88,11 @@ type Props = {
   username: string
   theme: 'dark' | 'light'
   onTheme: () => void
+  onSettings?: () => void
   onLegacy: () => void
   onCurriculum: (id?: string) => void
+  onChat?: () => void
+  onFlashcards?: () => void
   onOpenPage: (id: string) => void
   pages: PageMeta[]
 }
@@ -85,8 +100,11 @@ export function Dashboard({
   username,
   theme,
   onTheme,
+  onSettings,
   onLegacy,
   onCurriculum,
+  onChat,
+  onFlashcards,
   onOpenPage,
   pages
 }: Props) {
@@ -94,6 +112,10 @@ export function Dashboard({
   const [academic, setAcademic] = useState<Academic | null>(null),
     [items, setItems] = useState<Item[]>([]),
     [academicError, setAcademicError] = useState('')
+  const [flashcardStats, setFlashcardStats] = useState<{ total: number; due: number; reviewedToday: number } | null>(null)
+  const [plannerDeadlines, setPlannerDeadlines] = useState<
+    Array<{ id: string; title: string; dueDate: string; overdue: boolean }>
+  >([])
   const [sidebar, setSidebar] = useState(false),
     [legacy, setLegacy] = useState(false),
     [customize, setCustomize] = useState(false)
@@ -146,13 +168,40 @@ export function Dashboard({
     if (!data?.preferences.timezone) return
     const request = ++academicRequest.current
     try {
-      const [result, curriculum] = await Promise.all([
+      const [result, curriculum, fc, planner] = await Promise.all([
         api<Academic>(`/dashboard/stats?timezone=${encodeURIComponent(data.preferences.timezone)}`),
-        api<{ items: Item[] }>('/curriculum/items')
+        api<{ items: Item[] }>('/curriculum/items'),
+        api<{ total: number; due: number; reviewedToday: number }>('/flashcards/stats').catch(() => null),
+        api<{ cards: Record<string, { status: string; dueDate?: string | null }> }>(
+          '/workspace/planner'
+        ).catch(() => null)
       ])
       if (request !== academicRequest.current) return
       setAcademic(result)
       setItems(curriculum.items)
+      setFlashcardStats(fc)
+      if (planner?.cards) {
+        const titleById = new Map(curriculum.items.map((i) => [i.id, i.title]))
+        const todayStr = localDay(Date.now(), data.preferences.timezone)
+        const weekAhead = plusDay(todayStr, 7)
+        const upcoming = Object.entries(planner.cards)
+          .filter(
+            ([id, card]) =>
+              card.dueDate &&
+              card.status !== 'completed' &&
+              card.dueDate <= weekAhead &&
+              titleById.has(id)
+          )
+          .map(([id, card]) => ({
+            id,
+            title: titleById.get(id)!,
+            dueDate: card.dueDate!,
+            overdue: card.dueDate! < todayStr
+          }))
+          .sort((a, b) => a.dueDate.localeCompare(b.dueDate))
+          .slice(0, 4)
+        setPlannerDeadlines(upcoming)
+      }
       setAcademicError('')
     } catch (error) {
       setAcademicError(error instanceof Error ? error.message : 'Falha ao consultar progresso')
@@ -213,13 +262,14 @@ export function Dashboard({
     for (const entry of exerciseRecords) counts.set(entry.date, (counts.get(entry.date) || 0) + 1)
     return [...counts].map(([date, graded]) => ({ date, graded, percent: null }))
   }, [exerciseRecords])
-  const days = calendarDays(year),
-    selectedSessions = filtered.filter((session) =>
-      Object.keys(dailyTotals([session], timezone)).some(
-        (day) => day >= selectedDay && day <= (historyEnd || selectedDay)
-      )
+  const days = useMemo(() => calendarDays(year), [year])
+  const selectedSessions = useMemo(() => {
+    const end = historyEnd || selectedDay
+    return filtered.filter((session) =>
+      Object.keys(dailyTotals([session], timezone)).some((day) => day >= selectedDay && day <= end)
     )
-  const selectDay = (day: string) => {
+  }, [filtered, timezone, selectedDay, historyEnd])
+  const selectDay = useCallback((day: string) => {
     if (
       !/^\d{4}-\d{2}-\d{2}$/.test(day) ||
       Number(day.slice(0, 4)) < 1970 ||
@@ -230,28 +280,40 @@ export function Dashboard({
     setHistoryEnd(null)
     setYear(Number(day.slice(0, 4)))
     setMonth(Number(day.slice(5, 7)))
-  }
-  const streak = consistency(allTotals, today),
-    total = Object.values(allTotals).reduce((sum, value) => sum + value, 0)
-  const activeSubjects = new Set<string>()
-  for (const item of items.filter((item) => item.status === 'studying')) {
-    let node: Item | undefined = item
-    const visited = new Set<string>()
-    while (node && !visited.has(node.id)) {
-      visited.add(node.id)
-      if (node.kind === 'subject') {
-        activeSubjects.add(node.id)
-        break
+  }, [])
+  const { streak, total, weekTime } = useMemo(() => {
+    const streak = consistency(allTotals, today)
+    let total = 0
+    for (const value of Object.values(allTotals)) total += value
+    const monday = plusDay(today, -((new Date(today + 'T12:00Z').getUTCDay() + 6) % 7))
+    let weekTime = 0
+    for (let i = 0; i < 7; i++) weekTime += allTotals[plusDay(monday, i)] || 0
+    return { streak, total, weekTime }
+  }, [allTotals, today])
+  const activeSubjects = useMemo(() => {
+    const byId = new Map(items.map((item) => [item.id, item]))
+    const set = new Set<string>()
+    for (const item of items) {
+      if (item.status !== 'studying') continue
+      let node: Item | undefined = item
+      const visited = new Set<string>()
+      while (node && !visited.has(node.id)) {
+        visited.add(node.id)
+        if (node.kind === 'subject') {
+          set.add(node.id)
+          break
+        }
+        node = node.parentId ? byId.get(node.parentId) : undefined
       }
-      node = items.find((candidate) => candidate.id === node!.parentId)
     }
-  }
-  if (data?.runtime?.subjectId) activeSubjects.add(data.runtime.subjectId)
-  const monday = plusDay(today, -((new Date(today + 'T12:00Z').getUTCDay() + 6) % 7))
-  const weekTime = Array.from({ length: 7 }, (_, i) => allTotals[plusDay(monday, i)] || 0).reduce(
-    (sum, value) => sum + value,
-    0
-  )
+    if (data?.runtime?.subjectId) set.add(data.runtime.subjectId)
+    return set
+  }, [items, data?.runtime?.subjectId])
+  const taskCountByDate = useMemo(() => {
+    const map = new Map<string, number>()
+    for (const task of data?.tasks || []) map.set(task.date, (map.get(task.date) || 0) + 1)
+    return map
+  }, [data?.tasks])
   const updateWidget = (id: WidgetId, patch: object) =>
     data &&
     void run(
@@ -274,7 +336,10 @@ export function Dashboard({
     void run('/workspace/learning/layout', { ...data.layout, widgets }, 'PUT')
   }
   const subjects = academic?.subjects || []
-  const recent = [...pages].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)).slice(0, 6)
+  const recent = useMemo(
+    () => [...pages].sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)).slice(0, 6),
+    [pages]
+  )
   const history = (
     <div className="day-history">
       <h3>
@@ -375,6 +440,33 @@ export function Dashboard({
               <span>Disciplinas ativas</span>
             </div>
           </div>
+          {(flashcardStats || plannerDeadlines.length > 0) && (
+            <div className="dashboard-pulse-row" aria-label="Atalhos de revisão e prazos">
+              {flashcardStats && onFlashcards && (
+                <button
+                  type="button"
+                  className="dashboard-pulse-pill"
+                  onClick={onFlashcards}
+                >
+                  <Layers size={13} />
+                  {flashcardStats.due > 0
+                    ? `${flashcardStats.due} flashcard(s) para revisar`
+                    : `Flashcards em dia (${flashcardStats.reviewedToday} hoje)`}
+                </button>
+              )}
+              {plannerDeadlines.map((dl) => (
+                <button
+                  key={dl.id}
+                  type="button"
+                  className={`dashboard-pulse-pill ${dl.overdue ? 'is-overdue' : ''}`}
+                  onClick={() => onCurriculum(dl.id)}
+                >
+                  <Calendar size={13} />
+                  {dl.title} · {dl.dueDate.slice(8, 10)}/{dl.dueDate.slice(5, 7)}
+                </button>
+              ))}
+            </div>
+          )}
           <button className="text-button" onClick={() => setLegacy(true)}>
             Consultar registros anteriores
           </button>
@@ -615,10 +707,35 @@ export function Dashboard({
                   />
                   <span>{task.title}</span>
                   {task.documentId && (
-                    <button className="text-button" onClick={() => onOpenPage(task.documentId!)}>
+                    <button
+                      type="button"
+                      className="text-button"
+                      onClick={() => onOpenPage(task.documentId!)}
+                    >
                       Abrir
                     </button>
                   )}
+                  <button
+                    type="button"
+                    className="icon-btn"
+                    title={`Excluir tarefa ${task.title}`}
+                    aria-label={`Excluir tarefa ${task.title}`}
+                    disabled={busy}
+                    onClick={() =>
+                      void api(
+                        `/workspace/learning/tasks/${encodeURIComponent(task.date)}/${encodeURIComponent(task.id)}`,
+                        { method: 'DELETE' }
+                      )
+                        .then(() => reload())
+                        .catch((err) =>
+                          setAcademicError(
+                            err instanceof Error ? err.message : 'Falha ao excluir tarefa'
+                          )
+                        )
+                    }
+                  >
+                    <Trash2 size={14} />
+                  </button>
                 </label>
               ))}
             {!data.tasks.some((task) => task.date === selectedDay) && (
@@ -674,7 +791,7 @@ export function Dashboard({
                 >
                   <strong>{Number(day.slice(-2))}</strong>
                   <small>{minutes(totals[day] || 0)} min</small>
-                  <small>{data.tasks.filter((task) => task.date === day).length} tarefas</small>
+                  <small>{taskCountByDate.get(day) || 0} tarefas</small>
                 </button>
               ))}
           </div>
@@ -723,6 +840,7 @@ export function Dashboard({
             today={today}
             dailyGoal={data.goals.revision ? data.goals.dailyMinutes : 0}
             observations={exerciseDays}
+            totals={totals}
             onDay={(day, end) => {
               selectDay(day)
               setHistoryEnd(end || null)
@@ -841,6 +959,7 @@ export function Dashboard({
             onTheme={onTheme}
             onLegacy={onLegacy}
             onCurriculum={onCurriculum}
+            onChat={onChat}
             onReturn={() => setLegacy(false)}
           />
         )}
@@ -856,41 +975,46 @@ export function Dashboard({
         onLibrary={onLegacy}
         onCurriculum={() => onCurriculum()}
         onDashboard={() => setSidebar(false)}
-        footer={<SidebarProfile username={username} />}
+        onChat={onChat}
       />
       <div className="hybrid-workspace">
-        <header className="hybrid-header">
-          <button
-            className="icon-btn mobile-only"
-            aria-label="Abrir menu"
-            onClick={() => setSidebar(true)}
-          >
-            <Menu size={20} />
-          </button>
-          <div>
-            <h1>Painel de aprendizagem</h1>
-            <p>{new Date(today + 'T12:00Z').toLocaleDateString('pt-BR', { timeZone: 'UTC' })}</p>
+        <header className="topbar hybrid-header">
+          <div className="topbar-left">
+            <button
+              className="icon-btn mobile-only"
+              aria-label="Abrir menu"
+              onClick={() => setSidebar(true)}
+            >
+              <Menu size={22} />
+            </button>
+            <HeaderNav
+              active="dashboard"
+              onLibrary={onLegacy}
+              onCurriculum={() => onCurriculum()}
+              onDashboard={() => setSidebar(false)}
+              onChat={onChat}
+            />
+            <div className="hybrid-header-title">
+              <h1>Painel de aprendizagem</h1>
+              <p>{new Date(today + 'T12:00Z').toLocaleDateString('pt-BR', { timeZone: 'UTC' })}</p>
+            </div>
           </div>
           <div className="hybrid-actions">
             <button
-              className="btn secondary"
+              className={`icon-btn header-icon-btn ${customize ? 'active-action' : ''}`}
+              title="Personalizar widgets"
+              aria-label="Personalizar widgets"
               onClick={() => {
                 if (!customize) changeSection('all')
                 setCustomize((value) => !value)
               }}
               aria-pressed={customize}
             >
-              Personalizar widgets
+              <SlidersHorizontal size={21} />
             </button>
             <button
-              className="icon-btn"
-              aria-label="Preferências de aprendizagem"
-              onClick={() => data && setPreferences({ ...data.preferences })}
-            >
-              <Settings2 size={18} />
-            </button>
-            <button
-              className="icon-btn"
+              className="icon-btn header-icon-btn"
+              title="Atualizar dashboard"
               aria-label="Atualizar dashboard"
               disabled={busy}
               onClick={() => {
@@ -898,10 +1022,24 @@ export function Dashboard({
                 void reloadAcademic()
               }}
             >
-              <RefreshCw size={18} />
+              <RefreshCw size={21} />
             </button>
-            <button className="icon-btn" aria-label="Trocar tema" onClick={onTheme}>
-              {theme === 'dark' ? <Sun size={18} /> : <Moon size={18} />}
+            <SidebarTools />
+            <button
+              className="icon-btn header-icon-btn"
+              title="Trocar tema"
+              aria-label="Trocar tema"
+              onClick={onTheme}
+            >
+              {theme === 'dark' ? <Sun size={21} /> : <Moon size={21} />}
+            </button>
+            <button
+              className="icon-btn header-icon-btn"
+              title="Configurações"
+              aria-label="Configurações"
+              onClick={() => (onSettings ? onSettings() : data && setPreferences({ ...data.preferences }))}
+            >
+              <Settings2 size={21} />
             </button>
           </div>
         </header>
@@ -962,11 +1100,11 @@ export function Dashboard({
           >
             {data?.layout.widgets.map(
               (widget, index) =>
-                widget.visible && (
+                widget.visible &&
+                (customize || activeSection.widgets.includes(widget.id)) && (
                   <section
                     key={widget.id}
                     data-widget={widget.id}
-                    hidden={!customize && !activeSection.widgets.includes(widget.id)}
                     className={`hybrid-widget width-${widget.width} height-${widget.height}`}
                     draggable={customize && !busy}
                     onDragStart={() => setDragging(widget.id)}
@@ -1030,7 +1168,8 @@ export function Dashboard({
           </div>
           {editing &&
             data &&
-            !data.layout.widgets.find((widget) => widget.id === 'timer')?.visible && (
+            (!data.layout.widgets.find((widget) => widget.id === 'timer')?.visible ||
+              (!customize && !activeSection.widgets.includes('timer'))) && (
               <TimerTools
                 subjects={subjects}
                 pages={pages}

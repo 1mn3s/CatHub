@@ -1,7 +1,16 @@
-import { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react'
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState
+} from 'react'
 import type { ReactNode } from 'react'
-import { api } from '../../api'
+import { api, download } from '../../api'
 import { AsyncFeature } from '../../components/AsyncFeature'
+import { fileToCompressedJpegBase64, loadImageToCanvas, runLocalOcr } from '../ocr/ocrEngine'
 import { planContext } from './contextBudget'
 import type { ChatMessage as Message } from './contextBudget'
 
@@ -19,23 +28,139 @@ export type Info = {
   supportedModes: Mode[]
   provider: string
 }
+export type ChatSource = {
+  id: string
+  title: string
+  snippet?: string
+  excerpt?: string
+  origin?: 'attached' | 'rag' | 'web'
+  url?: string
+}
+export type DisplayMessage = Message & {
+  id?: string
+  model?: string
+  sources?: ChatSource[]
+  attachments?: string[]
+  createdAt?: string
+}
+export type AttachedFile = {
+  id: string
+  name: string
+  content: string
+  truncated?: boolean
+}
+export type AttachedImage = {
+  id: string
+  name: string
+  base64: string
+  dataUrl: string
+  ocrBusy?: boolean
+}
+export type ConversationSummary = {
+  id: string
+  title: string
+  model: string
+  archived?: boolean
+  createdAt: string
+  updatedAt: string
+  messageCount: number
+}
+export type ArchiveFilter = 'false' | 'true' | 'all'
+export type ConnectionState = 'idle' | 'checking' | 'connected' | 'error'
+export type PromptMode = 'standard' | 'coding' | 'unrestricted' | 'tutor'
+export type KeepAliveOption = '0' | '5m' | '15m' | '30m'
+export type AIAdminTab = 'models' | 'behavior' | 'runtime' | 'data'
+export type ModelProfile = {
+  model: string
+  promptMode: PromptMode
+  keepAlive: KeepAliveOption
+  systemPrompt: string
+  temperature: number
+  topP: number
+  repeatPenalty: number
+  numCtx: number
+  numPredict: number
+  think: boolean
+}
+export type ActiveNoteRef = {
+  id: string
+  title: string
+} | null
+export type AttachedNote = {
+  id: string
+  title: string
+}
 export type Action = 'correct' | 'summarize' | 'explain' | 'translate'
 export type Selection = { text: string; action: Action; apply: (text: string) => boolean }
-type Context = {
+
+type AIActions = {
   open: boolean
   setOpen: (open: boolean) => void
+  select: (selection: Selection | null) => void
+}
+type Context = AIActions & {
   info: Info | null
   error: string
   setError: (value: string) => void
   busy: boolean
   complete: boolean
   answer: string
-  messages: Message[]
+  messages: DisplayMessage[]
+  lastSources: ChatSource[]
+  conversations: ConversationSummary[]
+  activeConversationId: string | null
+  activeConversation: ConversationSummary | null
+  archiveFilter: ArchiveFilter
+  setArchiveFilter: (value: ArchiveFilter) => void
+  searchQuery: string
+  setSearchQuery: (value: string) => void
+  installedModels: string[]
+  setInstalledModels: (models: string[]) => void
+  connectionState: ConnectionState
+  probeModels: () => Promise<string[]>
+  profile: ModelProfile | null
+  useActiveNote: boolean
+  setUseActiveNote: (value: boolean) => void
+  useLibraryRag: boolean
+  setUseLibraryRag: (value: boolean) => void
+  useWebSearch: boolean
+  setUseWebSearch: (value: boolean) => void
+  attachedPages: AttachedNote[]
+  toggleAttachedPage: (note: AttachedNote) => void
+  removeAttachedPage: (id: string) => void
+  clearAttachedPages: () => void
+  attachedFiles: AttachedFile[]
+  addAttachedFiles: (files: FileList | File[]) => Promise<void>
+  removeAttachedFile: (id: string) => void
+  clearAttachedFiles: () => void
+  attachedImages: AttachedImage[]
+  addAttachedImages: (files: FileList | File[]) => Promise<void>
+  removeAttachedImage: (id: string) => void
+  clearAttachedImages: () => void
+  convertImageToOcrAttachment: (id: string) => Promise<void>
+  chatMode: PromptMode
+  setChatMode: (mode: PromptMode) => void
+  activePage: ActiveNoteRef
+  onOpenPage?: (id: string) => void
+  onCreateNote?: (title: string, markdown: string) => Promise<void>
+  onInsertIntoNote?: (markdown: string) => boolean
+  onOpenFullChat?: () => void
+  onOpenAIAdmin?: (tab?: AIAdminTab) => void
   selection: Selection | null
   status: string
-  select: (selection: Selection | null) => void
   save: (settings: Settings) => Promise<void>
+  quickConnectLocal: () => Promise<void>
+  switchModel: (model: string) => Promise<void>
+  saveProfile: (profile: ModelProfile) => Promise<void>
+  loadConversations: () => Promise<void>
+  newConversation: () => void
+  selectConversation: (id: string) => Promise<void>
+  renameConversation: (id: string, title: string) => Promise<void>
+  archiveConversation: (id: string, archived: boolean) => Promise<void>
+  deleteConversation: (id: string) => Promise<void>
+  exportConversation: (id: string, format: 'markdown' | 'json') => Promise<void>
   generate: (prompt: string, language: string) => Promise<boolean>
+  regenerateLast: () => Promise<boolean>
   prompt: string
   setPrompt: (value: string) => void
   contextNotice: string
@@ -43,28 +168,117 @@ type Context = {
   erase: () => Promise<void>
   clear: () => void
   applied: () => void
-  refresh: () => Promise<void>
+  refresh: (signal?: AbortSignal) => Promise<Info>
 }
+
 const AI = createContext<Context | null>(null)
+const AIActionsCtx = createContext<AIActions | null>(null)
 const loadPanel = () => import('./AIPanel').then((m) => ({ default: m.AIPanel }))
+
 export function useAI() {
   const value = useContext(AI)
   if (!value) throw new Error('AIProvider ausente')
   return value
 }
-export function AIProvider({ children, hidePanel = false }: { children: ReactNode; hidePanel?: boolean }) {
-  const [open, setOpenState] = useState(false),
-    [info, setInfo] = useState<Info | null>(null)
-  const [error, setError] = useState(''),
-    [busy, setBusy] = useState(false),
-    [complete, setComplete] = useState(false)
-  const [answer, setAnswer] = useState(''),
-    [messages, setMessages] = useState<Message[]>([])
-  const [selection, setSelection] = useState<Selection | null>(null),
-    [status, setStatus] = useState('')
+export function useAIActions() {
+  const value = useContext(AIActionsCtx)
+  if (!value) throw new Error('AIProvider ausente')
+  return value
+}
+
+export function AIProvider({
+  children,
+  hidePanel = false,
+  workspaceActive = false,
+  activePage = null,
+  onOpenPage,
+  onCreateNote,
+  onInsertIntoNote,
+  onOpenFullChat,
+  onOpenAIAdmin
+}: {
+  children: ReactNode
+  hidePanel?: boolean
+  workspaceActive?: boolean
+  activePage?: ActiveNoteRef
+  onOpenPage?: (id: string) => void
+  onCreateNote?: (title: string, markdown: string) => Promise<void>
+  onInsertIntoNote?: (markdown: string) => boolean
+  onOpenFullChat?: () => void
+  onOpenAIAdmin?: (tab?: AIAdminTab) => void
+}) {
+  const [open, setOpenState] = useState(false)
+  const [info, setInfo] = useState<Info | null>(null)
+  const [error, setError] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [complete, setComplete] = useState(false)
+  const [answer, setAnswer] = useState('')
+  const [messages, setMessages] = useState<DisplayMessage[]>([])
+  const [lastSources, setLastSources] = useState<ChatSource[]>([])
+  const [conversations, setConversations] = useState<ConversationSummary[]>([])
+  const [activeConversationId, setActiveConversationId] = useState<string | null>(null)
+  const [archiveFilter, setArchiveFilter] = useState<ArchiveFilter>('false')
+  const [searchQuery, setSearchQuery] = useState('')
+  const [installedModels, setInstalledModels] = useState<string[]>([])
+  const [connectionState, setConnectionState] = useState<ConnectionState>('idle')
+  const [profile, setProfile] = useState<ModelProfile | null>(null)
+  const [useActiveNote, setUseActiveNote] = useState(false)
+  const [useLibraryRag, setUseLibraryRag] = useState(false)
+  const [useWebSearch, setUseWebSearch] = useState(false)
+  const [attachedPages, setAttachedPages] = useState<AttachedNote[]>([])
+  const [attachedFiles, setAttachedFiles] = useState<AttachedFile[]>([])
+  const [attachedImages, setAttachedImages] = useState<AttachedImage[]>([])
+  const [chatMode, setChatModeState] = useState<PromptMode>(() => {
+    try {
+      const saved = localStorage.getItem('cathub.chat.mode.v1')
+      if (saved && ['standard', 'coding', 'unrestricted', 'tutor'].includes(saved)) {
+        return saved as PromptMode
+      }
+    } catch {}
+    return 'unrestricted'
+  })
+  const setChatMode = useCallback((mode: PromptMode) => {
+    setChatModeState(mode)
+    try {
+      localStorage.setItem('cathub.chat.mode.v1', mode)
+    } catch {}
+  }, [])
+  const [selection, setSelection] = useState<Selection | null>(null)
+  const [status, setStatus] = useState('')
   const [prompt, setPrompt] = useState('')
+
+  const aiSurfaceActive = open || workspaceActive
   const settingsRevision = useRef(0)
   const operation = useRef<{ id: string; controller: AbortController } | null>(null)
+  const infoRef = useRef(info)
+  infoRef.current = info
+  const messagesRef = useRef(messages)
+  messagesRef.current = messages
+  const selectionRef = useRef(selection)
+  selectionRef.current = selection
+  const activeConversationRef = useRef(activeConversationId)
+  activeConversationRef.current = activeConversationId
+  const activePageRef = useRef(activePage)
+  activePageRef.current = activePage
+  const useActiveNoteRef = useRef(useActiveNote)
+  useActiveNoteRef.current = useActiveNote
+  const useLibraryRagRef = useRef(useLibraryRag)
+  useLibraryRagRef.current = useLibraryRag
+  const useWebSearchRef = useRef(useWebSearch)
+  useWebSearchRef.current = useWebSearch
+  const attachedPagesRef = useRef(attachedPages)
+  attachedPagesRef.current = attachedPages
+  const attachedFilesRef = useRef(attachedFiles)
+  attachedFilesRef.current = attachedFiles
+  const attachedImagesRef = useRef(attachedImages)
+  attachedImagesRef.current = attachedImages
+  const chatModeRef = useRef(chatMode)
+  chatModeRef.current = chatMode
+  const archiveFilterRef = useRef(archiveFilter)
+  archiveFilterRef.current = archiveFilter
+  const searchQueryRef = useRef(searchQuery)
+  searchQueryRef.current = searchQuery
+
   const cancel = useCallback(() => {
     const current = operation.current
     if (!current) return
@@ -78,16 +292,33 @@ export function AIProvider({ children, hidePanel = false }: { children: ReactNod
     setComplete(false)
     setStatus('Cancelado. O texto parcial não pode ser aplicado.')
   }, [])
+
   useEffect(
     () => () => {
       operation.current?.controller.abort()
     },
     []
   )
+
+  const loadConversations = useCallback(async (signal?: AbortSignal) => {
+    try {
+      const params = new URLSearchParams()
+      params.set('archived', archiveFilterRef.current)
+      if (searchQueryRef.current.trim()) params.set('q', searchQueryRef.current.trim())
+      const data = await api<{ conversations: ConversationSummary[] }>(
+        `/ai/conversations?${params.toString()}`,
+        { signal }
+      )
+      if (!signal?.aborted) setConversations(data.conversations)
+    } catch {
+      // Conversations are optional metadata; ignore transient load issues.
+    }
+  }, [])
+
   useEffect(() => {
-    if (!open) return
-    const controller = new AbortController(),
-      revision = settingsRevision.current
+    if (!aiSurfaceActive) return
+    const controller = new AbortController()
+    const revision = settingsRevision.current
     void api<Info>('/ai/settings', { signal: controller.signal })
       .then((data) => {
         if (!controller.signal.aborted && revision === settingsRevision.current) setInfo(data)
@@ -96,188 +327,718 @@ export function AIProvider({ children, hidePanel = false }: { children: ReactNod
         if (!controller.signal.aborted) setError('Não foi possível carregar a configuração de IA.')
       })
     return () => controller.abort()
-  }, [open])
-  const clear = () => {
+  }, [aiSurfaceActive])
+
+  useEffect(() => {
+    if (!aiSurfaceActive) return
+    const controller = new AbortController()
+    const timer = window.setTimeout(() => {
+      void loadConversations(controller.signal)
+    }, searchQuery ? 160 : 0)
+    return () => {
+      window.clearTimeout(timer)
+      controller.abort()
+    }
+  }, [aiSurfaceActive, archiveFilter, searchQuery, loadConversations])
+
+  const activeModel = info?.settings.mode === 'LOCAL_SERVER' ? info.settings.model : ''
+
+  useEffect(() => {
+    if (!aiSurfaceActive || !activeModel) {
+      setProfile(null)
+      return
+    }
+    const controller = new AbortController()
+    void api<{ model: string; profile: Omit<ModelProfile, 'model'> }>(
+      `/ai/profiles?model=${encodeURIComponent(activeModel)}`,
+      { signal: controller.signal }
+    )
+      .then((data) => {
+        if (!controller.signal.aborted) setProfile({ model: data.model || activeModel, ...data.profile })
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) setProfile(null)
+      })
+    return () => controller.abort()
+  }, [aiSurfaceActive, activeModel])
+
+  const probeModels = useCallback(async () => {
+    setConnectionState('checking')
+    try {
+      const result = await api<{ models: Array<{ name: string }> }>('/ai/models')
+      const names = result.models.map((m) => m.name)
+      setInstalledModels(names)
+      setConnectionState('connected')
+      if (!names.length) {
+        setError(
+          'Conectado, mas nenhum modelo local permitido está instalado. Abra IA · Modelos para escolher e baixar um modelo.'
+        )
+      }
+      return names
+    } catch (err) {
+      setConnectionState('error')
+      throw err
+    }
+  }, [])
+
+  const toggleAttachedPage = useCallback((note: AttachedNote) => {
+    setAttachedPages((prev) => {
+      if (prev.some((item) => item.id === note.id)) {
+        return prev.filter((item) => item.id !== note.id)
+      }
+      if (prev.length >= 5) return prev
+      return [...prev, note]
+    })
+  }, [])
+
+  const removeAttachedPage = useCallback((id: string) => {
+    setAttachedPages((prev) => prev.filter((item) => item.id !== id))
+  }, [])
+
+  const clearAttachedPages = useCallback(() => {
+    setAttachedPages([])
+  }, [])
+
+  const addAttachedFiles = useCallback(async (fileList: FileList | File[]) => {
+    const incoming = Array.from(fileList)
+    if (!incoming.length) return
+    const next: AttachedFile[] = [...attachedFilesRef.current]
+    const errors: string[] = []
+    let totalChars = next.reduce((sum, f) => sum + f.content.length, 0)
+
+    for (const file of incoming) {
+      if (next.length >= 4) {
+        errors.push('Limite de 4 arquivos por mensagem atingido.')
+        break
+      }
+      if (file.size > 1_500_000) {
+        errors.push(`${file.name}: arquivo maior que 1,5 MB.`)
+        continue
+      }
+      try {
+        const raw = await file.text()
+        if (raw.includes('\u0000')) {
+          errors.push(`${file.name}: formato binário não suportado (envie texto ou código).`)
+          continue
+        }
+        const trimmed = raw.trim()
+        if (!trimmed) {
+          errors.push(`${file.name}: arquivo vazio.`)
+          continue
+        }
+        const remaining = Math.max(0, 24000 - totalChars)
+        if (remaining < 100) {
+          errors.push(`${file.name}: limite total de 24 mil caracteres de anexos atingido.`)
+          break
+        }
+        const limit = Math.min(12000, remaining)
+        const truncated = trimmed.length > limit
+        const content = trimmed.slice(0, limit)
+        totalChars += content.length
+        next.push({
+          id: crypto.randomUUID(),
+          name: file.name.slice(0, 160),
+          content,
+          truncated
+        })
+      } catch {
+        errors.push(`${file.name}: não foi possível ler o arquivo.`)
+      }
+    }
+    setAttachedFiles(next)
+    if (errors.length) setError(errors.join(' '))
+    else setError('')
+  }, [])
+
+  const removeAttachedFile = useCallback((id: string) => {
+    setAttachedFiles((prev) => prev.filter((item) => item.id !== id))
+  }, [])
+
+  const clearAttachedFiles = useCallback(() => {
+    setAttachedFiles([])
+  }, [])
+
+  const clear = useCallback(() => {
     cancel()
     setAnswer('')
     setPrompt('')
     setMessages([])
+    setLastSources([])
+    setActiveConversationId(null)
     setSelection(null)
     setError('')
     setComplete(false)
     setStatus('Conversa limpa desta tela. Use Excluir dados de IA para apagar o histórico salvo.')
-  }
-  async function save(settings: Settings) {
-    const revision = ++settingsRevision.current
+  }, [cancel])
+
+  const newConversation = useCallback(() => {
     cancel()
-    const data = await api<Info>('/ai/settings', { method: 'PUT', body: JSON.stringify(settings) })
-    if (revision !== settingsRevision.current) return
-    settingsRevision.current++
-    setInfo(data)
-    setError('')
+    setActiveConversationId(null)
+    setMessages([])
+    setAnswer('')
+    setLastSources([])
+    setSelection(null)
     setComplete(false)
-    if (data.settings.mode === 'OFF') {
-      setMessages([])
-      setPrompt('')
+    setError('')
+    setStatus('Nova conversa iniciada.')
+  }, [cancel])
+
+  const selectConversation = useCallback(
+    async (id: string) => {
+      cancel()
+      setError('')
+      setComplete(false)
       setAnswer('')
+      setLastSources([])
       setSelection(null)
+      if (!id) {
+        setActiveConversationId(null)
+        setMessages([])
+        return
+      }
+      const data = await api<{
+        conversation: ConversationSummary & {
+          messages: Array<{
+            id: string
+            role: 'user' | 'assistant'
+            content: string
+            model: string
+            createdAt: string
+            sources?: ChatSource[]
+          }>
+        }
+      }>(`/ai/conversations/${encodeURIComponent(id)}`)
+      setActiveConversationId(data.conversation.id)
+      setMessages(
+        (data.conversation.messages || []).map((m) => ({
+          id: m.id,
+          role: m.role,
+          content: m.content,
+          model: m.model,
+          sources: m.sources,
+          createdAt: m.createdAt
+        }))
+      )
+      setStatus(`Conversa "${data.conversation.title}" carregada.`)
+    },
+    [cancel]
+  )
+
+  const renameConversation = useCallback(
+    async (id: string, title: string) => {
+      const trimmed = title.trim()
+      if (!trimmed) return
+      await api(`/ai/conversations/${encodeURIComponent(id)}`, {
+        method: 'PATCH',
+        body: JSON.stringify({ title: trimmed })
+      })
+      await loadConversations()
+      setStatus('Conversa renomeada.')
+    },
+    [loadConversations]
+  )
+
+  const archiveConversation = useCallback(
+    async (id: string, archived: boolean) => {
+      await api(`/ai/conversations/${encodeURIComponent(id)}`, {
+        method: 'PATCH',
+        body: JSON.stringify({ archived })
+      })
+      if (archived && archiveFilterRef.current === 'false' && activeConversationRef.current === id) {
+        setActiveConversationId(null)
+        setMessages([])
+        setAnswer('')
+        setLastSources([])
+      }
+      await loadConversations()
+      setStatus(archived ? 'Conversa arquivada.' : 'Conversa restaurada.')
+    },
+    [loadConversations]
+  )
+
+  const deleteConversation = useCallback(
+    async (id: string) => {
+      cancel()
+      await api(`/ai/conversations/${encodeURIComponent(id)}`, { method: 'DELETE' })
+      if (activeConversationRef.current === id) {
+        setActiveConversationId(null)
+        setMessages([])
+        setAnswer('')
+        setLastSources([])
+      }
+      await loadConversations()
+      setStatus('Conversa excluída.')
+    },
+    [cancel, loadConversations]
+  )
+
+  const exportConversation = useCallback(async (id: string, format: 'markdown' | 'json') => {
+    const ext = format === 'json' ? 'json' : 'md'
+    await download(`/ai/conversations/${encodeURIComponent(id)}/export?format=${format}`, `conversa-ia.${ext}`)
+    setStatus(`Conversa exportada em ${ext.toUpperCase()}.`)
+  }, [])
+
+  const save = useCallback(
+    async (settings: Settings) => {
+      const revision = ++settingsRevision.current
+      cancel()
+      const data = await api<Info>('/ai/settings', {
+        method: 'PUT',
+        body: JSON.stringify(settings)
+      })
+      if (revision !== settingsRevision.current) return
+      settingsRevision.current++
+      setInfo(data)
+      setError('')
+      setComplete(false)
+      if (data.settings.mode === 'OFF') {
+        setMessages([])
+        setLastSources([])
+        setActiveConversationId(null)
+        setPrompt('')
+        setAnswer('')
+        setSelection(null)
+        setProfile(null)
+        setConnectionState('idle')
+      }
+      setStatus(
+        data.settings.mode === 'OFF'
+          ? 'IA desligada. Nenhum modelo será chamado.'
+          : 'Configuração salva. Nenhum modelo foi carregado.'
+      )
+    },
+    [cancel]
+  )
+
+  const quickConnectLocal = useCallback(async () => {
+    const current = infoRef.current
+    const endpoint = current?.settings.endpoint || current?.endpoints[0] || ''
+    if (!endpoint) {
+      setError('Nenhum endpoint local aprovado configurado.')
+      return
     }
-    setStatus(
-      data.settings.mode === 'OFF'
-        ? 'IA desligada. Nenhum modelo será chamado.'
-        : 'Configuração salva. Nenhum modelo foi carregado.'
-    )
-  }
-  async function erase() {
+    setError('')
+    setStatus('Conectando ao Ollama local…')
+    const baseSettings: Settings = {
+      mode: 'LOCAL_SERVER',
+      endpoint,
+      model: current?.settings.model || '',
+      consent: true,
+      historyEnabled: current?.settings.historyEnabled ?? false
+    }
+    await save(baseSettings)
+    try {
+      const names = await probeModels()
+      if (!names.length) return
+      // Prefer a stronger model (e.g. 8b/7b/4b) over tiny <1.5b smoke-test models when available
+      const preferred =
+        names.find((n) => !/(^|[:_-])(0\.\d+|1(\.0)?)b\b/i.test(n)) || names[0]
+      const chosen = names.includes(baseSettings.model) ? baseSettings.model : preferred
+      await save({ ...baseSettings, model: chosen })
+      setConnectionState('connected')
+      setStatus(`Conectado ao Ollama local com ${chosen}.`)
+    } catch (err) {
+      setError(
+        err instanceof Error
+          ? `${err.message} Verifique se o Ollama está em execução na máquina local.`
+          : 'Não foi possível conectar ao Ollama local. Verifique se ele está em execução.'
+      )
+    }
+  }, [save, probeModels])
+
+  const switchModel = useCallback(
+    async (model: string) => {
+      const current = infoRef.current
+      if (!current || current.settings.mode !== 'LOCAL_SERVER' || !model) return
+      await save({ ...current.settings, model })
+      setStatus(`Modelo ativo alterado para ${model}.`)
+    },
+    [save]
+  )
+
+  const saveProfile = useCallback(async (nextProfile: ModelProfile) => {
+    const data = await api<{ model: string; profile: Omit<ModelProfile, 'model'> }>('/ai/profiles', {
+      method: 'PUT',
+      body: JSON.stringify(nextProfile)
+    })
+    setProfile({ model: data.model || nextProfile.model, ...data.profile })
+    setStatus(`Parâmetros salvos para ${data.model || nextProfile.model}.`)
+  }, [])
+
+  const erase = useCallback(async () => {
     settingsRevision.current++
     cancel()
     await api('/ai/data', { method: 'DELETE' })
     setInfo(await api<Info>('/ai/settings'))
+    setConversations([])
+    setActiveConversationId(null)
+    setProfile(null)
+    setInstalledModels([])
+    setAttachedPages([])
+    setAttachedFiles([])
+    setConnectionState('idle')
     clear()
     setStatus('Preferências e histórico de IA excluídos. IA desligada.')
-  }
-  async function generate(prompt: string, language: string) {
-    if (operation.current) return false
-    if (info?.settings.mode !== 'LOCAL_SERVER' || !info.settings.consent || !info.settings.model) {
-      setError('Ative o modo local, autorize o envio e selecione um modelo instalado.')
-      return false
-    }
-    const text =
-      prompt.trim() || (selection ? 'Execute a ação solicitada no texto selecionado.' : '')
-    if (!text) {
-      setError('Escreva uma mensagem.')
-      return false
-    }
-    let next: Message[]
-    try {
-      next = planContext(messages, text, selection?.text).messages
-    } catch (error) {
-      setError(error instanceof Error ? error.message : 'Contexto inválido')
-      return false
-    }
-    const id = crypto.randomUUID(),
-      controller = new AbortController()
-    operation.current = { id, controller }
-    const timeout = window.setTimeout(() => controller.abort('timeout'), 125000)
-    setMessages(next)
-    setAnswer('')
-    setError('')
-    setBusy(true)
-    setComplete(false)
-    setStatus('Aguardando o modelo local…')
-    let result = '',
-      done = false
-    try {
-      const response = await fetch('/api/ai/chat', {
-        method: 'POST',
-        credentials: 'same-origin',
-        signal: controller.signal,
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({
-          requestId: id,
-          messages: next,
-          action: selection?.action || 'chat',
-          selection: selection?.text || '',
-          language
-        })
-      })
-      if (!response.ok) {
-        const data = await response.json().catch(() => ({}))
-        throw new Error(data.error || 'Não foi possível iniciar a geração.')
+  }, [cancel, clear])
+
+  const clearAttachedImages = useCallback(() => setAttachedImages([]), [])
+  const removeAttachedImage = useCallback((id: string) => {
+    setAttachedImages((prev) => prev.filter((img) => img.id !== id))
+  }, [])
+  const addAttachedImages = useCallback(async (files: FileList | File[]) => {
+    const list = Array.from(files).filter((f) => f.type.startsWith('image/'))
+    if (!list.length) return
+    const next: AttachedImage[] = []
+    for (const file of list) {
+      if (attachedImagesRef.current.length + next.length >= 3) {
+        setError('Máximo de 3 imagens por mensagem.')
+        break
       }
-      if (!response.body) throw new Error('Servidor sem suporte a streaming.')
-      const reader = response.body.getReader(),
-        decoder = new TextDecoder()
-      let buffer = ''
       try {
-        while (true) {
-          const chunk = await reader.read()
-          buffer += chunk.done ? decoder.decode() : decoder.decode(chunk.value, { stream: true })
-          const lines = buffer.split('\n')
-          buffer = lines.pop() || ''
-          if (chunk.done && buffer.trim()) {
-            lines.push(buffer)
-            buffer = ''
-          }
-          for (const line of lines) {
-            if (!line.trim()) continue
-            const event = JSON.parse(line)
-            if (operation.current?.id !== id) return false
-            if (event.type === 'error') throw new Error(event.error || 'Geração interrompida.')
-            if (event.type === 'token' && typeof event.text === 'string') {
-              result += event.text
-              if (result.length > 16000) throw new Error('Resposta excessiva.')
-              setAnswer(result)
-              setStatus('Recebendo resposta do modelo local…')
-            }
-            if (event.type === 'done') done = true
-          }
-          if (buffer.length > 64000) throw new Error('Bloco de resposta excessivo.')
-          if (chunk.done) break
-        }
-      } finally {
-        await reader.cancel().catch(() => {})
-        reader.releaseLock()
-      }
-      if (!done) throw new Error('Conexão interrompida antes de concluir a resposta.')
-      if (operation.current?.id !== id) return false
-      setMessages([...next, { role: 'assistant' as const, content: result }].slice(-12))
-      setComplete(true)
-      setStatus('Resposta gerada. Confira o conteúdo antes de usar.')
-      return true
-    } catch (error) {
-      if (operation.current?.id !== id) return false
-      setError(
-        controller.signal.aborted
-          ? 'Conexão cancelada ou tempo esgotado.'
-          : error instanceof Error
-            ? error.message
-            : 'Falha de conexão com a IA local.'
-      )
-      setStatus('Resposta incompleta. Não pode ser aplicada.')
-      setMessages(messages)
-      return false
-    } finally {
-      clearTimeout(timeout)
-      if (operation.current?.id === id) {
-        operation.current = null
-        setBusy(false)
+        const compressed = await fileToCompressedJpegBase64(file)
+        next.push({
+          id: crypto.randomUUID(),
+          name: file.name || 'imagem.jpg',
+          base64: compressed.base64,
+          dataUrl: compressed.dataUrl
+        })
+      } catch (err) {
+        setError(err instanceof Error ? err.message : 'Falha ao processar imagem.')
       }
     }
-  }
-  let contextNotice = ''
-  try {
-    contextNotice = planContext(
-      messages,
-      prompt || (selection ? 'Execute a ação solicitada no texto selecionado.' : ''),
-      selection?.text
-    ).notice
-  } catch (error) {
-    contextNotice = error instanceof Error ? error.message : 'Revise o tamanho do contexto.'
-  }
-  const value: Context = {
-    open,
-    prompt,
-    setPrompt,
-    contextNotice,
-    setOpen: (next) => {
+    if (next.length) setAttachedImages((prev) => [...prev, ...next].slice(0, 3))
+  }, [])
+  const convertImageToOcrAttachment = useCallback(async (id: string) => {
+    const target = attachedImagesRef.current.find((img) => img.id === id)
+    if (!target || target.ocrBusy) return
+    setAttachedImages((prev) => prev.map((img) => (img.id === id ? { ...img, ocrBusy: true } : img)))
+    setStatus(`Executando OCR offline em ${target.name}…`)
+    try {
+      const canvas = await loadImageToCanvas(target.dataUrl)
+      const text = await runLocalOcr(canvas, 'por', (_pct, label) => setStatus(label))
+      if (!text.trim()) {
+        setError('Nenhum texto reconhecido na imagem pelo OCR offline.')
+        setAttachedImages((prev) =>
+          prev.map((img) => (img.id === id ? { ...img, ocrBusy: false } : img))
+        )
+        return
+      }
+      setAttachedFiles((prev) => [
+        ...prev.slice(0, 3),
+        {
+          id: crypto.randomUUID(),
+          name: `${target.name} (OCR).txt`,
+          content: text.slice(0, 12000),
+          truncated: text.length > 12000
+        }
+      ])
+      setAttachedImages((prev) => prev.filter((img) => img.id !== id))
+      setStatus('Texto extraído via OCR offline e anexado à mensagem (funciona com qualquer modelo).')
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Falha no OCR offline.')
+      setAttachedImages((prev) =>
+        prev.map((img) => (img.id === id ? { ...img, ocrBusy: false } : img))
+      )
+    }
+  }, [])
+
+  const streamChat = useCallback(
+    async ({
+      baseMessages,
+      nextDisplay,
+      requestMessages,
+      convId,
+      selectionText,
+      action,
+      language,
+      regenerate
+    }: {
+      baseMessages: DisplayMessage[]
+      nextDisplay: DisplayMessage[]
+      requestMessages: Message[]
+      convId: string | null
+      selectionText: string
+      action: Action | 'chat'
+      language: string
+      regenerate?: boolean
+    }) => {
+      const currentInfo = infoRef.current!
+      const id = crypto.randomUUID()
+      const controller = new AbortController()
+      operation.current = { id, controller }
+      const timeout = window.setTimeout(() => controller.abort('timeout'), 185000)
+
+      setMessages(nextDisplay)
+      setAnswer('')
+      setLastSources([])
+      setError('')
+      setBusy(true)
+      setComplete(false)
+      setStatus('Aguardando o modelo local…')
+
+      const explicitSourceIds = new Set<string>()
+      if (!selectionText) {
+        if (useActiveNoteRef.current && activePageRef.current) {
+          explicitSourceIds.add(activePageRef.current.id)
+        }
+        for (const page of attachedPagesRef.current) explicitSourceIds.add(page.id)
+      }
+      const sourcePageIds = [...explicitSourceIds].slice(0, 6)
+      const ragEnabled = !selectionText && useLibraryRagRef.current
+      const webSearchEnabled = !selectionText && useWebSearchRef.current
+      if (webSearchEnabled) setStatus('Pesquisando na internet e aguardando o modelo local…')
+      const pendingFiles = !selectionText ? attachedFilesRef.current : []
+      const pendingImages = !selectionText ? attachedImagesRef.current : []
+      const attachments = pendingFiles.map((f) => ({ name: f.name, content: f.content }))
+      const images = pendingImages.map((img) => img.base64)
+
+      let result = ''
+      let done = false
+      let responseSources: ChatSource[] = []
+
+      try {
+        const response = await fetch('/api/ai/chat', {
+          method: 'POST',
+          credentials: 'same-origin',
+          signal: controller.signal,
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({
+            requestId: id,
+            messages: requestMessages,
+            action,
+            selection: selectionText,
+            language,
+            ...(!selectionText ? { promptModeOverride: chatModeRef.current } : {}),
+            ...(convId ? { conversationId: convId } : {}),
+            ...(sourcePageIds.length ? { sourcePageIds } : {}),
+            ...(ragEnabled ? { useLibraryRag: true } : {}),
+            ...(webSearchEnabled ? { useWebSearch: true } : {}),
+            ...(attachments.length ? { attachments } : {}),
+            ...(images.length ? { images } : {}),
+            ...(regenerate ? { regenerate: true } : {})
+          })
+        })
+        if (!response.ok) {
+          const data = await response.json().catch(() => ({}))
+          throw new Error(data.error || 'Não foi possível iniciar a geração.')
+        }
+        if (!response.body) throw new Error('Servidor sem suporte a streaming.')
+        const reader = response.body.getReader()
+        const decoder = new TextDecoder()
+        let buffer = ''
+        try {
+          while (true) {
+            const chunk = await reader.read()
+            buffer += chunk.done
+              ? decoder.decode()
+              : decoder.decode(chunk.value, { stream: true })
+            const lines = buffer.split('\n')
+            buffer = lines.pop() || ''
+            if (chunk.done && buffer.trim()) {
+              lines.push(buffer)
+              buffer = ''
+            }
+            for (const line of lines) {
+              if (!line.trim()) continue
+              const event = JSON.parse(line)
+              if (operation.current?.id !== id) return false
+              if (event.type === 'error') throw new Error(event.error || 'Geração interrompida.')
+              if (event.type === 'sources' && Array.isArray(event.sources)) {
+                responseSources = event.sources
+                setLastSources(event.sources)
+              }
+              if (event.type === 'token' && typeof event.text === 'string') {
+                result += event.text
+                if (result.length > 16000) throw new Error('Resposta excessiva.')
+                setAnswer(result)
+                setStatus('Recebendo resposta do modelo local…')
+              }
+              if (event.type === 'done') done = true
+            }
+            if (buffer.length > 64000) throw new Error('Bloco de resposta excessivo.')
+            if (chunk.done) break
+          }
+        } finally {
+          await reader.cancel().catch(() => {})
+          reader.releaseLock()
+        }
+        if (!done) throw new Error('Conexão interrompida antes de concluir a resposta.')
+        if (operation.current?.id !== id) return false
+        setConnectionState('connected')
+        setMessages([
+          ...nextDisplay,
+          {
+            role: 'assistant',
+            content: result,
+            model: currentInfo.settings.model,
+            sources: responseSources.length ? responseSources : undefined,
+            createdAt: new Date().toISOString()
+          }
+        ])
+        setComplete(true)
+        if (pendingFiles.length) setAttachedFiles([])
+        if (pendingImages.length) setAttachedImages([])
+        setStatus('Resposta gerada. Confira o conteúdo antes de usar.')
+        if (convId) void loadConversations()
+        return true
+      } catch (err) {
+        if (operation.current?.id !== id) return false
+        setError(
+          controller.signal.aborted
+            ? 'Conexão cancelada ou tempo esgotado.'
+            : err instanceof Error
+              ? err.message
+              : 'Falha de conexão com a IA local.'
+        )
+        setStatus('Resposta incompleta. Não pode ser aplicada.')
+        setMessages(baseMessages)
+        return false
+      } finally {
+        clearTimeout(timeout)
+        if (operation.current?.id === id) {
+          operation.current = null
+          setBusy(false)
+        }
+      }
+    },
+    [loadConversations]
+  )
+
+  const generate = useCallback(
+    async (promptText: string, language: string) => {
+      if (operation.current) return false
+      const currentInfo = infoRef.current
+      const currentSelection = selectionRef.current
+      const currentMessages = messagesRef.current
+      if (
+        currentInfo?.settings.mode !== 'LOCAL_SERVER' ||
+        !currentInfo.settings.consent ||
+        !currentInfo.settings.model
+      ) {
+        setError('Ative o modo local, autorize o envio e selecione um modelo instalado.')
+        return false
+      }
+      const pendingFileNames = !currentSelection
+        ? [
+            ...attachedFilesRef.current.map((f) => f.name),
+            ...attachedImagesRef.current.map((i) => `🖼 ${i.name}`)
+          ]
+        : []
+      const text =
+        promptText.trim() ||
+        (currentSelection
+          ? 'Execute a ação solicitada no texto selecionado.'
+          : attachedImagesRef.current.length
+            ? 'Analise esta imagem e descreva ou extraia o conteúdo principal.'
+            : pendingFileNames.length
+              ? 'Analise o conteúdo dos arquivos anexados e destaque os pontos principais.'
+              : '')
+      if (!text) {
+        setError('Escreva uma mensagem.')
+        return false
+      }
+      const plainHistory: Message[] = currentMessages.map((m) => ({
+        role: m.role,
+        content: m.content
+      }))
+      let next: Message[]
+      try {
+        next = planContext(plainHistory, text, currentSelection?.text).messages
+      } catch (err) {
+        setError(err instanceof Error ? err.message : 'Contexto inválido')
+        return false
+      }
+
+      let convId = activeConversationRef.current
+      if (!convId && !currentSelection) {
+        try {
+          const created = await api<{ conversation: ConversationSummary }>('/ai/conversations', {
+            method: 'POST',
+            body: JSON.stringify({ title: text.slice(0, 60) })
+          })
+          convId = created.conversation.id
+          setActiveConversationId(convId)
+        } catch {
+          // Proceed ephemerally if creation fails.
+        }
+      }
+
+      const nextDisplay: DisplayMessage[] = [
+        ...currentMessages,
+        {
+          role: 'user',
+          content: text,
+          attachments: pendingFileNames.length ? pendingFileNames : undefined,
+          createdAt: new Date().toISOString()
+        }
+      ]
+
+      return streamChat({
+        baseMessages: currentMessages,
+        nextDisplay,
+        requestMessages: next,
+        convId,
+        selectionText: currentSelection?.text || '',
+        action: currentSelection?.action || 'chat',
+        language
+      })
+    },
+    [streamChat]
+  )
+
+  const regenerateLast = useCallback(async () => {
+    if (operation.current) return false
+    const currentInfo = infoRef.current
+    const currentMessages = messagesRef.current
+    if (
+      currentInfo?.settings.mode !== 'LOCAL_SERVER' ||
+      !currentInfo.settings.consent ||
+      !currentInfo.settings.model
+    ) {
+      setError('Ative o modo local e selecione um modelo instalado.')
+      return false
+    }
+    if (!currentMessages.length) return false
+    const trimmed =
+      currentMessages[currentMessages.length - 1]?.role === 'assistant'
+        ? currentMessages.slice(0, -1)
+        : currentMessages
+    const lastUser = [...trimmed].reverse().find((m) => m.role === 'user')
+    if (!lastUser) return false
+    const historyBefore = trimmed.slice(0, -1).map((m) => ({ role: m.role, content: m.content }))
+    let requestMessages: Message[]
+    try {
+      requestMessages = planContext(historyBefore, lastUser.content, '').messages
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Contexto inválido')
+      return false
+    }
+    return streamChat({
+      baseMessages: currentMessages,
+      nextDisplay: trimmed,
+      requestMessages,
+      convId: activeConversationRef.current,
+      selectionText: '',
+      action: 'chat',
+      language: 'português',
+      regenerate: true
+    })
+  }, [streamChat])
+
+  const setOpen = useCallback(
+    (next: boolean) => {
       if (!next) cancel()
       setOpenState(next)
     },
-    info,
-    error,
-    setError,
-    busy,
-    complete,
-    answer,
-    messages,
-    selection,
-    status,
-    select: (next) => {
+    [cancel]
+  )
+  const select = useCallback(
+    (next: Selection | null) => {
       cancel()
       setSelection(next)
       setComplete(false)
       setAnswer('')
+      setLastSources([])
       setError('')
       setStatus(
         next
@@ -286,34 +1047,197 @@ export function AIProvider({ children, hidePanel = false }: { children: ReactNod
       )
       setOpenState(true)
     },
-    applied: () => {
-      setSelection(null)
-      setAnswer('')
-      setComplete(false)
-      setError('')
-      setStatus('Texto aplicado à seleção. A gravação segue o comportamento normal do editor.')
-    },
-    save,
-    generate,
-    cancel,
-    erase,
-    clear,
-    refresh: async () => {
-      const revision = ++settingsRevision.current
-      const data = await api<Info>('/ai/settings')
-      if (revision === settingsRevision.current) setInfo(data)
+    [cancel]
+  )
+  const applied = useCallback(() => {
+    setSelection(null)
+    setAnswer('')
+    setComplete(false)
+    setError('')
+    setStatus('Texto aplicado à seleção. A gravação segue o comportamento normal do editor.')
+  }, [])
+  const refresh = useCallback(async (signal?: AbortSignal) => {
+    const revision = ++settingsRevision.current
+    const data = await api<Info>('/ai/settings', { signal })
+    if (revision === settingsRevision.current && !signal?.aborted) setInfo(data)
+    return data
+  }, [])
+
+  const activeConversation = useMemo(
+    () => conversations.find((c) => c.id === activeConversationId) || null,
+    [conversations, activeConversationId]
+  )
+
+  const contextNotice = useMemo(() => {
+    if (!aiSurfaceActive) return ''
+    try {
+      return planContext(
+        messages.map((m) => ({ role: m.role, content: m.content })),
+        prompt || (selection ? 'Execute a ação solicitada no texto selecionado.' : ''),
+        selection?.text
+      ).notice
+    } catch (err) {
+      return err instanceof Error ? err.message : 'Revise o tamanho do contexto.'
     }
-  }
+  }, [aiSurfaceActive, messages, prompt, selection])
+
+  const actionsValue = useMemo(() => ({ open, setOpen, select }), [open, setOpen, select])
+  const value = useMemo<Context>(
+    () => ({
+      open,
+      prompt,
+      setPrompt,
+      contextNotice,
+      setOpen,
+      info,
+      error,
+      setError,
+      busy,
+      complete,
+      answer,
+      messages,
+      lastSources,
+      conversations,
+      activeConversationId,
+      activeConversation,
+      archiveFilter,
+      setArchiveFilter,
+      searchQuery,
+      setSearchQuery,
+      installedModels,
+      setInstalledModels,
+      connectionState,
+      probeModels,
+      profile,
+      useActiveNote,
+      setUseActiveNote,
+      useLibraryRag,
+      setUseLibraryRag,
+      useWebSearch,
+      setUseWebSearch,
+      attachedPages,
+      toggleAttachedPage,
+      removeAttachedPage,
+      clearAttachedPages,
+      attachedFiles,
+      addAttachedFiles,
+      removeAttachedFile,
+      clearAttachedFiles,
+      attachedImages,
+      addAttachedImages,
+      removeAttachedImage,
+      clearAttachedImages,
+      convertImageToOcrAttachment,
+      chatMode,
+      setChatMode,
+      activePage,
+      onOpenPage,
+      onCreateNote,
+      onInsertIntoNote,
+      onOpenFullChat,
+      onOpenAIAdmin,
+      selection,
+      status,
+      select,
+      applied,
+      save,
+      quickConnectLocal,
+      switchModel,
+      saveProfile,
+      loadConversations,
+      newConversation,
+      selectConversation,
+      renameConversation,
+      archiveConversation,
+      deleteConversation,
+      exportConversation,
+      generate,
+      regenerateLast,
+      cancel,
+      erase,
+      clear,
+      refresh
+    }),
+    [
+      open,
+      prompt,
+      contextNotice,
+      setOpen,
+      info,
+      error,
+      busy,
+      complete,
+      answer,
+      messages,
+      lastSources,
+      conversations,
+      activeConversationId,
+      activeConversation,
+      archiveFilter,
+      searchQuery,
+      installedModels,
+      connectionState,
+      probeModels,
+      profile,
+      useActiveNote,
+      useLibraryRag,
+      useWebSearch,
+      attachedPages,
+      toggleAttachedPage,
+      removeAttachedPage,
+      clearAttachedPages,
+      attachedFiles,
+      addAttachedFiles,
+      removeAttachedFile,
+      clearAttachedFiles,
+      attachedImages,
+      addAttachedImages,
+      removeAttachedImage,
+      clearAttachedImages,
+      convertImageToOcrAttachment,
+      chatMode,
+      setChatMode,
+      activePage,
+      onOpenPage,
+      onCreateNote,
+      onInsertIntoNote,
+      onOpenFullChat,
+      onOpenAIAdmin,
+      selection,
+      status,
+      select,
+      applied,
+      save,
+      quickConnectLocal,
+      switchModel,
+      saveProfile,
+      loadConversations,
+      newConversation,
+      selectConversation,
+      renameConversation,
+      archiveConversation,
+      deleteConversation,
+      exportConversation,
+      generate,
+      regenerateLast,
+      cancel,
+      erase,
+      clear,
+      refresh
+    ]
+  )
   return (
-    <AI.Provider value={value}>
-      <div className={`ai-layout ${open && !hidePanel ? 'ai-is-open' : ''}`}>
-        {children}
-        {open && !hidePanel && (
-          <AsyncFeature loader={loadPanel} label="CatHub AI">
-            {(Panel) => <Panel />}
-          </AsyncFeature>
-        )}
-      </div>
-    </AI.Provider>
+    <AIActionsCtx.Provider value={actionsValue}>
+      <AI.Provider value={value}>
+        <div className={`ai-layout ${open && !hidePanel && !workspaceActive ? 'ai-is-open' : ''}`}>
+          {children}
+          {open && !hidePanel && !workspaceActive && (
+            <AsyncFeature loader={loadPanel} label="CatHub AI">
+              {(Panel) => <Panel />}
+            </AsyncFeature>
+          )}
+        </div>
+      </AI.Provider>
+    </AIActionsCtx.Provider>
   )
 }

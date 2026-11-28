@@ -154,11 +154,16 @@ try {
     await page.getByTitle('Trocar tema').click()
     await page.screenshot({ path: `artifacts/local-workspace-${viewport.width}-dark.png`, fullPage: true })
     await page.reload()
-    await page.locator('.home-content-grid').waitFor()
+    await page.waitForFunction(
+      () =>
+        !!document.querySelector('.tiptap-body') || !!document.querySelector('.home-content-grid')
+    )
     if (viewport.width === 1440) {
       assert.equal(Math.round((await page.locator('#app-sidebar').boundingBox()).width), 330)
     }
-    await page.locator('.recent-item').first().click()
+    if (await page.locator('.recent-item').first().isVisible()) {
+      await page.locator('.recent-item').first().click()
+    }
     await editor.waitFor()
     assert.ok((await editor.textContent()).includes('Texto salvo'))
     assert.deepEqual(aiRequests, [])

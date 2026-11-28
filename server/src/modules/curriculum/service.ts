@@ -39,8 +39,14 @@ function validateParent(userId: string, kind: Kind, parentId: string | null, id?
 }
 function tagsMap(userId: string) {
   const map = new Map<string, string[]>()
-  for (const tag of repo.allTags(userId))
-    map.set(tag.item_id, [...(map.get(tag.item_id) || []), tag.name])
+  for (const tag of repo.allTags(userId)) {
+    let list = map.get(tag.item_id)
+    if (!list) {
+      list = []
+      map.set(tag.item_id, list)
+    }
+    list.push(tag.name)
+  }
   return map
 }
 export function allItems(userId: string): CurriculumItem[] {
@@ -48,7 +54,8 @@ export function allItems(userId: string): CurriculumItem[] {
     byId = new Map(rows.map((item) => [item.id, item])),
     tags = tagsMap(userId)
   const progress = new Map(rows.map((item) => [item.id, { total: 0, mastered: 0, percent: 0 }]))
-  for (const topic of rows.filter((item) => item.kind === 'topic')) {
+  for (const topic of rows) {
+    if (topic.kind !== 'topic') continue
     let item: repo.SearchRow | undefined = topic
     while (item) {
       const count = progress.get(item.id)!
@@ -90,19 +97,21 @@ export function listItems(userId: string, filters: Record<string, string | undef
     throw new AppError('Prioridade inválida', 400)
   if (filters.difficulty && !['beginner', 'intermediate', 'advanced'].includes(filters.difficulty))
     throw new AppError('Dificuldade inválida', 400)
-  const texts = new Map(search ? repo.rows(userId).map((item) => [item.id, item.search_text]) : [])
+  const texts = search
+    ? new Map(repo.lessonTexts(userId).map((item) => [item.item_id, item.plain_text]))
+    : null
+  const tagFilter = filters.tag ? filters.tag.trim().toLowerCase() : ''
   const matched = items.filter(
     (item) =>
       (!search ||
-        `${item.title} ${item.description} ${item.tags.join(' ')} ${texts.get(item.id) || ''}`
+        `${item.title} ${item.description} ${item.tags.join(' ')} ${texts?.get(item.id) || ''}`
           .toLocaleLowerCase('pt-BR')
           .includes(search)) &&
       (!filters.kind || item.kind === filters.kind) &&
       (!filters.status || item.status === filters.status) &&
       (!filters.priority || item.priority === filters.priority) &&
       (!filters.difficulty || item.difficulty === filters.difficulty) &&
-      (!filters.tag ||
-        item.tags.some((tag) => tag.toLowerCase() === filters.tag!.trim().toLowerCase()))
+      (!tagFilter || item.tags.some((tag) => tag.toLowerCase() === tagFilter))
   )
   const visible = new Set<string>()
   for (const match of matched) {
@@ -118,15 +127,36 @@ export function listItems(userId: string, filters: Record<string, string | undef
   }
 }
 export function detail(userId: string, id: string): ItemDetail {
-  requireItem(userId, id)
+  const item = requireItem(userId, id)
+  const p = repo.itemProgress(userId, id)
+  const total = p.total || 0,
+    mastered = p.mastered || 0
   return {
-    ...allItems(userId).find((item) => item.id === id)!,
+    id: item.id,
+    kind: item.kind,
+    parentId: item.parent_id,
+    title: item.title,
+    description: item.description,
+    position: item.position,
+    priority: item.priority,
+    difficulty: item.difficulty,
+    estimatedMinutes: item.estimated_minutes,
+    tags: repo.itemTags(userId, id),
+    status: item.status,
+    topicType: item.topic_type,
+    createdAt: item.created_at,
+    updatedAt: item.updated_at,
+    progress: {
+      total,
+      mastered,
+      percent: total ? Math.round((100 * mastered) / total) : 0
+    },
     content: repo.content(userId, id),
     linkedNotes: repo.notes(userId, id)
   }
 }
 function assertCapacity(userId: string, count = 1) {
-  if (repo.rows(userId).length + count > 10000)
+  if (repo.countItems(userId) + count > 10000)
     throw new AppError('O currículo suporta até 10 mil itens por conta', 400)
 }
 function insertAt(userId: string, id: string, parentId: string | null, index?: number) {
@@ -181,15 +211,26 @@ export function moveItem(userId: string, id: string, input: unknown) {
   return detail(userId, id)
 }
 export function descendants(items: CurriculumItem[], id: string): CurriculumItem[] {
+  const byId = new Map<string, CurriculumItem>()
+  const childrenMap = new Map<string | null, CurriculumItem[]>()
+  for (const item of items) {
+    byId.set(item.id, item)
+    let list = childrenMap.get(item.parentId)
+    if (!list) {
+      list = []
+      childrenMap.set(item.parentId, list)
+    }
+    list.push(item)
+  }
   const result: CurriculumItem[] = []
   const visit = (item: CurriculumItem) => {
     result.push(item)
-    items
-      .filter((child) => child.parentId === item.id)
-      .sort((a, b) => a.position - b.position || a.id.localeCompare(b.id))
-      .forEach(visit)
+    const kids = childrenMap.get(item.id)
+    if (!kids) return
+    kids.sort((a, b) => a.position - b.position || a.id.localeCompare(b.id))
+    for (const child of kids) visit(child)
   }
-  const root = items.find((item) => item.id === id)
+  const root = byId.get(id)
   if (root) visit(root)
   return result
 }
@@ -248,12 +289,11 @@ export function linkLessonNote(userId: string, id: string, pageId: string, remov
     if (requireItem(userId, id).kind !== 'lesson')
       throw new AppError('Vincule notas a uma aula', 400)
     if (!repo.ownedPage(userId, pageId)) throw new AppError('Nota não encontrada', 404)
-    if (
-      !remove &&
-      repo.notes(userId, id).length >= 1000 &&
-      !repo.notes(userId, id).some((note) => note.id === pageId)
-    )
-      throw new AppError('Limite de mil notas por aula', 400)
+    if (!remove) {
+      const linked = repo.notes(userId, id)
+      if (linked.length >= 1000 && !linked.some((note) => note.id === pageId))
+        throw new AppError('Limite de mil notas por aula', 400)
+    }
     if (remove) repo.unlinkNote(userId, id, pageId)
     else repo.linkNote(userId, id, pageId)
   })

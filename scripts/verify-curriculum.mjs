@@ -243,7 +243,7 @@ try {
   )
   assert.deepEqual(
     libraryNavigation.map(({ label }) => label),
-    ['Biblioteca', 'Planejamento de estudos', 'Painel de aprendizagem']
+    ['Biblioteca', 'Planejamento de estudos', 'Painel de aprendizagem', 'Chat de IA']
   )
   assert.equal(await page.evaluate(() => document.documentElement.dataset.theme), 'light')
   mkdirSync(join(root, 'artifacts'), { recursive: true })
@@ -380,11 +380,6 @@ try {
   await page.keyboard.press('Control+a')
   await page.getByRole('button', { name: 'IA: Corrigir seleção', exact: true }).click()
   await page.getByRole('heading', { name: 'Corrigir seleção', exact: true }).waitFor()
-  assert.equal(
-    await page.getByRole('button', { name: 'Gerar resposta', exact: true }).isDisabled(),
-    true
-  )
-  await page.getByRole('checkbox', { name: /Autorizo enviar esta mensagem/ }).check()
   await page.getByRole('button', { name: 'Gerar resposta', exact: true }).click()
   const applyAI = page.getByRole('button', { name: 'Aplicar na seleção', exact: true })
   await applyAI.waitFor()
@@ -416,7 +411,6 @@ try {
   await noteEditor.focus()
   await page.keyboard.press('Control+a')
   await page.getByRole('button', { name: 'IA: Resumir seleção', exact: true }).click()
-  await page.getByRole('checkbox', { name: /Autorizo enviar esta mensagem/ }).check()
   await page.getByRole('button', { name: 'Gerar resposta', exact: true }).click()
   await applyAI.waitFor()
   await noteEditor.fill('Alteração manual preservada.')
@@ -429,7 +423,6 @@ try {
   await page
     .getByLabel('Mensagem ou instrução adicional', { exact: true })
     .fill('Explique esse assunto')
-  await page.getByRole('checkbox', { name: /Autorizo enviar esta mensagem/ }).check()
   await page.getByRole('button', { name: 'Gerar resposta', exact: true }).click()
   await page.getByText('Recebendo resposta do modelo local…', { exact: true }).waitFor()
   await page.getByRole('button', { name: 'Cancelar geração', exact: true }).click()
@@ -438,7 +431,6 @@ try {
     .waitFor()
   aiBehavior = 'disconnect'
   await page.getByLabel('Mensagem ou instrução adicional', { exact: true }).fill('Tente novamente')
-  await page.getByRole('checkbox', { name: /Autorizo enviar esta mensagem/ }).check()
   await page.getByRole('button', { name: 'Gerar resposta', exact: true }).click()
   await page
     .getByRole('alert')
@@ -454,7 +446,6 @@ try {
   await page
     .getByLabel('Mensagem ou instrução adicional', { exact: true })
     .fill('Pergunta no celular')
-  await page.getByRole('checkbox', { name: /Autorizo enviar esta mensagem/ }).check()
   await page.getByRole('button', { name: 'Gerar resposta', exact: true }).click()
   await page
     .getByText('Resposta gerada. Confira o conteúdo antes de usar.', { exact: true })
@@ -469,18 +460,19 @@ try {
   await page.getByRole('dialog', { name: 'CatHub AI', exact: true }).waitFor({ state: 'hidden' })
   await page.setViewportSize({ width: 1440, height: 1000 })
   await openAI()
+  await page.getByRole('button', { name: 'Opções do CatHub AI', exact: true }).click()
   await page.getByText('Configuração e privacidade', { exact: true }).click()
   await page.getByRole('checkbox', { name: /Guardar histórico de IA/ }).check()
   await page.getByRole('button', { name: 'Salvar configuração de IA', exact: true }).click()
   await page
     .getByLabel('Mensagem ou instrução adicional', { exact: true })
     .fill('Pergunta com histórico autorizado')
-  await page.getByRole('checkbox', { name: /Autorizo enviar esta mensagem/ }).check()
   await page.getByRole('button', { name: 'Gerar resposta', exact: true }).click()
   await page
     .getByText('Resposta gerada. Confira o conteúdo antes de usar.', { exact: true })
     .waitFor()
   const callsBeforeHistory = aiCalls
+  await page.getByRole('button', { name: 'Opções do CatHub AI', exact: true }).click()
   await page.getByRole('button', { name: 'Ver histórico salvo', exact: true }).click()
   await page.locator('.ai-history details').waitFor()
   await page.locator('.ai-history summary').click()
@@ -506,6 +498,7 @@ try {
     (response) => response.url() === preferenceURL && response.request().method() === 'GET'
   )
   await openAI()
+  await page.getByRole('button', { name: 'Opções do CatHub AI', exact: true }).click()
   await page.getByText('Configuração e privacidade', { exact: true }).click()
   await page.getByLabel('Modo de IA', { exact: true }).selectOption('OFF')
   await page.getByRole('button', { name: 'Salvar configuração de IA', exact: true }).click()
@@ -516,6 +509,7 @@ try {
   await page.waitForLoadState('networkidle')
   await page.getByText('OFF · IA desligada', { exact: true }).waitFor()
   await page.unroute(preferenceURL)
+  await page.getByRole('button', { name: 'Opções do CatHub AI', exact: true }).click()
   assert.equal(
     await page.getByRole('button', { name: 'Gerar resposta', exact: true }).isDisabled(),
     true

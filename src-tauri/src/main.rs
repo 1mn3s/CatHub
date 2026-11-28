@@ -1,0 +1,410 @@
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+
+use flate2::read::GzDecoder;
+use std::{
+    fs::{self, File, OpenOptions},
+    io::{self, Read, Write},
+    net::{TcpListener, TcpStream},
+    path::{Component, Path, PathBuf},
+    process::{Child, Command, Stdio},
+    sync::Mutex,
+    thread,
+    time::{Duration, Instant},
+};
+use tauri::{Manager, RunEvent, WebviewUrl, WebviewWindowBuilder, WindowEvent};
+
+#[cfg(windows)]
+use std::os::windows::{io::AsRawHandle, process::CommandExt};
+
+#[cfg(windows)]
+const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+
+static RUNTIME_BUNDLE: &[u8] = include_bytes!("../bundle/runtime.bin.gz");
+static RUNTIME_HASH: &str = include_str!("../bundle/runtime.sha256");
+
+#[cfg(windows)]
+struct JobGuard(windows::Win32::Foundation::HANDLE);
+
+#[cfg(windows)]
+unsafe impl Send for JobGuard {}
+
+#[cfg(windows)]
+impl Drop for JobGuard {
+    fn drop(&mut self) {
+        unsafe {
+            let _ = windows::Win32::Foundation::CloseHandle(self.0);
+        }
+    }
+}
+
+#[cfg(windows)]
+fn attach_kill_on_close_job(child: &Child) -> Option<JobGuard> {
+    use windows::Win32::Foundation::HANDLE;
+    use windows::Win32::System::JobObjects::{
+        AssignProcessToJobObject, CreateJobObjectW, JobObjectExtendedLimitInformation,
+        SetInformationJobObject, JOBOBJECT_EXTENDED_LIMIT_INFORMATION,
+        JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
+    };
+    unsafe {
+        let job = CreateJobObjectW(None, windows::core::PCWSTR::null()).ok()?;
+        let mut info = JOBOBJECT_EXTENDED_LIMIT_INFORMATION::default();
+        info.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+        if SetInformationJobObject(
+            job,
+            JobObjectExtendedLimitInformation,
+            &info as *const _ as *const _,
+            std::mem::size_of::<JOBOBJECT_EXTENDED_LIMIT_INFORMATION>() as u32,
+        )
+        .is_err()
+        {
+            let _ = windows::Win32::Foundation::CloseHandle(job);
+            return None;
+        }
+        let process_handle = HANDLE(child.as_raw_handle());
+        if AssignProcessToJobObject(job, process_handle).is_err() {
+            let _ = windows::Win32::Foundation::CloseHandle(job);
+            return None;
+        }
+        Some(JobGuard(job))
+    }
+}
+
+struct Backend {
+    child: Mutex<Option<Child>>,
+    #[cfg(windows)]
+    _job: Mutex<Option<JobGuard>>,
+}
+
+impl Backend {
+    fn new(child: Child) -> Self {
+        #[cfg(windows)]
+        let job = attach_kill_on_close_job(&child);
+        Self {
+            child: Mutex::new(Some(child)),
+            #[cfg(windows)]
+            _job: Mutex::new(job),
+        }
+    }
+
+    fn stop(&self) {
+        if let Ok(mut guard) = self.child.lock() {
+            if let Some(mut child) = guard.take() {
+                let _ = child.kill();
+                let _ = child.wait();
+            }
+        }
+        #[cfg(windows)]
+        if let Ok(mut job) = self._job.lock() {
+            job.take();
+        }
+    }
+}
+
+impl Drop for Backend {
+    fn drop(&mut self) {
+        self.stop();
+    }
+}
+
+fn app_base_dir() -> PathBuf {
+    if let Ok(local_app_data) = std::env::var("LOCALAPPDATA") {
+        if !local_app_data.trim().is_empty() {
+            return PathBuf::from(local_app_data).join("CatHub");
+        }
+    }
+    std::env::temp_dir().join("CatHub")
+}
+
+fn log_error(message: &str) {
+    let dir = app_base_dir();
+    let _ = fs::create_dir_all(&dir);
+    let path = dir.join("cathub-desktop-error.log");
+    if let Ok(mut file) = OpenOptions::new().create(true).append(true).open(path) {
+        let _ = writeln!(file, "{}", message);
+    }
+}
+
+fn safe_relative_path(raw: &str) -> Result<PathBuf, String> {
+    let rel = Path::new(raw);
+    let mut clean = PathBuf::new();
+    for component in rel.components() {
+        match component {
+            Component::Normal(part) => clean.push(part),
+            _ => return Err(format!("Caminho inválido no pacote embutido: {}", raw)),
+        }
+    }
+    if clean.as_os_str().is_empty() {
+        return Err("Caminho vazio no pacote embutido".to_string());
+    }
+    Ok(clean)
+}
+
+fn unpack_bundle(dest: &Path) -> Result<(), String> {
+    let mut decoder = GzDecoder::new(RUNTIME_BUNDLE);
+    let mut magic = [0u8; 8];
+    decoder
+        .read_exact(&mut magic)
+        .map_err(|e| format!("Falha ao ler cabeçalho do pacote: {}", e))?;
+    if &magic != b"CATHUB1\0" {
+        return Err("Formato de pacote interno inválido".to_string());
+    }
+    let mut len_buf = [0u8; 4];
+    let mut size_buf = [0u8; 8];
+    loop {
+        decoder
+            .read_exact(&mut len_buf)
+            .map_err(|e| format!("Erro ao ler entrada do pacote: {}", e))?;
+        let path_len = u32::from_le_bytes(len_buf) as usize;
+        if path_len == 0 {
+            break;
+        }
+        let mut path_bytes = vec![0u8; path_len];
+        decoder
+            .read_exact(&mut path_bytes)
+            .map_err(|e| format!("Erro ao ler nome do arquivo: {}", e))?;
+        let raw_path =
+            String::from_utf8(path_bytes).map_err(|e| format!("Nome UTF-8 inválido: {}", e))?;
+        let rel = safe_relative_path(&raw_path)?;
+        decoder
+            .read_exact(&mut size_buf)
+            .map_err(|e| format!("Erro ao ler tamanho do arquivo: {}", e))?;
+        let data_len = u64::from_le_bytes(size_buf);
+        let full_path = dest.join(rel);
+        if let Some(parent) = full_path.parent() {
+            fs::create_dir_all(parent)
+                .map_err(|e| format!("Falha ao criar pasta {:?}: {}", parent, e))?;
+        }
+        let mut out = File::create(&full_path)
+            .map_err(|e| format!("Falha ao criar arquivo {:?}: {}", full_path, e))?;
+        let mut limited = (&mut decoder).take(data_len);
+        io::copy(&mut limited, &mut out)
+            .map_err(|e| format!("Falha ao extrair {:?}: {}", full_path, e))?;
+    }
+    Ok(())
+}
+
+fn ensure_embedded_runtime() -> Result<PathBuf, String> {
+    let hash = RUNTIME_HASH.trim();
+    let runtimes_dir = app_base_dir().join("runtime");
+    fs::create_dir_all(&runtimes_dir)
+        .map_err(|e| format!("Falha ao criar diretório de runtime: {}", e))?;
+    let target = runtimes_dir.join(hash);
+    let ready_marker = target.join(".ready");
+    if ready_marker.is_file()
+        && target.join("node.exe").is_file()
+        && target.join("server/dist/index.js").is_file()
+        && target.join("web/dist/index.html").is_file()
+    {
+        return Ok(target);
+    }
+
+    let staging = runtimes_dir.join(format!("{}.tmp-{}", hash, std::process::id()));
+    let _ = fs::remove_dir_all(&staging);
+    fs::create_dir_all(&staging)
+        .map_err(|e| format!("Falha ao criar staging do runtime: {}", e))?;
+    if let Err(err) = unpack_bundle(&staging) {
+        let _ = fs::remove_dir_all(&staging);
+        return Err(err);
+    }
+    fs::write(&staging.join(".ready"), hash)
+        .map_err(|e| format!("Falha ao finalizar extração do runtime: {}", e))?;
+
+    if target.exists() {
+        let _ = fs::remove_dir_all(&target);
+    }
+    if let Err(err) = fs::rename(&staging, &target) {
+        if target.join(".ready").is_file() {
+            let _ = fs::remove_dir_all(&staging);
+            return Ok(target);
+        }
+        let _ = fs::remove_dir_all(&staging);
+        return Err(format!("Falha ao ativar runtime: {}", err));
+    }
+
+    // Prune older runtime versions automatically to save disk space.
+    if let Ok(entries) = fs::read_dir(&runtimes_dir) {
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if path != target && path.is_dir() {
+                let _ = fs::remove_dir_all(path);
+            }
+        }
+    }
+    Ok(target)
+}
+
+fn copy_dir_recursive(src: &Path, dst: &Path) -> io::Result<()> {
+    fs::create_dir_all(dst)?;
+    for entry in fs::read_dir(src)? {
+        let entry = entry?;
+        let name = entry.file_name();
+        let name_str = name.to_string_lossy();
+        if name_str == ".gitkeep" || name_str.ends_with(".lock") {
+            continue;
+        }
+        let from = entry.path();
+        let to = dst.join(&name);
+        let ft = entry.file_type()?;
+        if ft.is_dir() {
+            copy_dir_recursive(&from, &to)?;
+        } else if ft.is_file() && !to.exists() {
+            let _ = fs::copy(&from, &to);
+        }
+    }
+    Ok(())
+}
+
+fn resolve_data_dir() -> Result<PathBuf, String> {
+    if let Ok(custom) = std::env::var("CATHUB_DATA_DIR") {
+        if !custom.trim().is_empty() {
+            let dir = PathBuf::from(custom);
+            fs::create_dir_all(&dir).map_err(|e| format!("Falha ao criar DATA_DIR: {}", e))?;
+            return Ok(dir);
+        }
+    }
+    // Portable mode: if a 'data' folder already sits next to CatHub.exe, use it directly.
+    if let Ok(exe) = std::env::current_exe() {
+        if let Some(exe_dir) = exe.parent() {
+            let portable = exe_dir.join("data");
+            if portable.is_dir() {
+                return Ok(portable);
+            }
+        }
+    }
+    // Standard desktop data directory: %LOCALAPPDATA%\CatHub\data
+    let data_dir = app_base_dir().join("data");
+    fs::create_dir_all(&data_dir).map_err(|e| format!("Falha ao criar pasta de dados: {}", e))?;
+
+    // One-time import of existing local study-hub.sqlite from this workspace if present.
+    if !data_dir.join("study-hub.sqlite").exists() {
+        if let Some(dev_root) = PathBuf::from(env!("CARGO_MANIFEST_DIR")).parent() {
+            let dev_data = dev_root.join("data");
+            if dev_data.join("study-hub.sqlite").is_file() {
+                let _ = copy_dir_recursive(&dev_data, &data_dir);
+            }
+        }
+    }
+    Ok(data_dir)
+}
+
+fn healthy(port: u16) -> bool {
+    let addr = std::net::SocketAddr::from(([127, 0, 0, 1], port));
+    let Ok(mut stream) = TcpStream::connect_timeout(&addr, Duration::from_millis(200)) else {
+        return false;
+    };
+    let _ = stream.set_read_timeout(Some(Duration::from_millis(300)));
+    let _ = stream.set_write_timeout(Some(Duration::from_millis(300)));
+    if write!(
+        stream,
+        "GET /api/health HTTP/1.1\r\nHost: 127.0.0.1:{}\r\nConnection: close\r\n\r\n",
+        port
+    )
+    .is_err()
+    {
+        return false;
+    }
+    let mut response = String::new();
+    if stream.take(8192).read_to_string(&mut response).is_err() {
+        return false;
+    }
+    response.starts_with("HTTP/1.1 200 ") && response.contains("LM Study Hub")
+}
+
+fn main() {
+    let app = tauri::Builder::default()
+        .setup(|app| {
+            let runtime_dir = ensure_embedded_runtime().map_err(|err| {
+                log_error(&err);
+                err
+            })?;
+            let data_dir = resolve_data_dir().map_err(|err| {
+                log_error(&err);
+                err
+            })?;
+            let listener = TcpListener::bind(("127.0.0.1", 0))?;
+            let port = listener.local_addr()?.port();
+            drop(listener);
+            let origin = format!("http://127.0.0.1:{}", port);
+
+            let mut cmd = Command::new(runtime_dir.join("node.exe"));
+            cmd.arg(runtime_dir.join("server/dist/index.js"))
+                .current_dir(&runtime_dir)
+                .env("CATSTUDY_MODE", "PERSONAL_LOCAL")
+                .env("HOST", "127.0.0.1")
+                .env("PORT", port.to_string())
+                .env("PUBLIC_ORIGIN", &origin)
+                .env("DATA_DIR", &data_dir)
+                .env("NODE_ENV", "production")
+                .env(
+                    "CATSTUDY_AI_ENDPOINTS",
+                    std::env::var("CATSTUDY_AI_ENDPOINTS").unwrap_or_else(|_| {
+                        "http://127.0.0.1:11434,http://127.0.0.1:1234,http://127.0.0.1:8080"
+                            .to_string()
+                    }),
+                )
+                .stdin(Stdio::null())
+                .stdout(Stdio::null())
+                .stderr(Stdio::null());
+            #[cfg(windows)]
+            cmd.creation_flags(CREATE_NO_WINDOW);
+
+            let child = cmd.spawn().map_err(|err| {
+                let msg = format!("Falha ao iniciar o servidor embutido: {}", err);
+                log_error(&msg);
+                msg
+            })?;
+            let backend = Backend::new(child);
+            let deadline = Instant::now() + Duration::from_secs(25);
+            loop {
+                if let Ok(mut guard) = backend.child.lock() {
+                    if let Some(child) = guard.as_mut() {
+                        if child.try_wait()?.is_some() {
+                            let msg = "O servidor embutido encerrou durante a inicialização.";
+                            log_error(msg);
+                            return Err(msg.into());
+                        }
+                    }
+                }
+                if healthy(port) {
+                    break;
+                }
+                if Instant::now() >= deadline {
+                    backend.stop();
+                    let msg = "Tempo esgotado aguardando o servidor embutido do CatHub.";
+                    log_error(msg);
+                    return Err(msg.into());
+                }
+                thread::sleep(Duration::from_millis(120));
+            }
+
+            let window =
+                WebviewWindowBuilder::new(app, "main", WebviewUrl::External(origin.parse()?))
+                    .title("CatHub")
+                    .inner_size(1366.0, 860.0)
+                    .min_inner_size(390.0, 500.0)
+                    .center()
+                    // Allow native HTML5 Drag & Drop of files and folders from Windows Explorer.
+                    .disable_drag_drop_handler()
+                    .build()?;
+            let handle = app.handle().clone();
+            window.on_window_event(move |event| {
+                if matches!(event, WindowEvent::CloseRequested { .. } | WindowEvent::Destroyed) {
+                    if let Some(state) = handle.try_state::<Backend>() {
+                        state.stop();
+                    }
+                }
+            });
+            app.manage(backend);
+            Ok(())
+        })
+        .build(tauri::generate_context!())
+        .expect("Falha ao inicializar CatHub Desktop");
+
+    app.run(|handle, event| {
+        if matches!(event, RunEvent::Exit) {
+            if let Some(backend) = handle.try_state::<Backend>() {
+                backend.stop();
+            }
+        }
+    });
+}

@@ -9,17 +9,89 @@ export type AISettings = {
 export type Message = { role: 'user' | 'assistant'; content: string }
 export type Model = { name: string; size: number }
 export type Action = 'chat' | 'correct' | 'summarize' | 'explain' | 'translate'
+export type ChatSource = {
+  id: string
+  title: string
+  snippet: string
+  origin: 'attached' | 'rag' | 'web'
+  url?: string
+}
+export type ChatAttachment = {
+  name: string
+  content: string
+}
+export type PromptMode = 'standard' | 'coding' | 'unrestricted' | 'tutor'
+export type KeepAliveOption = '0' | '5m' | '15m' | '30m'
+export type ModelProfile = {
+  promptMode: PromptMode
+  keepAlive: KeepAliveOption
+  temperature: number
+  topP: number
+  repeatPenalty: number
+  numCtx: number
+  numPredict: number
+  think: boolean
+  systemPrompt: string
+}
+export const defaultModelProfile = (): ModelProfile => ({
+  promptMode: 'standard',
+  keepAlive: '5m',
+  temperature: 0.55,
+  topP: 0.9,
+  repeatPenalty: 1.15,
+  numCtx: 4096,
+  numPredict: 2048,
+  think: false,
+  systemPrompt: ''
+})
+export type ConversationSummary = {
+  id: string
+  title: string
+  model: string
+  archived: boolean
+  createdAt: string
+  updatedAt: string
+  messageCount: number
+}
+export type ConversationMessage = {
+  id: string
+  role: 'user' | 'assistant'
+  content: string
+  model: string
+  createdAt: string
+  sources: ChatSource[]
+}
+export type ConversationDetail = ConversationSummary & {
+  messages: ConversationMessage[]
+}
 export type ChatInput = {
   requestId: string
   messages: Message[]
   action: Action
   selection: string
   language: string
+  conversationId?: string
+  sourcePageIds?: string[]
+  useLibraryRag?: boolean
+  useWebSearch?: boolean
+  attachments?: ChatAttachment[]
+  images?: string[]
+  promptModeOverride?: PromptMode
+  regenerate?: boolean
+}
+export type GenerateContext = {
+  profile: ModelProfile
+  sources: ChatSource[]
 }
 export interface ProviderAdapter {
   readonly id: string
   models(endpoint: string, signal: AbortSignal): Promise<Model[]>
-  generate(settings: AISettings, input: ChatInput, signal: AbortSignal): AsyncIterable<string>
+  generate(
+    settings: AISettings,
+    input: ChatInput,
+    signal: AbortSignal,
+    context?: GenerateContext
+  ): AsyncIterable<string>
 }
 export class AIError extends Error {
   constructor(

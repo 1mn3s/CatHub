@@ -14,8 +14,9 @@ import { validImage, extFromMime } from '../uploads/validation.js'
 import { insertBackup } from './repository.js'
 import { validateBackup } from './validation.js'
 import { exportCurriculum, prepareCurriculum, insertCurriculum } from '../curriculum/backup.js'
+import { exportFlashcards, importFlashcards } from '../flashcards/backup.js'
 
-export function exportBackup(uid: string) {
+export function exportBackupWithJson(uid: string) {
   const pages = listPages(uid).map((p) => ({
     id: p.id,
     parentId: p.parent_id,
@@ -56,11 +57,17 @@ export function exportBackup(uid: string) {
     exercises: exportExercises(uid),
     learning: exportLearning(uid),
     dashboard: exportDashboard(uid),
-    curriculumImport: exportImportMetadata(uid)
+    curriculumImport: exportImportMetadata(uid),
+    flashcards: exportFlashcards(uid)
   }
-  if (Buffer.byteLength(JSON.stringify(payload, null, 2)) > 60 * 1024 * 1024)
+  const json = JSON.stringify(payload, null, 2)
+  if (Buffer.byteLength(json) > 60 * 1024 * 1024)
     throw new AppError('Backup excede 60 MB. Copie integralmente o diretório de dados.', 413)
-  return payload
+  return { payload, json }
+}
+
+export function exportBackup(uid: string) {
+  return exportBackupWithJson(uid).payload
 }
 
 export function importBackup(uid: string, input: unknown) {
@@ -137,6 +144,7 @@ export function importBackup(uid: string, input: unknown) {
     }
     const curriculum =
       input.version >= 2 ? prepareCurriculum(input.curriculum, pageIds, uploadIds) : []
+    let importedFlashcards = 0
     insertBackup(uid, uploadRecords, pageRecords, () => {
       insertCurriculum(uid, curriculum)
       const contexts = new Map(curriculum.map((item) => [item.originalId, item.id]))
@@ -144,12 +152,14 @@ export function importBackup(uid: string, input: unknown) {
       importLearning(uid, input.learning, contexts, exerciseIds, uploadIds)
       importDashboard(uid, input.dashboard, contexts)
       importImportMetadata(uid, input.curriculumImport, contexts)
+      importedFlashcards = importFlashcards(uid, input.flashcards, pageIds, contexts)
     })
     return {
       ok: true,
       importedPages: pageRecords.length,
       importedImages: uploadRecords.length,
-      importedCurriculum: curriculum.length
+      importedCurriculum: curriculum.length,
+      importedFlashcards
     }
   } catch (error) {
     for (const f of staged) {

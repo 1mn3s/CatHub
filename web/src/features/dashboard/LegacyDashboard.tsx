@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { Menu, Sun, Moon, RefreshCw } from 'lucide-react'
-import { AppSidebar, SidebarProfile } from '../../components/AppSidebar'
+import { AppSidebar, HeaderNav } from '../../components/AppSidebar'
+import { SidebarTools } from '../../components/SidebarTools'
 import { api } from '../../api'
 import { Chart } from './Chart'
 import './dashboard.css'
@@ -11,13 +12,15 @@ type Props = {
   onLegacy: () => void
   onReturn?: () => void
   onCurriculum: (id?: string) => void
+  onChat?: () => void
 }
 export function LegacyDashboard({
-  username,
+  username: _username,
   theme,
   onTheme,
   onLegacy,
   onCurriculum,
+  onChat,
   onReturn
 }: Props) {
   const [data, setData] = useState<any>(null),
@@ -117,37 +120,53 @@ export function LegacyDashboard({
         onLibrary={onLegacy}
         onCurriculum={() => onCurriculum()}
         onDashboard={() => setSidebarOpen(false)}
-        footer={<SidebarProfile username={username} />}
+        onChat={onChat}
       />
       <div className="dash-workspace">
-        <header className="dash-header">
-          <button
-            type="button"
-            className="icon-btn mobile-only"
-            aria-label="Abrir menu"
-            aria-controls="app-sidebar"
-            aria-expanded={sidebarOpen}
-            onClick={() => setSidebarOpen(true)}
-          >
-            <Menu size={20} />
-          </button>
-          <span>Registros anteriores</span>
-          {onReturn && (
-            <button className="btn secondary" onClick={onReturn}>
-              Voltar ao CatHub Hybrid
-            </button>
-          )}
-          <div>
+        <header className="topbar dash-header">
+          <div className="topbar-left">
             <button
-              className="icon-btn"
+              type="button"
+              className="icon-btn mobile-only"
+              aria-label="Abrir menu"
+              aria-controls="app-sidebar"
+              aria-expanded={sidebarOpen}
+              onClick={() => setSidebarOpen(true)}
+            >
+              <Menu size={22} />
+            </button>
+            <HeaderNav
+              active="dashboard"
+              onLibrary={onLegacy}
+              onCurriculum={() => onCurriculum()}
+              onDashboard={() => setSidebarOpen(false)}
+              onChat={onChat}
+            />
+            <span>Registros anteriores</span>
+          </div>
+          <div className="topbar-actions">
+            {onReturn && (
+              <button className="btn secondary" onClick={onReturn}>
+                Voltar ao CatHub Hybrid
+              </button>
+            )}
+            <button
+              className="icon-btn header-icon-btn"
               onClick={() => void reload()}
+              title="Atualizar dashboard"
               aria-label="Atualizar dashboard"
               disabled={loading}
             >
-              <RefreshCw size={18} />
+              <RefreshCw size={21} />
             </button>
-            <button className="icon-btn" onClick={onTheme} aria-label="Trocar tema">
-              {theme === 'dark' ? <Sun size={18} /> : <Moon size={18} />}
+            <SidebarTools />
+            <button
+              className="icon-btn header-icon-btn"
+              onClick={onTheme}
+              title="Trocar tema"
+              aria-label="Trocar tema"
+            >
+              {theme === 'dark' ? <Sun size={21} /> : <Moon size={21} />}
             </button>
           </div>
         </header>

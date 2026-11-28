@@ -275,7 +275,11 @@ test('IA Fase 1: consentimento, OFF, SSRF, streaming, erros, isolamento e cancel
         ),
         false
       )
+      assert.equal(lastPayload.keep_alive, '5m')
+      process.env.CATSTUDY_AI_KEEP_ALIVE = '0'
+      await (await request('/ai/chat', 'POST', input())).text()
       assert.equal(lastPayload.keep_alive, 0)
+      delete process.env.CATSTUDY_AI_KEEP_ALIVE
       assert.equal((db.prepare('SELECT COUNT(*) n FROM ai_history').get() as { n: number }).n, 0)
       await request('/ai/settings', 'PUT', { ...config, historyEnabled: true })
       await (await request('/ai/chat', 'POST', input())).text()

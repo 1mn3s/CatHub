@@ -11,6 +11,7 @@ export type LegacyBackup = {
   learning?: unknown
   dashboard?: unknown
   curriculumImport?: unknown
+  flashcards?: unknown[]
 }
 export function validateBackup(input: unknown): asserts input is LegacyBackup {
   const data = input as Partial<LegacyBackup> | null

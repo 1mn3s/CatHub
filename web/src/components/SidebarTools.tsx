@@ -6,14 +6,16 @@ export function SidebarTools() {
   const [help, setHelp] = useState(false)
   const helpId = useId()
   return (
-    <div className="sidebar-tools">
+    <>
       <button
         type="button"
-        className="sidebar-shortcuts"
+        className="icon-btn header-icon-btn"
+        title="Atalhos de teclado"
+        aria-label="Atalhos de teclado"
         onClick={() => setHelp(true)}
         aria-haspopup="dialog"
       >
-        <Keyboard size={16} aria-hidden="true" /> Atalhos de teclado
+        <Keyboard size={21} aria-hidden="true" />
       </button>
       {help && (
         <Dialog labelledBy={helpId} className="settings-modal" onClose={() => setHelp(false)}>
@@ -49,9 +51,21 @@ export function SidebarTools() {
               </dd>
             </div>
             <div>
+              <dt>Chat de IA local</dt>
+              <dd>
+                <kbd>Alt</kbd> + <kbd>Shift</kbd> + <kbd>4</kbd>
+              </dd>
+            </div>
+            <div>
               <dt>Buscar na Biblioteca ou Plano</dt>
               <dd>
                 <kbd>Ctrl</kbd> + <kbd>P / K</kbd>
+              </dd>
+            </div>
+            <div>
+              <dt>Localizar / substituir dentro da nota</dt>
+              <dd>
+                <kbd>Ctrl</kbd> + <kbd>F / H</kbd>
               </dd>
             </div>
             <div>
@@ -67,14 +81,44 @@ export function SidebarTools() {
               </dd>
             </div>
             <div>
-              <dt>No editor: negrito / itálico / desfazer</dt>
+              <dt>Paleta de comandos (Alt+Enter abre dividido)</dt>
               <dd>
-                <kbd>Ctrl</kbd> + <kbd>B / I / Z</kbd>
+                <kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>K</kbd>
+              </dd>
+            </div>
+            <div>
+              <dt>Na biblioteca: selecionar tudo / intervalo / excluir</dt>
+              <dd>
+                <kbd>Ctrl</kbd> + <kbd>A</kbd> · <kbd>Shift</kbd> + Clique · <kbd>Del</kbd>
+              </dd>
+            </div>
+            <div>
+              <dt>No editor: negrito / itálico / fórmula / blocos</dt>
+              <dd>
+                <kbd>Ctrl</kbd> + <kbd>B / I</kbd> · <kbd>$x^2$</kbd> · <kbd>/</kbd> · <kbd>[[</kbd>
+              </dd>
+            </div>
+            <div>
+              <dt>Nos Flashcards: revelar e avaliar (Errei–Fácil)</dt>
+              <dd>
+                <kbd>Espaço</kbd> · <kbd>1</kbd>–<kbd>4</kbd>
+              </dd>
+            </div>
+            <div>
+              <dt>Abrir Configurações do sistema</dt>
+              <dd>
+                <kbd>Ctrl</kbd> + <kbd>,</kbd>
+              </dd>
+            </div>
+            <div>
+              <dt>Abrir / fechar Rascunho rápido (Scratchpad)</dt>
+              <dd>
+                <kbd>Alt</kbd> + <kbd>N</kbd>
               </dd>
             </div>
           </dl>
         </Dialog>
       )}
-    </div>
+    </>
   )
 }

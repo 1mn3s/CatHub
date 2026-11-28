@@ -1,31 +1,100 @@
 import { useEffect, useRef, useState } from 'react'
 import type { CSSProperties, ReactNode } from 'react'
-import { Library, LayoutDashboard, ListTree, PanelLeftClose, PanelLeftOpen, X } from 'lucide-react'
+import {
+  Library,
+  LayoutDashboard,
+  ListTree,
+  MessageSquare,
+  PanelLeftClose,
+  PanelLeftOpen,
+  X
+} from 'lucide-react'
 import { Logo } from './Logo'
-import { SidebarTools } from './SidebarTools'
 import { useMobileDrawer } from './useMobileDrawer'
 import { PanelResize, usePanelWidth } from './PanelResize'
 
-type Props = {
-  active: 'library' | 'curriculum' | 'dashboard'
-  open: boolean
-  onClose: () => void
-  onOpen: () => void
+type SectionId = 'library' | 'curriculum' | 'dashboard' | 'chat'
+
+type NavProps = {
+  active: SectionId
   onLibrary: () => void
   onCurriculum: () => void
   onDashboard: () => void
+  onChat?: () => void
+}
+
+type Props = NavProps & {
+  open: boolean
+  onClose: () => void
+  onOpen: () => void
   children?: ReactNode
   footer?: ReactNode
 }
 
+export function HeaderNav({ active, onLibrary, onCurriculum, onDashboard, onChat }: NavProps) {
+  const links = [
+    {
+      id: 'library' as const,
+      label: 'Biblioteca',
+      tooltip: 'Biblioteca (Alt+Shift+1)',
+      Icon: Library,
+      onClick: onLibrary
+    },
+    {
+      id: 'curriculum' as const,
+      label: 'Planejamento de estudos',
+      tooltip: 'Planejamento de estudos (Alt+Shift+2)',
+      Icon: ListTree,
+      onClick: onCurriculum
+    },
+    {
+      id: 'dashboard' as const,
+      label: 'Painel de aprendizagem',
+      tooltip: 'Painel de aprendizagem (Alt+Shift+3)',
+      Icon: LayoutDashboard,
+      onClick: onDashboard
+    },
+    ...(onChat
+      ? [
+          {
+            id: 'chat' as const,
+            label: 'Chat de IA',
+            tooltip: 'Chat de IA local (Alt+Shift+4)',
+            Icon: MessageSquare,
+            onClick: onChat
+          }
+        ]
+      : [])
+  ]
+
+  return (
+    <nav className="app-navigation header-nav" aria-label="Navegação principal">
+      {links.map(({ id, label, tooltip, Icon, onClick }) => (
+        <button
+          key={id}
+          type="button"
+          title={tooltip}
+          aria-label={label}
+          className={`header-nav-btn ${active === id ? 'active' : ''}`}
+          aria-current={active === id ? 'page' : undefined}
+          onClick={onClick}
+        >
+          <Icon size={22} strokeWidth={1.85} aria-hidden="true" />
+          <span className="sr-only">{label}</span>
+        </button>
+      ))}
+    </nav>
+  )
+}
+
 export function AppSidebar({
-  active,
   open,
   onClose,
   onOpen,
   onLibrary,
   onCurriculum,
   onDashboard,
+  onChat,
   children,
   footer
 }: Props) {
@@ -45,8 +114,8 @@ export function AppSidebar({
       /* Optional visual preference. */
     }
   }, [collapsed])
-  const actions = useRef({ onLibrary, onCurriculum, onDashboard, onOpen })
-  actions.current = { onLibrary, onCurriculum, onDashboard, onOpen }
+  const actions = useRef({ onLibrary, onCurriculum, onDashboard, onChat, onOpen })
+  actions.current = { onLibrary, onCurriculum, onDashboard, onChat, onOpen }
   useEffect(() => {
     let frame = 0
     const keyboard = (event: KeyboardEvent) => {
@@ -57,7 +126,8 @@ export function AppSidebar({
         const callback = {
           Digit1: callbacks.onLibrary,
           Digit2: callbacks.onCurriculum,
-          Digit3: callbacks.onDashboard
+          Digit3: callbacks.onDashboard,
+          Digit4: callbacks.onChat
         }[event.code]
         if (callback) {
           event.preventDefault()
@@ -67,11 +137,25 @@ export function AppSidebar({
       if (
         (event.ctrlKey || event.metaKey) &&
         !event.altKey &&
+        event.shiftKey &&
+        ['k', 'p'].includes(event.key.toLowerCase())
+      ) {
+        event.preventDefault()
+        window.dispatchEvent(new CustomEvent('cathub:open-palette'))
+        return
+      }
+      if (
+        (event.ctrlKey || event.metaKey) &&
+        !event.altKey &&
         !event.shiftKey &&
         ['k', 'p'].includes(event.key.toLowerCase())
       ) {
         const search = document.querySelector<HTMLInputElement>('[data-global-search]')
-        if (!search) return
+        if (!search) {
+          event.preventDefault()
+          window.dispatchEvent(new CustomEvent('cathub:open-palette'))
+          return
+        }
         event.preventDefault()
         setCollapsed(false)
         const focusSearch = () => {
@@ -95,16 +179,6 @@ export function AppSidebar({
       cancelAnimationFrame(frame)
     }
   }, [])
-  const links = [
-    { id: 'library', label: 'Biblioteca', Icon: Library, onClick: onLibrary },
-    { id: 'curriculum', label: 'Planejamento de estudos', Icon: ListTree, onClick: onCurriculum },
-    {
-      id: 'dashboard',
-      label: 'Painel de aprendizagem',
-      Icon: LayoutDashboard,
-      onClick: onDashboard
-    }
-  ] as const
 
   return (
     <>
@@ -131,7 +205,7 @@ export function AppSidebar({
             aria-controls="sidebar-context"
             onClick={() => setCollapsed((value) => !value)}
           >
-            {collapsed ? <PanelLeftOpen size={18} /> : <PanelLeftClose size={18} />}
+            {collapsed ? <PanelLeftOpen size={20} /> : <PanelLeftClose size={20} />}
           </button>
           <button
             type="button"
@@ -139,29 +213,12 @@ export function AppSidebar({
             aria-label="Fechar menu"
             onClick={onClose}
           >
-            <X size={18} />
+            <X size={20} />
           </button>
         </div>
-        <nav className="app-navigation" aria-label="Navegação principal">
-          {links.map(({ id, label, Icon, onClick }) => (
-            <button
-              key={id}
-              type="button"
-              title={label}
-              aria-label={label}
-              className={`nav-item ${active === id ? 'active' : ''}`}
-              aria-current={active === id ? 'page' : undefined}
-              onClick={onClick}
-            >
-              <Icon size={18} strokeWidth={1.75} aria-hidden="true" />
-              <span>{label}</span>
-            </button>
-          ))}
-        </nav>
         <div id="sidebar-context" className="sidebar-context">
           {children}
         </div>
-        <SidebarTools />
         {footer}
       </aside>
       {!collapsed && (
