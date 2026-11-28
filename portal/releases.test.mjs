@@ -80,6 +80,20 @@ test('portal classifies assets, prefers stable release, and resolves direct down
   assert.equal(links.auto, 'https://cathub.vercel.app/download/auto')
 })
 
+test('Arch packages and terminal installer have distinct permanent downloads', () => {
+  const assets = [
+    { name: 'CatHub-1.0.1-archlinux-x86_64.pkg.tar.zst', downloadUrl: 'https://example.com/arch' },
+    { name: 'install-linux.sh', downloadUrl: 'https://example.com/install' }
+  ].map(classifyAsset)
+  assert.equal(resolveDownloadAsset({ assets }, 'arch')?.downloadUrl, 'https://example.com/arch')
+  assert.equal(resolveDownloadAsset({ assets }, 'archlinux')?.slug, 'linux-arch')
+  assert.equal(resolveDownloadAsset({ assets }, 'linux-arch')?.kind, 'linux-arch')
+  assert.equal(resolveDownloadAsset({ assets }, 'install-linux')?.kind, 'linux-installer')
+  assert.equal(resolveDownloadAsset({ assets: [] }, 'arch'), null)
+  assert.equal(resolveDownloadAsset(sampleRelease, 'arch'), null)
+  assert.equal(buildDirectLinks('https://example.com', { assets })['linux-arch'], 'https://example.com/download/linux-arch')
+})
+
 test('portal falls back to releases/latest/download/latest.json when GitHub API is rate-limited', async () => {
   const seen = []
   const fetcher = async (url) => {

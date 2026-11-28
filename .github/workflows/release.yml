@@ -168,6 +168,45 @@ jobs:
           name: linux-artifacts
           path: release-artifacts/*
 
+  build-archlinux:
+    needs: [prepare, validate, build-linux]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: actions/download-artifact@v4
+        with:
+          name: linux-artifacts
+          path: linux-artifacts
+      - name: Prepare checksum-pinned Arch PKGBUILD
+        run: |
+          node scripts/sync-version.mjs "${{ needs.prepare.outputs.version }}"
+          node scripts/prepare-arch-package.mjs "linux-artifacts/CatHub-${{ needs.prepare.outputs.version }}-linux-amd64.deb" artifacts/arch-package
+      - name: Build and verify native pacman package in Arch Linux
+        run: |
+          docker run --rm -v "$PWD/artifacts/arch-package:/work" -w /work archlinux:base-devel bash -euc '
+            pacman -Syu --noconfirm
+            useradd -m builder
+            chown -R builder:builder /work
+            su builder -c "cd /work && makepkg --nodeps --noconfirm"
+            pacman -U --noconfirm /work/cathub-*.pkg.tar.zst
+            test -x /usr/bin/cathub
+            ldd /usr/bin/CatHub > /work/ldd.txt
+            cat /work/ldd.txt
+            if grep -q "not found" /work/ldd.txt; then exit 1; fi
+            pacman -Qk cathub
+          '
+      - name: Collect Arch Linux package
+        run: |
+          mkdir -p release-artifacts
+          cp artifacts/arch-package/cathub-*.pkg.tar.zst "release-artifacts/CatHub-${{ needs.prepare.outputs.version }}-archlinux-x86_64.pkg.tar.zst"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: archlinux-artifacts
+          path: release-artifacts/*
+
   build-android:
     needs: [prepare, validate]
     runs-on: ubuntu-latest
@@ -224,12 +263,15 @@ jobs:
           path: release-artifacts/*
 
   publish-release:
-    needs: [prepare, validate, build-windows, build-linux, build-android]
+    needs: [prepare, validate, build-windows, build-linux, build-archlinux, build-android]
     if: >-
       always() &&
       needs.prepare.result == 'success' &&
       needs.validate.result == 'success' &&
-      (needs.build-windows.result == 'success' || needs.build-linux.result == 'success' || needs.build-android.result == 'success') &&
+      needs.build-windows.result == 'success' &&
+      needs.build-linux.result == 'success' &&
+      needs.build-archlinux.result == 'success' &&
+      needs.build-android.result == 'success' &&
       (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master' || startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch')
     runs-on: ubuntu-latest
     steps:
@@ -245,6 +287,7 @@ jobs:
           REPO: ${{ github.repository }}
           PRERELEASE: ${{ needs.prepare.outputs.prerelease }}
         run: |
+          cp scripts/install-linux.sh all-artifacts/install-linux.sh
           cd all-artifacts
           sha256sum * > SHA256SUMS.txt
           node -e '

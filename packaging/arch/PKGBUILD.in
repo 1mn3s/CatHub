@@ -1,0 +1,22 @@
+pkgname=cathub
+pkgver=@VERSION@
+pkgrel=1
+pkgdesc='Base pessoal de conhecimento e estudos com IA local'
+arch=('x86_64')
+url='https://github.com/1mn3s/CatHub'
+license=('custom')
+depends=('webkit2gtk-4.1' 'gtk3' 'openssl' 'xdotool' 'hicolor-icon-theme')
+options=('!strip' '!debug')
+source=('@DEB@')
+noextract=('@DEB@')
+sha256sums=('@SHA256@')
+
+package() {
+  # Reuse the same desktop executable and embedded runtime as the Linux release.
+  bsdtar -xf "$srcdir/@DEB@" -C "$srcdir"
+  local data_archives=("$srcdir"/data.tar.*)
+  [[ ${#data_archives[@]} == 1 && -f ${data_archives[0]} ]]
+  bsdtar -xf "${data_archives[0]}" -C "$pkgdir"
+  test -x "$pkgdir/usr/bin/CatHub"
+  ln -s CatHub "$pkgdir/usr/bin/cathub"
+}

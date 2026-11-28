@@ -1,7 +1,7 @@
 {
   "name": "lm-study-hub",
   "private": true,
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "Base pessoal de conhecimento e estudos, self-hosted.",
   "workspaces": [
     "server",
@@ -13,6 +13,7 @@
     "build:desktop": "npm run build && node scripts/generate-desktop-icon.mjs && node scripts/bundle-desktop-runtime.mjs && cargo build --release --manifest-path src-tauri/Cargo.toml",
     "build:desktop:installer": "npm run build && node scripts/generate-desktop-icon.mjs && node scripts/bundle-desktop-runtime.mjs && npx --yes @tauri-apps/cli@2 build",
     "build:installer": "node scripts/build-windows-installer.mjs",
+    "build:icons": "node scripts/generate-brand-icons.mjs && node scripts/generate-desktop-icon.mjs && node scripts/generate-android-icons.mjs",
     "build:android:icons": "node scripts/generate-android-icons.mjs",
     "version:sync": "node scripts/sync-version.mjs",
     "start": "npm run start -w server",
@@ -20,7 +21,7 @@
     "start:tailscale": "node scripts/start-tailscale.mjs",
     "typecheck": "npm run typecheck -w web && npm run typecheck -w server",
     "test": "npm run test -w server && npm run test:web && npm run test:release",
-    "test:release": "node --test scripts/sync-version.test.mjs portal/releases.test.mjs",
+    "test:release": "node --test scripts/sync-version.test.mjs scripts/linux-release.test.mjs portal/releases.test.mjs",
     "test:web": "node --import tsx --test web/src/features/library/saveQueue.test.ts web/src/features/library/fileImport.test.ts web/src/features/library/docMetrics.test.ts web/src/features/ai/contextBudget.test.ts web/src/features/curriculum/planner.test.ts web/src/navigation/router.test.ts web/src/features/appearance/appearance.test.ts",
     "test:library": "npm run build && node scripts/verify-library-organization.mjs",
     "test:access": "npm run build && node scripts/verify-local-access.mjs",

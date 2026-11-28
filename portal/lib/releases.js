@@ -5,6 +5,8 @@ export const DOWNLOAD_SLUGS = {
   'windows-portable': 'windows-portable',
   'linux-appimage': 'linux',
   'linux-deb': 'linux-deb',
+  'linux-arch': 'linux-arch',
+  'linux-installer': 'install-linux',
   'android-apk': 'android',
   'android-aab': 'android-aab',
   checksums: 'checksums'
@@ -67,6 +69,12 @@ export function classifyAsset(asset) {
       slug: DOWNLOAD_SLUGS['linux-deb'],
       label: 'Linux Debian/Ubuntu (.deb)'
     }
+  }
+  if (lower.endsWith('.pkg.tar.zst')) {
+    return { ...base, platform: 'linux', kind: 'linux-arch', slug: DOWNLOAD_SLUGS['linux-arch'], label: 'Arch Linux (.pkg.tar.zst)' }
+  }
+  if (lower === 'install-linux.sh') {
+    return { ...base, platform: 'linux', kind: 'linux-installer', slug: DOWNLOAD_SLUGS['linux-installer'], label: 'Instalador Linux (terminal)' }
   }
   if (lower.includes('sha256')) {
     return {
@@ -139,6 +147,13 @@ export function resolveDownloadAsset(release, rawTarget, userAgent = '') {
     case 'linux-appimage':
     case 'appimage':
       return byKind('linux-appimage') || byKind('linux-deb')
+    case 'arch':
+    case 'archlinux':
+    case 'linux-arch':
+      return byKind('linux-arch')
+    case 'install-linux':
+    case 'linux-installer':
+      return byKind('linux-installer')
     case 'linux-deb':
     case 'deb':
     case 'ubuntu':

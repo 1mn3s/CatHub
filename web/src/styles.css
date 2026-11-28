@@ -94,6 +94,13 @@ a {
   gap: 12px;
   white-space: nowrap;
 }
+.brand-logo {
+  display: block;
+  flex-shrink: 0;
+  object-fit: contain;
+  background: #000;
+  border-radius: 8px;
+}
 .brand-mark {
   height: 42px;
   width: 42px;

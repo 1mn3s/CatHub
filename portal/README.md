@@ -21,3 +21,16 @@ Ao publicar na Vercel, todas as rotas abaixo redirecionam (`302`, sem cache no n
 2. Variáveis de ambiente opcionais:
    - `GITHUB_REPO`: padrão `1mn3s/CatHub`
    - `GITHUB_TOKEN`: necessário apenas se `1mn3s/CatHub` for privado (PAT com permissão de leitura em Releases/Contents — permite listar releases e gerar URLs temporárias assinadas de download direto sem expor o token).
+
+## Arch Linux e terminal
+
+- `/download/linux-arch`: pacote nativo `.pkg.tar.zst` para `pacman -U`
+- `/download/install-linux`: instalador Bash para Arch, Debian/Ubuntu ou AppImage
+
+```bash
+gh auth login
+gh release download --repo 1mn3s/CatHub --pattern install-linux.sh --dir cathub-install
+bash cathub-install/install-linux.sh --arch
+```
+
+O download privado exige acesso ao repositório pelo GitHub CLI. O instalador fixa a tag e verifica o SHA-256 antes de instalar.

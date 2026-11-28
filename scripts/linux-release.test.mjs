@@ -1,0 +1,67 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { createHash } from 'node:crypto'
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join, resolve } from 'node:path'
+import { spawnSync } from 'node:child_process'
+
+const root = resolve(import.meta.dirname, '..')
+const bash = process.platform === 'win32' ? 'C:/Program Files/Git/bin/bash.exe' : 'bash'
+const posix = path => path.replaceAll('\\', '/').replace(/^([A-Za-z]):/, (_, drive) => `/${drive.toLowerCase()}`)
+
+test('Arch packaging pins the exact Debian payload hash and release version', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'cathub-arch-'))
+  try {
+    const input = join(dir, 'release.deb')
+    writeFileSync(input, 'test-payload')
+    const out = join(dir, 'output')
+    const result = spawnSync(process.execPath, ['scripts/prepare-arch-package.mjs', input, out], { cwd: root, encoding: 'utf8' })
+    assert.equal(result.status, 0, result.stderr)
+    const version = JSON.parse(readFileSync(join(root, 'package.json'))).version
+    const recipe = readFileSync(join(out, 'PKGBUILD'), 'utf8')
+    assert.ok(recipe.includes(`pkgver=${version}`))
+    assert.ok(recipe.includes(createHash('sha256').update('test-payload').digest('hex')))
+    assert.equal(readFileSync(join(out, `CatHub-${version}-linux-amd64.deb`), 'utf8'), 'test-payload')
+    assert.ok(!recipe.includes('@VERSION@'))
+  } finally { rmSync(dir, { recursive: true, force: true }) }
+})
+
+test('Linux installer pins one tag, checks integrity and invokes pacman only for valid packages', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'cathub-installer-'))
+  try {
+    const asset = 'CatHub-1.0.1-archlinux-x86_64.pkg.tar.zst'
+    writeFileSync(join(dir, asset), 'test-package')
+    const hash = createHash('sha256').update('test-package').digest('hex')
+    writeFileSync(join(dir, 'SHA256SUMS.txt'), `${hash}  ${asset}\n`)
+    const envFile = join(dir, 'env.sh')
+    writeFileSync(envFile, `
+uname() { if [[ $1 == -s ]]; then echo Linux; else echo x86_64; fi; }
+gh() {
+  printf '%s\\n' "$*" >> "$FIXTURES/gh.log"
+  if [[ $1 == release && $2 == view ]]; then echo v1.0.1; return; fi
+  if [[ $1 == release && $2 == download ]]; then
+    [[ $3 == v1.0.1 ]] || return 1
+    local destination=''
+    while (($#)); do if [[ $1 == --dir ]]; then destination=$2; break; fi; shift; done
+    cp "$FIXTURES/${asset}" "$FIXTURES/SHA256SUMS.txt" "$destination/"
+    return
+  fi
+  return 1
+}
+sudo() { printf '%s\\n' "$*" > "$FIXTURES/install.log"; }
+`)
+    const run = () => spawnSync(bash, [posix(join(root, 'scripts/install-linux.sh')), '--arch'], {
+      encoding: 'utf8', env: { ...process.env, BASH_ENV: posix(envFile), FIXTURES: posix(dir) }
+    })
+    let result = run()
+    assert.equal(result.status, 0, result.stderr)
+    assert.match(readFileSync(join(dir, 'install.log'), 'utf8'), /^pacman -U -- /)
+    assert.match(readFileSync(join(dir, 'gh.log'), 'utf8'), /release download v1\.0\.1/)
+    rmSync(join(dir, 'install.log'))
+    writeFileSync(join(dir, asset), 'tampered-package')
+    result = run()
+    assert.notEqual(result.status, 0)
+    assert.equal(existsSync(join(dir, 'install.log')), false, 'must not install a corrupted download')
+  } finally { rmSync(dir, { recursive: true, force: true }) }
+})

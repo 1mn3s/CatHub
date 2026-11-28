@@ -12,6 +12,8 @@ export type ReleaseAssetKind =
   | 'windows-portable'
   | 'linux-appimage'
   | 'linux-deb'
+  | 'linux-arch'
+  | 'linux-installer'
   | 'android-apk'
   | 'android-aab'
   | 'checksums'
@@ -212,6 +214,10 @@ export function classifyReleaseAssets(rawAssets: RawAsset[]): ReleaseAsset[] {
         size,
         downloadUrl
       })
+    } else if (lower.endsWith('.pkg.tar.zst')) {
+      result.push({ name, kind: 'linux-arch', platform: 'linux', label: 'Arch Linux (.pkg.tar.zst)', size, downloadUrl })
+    } else if (lower === 'install-linux.sh') {
+      result.push({ name, kind: 'linux-installer', platform: 'linux', label: 'Instalador Linux (terminal)', size, downloadUrl })
     } else if (lower.includes('sha256') || lower.endsWith('.sha256')) {
       result.push({
         name,

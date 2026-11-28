@@ -72,6 +72,12 @@ function classifyRawAsset(a) {
   if (n.endsWith('.deb')) {
     return { ...base, platform: 'linux', kind: 'linux-deb', slug: 'linux-deb', label: 'Linux Debian/Ubuntu (.deb)' }
   }
+  if (n.endsWith('.pkg.tar.zst')) {
+    return { ...base, platform: 'linux', kind: 'linux-arch', slug: 'linux-arch', label: 'Arch Linux (.pkg.tar.zst)' }
+  }
+  if (n === 'install-linux.sh') {
+    return { ...base, platform: 'linux', kind: 'linux-installer', slug: 'install-linux', label: 'Instalador Linux (terminal)' }
+  }
   if (n.includes('sha256')) {
     return { ...base, platform: 'all', kind: 'checksums', slug: 'checksums', label: 'SHA-256 Checksums' }
   }
@@ -136,6 +142,8 @@ function renderPermalinks(latest) {
     { label: 'Windows Instalador (.exe)', slug: 'windows', fallback: latest?.assets?.find((a) => a.kind === 'windows-setup')?.downloadUrl },
     { label: 'Windows Portátil (.exe)', slug: 'windows-portable', fallback: latest?.assets?.find((a) => a.kind === 'windows-portable')?.downloadUrl },
     { label: 'Linux AppImage', slug: 'linux', fallback: latest?.assets?.find((a) => a.kind === 'linux-appimage')?.downloadUrl },
+    { label: 'Arch Linux (.pkg.tar.zst)', slug: 'linux-arch', fallback: latest?.assets?.find((a) => a.kind === 'linux-arch')?.downloadUrl },
+    { label: 'Instalador Linux (terminal)', slug: 'install-linux', fallback: latest?.assets?.find((a) => a.kind === 'linux-installer')?.downloadUrl },
     { label: 'Linux Debian/Ubuntu (.deb)', slug: 'linux-deb', fallback: latest?.assets?.find((a) => a.kind === 'linux-deb')?.downloadUrl },
     { label: 'Android (.apk)', slug: 'android', fallback: latest?.assets?.find((a) => a.kind === 'android-apk')?.downloadUrl }
   ]

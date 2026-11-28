@@ -17,9 +17,12 @@
    - **Windows:** `CatHub-1.0.1-windows-x64-setup.exe` (instalador) + `CatHub-1.0.1-windows-x64-portable.exe`
    - **Linux:** `CatHub-1.0.1-linux-amd64.AppImage` + `CatHub-1.0.1-linux-amd64.deb`
    - **Android:** `CatHub-1.0.1-android.apk` (+ `.aab` se os secrets do Google Play estiverem configurados)
-   - `SHA256SUMS.txt` e `latest.json`
+   - **Arch Linux:** `CatHub-1.0.1-archlinux-x86_64.pkg.tar.zst`, verificado por instalação em contêiner Arch Linux
+   - `install-linux.sh`, `SHA256SUMS.txt` e `latest.json`
 
-Pushes na main executam validação e empacotamento; somente tags v* ou execução manual publicam uma release. A versão padrão da execução manual vem do package.json. Consulte docs/AUDITORIA-V1.md para resultados e limites da primeira versão.
+Pushes na main publicam a versão do package.json após todos os builds. Uma nova release deve usar um novo número de versão.
+
+Pushes na main executam validação e empacotamento; tags v* e execução manual também publicam releases. A versão padrão da execução manual vem do package.json. Consulte docs/AUDITORIA-V1.md para resultados e limites da primeira versão.
 
 ## 2. Publicar o Portal de Downloads na Vercel
 
@@ -56,3 +59,7 @@ Quando quiser publicar na Play Store:
    - `ANDROID_KEY_ALIAS` (`cathub`)
    - `ANDROID_KEY_PASSWORD`
 3. A partir daí, toda tag `v*` gera automaticamente o `.apk` assinado **e** o `.aab` pronto para upload no Google Play Console.
+
+## Instalação Linux por terminal
+
+Consulte [Arch Linux, Debian/Ubuntu e AppImage](docs/RELEASE-v1.0.1.md). O portal expõe `/download/linux-arch` e `/download/install-linux`. O repositório privado requer acesso autenticado pelo GitHub CLI ou um portal configurado com credencial de leitura.

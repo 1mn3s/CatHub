@@ -1,4 +1,4 @@
-﻿# CatHub · versão 1.0.0
+﻿# CatHub · versão 1.0.1
 
 Base pessoal de conhecimento e estudos: notas, planejamento, exercícios, revisão e IA local. React 19 + TypeScript + Vite + Tiptap no frontend; Hono + Node.js + SQLite no backend; Tauri no desktop.
 
@@ -43,6 +43,18 @@ npm run build:desktop:installer
 O desktop inclui Node.js, backend, frontend e dependências nativas. A compilação exige Rust e ferramentas da plataforma. Dados ficam por padrão em `%LOCALAPPDATA%\CatHub\data` no Windows e em `$XDG_DATA_HOME/CatHub/data` ou `~/.local/share/CatHub/data` no Linux. Uma pasta `data` ao lado do executável ativa armazenamento portátil.
 
 O Android é um **cliente WebView de um servidor CatHub**; não inclui backend SQLite nem funcionamento autônomo offline. Aponte-o para um servidor no modo `AUTHENTICATED`. O workflow prepara Windows, Linux e Android. Consulte o estado real dos builds em [Actions](https://github.com/1mn3s/CatHub/actions).
+
+## Instalar no Arch Linux e baixar pelo terminal
+
+```bash
+sudo pacman -Syu github-cli
+gh auth login
+gh release download --repo 1mn3s/CatHub --pattern install-linux.sh --dir cathub-install
+bash cathub-install/install-linux.sh --arch
+cathub
+```
+
+Pacote nativo `.pkg.tar.zst`, instalado com `pacman`. O script verifica SHA-256 e também aceita `--deb` ou `--appimage`; sem argumento, detecta a distribuição. O GitHub CLI precisa estar autenticado com acesso ao repositório privado. Veja as [notas da versão 1.0.1](docs/RELEASE-v1.0.1.md).
 
 ## Dados e backup
 

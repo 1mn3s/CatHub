@@ -1,13 +1,12 @@
 import { chromium } from 'playwright'
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { mkdirSync, writeFileSync } from 'node:fs'
+import { renderBrandIcon } from './brand-image.mjs'
 import { resolve } from 'node:path'
 
 const root = resolve(import.meta.dirname, '..')
-const svgPath = resolve(root, 'web/public/favicon.svg')
 const iconsDir = resolve(root, 'src-tauri/icons')
 mkdirSync(iconsDir, { recursive: true })
 
-const svg = readFileSync(svgPath, 'utf8')
 const sizes = [16, 32, 48, 128, 256]
 
 function buildIco(entries) {
@@ -47,14 +46,7 @@ const browser = await chromium.launch({
 try {
   const entries = []
   for (const size of sizes) {
-    const page = await browser.newPage({
-      viewport: { width: size, height: size },
-      deviceScaleFactor: 1
-    })
-    await page.setContent(
-      `<!doctype html><html><body style="margin:0;padding:0;width:${size}px;height:${size}px;overflow:hidden;background:transparent">${svg.replace(/width="64"\s+height="64"/, `width="${size}" height="${size}"`)}</body></html>`
-    )
-    const png = await page.screenshot({ type: 'png', omitBackground: true })
+    const png = await renderBrandIcon(browser, size)
     entries.push({ size, png })
     if (size === 32) writeFileSync(resolve(iconsDir, '32x32.png'), png)
     if (size === 128) writeFileSync(resolve(iconsDir, '128x128.png'), png)
@@ -62,7 +54,6 @@ try {
       writeFileSync(resolve(iconsDir, '128x128@2x.png'), png)
       writeFileSync(resolve(iconsDir, 'icon.png'), png)
     }
-    await page.close()
   }
   writeFileSync(resolve(iconsDir, 'icon.ico'), buildIco(entries))
   console.log('Generated desktop icons in src-tauri/icons/')
