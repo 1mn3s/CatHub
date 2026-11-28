@@ -46,7 +46,9 @@ const browser = await chromium.launch({
 try {
   const entries = []
   for (const size of sizes) {
-    const png = await renderBrandIcon(browser, size)
+    // Transparent corner pixels preserve the RGBA channel required by Tauri.
+    const png = await renderBrandIcon(browser, size, { cornerRadius: 1 })
+    if (png[25] !== 6) throw new Error(`Desktop icon ${size}px must be an RGBA PNG`)
     entries.push({ size, png })
     if (size === 32) writeFileSync(resolve(iconsDir, '32x32.png'), png)
     if (size === 128) writeFileSync(resolve(iconsDir, '128x128.png'), png)

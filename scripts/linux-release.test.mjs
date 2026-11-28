@@ -10,6 +10,15 @@ const root = resolve(import.meta.dirname, '..')
 const bash = process.platform === 'win32' ? 'C:/Program Files/Git/bin/bash.exe' : 'bash'
 const posix = path => path.replaceAll('\\', '/').replace(/^([A-Za-z]):/, (_, drive) => `/${drive.toLowerCase()}`)
 
+test('desktop PNG icons have the RGBA channel required by Tauri', () => {
+  for (const [name, size] of [['32x32.png', 32], ['128x128.png', 128], ['128x128@2x.png', 256], ['icon.png', 256]]) {
+    const png = readFileSync(join(root, 'src-tauri/icons', name))
+    assert.equal(png[25], 6, `${name} must have PNG color type 6 (RGBA)`)
+    assert.equal(png.readUInt32BE(16), size)
+    assert.equal(png.readUInt32BE(20), size)
+  }
+})
+
 test('Arch packaging pins the exact Debian payload hash and release version', () => {
   const dir = mkdtempSync(join(tmpdir(), 'cathub-arch-'))
   try {
