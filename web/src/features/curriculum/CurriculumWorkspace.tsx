@@ -57,6 +57,8 @@ type Props = {
   onExit: () => void
   onDashboard: () => void
   onChat?: () => void
+  onFlashcards?: () => void
+  onGraph?: () => void
   onOpenNote: (id: string) => void
 }
 function Progress({ item }: { item: Item }) {
@@ -81,6 +83,8 @@ export function CurriculumWorkspace({
   onExit,
   onDashboard,
   onChat,
+  onFlashcards,
+  onGraph,
   onOpenNote
 }: Props) {
   const [section, setSection] = useState<'overview' | 'learning' | 'exercises' | 'import'>(
@@ -369,6 +373,22 @@ export function CurriculumWorkspace({
                 })()
             : undefined
         }
+        onFlashcards={
+          onFlashcards
+            ? () =>
+                void (async () => {
+                  if (await guard.current()) onFlashcards()
+                })()
+            : undefined
+        }
+        onGraph={
+          onGraph
+            ? () =>
+                void (async () => {
+                  if (await guard.current()) onGraph()
+                })()
+            : undefined
+        }
       >
         <div className="curr-search">
           <Search size={16} />
@@ -528,6 +548,22 @@ export function CurriculumWorkspace({
                 ? () =>
                     void (async () => {
                       if (await guard.current()) onChat()
+                    })()
+                : undefined
+            }
+            onFlashcards={
+              onFlashcards
+                ? () =>
+                    void (async () => {
+                      if (await guard.current()) onFlashcards()
+                    })()
+                : undefined
+            }
+            onGraph={
+              onGraph
+                ? () =>
+                    void (async () => {
+                      if (await guard.current()) onGraph()
                     })()
                 : undefined
             }

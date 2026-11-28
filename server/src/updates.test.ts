@@ -71,7 +71,7 @@ test('update config persists safely and rejects invalid inputs', () => {
 
     const saved = saveUpdateConfig(
       {
-        repo: '1mn3s/Catstudy',
+        repo: '1mn3s/CatHub',
         portalUrl: 'https://catstudy.vercel.app/',
         autoCheckOnStart: true
       },
@@ -91,7 +91,7 @@ test('update config persists safely and rejects invalid inputs', () => {
 test('checkForUpdates prefers portal URL and falls back cleanly to GitHub Releases', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'cathub-updates-check-'))
   try {
-    saveUpdateConfig({ repo: '1mn3s/Catstudy', portalUrl: 'https://cathub-downloads.vercel.app' }, dir)
+    saveUpdateConfig({ repo: '1mn3s/CatHub', portalUrl: 'https://cathub-downloads.vercel.app' }, dir)
 
     const portalResult = await checkForUpdates({
       dataDir: dir,
@@ -107,12 +107,12 @@ test('checkForUpdates prefers portal URL and falls back cleanly to GitHub Releas
               name: 'CatHub 2.1.0',
               publishedAt: '2026-11-28T00:00:00Z',
               notes: 'Novos instaladores!',
-              releaseUrl: 'https://github.com/1mn3s/Catstudy/releases/tag/v2.1.0',
+              releaseUrl: 'https://github.com/1mn3s/CatHub/releases/tag/v2.1.0',
               assets: [
                 {
                   name: 'CatHub-2.1.0-android.apk',
                   size: 4100000,
-                  downloadUrl: 'https://github.com/1mn3s/Catstudy/releases/download/v2.1.0/CatHub-2.1.0-android.apk'
+                  downloadUrl: 'https://github.com/1mn3s/CatHub/releases/download/v2.1.0/CatHub-2.1.0-android.apk'
                 }
               ]
             }
@@ -144,12 +144,12 @@ test('checkForUpdates prefers portal URL and falls back cleanly to GitHub Releas
               prerelease: true,
               published_at: '2026-11-28T01:00:00Z',
               body: 'Alpha Linux',
-              html_url: 'https://github.com/1mn3s/Catstudy/releases/tag/v2.0.0-alpha.7',
+              html_url: 'https://github.com/1mn3s/CatHub/releases/tag/v2.0.0-alpha.7',
               assets: [
                 {
                   name: 'CatHub-2.0.0-alpha.7-linux-amd64.AppImage',
                   size: 40000000,
-                  browser_download_url: 'https://github.com/1mn3s/Catstudy/releases/download/v2.0.0-alpha.7/CatHub.AppImage'
+                  browser_download_url: 'https://github.com/1mn3s/CatHub/releases/download/v2.0.0-alpha.7/CatHub.AppImage'
                 }
               ]
             }

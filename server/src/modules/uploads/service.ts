@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import { join } from 'node:path'
-import { readFile, writeFile, unlink } from 'node:fs/promises'
+import { mkdir, readFile, writeFile, unlink } from 'node:fs/promises'
 import { UPLOAD_DIR } from '../../config.js'
 import { AppError } from '../../http/errors.js'
 import {
@@ -21,6 +21,7 @@ export async function saveImage(userId: string, file: unknown) {
     throw new AppError('Imagem inválida ou maior que 5 MB (PNG, JPG, WEBP e GIF)', 400)
   const id = randomUUID(),
     storedName = id + extFromMime[file.type]
+  await mkdir(UPLOAD_DIR, { recursive: true })
   const path = join(UPLOAD_DIR, storedName)
   await writeFile(path, bytes, { flag: 'wx' })
   try {

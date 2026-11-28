@@ -1,10 +1,12 @@
 import { useEffect, useRef, useState } from 'react'
 import type { CSSProperties, ReactNode } from 'react'
 import {
+  Layers,
   Library,
   LayoutDashboard,
   ListTree,
   MessageSquare,
+  Network,
   PanelLeftClose,
   PanelLeftOpen,
   X
@@ -13,7 +15,7 @@ import { Logo } from './Logo'
 import { useMobileDrawer } from './useMobileDrawer'
 import { PanelResize, usePanelWidth } from './PanelResize'
 
-type SectionId = 'library' | 'curriculum' | 'dashboard' | 'chat'
+type SectionId = 'library' | 'curriculum' | 'dashboard' | 'chat' | 'flashcards' | 'graph'
 
 type NavProps = {
   active: SectionId
@@ -21,6 +23,8 @@ type NavProps = {
   onCurriculum: () => void
   onDashboard: () => void
   onChat?: () => void
+  onFlashcards?: () => void
+  onGraph?: () => void
 }
 
 type Props = NavProps & {
@@ -31,28 +35,39 @@ type Props = NavProps & {
   footer?: ReactNode
 }
 
-export function HeaderNav({ active, onLibrary, onCurriculum, onDashboard, onChat }: NavProps) {
+export function HeaderNav({
+  active,
+  onLibrary,
+  onCurriculum,
+  onDashboard,
+  onChat,
+  onFlashcards,
+  onGraph
+}: NavProps) {
   const links = [
     {
       id: 'library' as const,
       label: 'Biblioteca',
       tooltip: 'Biblioteca (Alt+Shift+1)',
       Icon: Library,
-      onClick: onLibrary
+      onClick: onLibrary,
+      secondary: false
     },
     {
       id: 'curriculum' as const,
       label: 'Planejamento de estudos',
       tooltip: 'Planejamento de estudos (Alt+Shift+2)',
       Icon: ListTree,
-      onClick: onCurriculum
+      onClick: onCurriculum,
+      secondary: false
     },
     {
       id: 'dashboard' as const,
       label: 'Painel de aprendizagem',
       tooltip: 'Painel de aprendizagem (Alt+Shift+3)',
       Icon: LayoutDashboard,
-      onClick: onDashboard
+      onClick: onDashboard,
+      secondary: false
     },
     ...(onChat
       ? [
@@ -61,7 +76,32 @@ export function HeaderNav({ active, onLibrary, onCurriculum, onDashboard, onChat
             label: 'Chat de IA',
             tooltip: 'Chat de IA local (Alt+Shift+4)',
             Icon: MessageSquare,
-            onClick: onChat
+            onClick: onChat,
+            secondary: false
+          }
+        ]
+      : []),
+    ...(onFlashcards
+      ? [
+          {
+            id: 'flashcards' as const,
+            label: 'Flashcards',
+            tooltip: 'Flashcards SM-2 (Alt+Shift+5)',
+            Icon: Layers,
+            onClick: onFlashcards,
+            secondary: true
+          }
+        ]
+      : []),
+    ...(onGraph
+      ? [
+          {
+            id: 'graph' as const,
+            label: 'Grafo de conhecimento',
+            tooltip: 'Grafo de conhecimento (Alt+Shift+6)',
+            Icon: Network,
+            onClick: onGraph,
+            secondary: true
           }
         ]
       : [])
@@ -69,13 +109,13 @@ export function HeaderNav({ active, onLibrary, onCurriculum, onDashboard, onChat
 
   return (
     <nav className="app-navigation header-nav" aria-label="Navegação principal">
-      {links.map(({ id, label, tooltip, Icon, onClick }) => (
+      {links.map(({ id, label, tooltip, Icon, onClick, secondary }) => (
         <button
           key={id}
           type="button"
           title={tooltip}
           aria-label={label}
-          className={`header-nav-btn ${active === id ? 'active' : ''}`}
+          className={`header-nav-btn ${active === id ? 'active' : ''} ${secondary ? 'header-nav-secondary' : ''}`}
           aria-current={active === id ? 'page' : undefined}
           onClick={onClick}
         >
@@ -95,6 +135,8 @@ export function AppSidebar({
   onCurriculum,
   onDashboard,
   onChat,
+  onFlashcards,
+  onGraph,
   children,
   footer
 }: Props) {
@@ -114,8 +156,8 @@ export function AppSidebar({
       /* Optional visual preference. */
     }
   }, [collapsed])
-  const actions = useRef({ onLibrary, onCurriculum, onDashboard, onChat, onOpen })
-  actions.current = { onLibrary, onCurriculum, onDashboard, onChat, onOpen }
+  const actions = useRef({ onLibrary, onCurriculum, onDashboard, onChat, onFlashcards, onGraph, onOpen })
+  actions.current = { onLibrary, onCurriculum, onDashboard, onChat, onFlashcards, onGraph, onOpen }
   useEffect(() => {
     let frame = 0
     const keyboard = (event: KeyboardEvent) => {
@@ -127,7 +169,9 @@ export function AppSidebar({
           Digit1: callbacks.onLibrary,
           Digit2: callbacks.onCurriculum,
           Digit3: callbacks.onDashboard,
-          Digit4: callbacks.onChat
+          Digit4: callbacks.onChat,
+          Digit5: callbacks.onFlashcards,
+          Digit6: callbacks.onGraph
         }[event.code]
         if (callback) {
           event.preventDefault()

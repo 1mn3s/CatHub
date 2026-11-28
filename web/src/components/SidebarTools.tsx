@@ -1,12 +1,23 @@
 import { useId, useState } from 'react'
-import { Keyboard, X } from 'lucide-react'
+import { Command, Keyboard, X } from 'lucide-react'
 import { Dialog } from './Dialog'
 
-export function SidebarTools() {
+export function SidebarTools({ showPalette = true }: { showPalette?: boolean } = {}) {
   const [help, setHelp] = useState(false)
   const helpId = useId()
   return (
     <>
+      {showPalette && (
+        <button
+          type="button"
+          className="icon-btn header-icon-btn"
+          title="Paleta de comandos (Ctrl+Shift+K)"
+          aria-label="Paleta de comandos"
+          onClick={() => window.dispatchEvent(new CustomEvent('cathub:open-palette'))}
+        >
+          <Command size={21} aria-hidden="true" />
+        </button>
+      )}
       <button
         type="button"
         className="icon-btn header-icon-btn"
@@ -54,6 +65,18 @@ export function SidebarTools() {
               <dt>Chat de IA local</dt>
               <dd>
                 <kbd>Alt</kbd> + <kbd>Shift</kbd> + <kbd>4</kbd>
+              </dd>
+            </div>
+            <div>
+              <dt>Flashcards (Revisão ativa SM-2)</dt>
+              <dd>
+                <kbd>Alt</kbd> + <kbd>Shift</kbd> + <kbd>5</kbd>
+              </dd>
+            </div>
+            <div>
+              <dt>Grafo de conhecimento</dt>
+              <dd>
+                <kbd>Alt</kbd> + <kbd>Shift</kbd> + <kbd>6</kbd>
               </dd>
             </div>
             <div>

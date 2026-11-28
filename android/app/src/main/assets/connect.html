@@ -210,13 +210,13 @@
       <div id="status-banner" class="banner"></div>
 
       <form id="connect-form">
-        <label for="server-url">Endereço do servidor CatHub</label>
+        <label for="server-url">Endereço do servidor CatHub (IP Tailscale, Wi-Fi ou HTTPS)</label>
         <input
           id="server-url"
-          type="url"
+          type="text"
           inputmode="url"
           autocomplete="url"
-          placeholder="http://192.168.1.50:8787"
+          placeholder="http://100.x.y.z:8787 ou 100.x.y.z"
           required
         />
         <div class="actions">
@@ -271,7 +271,9 @@
       function normalizeUrl(raw) {
         const clean = String(raw || '').trim()
         if (!clean) return ''
-        return (/^https?:\/\//i.test(clean) ? clean : 'http://' + clean).replace(/\/$/, '')
+        if (/^https?:\/\//i.test(clean)) return clean.replace(/\/$/, '')
+        if (/^\d{1,3}(?:\.\d{1,3}){3}$/.test(clean)) return 'http://' + clean + ':8787'
+        return ('http://' + clean).replace(/\/$/, '')
       }
 
       function renderRecent() {
@@ -348,7 +350,7 @@
       }
 
       document.getElementById('releases-btn').onclick = () => {
-        const url = 'https://github.com/1mn3s/Catstudy/releases'
+        const url = 'https://github.com/1mn3s/CatHub/releases'
         if (bridge && bridge.openExternalUrl) bridge.openExternalUrl(url)
         else window.open(url, '_blank')
       }

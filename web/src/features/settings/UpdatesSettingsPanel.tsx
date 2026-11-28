@@ -123,7 +123,7 @@ export function UpdatesSettingsPanel() {
     typeof window !== 'undefined' ? window.CatHubMobile?.getAppVersion?.() || '' : ''
 
   const [meta, setMeta] = useState<UpdateConfigResponse | null>(null)
-  const [repo, setRepo] = useState('1mn3s/Catstudy')
+  const [repo, setRepo] = useState('1mn3s/CatHub')
   const [portalUrl, setPortalUrl] = useState('')
   const [autoCheckOnStart, setAutoCheckOnStart] = useState(false)
   const [saving, setSaving] = useState(false)
@@ -133,7 +133,7 @@ export function UpdatesSettingsPanel() {
   const [checking, setChecking] = useState(false)
   const [result, setResult] = useState<UpdateCheckResult | null>(null)
 
-  const effectiveVersion = mobileVersion || meta?.currentVersion || '2.0.0-alpha.6'
+  const effectiveVersion = mobileVersion || meta?.currentVersion || '1.0.0'
   const effectivePlatform: UpdatePlatform =
     isAndroidShell ? 'android' : meta?.desktopRuntime ? meta.platform : clientPlatform
 
@@ -379,7 +379,7 @@ export function UpdatesSettingsPanel() {
               Repositório GitHub (usuario/repositorio)
               <input
                 value={repo}
-                placeholder="1mn3s/Catstudy"
+                placeholder="1mn3s/CatHub"
                 onChange={(e) => setRepo(e.target.value)}
               />
             </label>

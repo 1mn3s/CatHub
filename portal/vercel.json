@@ -1,11 +1,27 @@
 {
   "cleanUrls": true,
+  "rewrites": [
+    {
+      "source": "/download",
+      "destination": "/api/download?target=auto"
+    },
+    {
+      "source": "/download/:target",
+      "destination": "/api/download?target=:target"
+    }
+  ],
   "headers": [
     {
       "source": "/api/(.*)",
       "headers": [
         { "key": "Access-Control-Allow-Origin", "value": "*" },
         { "key": "Access-Control-Allow-Methods", "value": "GET, OPTIONS" }
+      ]
+    },
+    {
+      "source": "/download/(.*)",
+      "headers": [
+        { "key": "Cache-Control", "value": "no-store, max-age=0" }
       ]
     }
   ]

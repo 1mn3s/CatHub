@@ -3,9 +3,12 @@ import {
   ArrowDown,
   ArrowUp,
   Calendar,
+  History,
   Layers,
+  LayoutDashboard,
   Menu,
   Moon,
+  Network,
   RefreshCw,
   Settings2,
   SlidersHorizontal,
@@ -93,6 +96,7 @@ type Props = {
   onCurriculum: (id?: string) => void
   onChat?: () => void
   onFlashcards?: () => void
+  onGraph?: () => void
   onOpenPage: (id: string) => void
   pages: PageMeta[]
 }
@@ -105,6 +109,7 @@ export function Dashboard({
   onCurriculum,
   onChat,
   onFlashcards,
+  onGraph,
   onOpenPage,
   pages
 }: Props) {
@@ -976,7 +981,77 @@ export function Dashboard({
         onCurriculum={() => onCurriculum()}
         onDashboard={() => setSidebar(false)}
         onChat={onChat}
-      />
+        onFlashcards={onFlashcards}
+        onGraph={onGraph}
+        footer={
+          <div className="sidebar-quick-links" aria-label="Atalhos do painel">
+            {onFlashcards && (
+              <button
+                type="button"
+                className="sidebar-quick-btn"
+                title="Revisão ativa com Flashcards (SM-2)"
+                aria-label="Flashcards"
+                onClick={() => {
+                  setSidebar(false)
+                  onFlashcards()
+                }}
+              >
+                <Layers size={14} />{' '}
+                <span>
+                  Flashcards{flashcardStats && flashcardStats.due > 0 ? ` (${flashcardStats.due})` : ''}
+                </span>
+              </button>
+            )}
+            {onGraph && (
+              <button
+                type="button"
+                className="sidebar-quick-btn"
+                title="Grafo de conhecimento"
+                aria-label="Grafo de conhecimento"
+                onClick={() => {
+                  setSidebar(false)
+                  onGraph()
+                }}
+              >
+                <Network size={14} /> <span>Grafo</span>
+              </button>
+            )}
+            <button
+              type="button"
+              className="sidebar-quick-btn"
+              title="Ver registros anteriores do painel"
+              aria-label="Registros anteriores"
+              onClick={() => {
+                setSidebar(false)
+                setLegacy(true)
+              }}
+            >
+              <History size={14} /> <span>Histórico</span>
+            </button>
+          </div>
+        }
+      >
+        <div className="sidebar-section-title">
+          <span>PAINEL DE ESTUDOS</span>
+        </div>
+        <div className="tree-list hybrid-sidebar-list">
+          {dashboardSections.map((view) => (
+            <div key={view.id} className={`tree-item ${section === view.id ? 'selected' : ''}`}>
+              <button
+                type="button"
+                className="tree-select"
+                onClick={() => {
+                  changeSection(view.id)
+                  setSidebar(false)
+                }}
+              >
+                <LayoutDashboard size={15} />
+                <span>{view.label}</span>
+              </button>
+            </div>
+          ))}
+        </div>
+      </AppSidebar>
       <div className="hybrid-workspace">
         <header className="topbar hybrid-header">
           <div className="topbar-left">
@@ -993,6 +1068,8 @@ export function Dashboard({
               onCurriculum={() => onCurriculum()}
               onDashboard={() => setSidebar(false)}
               onChat={onChat}
+              onFlashcards={onFlashcards}
+              onGraph={onGraph}
             />
             <div className="hybrid-header-title">
               <h1>Painel de aprendizagem</h1>

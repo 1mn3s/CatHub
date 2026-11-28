@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { Check, Copy, FilePlus2, NotebookPen, Trash2, X } from 'lucide-react'
+import { Check, Copy, FilePlus2, NotebookPen, RotateCcw, Trash2, X } from 'lucide-react'
 
 const STORAGE_KEY = 'cathub.scratchpad.v1'
 
@@ -21,7 +21,14 @@ export function ScratchpadDrawer({
   })
   const [copied, setCopied] = useState(false)
   const [saving, setSaving] = useState(false)
+  const [error, setError] = useState('')
+  const [clearedBackup, setClearedBackup] = useState<string | null>(null)
+  const undoTimerRef = useRef<number | undefined>(undefined)
   const areaRef = useRef<HTMLTextAreaElement>(null)
+
+  useEffect(() => {
+    return () => window.clearTimeout(undoTimerRef.current)
+  }, [])
 
   useEffect(() => {
     try {
@@ -53,15 +60,34 @@ export function ScratchpadDrawer({
   const handleConvert = async () => {
     if (!trimmed || saving) return
     setSaving(true)
+    setError('')
     try {
       const firstLine = trimmed.split('\n')[0].replace(/^#+\s*/, '').slice(0, 72)
       const title = firstLine || 'Rascunho rápido'
       await onCreateNote(title, trimmed)
       setText('')
+      setClearedBackup(null)
       onClose()
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Não foi possível salvar o rascunho como nota.')
     } finally {
       setSaving(false)
     }
+  }
+
+  const handleClear = () => {
+    if (!trimmed) return
+    setClearedBackup(text)
+    setText('')
+    window.clearTimeout(undoTimerRef.current)
+    undoTimerRef.current = window.setTimeout(() => setClearedBackup(null), 6000)
+  }
+
+  const handleUndoClear = () => {
+    if (!clearedBackup) return
+    window.clearTimeout(undoTimerRef.current)
+    setText(clearedBackup)
+    setClearedBackup(null)
   }
 
   return (
@@ -99,6 +125,19 @@ export function ScratchpadDrawer({
         value={text}
         onChange={(e) => setText(e.target.value)}
       />
+      {error && (
+        <p role="alert" className="scratchpad-alert">
+          {error}
+        </p>
+      )}
+      {clearedBackup && !text && (
+        <div role="status" className="scratchpad-undo-bar">
+          <span>Rascunho limpo.</span>
+          <button type="button" className="btn quiet sm" onClick={handleUndoClear}>
+            <RotateCcw size={13} /> Desfazer
+          </button>
+        </div>
+      )}
       <footer className="scratchpad-foot">
         <span className="scratchpad-meta">
           {words} {words === 1 ? 'palavra' : 'palavras'} · {text.length} car.
@@ -118,7 +157,8 @@ export function ScratchpadDrawer({
             className="btn quiet sm"
             disabled={!trimmed}
             title="Limpar rascunho"
-            onClick={() => setText('')}
+            aria-label="Limpar rascunho"
+            onClick={handleClear}
           >
             <Trash2 size={13} />
           </button>

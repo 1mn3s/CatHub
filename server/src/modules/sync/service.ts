@@ -1,8 +1,14 @@
 import { randomUUID } from 'node:crypto'
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
-import { UPLOAD_DIR } from '../../config.js'
+import { config, DATA_DIR, UPLOAD_DIR } from '../../config.js'
 import { AppError } from '../../http/errors.js'
+import {
+  detectTailscaleIps,
+  readNetworkConfig,
+  saveNetworkConfig,
+  tailscaleDisplayUrl
+} from '../../http/tailscale.js'
 import { cleanTags, cleanTitle, normalizeDoc, plainText } from '../../content.js'
 import { db } from '../../persistence/connection.js'
 import {
@@ -362,6 +368,25 @@ async function applyIncomingStandardDelta(
   return { applied, conflicts, deleted, uploadsSynced }
 }
 
+function getSyncNetworkInfo() {
+  const saved = readNetworkConfig(DATA_DIR).tailscaleIp
+  const envIp = config.tailscaleIp
+  const detectedIps = detectTailscaleIps()
+  const activeTarget = saved || envIp || detectedIps[0] || ''
+  const remoteReady =
+    !config.personalLocal && !['127.0.0.1', '::1', 'localhost'].includes(config.host)
+  return {
+    mode: config.mode,
+    host: config.host,
+    port: config.port,
+    remoteReady,
+    tailscaleIp: saved,
+    envTailscaleIp: envIp,
+    detectedTailscaleIps: detectedIps,
+    suggestedTailscaleUrl: tailscaleDisplayUrl(activeTarget, config.port)
+  }
+}
+
 export function getSyncStatus(userId: string) {
   const cfg = getOrCreateSyncConfig(userId)
   return {
@@ -375,6 +400,7 @@ export function getSyncStatus(userId: string) {
     lastSyncAt: cfg.last_sync_at,
     lastSyncStatus: cfg.last_sync_status,
     lastSyncSummary: cfg.last_sync_summary,
+    network: getSyncNetworkInfo(),
     history: listSyncHistory(userId, 12).map((h) => ({
       id: h.id,
       direction: h.direction,
@@ -388,6 +414,11 @@ export function getSyncStatus(userId: string) {
       createdAt: h.created_at
     }))
   }
+}
+
+export function updateSyncNetwork(userId: string, input: { tailscaleIp?: string }) {
+  saveNetworkConfig(DATA_DIR, { tailscaleIp: input.tailscaleIp })
+  return getSyncStatus(userId)
 }
 
 export function updateSyncConfig(
@@ -459,10 +490,39 @@ export function updateSyncConfig(
 
 // ---- SERVER-SIDE PROTOCOL HANDLERS (called by remote clients) ----
 
+const HANDSHAKE_WINDOW_MS = 15 * 60_000
+const HANDSHAKE_MAX_PER_DEVICE = 10
+const HANDSHAKE_MAX_GLOBAL = 30
+const handshakeAttempts = new Map<string, { count: number; until: number }>()
+let globalHandshakeFailures = { count: 0, until: 0 }
+
 export function handleServerHandshake(input: { password?: string; deviceId?: string; mode?: string }) {
   const password = typeof input.password === 'string' ? input.password : ''
-  const deviceId = typeof input.deviceId === 'string' && input.deviceId.trim() ? input.deviceId.trim().slice(0, 80) : 'remote'
+  const deviceId =
+    typeof input.deviceId === 'string' && input.deviceId.trim()
+      ? input.deviceId.trim().slice(0, 80)
+      : 'remote'
   const requestedMode = input.mode === 'e2e' ? 'e2e' : 'standard'
+
+  const nowMs = Date.now()
+  if (handshakeAttempts.size > 200) {
+    for (const [k, v] of handshakeAttempts) {
+      if (v.until <= nowMs) handshakeAttempts.delete(k)
+    }
+  }
+  if (globalHandshakeFailures.until <= nowMs) {
+    globalHandshakeFailures = { count: 0, until: nowMs + HANDSHAKE_WINDOW_MS }
+  }
+  const existing = handshakeAttempts.get(deviceId)
+  if (
+    globalHandshakeFailures.count >= HANDSHAKE_MAX_GLOBAL ||
+    (existing && existing.until > nowMs && existing.count >= HANDSHAKE_MAX_PER_DEVICE)
+  ) {
+    throw new AppError(
+      'Muitas tentativas de sincronização incorretas. Aguarde 15 minutos antes de tentar novamente.',
+      429
+    )
+  }
 
   if (!password) throw new AppError('Senha de sincronização obrigatória.', 401)
 
@@ -480,9 +540,17 @@ export function handleServerHandshake(input: { password?: string; deviceId?: str
   }
 
   if (!matchedUserId) {
+    const active =
+      existing && existing.until > nowMs
+        ? existing
+        : { count: 0, until: nowMs + HANDSHAKE_WINDOW_MS }
+    active.count++
+    handshakeAttempts.set(deviceId, active)
+    globalHandshakeFailures.count++
     throw new AppError('Senha de sincronização incorreta ou servidor de sync desativado.', 401)
   }
 
+  handshakeAttempts.delete(deviceId)
   const token = issueSyncToken(matchedUserId, deviceId, requestedMode)
   return {
     ok: true,
@@ -626,18 +694,20 @@ async function remoteJson<T>(
     })
     const data = (await res.json().catch(() => ({}))) as { error?: string } & T
     if (!res.ok) {
-      const status: 400 | 401 | 404 | 409 | 413 | 429 =
+      const status: 400 | 401 | 403 | 404 | 409 | 413 | 429 =
         res.status === 401
           ? 401
-          : res.status === 404
-            ? 404
-            : res.status === 409
-              ? 409
-              : res.status === 413
-                ? 413
-                : res.status === 429
-                  ? 429
-                  : 400
+          : res.status === 403
+            ? 403
+            : res.status === 404
+              ? 404
+              : res.status === 409
+                ? 409
+                : res.status === 413
+                  ? 413
+                  : res.status === 429
+                    ? 429
+                    : 400
       throw new AppError(data.error || `Servidor remoto respondeu com erro ${res.status}`, status)
     }
     return data

@@ -73,7 +73,17 @@ export function createApp() {
     )
   })
   app.use('/api/*', apiMiddleware)
-  app.get('/api/health', (c) => c.json({ ok: true, app: 'LM Study Hub', version: APP_VERSION }))
+  app.options('/api/health', (c) => {
+    if (!config.personalLocal) {
+      c.header('Access-Control-Allow-Origin', '*')
+      c.header('Access-Control-Allow-Methods', 'GET, OPTIONS')
+    }
+    return c.body(null, 204)
+  })
+  app.get('/api/health', (c) => {
+    if (!config.personalLocal) c.header('Access-Control-Allow-Origin', '*')
+    return c.json({ ok: true, app: 'LM Study Hub', version: APP_VERSION })
+  })
   app.route('/api', authRoutes())
   app.route('/api', libraryRoutes())
   app.route('/api', uploadRoutes())

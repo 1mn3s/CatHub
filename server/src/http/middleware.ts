@@ -1,10 +1,11 @@
 import type { MiddlewareHandler } from 'hono'
 import { getCookie } from 'hono/cookie'
 import type { AppEnv } from './types.js'
-import { config } from '../config.js'
+import { config, DATA_DIR } from '../config.js'
 import { getSession } from '../modules/auth/repository.js'
 import { SESSION_COOKIE } from '../modules/auth/session.js'
 import { allowedOrigin } from './origin.js'
+import { collectTailscaleAllowedOrigins } from './tailscale.js'
 
 const publicOrigin = config.publicOrigin
 export const apiMiddleware: MiddlewareHandler<AppEnv> = async (c, next) => {
@@ -31,17 +32,26 @@ export const apiMiddleware: MiddlewareHandler<AppEnv> = async (c, next) => {
     if (origin) {
       let allowed = false
       try {
+        const extraOrigins = collectTailscaleAllowedOrigins(
+          DATA_DIR,
+          config.port,
+          config.tailscaleIp
+        )
         allowed = allowedOrigin(
           origin,
           publicOrigin,
           new URL(c.req.url).origin,
           process.env.NODE_ENV !== 'production',
-          config.port
+          config.port,
+          extraOrigins
         )
       } catch {}
       if (!allowed)
         return c.json(
-          { error: 'Origem não autorizada. Configure PUBLIC_ORIGIN para o endereço de acesso.' },
+          {
+            error:
+              'Origem não autorizada. Configure PUBLIC_ORIGIN ou TAILSCALE_IP para o endereço de acesso.'
+          },
           403
         )
     }

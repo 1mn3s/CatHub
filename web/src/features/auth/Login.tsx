@@ -4,6 +4,7 @@ import { AlertCircle, ArrowRight } from 'lucide-react'
 import { api } from '../../api'
 import type { User } from '../../api'
 import { Logo } from '../../components/Logo'
+import { useAppearance } from '../appearance/AppearanceContext'
 
 type AuthResponse = { user: User }
 export function Login({
@@ -13,6 +14,8 @@ export function Login({
   setupNeeded: boolean
   onAuth: (user: User) => void
 }) {
+  const { settings } = useAppearance()
+  const brandName = settings.brandName.trim() || 'CatHub'
   const [username, setUsername] = useState(''),
     [password, setPassword] = useState(''),
     [confirm, setConfirm] = useState(''),
@@ -97,7 +100,7 @@ export function Login({
               ? 'Verificando…'
               : setupNeeded
                 ? 'Criar minha biblioteca'
-                : 'Entrar no LM Study'}{' '}
+                : `Entrar no ${brandName}`}{' '}
             <ArrowRight size={17} />
           </button>
         </form>

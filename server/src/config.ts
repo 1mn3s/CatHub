@@ -14,6 +14,7 @@ const host = process.env.HOST || '127.0.0.1'
 if (mode !== 'AUTHENTICATED' && !['127.0.0.1', '::1'].includes(host))
   throw Error(`${mode} requires HOST=127.0.0.1 or ::1`)
 export const config = {
+  mode: mode as 'AUTHENTICATED' | 'PERSONAL_LOCAL' | 'PERSONAL_PASSWORD',
   personalLocal: mode !== 'AUTHENTICATED',
   localPasswordOnly: mode === 'PERSONAL_PASSWORD',
   localPassword: process.env.CATSTUDY_LOCAL_PASSWORD || 'catstudy',
@@ -22,5 +23,9 @@ export const config = {
   host,
   cookieSecure: process.env.COOKIE_SECURE === 'true',
   publicOrigin: process.env.PUBLIC_ORIGIN?.trim().replace(/\/$/, '') || '',
+  tailscaleIp:
+    process.env.TAILSCALE_IP?.trim().replace(/\/$/, '') ||
+    process.env.CATSTUDY_TAILSCALE_IP?.trim().replace(/\/$/, '') ||
+    '',
   aiKeepAlive: process.env.CATSTUDY_AI_KEEP_ALIVE?.trim() || '5m'
 }

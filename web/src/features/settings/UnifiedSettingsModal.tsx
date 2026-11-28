@@ -359,6 +359,17 @@ export function UnifiedSettingsModal({
                     <button
                       type="button"
                       className="usm-shortcut-tile"
+                      onClick={() => setSection('sync')}
+                    >
+                      <Cloud size={16} />
+                      <div>
+                        <strong>Sincronização &amp; Tailscale</strong>
+                        <small>IP Tailscale, acesso no celular e sync de notas</small>
+                      </div>
+                    </button>
+                    <button
+                      type="button"
+                      className="usm-shortcut-tile"
                       onClick={() => setSection('data')}
                     >
                       <HardDrive size={16} />

@@ -1,4 +1,5 @@
 import type { ChatSource } from './types.js'
+import { APP_VERSION } from '../../version.js'
 
 export type WebSearchOptions = {
   maxResults?: number
@@ -104,7 +105,7 @@ async function searchSearXNG(
   const url = `${cleanBase}/search?q=${encodeURIComponent(query)}&format=json&language=pt-BR`
   const res = await fetchFn(url, {
     signal,
-    headers: { accept: 'application/json', 'user-agent': 'CatHub/2.0 (Local Study Hub)' }
+    headers: { accept: 'application/json', 'user-agent': `CatHub/${APP_VERSION} (Local Study Hub)` }
   })
   if (!res.ok) return []
   const data = (await res.json().catch(() => null)) as {
@@ -162,7 +163,7 @@ async function searchWikipedia(
   const url = `${endpoint}?action=query&list=search&srsearch=${encodeURIComponent(query)}&srlimit=${limit}&utf8=1&format=json`
   const res = await fetchFn(url, {
     signal,
-    headers: { accept: 'application/json', 'user-agent': 'CatHub/2.0 (Local Study Hub)' }
+    headers: { accept: 'application/json', 'user-agent': `CatHub/${APP_VERSION} (Local Study Hub)` }
   })
   if (!res.ok) return []
   const data = (await res.json().catch(() => null)) as {

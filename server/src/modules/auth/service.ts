@@ -7,18 +7,25 @@ import { db } from '../../persistence/connection.js'
 import { credentials } from './validation.js'
 import { passwordHash, passwordHashAsync, verifyPasswordAsync } from './passwords.js'
 import {
+  claimSingleLocalProfile,
   createSession,
   deleteExpiredSessions,
   findAccount,
   hasAccount,
+  hasLoginableAccount,
   insertAccount
 } from './repository.js'
 
 export async function setupAccount(input: unknown) {
   const { username, password } = credentials(input, true)
-  if (hasAccount()) throw new AppError('O sistema já possui uma conta; faça login.', 409)
-  const id = randomUUID()
+  if (hasLoginableAccount()) throw new AppError('O sistema já possui uma conta; faça login.', 409)
   const hash = await passwordHashAsync(password)
+  if (hasAccount()) {
+    const claimed = claimSingleLocalProfile(username, hash)
+    if (!claimed) throw new AppError('O sistema já possui uma conta; faça login.', 409)
+    return { user: claimed, token: createSession(claimed.id) }
+  }
+  const id = randomUUID()
   insertAccount(id, username, hash, () => {
     seedPages(id)
     seedAreas(db, id)

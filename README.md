@@ -42,7 +42,7 @@ npm run build:desktop:installer
 
 O desktop inclui Node.js, backend, frontend e dependências nativas. A compilação exige Rust e ferramentas da plataforma. Dados ficam por padrão em `%LOCALAPPDATA%\CatHub\data` no Windows e em `$XDG_DATA_HOME/CatHub/data` ou `~/.local/share/CatHub/data` no Linux. Uma pasta `data` ao lado do executável ativa armazenamento portátil.
 
-O Android é um **cliente WebView de um servidor CatHub**; não inclui backend SQLite nem funcionamento autônomo offline. Aponte-o para um servidor no modo `AUTHENTICATED`. O workflow prepara Windows, Linux e Android. Consulte o estado real dos builds em [Actions](https://github.com/1mn3s/Catstudy/actions).
+O Android é um **cliente WebView de um servidor CatHub**; não inclui backend SQLite nem funcionamento autônomo offline. Aponte-o para um servidor no modo `AUTHENTICATED`. O workflow prepara Windows, Linux e Android. Consulte o estado real dos builds em [Actions](https://github.com/1mn3s/CatHub/actions).
 
 ## Dados e backup
 

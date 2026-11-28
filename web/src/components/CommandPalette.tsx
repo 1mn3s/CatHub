@@ -67,6 +67,7 @@ export function CommandPalette({
   onCurriculum,
   onDashboard,
   onChat,
+  onOpenConversation,
   onFlashcards,
   onGraph,
   onOcr,
@@ -76,6 +77,7 @@ export function CommandPalette({
   onToggleTheme,
   onSettings,
   onOpenAppearance,
+  onOpenSync,
   onToggleScratchpad,
   onSyncNow,
   onToggleAI,
@@ -94,6 +96,7 @@ export function CommandPalette({
   onCurriculum: (id?: string) => void
   onDashboard: () => void
   onChat?: () => void
+  onOpenConversation?: (id: string) => void
   onFlashcards?: () => void
   onGraph?: () => void
   onOcr?: () => void
@@ -103,6 +106,7 @@ export function CommandPalette({
   onToggleTheme: () => void
   onSettings: () => void
   onOpenAppearance?: () => void
+  onOpenSync?: () => void
   onToggleScratchpad?: () => void
   onSyncNow?: () => void
   onToggleAI: () => void
@@ -115,6 +119,7 @@ export function CommandPalette({
   const [curriculum, setCurriculum] = useState<CurriculumItemLite[]>([])
   const curriculumLoaded = useRef(false)
   const inputRef = useRef<HTMLInputElement>(null)
+  const listRef = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
     if (!open) {
@@ -339,6 +344,17 @@ export function CommandPalette({
             }
           ]
         : []),
+      ...(onOpenSync
+        ? [
+            {
+              id: 'act-tailscale',
+              group: 'Ações' as const,
+              label: 'Configurar Sincronização & IP do Tailscale',
+              icon: RefreshCw,
+              run: wrap(onOpenSync)
+            }
+          ]
+        : []),
       { id: 'act-cfg', group: 'Ações', label: 'Abrir Configurações', icon: Settings2, run: wrap(onSettings) }
     ]
     const matchedActions = q
@@ -386,14 +402,17 @@ export function CommandPalette({
       : []
 
     const matchedChats: PaletteEntry[] =
-      q && onChat
+      q && (onOpenConversation || onChat)
         ? conversations.slice(0, 5).map((conv) => ({
             id: `chat-${conv.id}`,
             group: 'Chat IA',
             label: conv.title,
             subtitle: 'Conversa salva',
             icon: MessageSquare,
-            run: wrap(onChat)
+            run: wrap(() => {
+              if (onOpenConversation) onOpenConversation(conv.id)
+              else onChat?.()
+            })
           }))
         : []
 
@@ -413,6 +432,7 @@ export function CommandPalette({
     onCurriculum,
     onDashboard,
     onChat,
+    onOpenConversation,
     onFlashcards,
     onGraph,
     onOcr,
@@ -422,6 +442,7 @@ export function CommandPalette({
     onToggleTheme,
     onSettings,
     onOpenAppearance,
+    onOpenSync,
     onToggleScratchpad,
     onSyncNow,
     onToggleAI,
@@ -433,6 +454,12 @@ export function CommandPalette({
   useEffect(() => {
     setIndex(0)
   }, [query])
+
+  useEffect(() => {
+    if (!open) return
+    const activeEl = listRef.current?.querySelector<HTMLElement>('.command-palette-row.active')
+    activeEl?.scrollIntoView({ block: 'nearest' })
+  }, [open, index])
 
   if (!open) return null
   return (
@@ -465,7 +492,7 @@ export function CommandPalette({
         />
         <kbd>ESC</kbd>
       </div>
-      <div className="command-palette-list" role="listbox" aria-label="Resultados">
+      <div ref={listRef} className="command-palette-list" role="listbox" aria-label="Resultados">
         {!entries.length && <p className="empty-mini">Nenhum resultado encontrado.</p>}
         {entries.map((entry, i) => {
           const Icon = entry.icon

@@ -62,6 +62,8 @@ type Props = {
   onLibrary: () => void
   onCurriculum: () => void
   onDashboard: () => void
+  onFlashcards?: () => void
+  onGraph?: () => void
   onOpenNote: (id: string) => void
 }
 
@@ -156,6 +158,8 @@ export function ChatWorkspace({
   onLibrary,
   onCurriculum,
   onDashboard,
+  onFlashcards,
+  onGraph,
   onOpenNote
 }: Props) {
   const ai = useAI()
@@ -281,6 +285,8 @@ export function ChatWorkspace({
         onCurriculum={onCurriculum}
         onDashboard={onDashboard}
         onChat={() => {}}
+        onFlashcards={onFlashcards}
+        onGraph={onGraph}
       >
         <div className="chat-aside-tabs" role="tablist" aria-label="Seções do chat">
           {(
@@ -679,6 +685,8 @@ export function ChatWorkspace({
               onCurriculum={onCurriculum}
               onDashboard={onDashboard}
               onChat={() => {}}
+              onFlashcards={onFlashcards}
+              onGraph={onGraph}
             />
 
             <div className="chat-ws-title-area">

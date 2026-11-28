@@ -23,12 +23,24 @@ Pushes na main executam validação e empacotamento; somente tags v* ou execuç�
 
 ## 2. Publicar o Portal de Downloads na Vercel
 
-1. Acesse [vercel.com/new](https://vercel.com/new) e importe o repositório `1mn3s/Catstudy`.
-2. Defina **Root Directory** como `portal`.
-3. Clique em **Deploy** (nenhum comando de build extra é necessário).
-4. Copie a URL gerada (ex.: `https://cathub-downloads.vercel.app`) e cole opcionalmente em **Configurações → Atualizações** dentro do CatHub.
+1. Acesse [vercel.com/new](https://vercel.com/new) e importe o repositório `1mn3s/catHub-Site` (ou o repositório `1mn3s/CatHub` com Root Directory `portal`).
+2. Clique em **Deploy** (nenhum comando de build extra é necessário).
+3. Se `1mn3s/CatHub` for privado, adicione a variável `GITHUB_TOKEN` (PAT com permissão de leitura em Releases) nas Environment Variables da Vercel para que o portal e os links `/download/*` funcionem automaticamente.
+4. Copie a URL gerada (ex.: `https://cathub-site.vercel.app`) e cole opcionalmente em **Configurações → Atualizações** dentro do CatHub.
 
-> Se o repositório no GitHub for privado no futuro, adicione a variável `GITHUB_TOKEN` (PAT com permissão de leitura em Releases) nas Environment Variables da Vercel.
+### Links diretos permanentes (sempre apontam para a última versão)
+
+Com o portal publicado na Vercel, as rotas abaixo redirecionam (`302`, sem cache no navegador) diretamente para o instalador oficial mais recente no GitHub Releases — sem precisar trocar os links quando sair uma nova versão:
+
+- `/download/auto` (ou `/download`) — detecta automaticamente Windows, Linux ou Android
+- `/download/windows` — Windows Instalador (`.exe`)
+- `/download/windows-portable` — Windows Portátil (`.exe`)
+- `/download/linux` — Linux AppImage (`.AppImage`)
+- `/download/linux-deb` — Linux Debian/Ubuntu (`.deb`)
+- `/download/android` — Android (`.apk`)
+- `/download/checksums` — `SHA256SUMS.txt`
+
+> Se a GitHub REST API atingir limite de requisições, o portal usa automaticamente `releases/latest/download/latest.json` como fallback. Se o repositório for privado no futuro, adicione a variável `GITHUB_TOKEN` (PAT com permissão de leitura em Releases) nas Environment Variables da Vercel.
 
 ## 3. Preparar assinatura oficial para o Google Play (`.aab`)
 

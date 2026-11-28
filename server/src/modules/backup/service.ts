@@ -4,7 +4,7 @@ import { exportLearning, importLearning } from '../assessment/backup.js'
 import { exportExercises, importExercises } from '../exercises/service.js'
 import { randomUUID } from 'node:crypto'
 import { join } from 'node:path'
-import { existsSync, readFileSync, writeFileSync, unlinkSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, writeFileSync, unlinkSync } from 'node:fs'
 import { UPLOAD_DIR } from '../../config.js'
 import { AppError } from '../../http/errors.js'
 import { listPages, now } from '../library/repository.js'
@@ -83,6 +83,7 @@ export function importBackup(uid: string, input: unknown) {
       mime: string
       size: number
     }> = []
+    if (input.uploads.length) mkdirSync(UPLOAD_DIR, { recursive: true })
     for (const item of input.uploads) {
       if (
         !item ||

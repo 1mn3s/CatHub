@@ -80,8 +80,18 @@ class MainActivity : AppCompatActivity() {
                 val scheme = target.scheme?.lowercase() ?: return false
                 if (scheme == "file" || scheme == "about") return false
 
-                val savedHost = Uri.parse(getSavedServerUrl()).host
-                if (savedHost != null && target.host.equals(savedHost, ignoreCase = true)) {
+                val savedUri = Uri.parse(getSavedServerUrl())
+                val savedScheme = savedUri.scheme?.lowercase()
+                val savedHost = savedUri.host
+                val savedPort = effectivePort(savedScheme, savedUri.port)
+                val targetPort = effectivePort(scheme, target.port)
+                if (
+                    savedScheme != null &&
+                    savedHost != null &&
+                    scheme == savedScheme &&
+                    target.host.equals(savedHost, ignoreCase = true) &&
+                    targetPort == savedPort
+                ) {
                     return false
                 }
 
@@ -160,6 +170,11 @@ class MainActivity : AppCompatActivity() {
         } else {
             openConnectScreen()
         }
+    }
+
+    private fun effectivePort(scheme: String?, port: Int): Int {
+        if (port > 0) return port
+        return if (scheme == "https") 443 else 80
     }
 
     private fun getSavedServerUrl(): String {

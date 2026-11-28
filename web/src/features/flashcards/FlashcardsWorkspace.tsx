@@ -80,6 +80,7 @@ export function FlashcardsWorkspace({
   onCurriculum,
   onDashboard,
   onChat,
+  onGraph,
   onOpenNote
 }: {
   theme: 'dark' | 'light'
@@ -90,6 +91,7 @@ export function FlashcardsWorkspace({
   onCurriculum: () => void
   onDashboard: () => void
   onChat: () => void
+  onGraph?: () => void
   onOpenNote: (id: string) => void
 }) {
   const [sidebarOpen, setSidebarOpen] = useState(false)
@@ -230,7 +232,7 @@ export function FlashcardsWorkspace({
   return (
     <div className="app-shell">
       <AppSidebar
-        active="library"
+        active="flashcards"
         open={sidebarOpen}
         onOpen={() => setSidebarOpen(true)}
         onClose={() => setSidebarOpen(false)}
@@ -238,6 +240,8 @@ export function FlashcardsWorkspace({
         onCurriculum={onCurriculum}
         onDashboard={onDashboard}
         onChat={onChat}
+        onFlashcards={() => setSidebarOpen(false)}
+        onGraph={onGraph}
       >
         <div className="sidebar-section-title">
           <span>BARALHOS</span>
@@ -245,6 +249,7 @@ export function FlashcardsWorkspace({
             type="button"
             className="icon-btn sm"
             title="Novo flashcard"
+            aria-label="Novo flashcard"
             onClick={() =>
               setEditor({
                 deck: deckFilter || 'Geral',
@@ -297,11 +302,13 @@ export function FlashcardsWorkspace({
               <Menu size={22} />
             </button>
             <HeaderNav
-              active="library"
+              active="flashcards"
               onLibrary={onLibrary}
               onCurriculum={onCurriculum}
               onDashboard={onDashboard}
               onChat={onChat}
+              onFlashcards={() => {}}
+              onGraph={onGraph}
             />
             <span className="breadcrumb">
               <strong>Flashcards · Revisão Ativa (SM-2)</strong>

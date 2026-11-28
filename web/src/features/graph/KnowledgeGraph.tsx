@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { Menu, Moon, Network, RotateCcw, Search, Settings2, Sun } from 'lucide-react'
+import { Menu, Moon, Network, RotateCcw, Search, Settings2, Sun, ZoomIn, ZoomOut } from 'lucide-react'
 import { api } from '../../api'
 import { AppSidebar, HeaderNav } from '../../components/AppSidebar'
 import { SidebarTools } from '../../components/SidebarTools'
@@ -16,6 +16,7 @@ export function KnowledgeGraphWorkspace({
   onCurriculum,
   onDashboard,
   onChat,
+  onFlashcards,
   onOpenNote,
   onOpenFolder,
   onOpenLesson
@@ -27,6 +28,7 @@ export function KnowledgeGraphWorkspace({
   onCurriculum: () => void
   onDashboard: () => void
   onChat: () => void
+  onFlashcards?: () => void
   onOpenNote: (id: string) => void
   onOpenFolder?: (id: string) => void
   onOpenLesson: (id: string) => void
@@ -109,7 +111,7 @@ export function KnowledgeGraphWorkspace({
   return (
     <div className="app-shell">
       <AppSidebar
-        active="library"
+        active="graph"
         open={sidebarOpen}
         onOpen={() => setSidebarOpen(true)}
         onClose={() => setSidebarOpen(false)}
@@ -117,6 +119,8 @@ export function KnowledgeGraphWorkspace({
         onCurriculum={onCurriculum}
         onDashboard={onDashboard}
         onChat={onChat}
+        onFlashcards={onFlashcards}
+        onGraph={() => setSidebarOpen(false)}
       >
         <div className="sidebar-section-title">
           <span>GRAFO DE CONHECIMENTO</span>
@@ -145,11 +149,13 @@ export function KnowledgeGraphWorkspace({
               <Menu size={22} />
             </button>
             <HeaderNav
-              active="library"
+              active="graph"
               onLibrary={onLibrary}
               onCurriculum={onCurriculum}
               onDashboard={onDashboard}
               onChat={onChat}
+              onFlashcards={onFlashcards}
+              onGraph={() => {}}
             />
             <span className="breadcrumb">
               <Network size={15} /> <strong>Grafo de Conhecimento</strong>
@@ -207,16 +213,39 @@ export function KnowledgeGraphWorkspace({
               />
               Mostrar órfãos ({orphanCount})
             </label>
-            <button
-              type="button"
-              className="btn secondary sm"
-              onClick={() => {
-                setPan({ x: 0, y: 0 })
-                setZoom(1)
-              }}
-            >
-              <RotateCcw size={14} /> Centralizar
-            </button>
+            <div className="graph-zoom-controls" aria-label="Controles de zoom do grafo">
+              <button
+                type="button"
+                className="icon-btn sm"
+                title="Diminuir zoom"
+                aria-label="Diminuir zoom"
+                disabled={zoom <= 0.42}
+                onClick={() => setZoom((z) => Math.max(0.4, Math.round((z - 0.2) * 100) / 100))}
+              >
+                <ZoomOut size={15} />
+              </button>
+              <span className="graph-zoom-pct">{Math.round(zoom * 100)}%</span>
+              <button
+                type="button"
+                className="icon-btn sm"
+                title="Aumentar zoom"
+                aria-label="Aumentar zoom"
+                disabled={zoom >= 2.58}
+                onClick={() => setZoom((z) => Math.min(2.6, Math.round((z + 0.2) * 100) / 100))}
+              >
+                <ZoomIn size={15} />
+              </button>
+              <button
+                type="button"
+                className="btn secondary sm"
+                onClick={() => {
+                  setPan({ x: 0, y: 0 })
+                  setZoom(1)
+                }}
+              >
+                <RotateCcw size={14} /> Centralizar
+              </button>
+            </div>
           </div>
           {error && (
             <p role="alert" className="error-banner">
@@ -228,6 +257,27 @@ export function KnowledgeGraphWorkspace({
               <p role="status" style={{ padding: 20 }}>
                 Montando grafo…
               </p>
+            ) : filtered.nodes.length === 0 ? (
+              <div className="graph-empty-state" role="status">
+                <Network size={28} />
+                <p>
+                  {search.trim()
+                    ? `Nenhum nó corresponde a “${search.trim()}”.`
+                    : 'Nenhuma nota ou conexão visível com os filtros atuais.'}
+                </p>
+                {(search.trim() || !showOrphans) && (
+                  <button
+                    type="button"
+                    className="btn secondary sm"
+                    onClick={() => {
+                      setSearch('')
+                      setShowOrphans(true)
+                    }}
+                  >
+                    Limpar filtros
+                  </button>
+                )}
+              </div>
             ) : (
               <svg
                 className={`graph-svg ${panning.current ? 'is-panning' : ''}`}

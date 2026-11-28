@@ -1,6 +1,6 @@
 {
-  "name": "LM Study Hub",
-  "short_name": "LM Study",
+  "name": "CatHub",
+  "short_name": "CatHub",
   "start_url": "/",
   "display": "standalone",
   "background_color": "#0e1728",

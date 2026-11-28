@@ -15,7 +15,6 @@ import {
   MoreHorizontal,
   Sun,
   Moon,
-  Command,
   Columns2,
   FolderPlus,
   Bot,
@@ -27,7 +26,8 @@ import {
   ScanText,
   Sparkles,
   Edit3,
-  Eye
+  Eye,
+  WifiOff
 } from 'lucide-react'
 import type { CSSProperties } from 'react'
 import { useEditorPreferences } from './features/library/editorPreferences'
@@ -69,7 +69,7 @@ import { LoadingState } from './components/LoadingState'
 import { NoteDetailsToggle } from './components/DetailsPanel'
 import { NoteDocView } from './components/NoteDocView'
 import { CommandPalette } from './components/CommandPalette'
-import { AIProvider, useAIActions } from './features/ai/AIContext'
+import { AIProvider, useAI, useAIActions } from './features/ai/AIContext'
 import type { AIAdminTab } from './features/ai/AIContext'
 import { useAppearance } from './features/appearance/AppearanceContext'
 import { UnifiedSettingsModal } from './features/settings/UnifiedSettingsModal'
@@ -165,13 +165,20 @@ function AIHeaderToggle() {
 }
 
 function PaletteHost(
-  props: Omit<Parameters<typeof CommandPalette>[0], 'onToggleAI' | 'onStartPomodoro'>
+  props: Omit<
+    Parameters<typeof CommandPalette>[0],
+    'onToggleAI' | 'onStartPomodoro' | 'onOpenConversation'
+  >
 ) {
-  const ai = useAIActions()
+  const ai = useAI()
   const learning = useLearning()
   return (
     <CommandPalette
       {...props}
+      onOpenConversation={(id) => {
+        props.onChat?.()
+        void ai.selectConversation(id).catch(() => {})
+      }}
       onToggleAI={() => ai.setOpen(!ai.open)}
       onStartPomodoro={() => void learning.startQuickSession({ source: 'pomodoro', minutes: 25 })}
     />
@@ -251,7 +258,20 @@ export default function App() {
     [showRight, setShowRight] = useState(false),
     [mobileSidebar, setMobileSidebar] = useState(false),
     [mobileDetails, setMobileDetails] = useState(false)
-  const { theme, toggleLightDark } = useAppearance()
+  const { theme, toggleLightDark, settings: appearanceSettings } = useAppearance()
+  const [offline, setOffline] = useState(
+    () => typeof navigator !== 'undefined' && navigator.onLine === false
+  )
+  useEffect(() => {
+    const onOnline = () => setOffline(false)
+    const onOffline = () => setOffline(true)
+    window.addEventListener('online', onOnline)
+    window.addEventListener('offline', onOffline)
+    return () => {
+      window.removeEventListener('online', onOnline)
+      window.removeEventListener('offline', onOffline)
+    }
+  }, [])
   const openSettings = useCallback((section: SettingsSectionId = 'general') => {
     setSettingsSection(section)
     setSettings(true)
@@ -338,6 +358,40 @@ export default function App() {
       action ? 7500 : 6500
     )
   }, [])
+
+  const updateCheckedFor = useRef<string | null>(null)
+  useEffect(() => {
+    const uid = auth?.user?.id
+    if (!uid || updateCheckedFor.current === uid) return
+    updateCheckedFor.current = uid
+    let alive = true
+    void api<{ config?: { autoCheckOnStart?: boolean } }>('/updates/config')
+      .then((res) => {
+        if (!alive || !res?.config?.autoCheckOnStart) return null
+        const qs = new URLSearchParams()
+        const mobileVer = (window as { CatHubMobile?: { getAppVersion?: () => string } })
+          .CatHubMobile?.getAppVersion?.()
+        if (mobileVer) {
+          qs.set('platform', 'android')
+          qs.set('currentVersion', mobileVer)
+        }
+        return api<{ ok: boolean; updateAvailable?: boolean; tag?: string; latestVersion?: string }>(
+          `/updates/check${qs.toString() ? `?${qs.toString()}` : ''}`
+        )
+      })
+      .then((check) => {
+        if (!alive || !check?.ok || !check.updateAvailable) return
+        const label = check.tag || (check.latestVersion ? `v${check.latestVersion}` : 'nova versão')
+        message(`Atualização disponível: ${label}`, {
+          label: 'Ver atualização',
+          run: () => openSettings('updates')
+        })
+      })
+      .catch(() => {})
+    return () => {
+      alive = false
+    }
+  }, [auth?.user?.id, message, openSettings])
 
   const refreshList = useCallback(async () => {
     setLibraryLoading(true)
@@ -1218,21 +1272,23 @@ export default function App() {
         suppressHashChange.current = false
       }, 0)
     }
+    const brand = appearanceSettings.brandName.trim() || 'CatHub'
     document.title = showFlashcards
-      ? 'Flashcards · LM Study Hub'
+      ? `Flashcards · ${brand}`
       : showGraph
-        ? 'Grafo de Conhecimento · LM Study Hub'
+        ? `Grafo de Conhecimento · ${brand}`
         : showChat
-          ? 'Chat de IA · LM Study Hub'
+          ? `Chat de IA · ${brand}`
           : showCurriculum
-            ? 'Planejamento de estudos · LM Study Hub'
+            ? `Planejamento de estudos · ${brand}`
             : showFullDashboard
-              ? 'Painel · LM Study Hub'
+              ? `Painel · ${brand}`
               : current?.title
-                ? `${current.title} · LM Study Hub`
-                : 'LM Study Hub'
+                ? `${current.title} · ${brand}`
+                : brand
   }, [
     auth?.user,
+    appearanceSettings.brandName,
     showFlashcards,
     showGraph,
     showChat,
@@ -1489,6 +1545,7 @@ export default function App() {
               onCurriculum={() => openCurriculumView()}
               onDashboard={openDashboardView}
               onChat={openChatView}
+              onGraph={openGraphView}
               onOpenNote={(id) => {
                 setShowFlashcards(false)
                 void openPage(id)
@@ -1516,6 +1573,7 @@ export default function App() {
               onCurriculum={() => openCurriculumView()}
               onDashboard={openDashboardView}
               onChat={openChatView}
+              onFlashcards={openFlashcardsView}
               onOpenNote={(id) => {
                 setShowGraph(false)
                 void openPage(id)
@@ -1551,6 +1609,8 @@ export default function App() {
               }}
               onCurriculum={() => openCurriculumView()}
               onDashboard={openDashboardView}
+              onFlashcards={openFlashcardsView}
+              onGraph={openGraphView}
               onOpenNote={(id) => {
                 setShowChat(false)
                 setShowFullDashboard(false)
@@ -1597,6 +1657,8 @@ export default function App() {
                 setShowFullDashboard(true)
               }}
               onChat={openChatView}
+              onFlashcards={openFlashcardsView}
+              onGraph={openGraphView}
               onOpenNote={(id) => {
                 setShowFullDashboard(false)
                 setCurriculumInitialId(undefined)
@@ -1631,6 +1693,7 @@ export default function App() {
               }}
               onChat={openChatView}
               onFlashcards={openFlashcardsView}
+              onGraph={openGraphView}
             />
           )}
         </AsyncFeature>
@@ -1653,6 +1716,8 @@ export default function App() {
           onCurriculum={() => openCurriculumView()}
           onDashboard={openDashboardView}
           onChat={openChatView}
+          onFlashcards={openFlashcardsView}
+          onGraph={openGraphView}
           footer={
             <div className="sidebar-quick-links" aria-label="Atalhos da biblioteca">
               <button
@@ -1732,7 +1797,7 @@ export default function App() {
                 onChange={(e) => setQuery(e.target.value)}
               />
               {query && (
-                <button title="Limpar busca" onClick={() => setQuery('')}>
+                <button type="button" title="Limpar busca" aria-label="Limpar busca" onClick={() => setQuery('')}>
                   <X size={15} />
                 </button>
               )}
@@ -1789,7 +1854,13 @@ export default function App() {
               >
                 <FolderPlus size={18} />
               </button>
-              <button className="icon-btn sm" title="Nova página" onClick={() => void addPage()}>
+              <button
+                type="button"
+                className="icon-btn sm"
+                title="Nova página"
+                aria-label="Nova página"
+                onClick={() => void addPage()}
+              >
                 <Plus size={19} />
               </button>
             </div>
@@ -1902,6 +1973,8 @@ export default function App() {
                 onCurriculum={() => openCurriculumView()}
                 onDashboard={openDashboardView}
                 onChat={openChatView}
+                onFlashcards={openFlashcardsView}
+                onGraph={openGraphView}
               />
               {current && (
                 <span className="breadcrumb">
@@ -2050,15 +2123,6 @@ export default function App() {
                   )}
                 </div>
               )}
-              <button
-                type="button"
-                className="icon-btn header-icon-btn"
-                title="Paleta de comandos (Ctrl+Shift+K)"
-                aria-label="Paleta de comandos"
-                onClick={() => setPaletteOpen(true)}
-              >
-                <Command size={21} />
-              </button>
               <AIHeaderToggle />
               {syncMeta.role === 'client' && (
                 <button
@@ -2394,35 +2458,6 @@ export default function App() {
             </footer>
           )}
         </div>
-        {alert && !settings && (
-          <div role="status" className="toast">
-            <AlertCircle size={19} />
-            <span>{alert}</span>
-            {toastAction && (
-              <button
-                type="button"
-                className="toast-action-btn"
-                onClick={() => {
-                  const fn = toastAction.run
-                  setToastAction(null)
-                  setAlert('')
-                  fn()
-                }}
-              >
-                {toastAction.label}
-              </button>
-            )}
-            <button
-              aria-label="Fechar aviso"
-              onClick={() => {
-                setAlert('')
-                setToastAction(null)
-              }}
-            >
-              <X size={15} />
-            </button>
-          </div>
-        )}
         {treeMenu && (
           <div
             className="library-context-menu"
@@ -2711,6 +2746,42 @@ export default function App() {
         }}
       >
         {workspace()}
+        {offline && (
+          <div role="status" className="offline-pill-banner">
+            <WifiOff size={15} aria-hidden="true" />
+            <span>Sem conexão com a rede. Verifique seu Wi-Fi ou Tailscale.</span>
+          </div>
+        )}
+        {alert && !settings && (
+          <div role="status" className="toast">
+            <AlertCircle size={19} />
+            <span>{alert}</span>
+            {toastAction && (
+              <button
+                type="button"
+                className="toast-action-btn"
+                onClick={() => {
+                  const fn = toastAction.run
+                  setToastAction(null)
+                  setAlert('')
+                  fn()
+                }}
+              >
+                {toastAction.label}
+              </button>
+            )}
+            <button
+              type="button"
+              aria-label="Fechar aviso"
+              onClick={() => {
+                setAlert('')
+                setToastAction(null)
+              }}
+            >
+              <X size={15} />
+            </button>
+          </div>
+        )}
         <PaletteHost
           open={paletteOpen}
           onClose={() => setPaletteOpen(false)}
@@ -2759,6 +2830,7 @@ export default function App() {
           onToggleTheme={toggleLightDark}
           onSettings={() => openSettings('general')}
           onOpenAppearance={() => openSettings('appearance')}
+          onOpenSync={() => openSettings('sync')}
           onToggleScratchpad={() => setScratchpadOpen((v) => !v)}
           onSyncNow={syncMeta.role === 'client' ? () => void triggerQuickSync(false) : undefined}
           onToggleFocus={

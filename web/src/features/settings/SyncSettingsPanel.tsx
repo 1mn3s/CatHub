@@ -2,6 +2,8 @@ import { useCallback, useEffect, useState } from 'react'
 import {
   CheckCircle2,
   Cloud,
+  Copy,
+  Globe,
   KeyRound,
   Laptop,
   Lock,
@@ -15,6 +17,17 @@ import { api } from '../../api'
 
 export type SyncRole = 'off' | 'client' | 'server'
 
+export type SyncNetworkInfo = {
+  mode: 'AUTHENTICATED' | 'PERSONAL_LOCAL' | 'PERSONAL_PASSWORD'
+  host: string
+  port: number
+  remoteReady: boolean
+  tailscaleIp: string
+  envTailscaleIp: string
+  detectedTailscaleIps: string[]
+  suggestedTailscaleUrl: string
+}
+
 export type SyncStatusPayload = {
   role: SyncRole
   deviceId: string
@@ -26,6 +39,7 @@ export type SyncStatusPayload = {
   lastSyncAt: string | null
   lastSyncStatus: string
   lastSyncSummary: string
+  network?: SyncNetworkInfo
   history: Array<{
     id: string
     direction: string
@@ -63,6 +77,9 @@ export function SyncSettingsPanel({
   const [password, setPassword] = useState('')
   const [e2eEnabled, setE2eEnabled] = useState(false)
   const [autoSyncMinutes, setAutoSyncMinutes] = useState(0)
+  const [tailscaleIp, setTailscaleIp] = useState('')
+  const [savingNetwork, setSavingNetwork] = useState(false)
+  const [copiedUrl, setCopiedUrl] = useState(false)
   const [busy, setBusy] = useState(false)
   const [syncing, setSyncing] = useState(false)
   const [testing, setTesting] = useState(false)
@@ -76,6 +93,7 @@ export function SyncSettingsPanel({
       setServerUrl(data.serverUrl)
       setE2eEnabled(data.e2eEnabled)
       setAutoSyncMinutes(data.autoSyncMinutes)
+      setTailscaleIp(data.network?.tailscaleIp || data.network?.envTailscaleIp || '')
     } catch (e) {
       setFeedback({
         kind: 'err',
@@ -177,10 +195,127 @@ export function SyncSettingsPanel({
     }
   }
 
+  const saveTailscaleIp = async () => {
+    setSavingNetwork(true)
+    setFeedback(null)
+    try {
+      const next = await api<SyncStatusPayload>('/sync/network', {
+        method: 'PUT',
+        body: JSON.stringify({ tailscaleIp: tailscaleIp.trim() })
+      })
+      setStatus(next)
+      setTailscaleIp(next.network?.tailscaleIp || next.network?.envTailscaleIp || '')
+      setFeedback({
+        kind: 'ok',
+        text: next.network?.tailscaleIp
+          ? `IP Tailscale salvo (${next.network.suggestedTailscaleUrl || next.network.tailscaleIp})! Origem liberada automaticamente no modo servidor.`
+          : 'IP Tailscale removido da configuração local.'
+      })
+    } catch (e) {
+      setFeedback({
+        kind: 'err',
+        text: e instanceof Error ? e.message : 'Falha ao salvar o IP Tailscale.'
+      })
+    } finally {
+      setSavingNetwork(false)
+    }
+  }
+
+  const copyTailscaleUrl = async (url: string) => {
+    try {
+      await navigator.clipboard.writeText(url)
+      setCopiedUrl(true)
+      window.setTimeout(() => setCopiedUrl(false), 1800)
+    } catch {
+      setFeedback({ kind: 'ok', text: `Endereço Tailscale: ${url}` })
+    }
+  }
+
   const currentOrigin = typeof window !== 'undefined' ? window.location.origin : 'http://SEU-IP:8787'
+  const net = status?.network
 
   return (
     <div className="usm-stack">
+      <section className="usm-card">
+        <div className="usm-row-between">
+          <h4>
+            <Globe size={16} /> Acesso Remoto &amp; Tailscale
+          </h4>
+          {net && (
+            <span className="usm-sync-pill">
+              {net.remoteReady ? 'Pronto para Tailscale' : `Modo local (${net.host}:${net.port})`}
+            </span>
+          )}
+        </div>
+        <p className="usm-hint">
+          Informe abaixo o <strong>IP do Tailscale</strong> deste computador (faixa{' '}
+          <code>100.x.y.z</code> ou MagicDNS <code>*.ts.net</code>). Essa origem passa a ser aceita
+          no modo servidor sem erro de <code>PUBLIC_ORIGIN</code> — também configurável via{' '}
+          <code>TAILSCALE_IP</code> no <code>.env</code>.
+        </p>
+
+        <div className="usm-form-grid">
+          <label>
+            IP ou endereço Tailscale deste servidor
+            <input
+              type="text"
+              placeholder="ex.: 100.80.12.34 ou meu-pc.tailxxxx.ts.net"
+              value={tailscaleIp}
+              onChange={(e) => setTailscaleIp(e.target.value)}
+            />
+          </label>
+          <div className="usm-field-row" style={{ justifyContent: 'flex-end' }}>
+            <div className="theme-choices">
+              <button
+                type="button"
+                className="btn primary"
+                disabled={savingNetwork}
+                onClick={() => void saveTailscaleIp()}
+              >
+                {savingNetwork ? 'Salvando…' : 'Salvar IP Tailscale'}
+              </button>
+              {net?.suggestedTailscaleUrl && (
+                <button
+                  type="button"
+                  className="btn secondary"
+                  onClick={() => void copyTailscaleUrl(net.suggestedTailscaleUrl)}
+                >
+                  <Copy size={14} /> {copiedUrl ? 'Copiado!' : 'Copiar URL'}
+                </button>
+              )}
+            </div>
+          </div>
+        </div>
+
+        {net?.detectedTailscaleIps && net.detectedTailscaleIps.length > 0 && (
+          <div className="usm-sync-status-bar">
+            <CheckCircle2 size={15} />
+            <span>
+              Tailscale detectado neste PC:{' '}
+              <strong>
+                {net.detectedTailscaleIps.map((ip) => `http://${ip}:${net.port}`).join(', ')}
+              </strong>
+            </span>
+          </div>
+        )}
+
+        {net?.suggestedTailscaleUrl && (
+          <p className="usm-hint">
+            URL pronta para o celular / Android / outro PC:{' '}
+            <code>{net.suggestedTailscaleUrl}</code>
+          </p>
+        )}
+
+        {net && !net.remoteReady && (
+          <p className="usm-hint">
+            <ShieldAlert size={14} style={{ marginRight: 5, verticalAlign: 'middle' }} />
+            O servidor está restrito a este computador (<code>{net.mode}</code> /{' '}
+            <code>{net.host}</code>). Para acessar via Tailscale ou app Android, inicie com{' '}
+            <code>npm run start:tailscale</code> ou abra <code>iniciar-tailscale.bat</code>.
+          </p>
+        )}
+      </section>
+
       <section className="usm-card">
         <div className="usm-row-between">
           <h4>
@@ -255,7 +390,7 @@ export function SyncSettingsPanel({
               URL do servidor CatHub
               <input
                 type="url"
-                placeholder="https://meu-cathub.com ou http://192.168.1.10:8787"
+                placeholder="http://100.x.y.z:8787 ou https://meu-pc.tailxxxx.ts.net"
                 value={serverUrl}
                 onChange={(e) => setServerUrl(e.target.value)}
               />
@@ -370,10 +505,10 @@ export function SyncSettingsPanel({
             />
           </label>
           <p className="usm-hint">
-            Endereço atual: <code>{currentOrigin}</code>. Para aceitar conexões de outros
-            equipamentos na rede local, Tailscale ou VPS, inicie o servidor com{' '}
-            <code>CATSTUDY_MODE=AUTHENTICATED</code> e <code>HOST=0.0.0.0</code>. No celular, basta
-            abrir esse endereço no navegador!
+            Endereço atual: <code>{net?.suggestedTailscaleUrl || currentOrigin}</code>. Para aceitar
+            conexões de outros equipamentos via Tailscale, rede local ou VPS, inicie com{' '}
+            <code>npm run start:tailscale</code> (ou <code>CATSTUDY_MODE=AUTHENTICATED</code> e{' '}
+            <code>HOST=0.0.0.0</code>). No celular ou app Android, basta informar esse endereço!
           </p>
           <div>
             <button

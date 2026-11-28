@@ -54,7 +54,7 @@ export type UpdateCheckResult = {
   recommendedAsset: ReleaseAsset | null
 }
 
-const DEFAULT_REPO = process.env.CATHUB_UPDATE_REPO?.trim() || '1mn3s/Catstudy'
+const DEFAULT_REPO = process.env.CATHUB_UPDATE_REPO?.trim() || '1mn3s/CatHub'
 const DEFAULT_PORTAL_URL = process.env.CATHUB_UPDATE_PORTAL_URL?.trim().replace(/\/$/, '') || ''
 const REPO_PATTERN = /^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/
 
@@ -368,7 +368,7 @@ export async function checkForUpdates(options?: {
     }
   }
 
-  // 2. Query GitHub Releases API directly
+  // 2. Query GitHub Releases API directly (with fallback to latest.json manifest on rate limits)
   try {
     const latestUrl = `https://api.github.com/repos/${cfg.repo}/releases/latest`
     let res = await fetchJsonWithTimeout(latestUrl, fetcher)
@@ -387,6 +387,51 @@ export async function checkForUpdates(options?: {
         releaseObj = Array.isArray(list) && list.length > 0 ? list[0] : null
       }
     } else {
+      // Rate limit (403/429) or transient GitHub API error: try direct latest.json artifact fallback
+      try {
+        const manifestRes = await fetchJsonWithTimeout(
+          `https://github.com/${cfg.repo}/releases/latest/download/latest.json`,
+          fetcher
+        )
+        if (manifestRes.ok) {
+          const manifest = (await manifestRes.json()) as {
+            version?: string
+            tag?: string
+            name?: string
+            prerelease?: boolean
+            publishedAt?: string
+            notes?: string
+            releaseUrl?: string
+            assets?: RawAsset[]
+          }
+          if (manifest?.version || manifest?.tag) {
+            const latestVersion = String(manifest.version || manifest.tag || '').replace(/^v/i, '')
+            const assets = classifyReleaseAssets(manifest.assets || [])
+            return {
+              ok: true,
+              checkedAt,
+              source: 'github',
+              currentVersion,
+              latestVersion,
+              updateAvailable: isNewerVersion(currentVersion, latestVersion),
+              prerelease: Boolean(manifest.prerelease),
+              tag: manifest.tag || `v${latestVersion}`,
+              releaseName: manifest.name || manifest.tag || `v${latestVersion}`,
+              publishedAt: manifest.publishedAt || null,
+              releaseNotes: String(manifest.notes || ''),
+              releaseUrl: manifest.releaseUrl || fallbackReleaseUrl,
+              portalUrl: cfg.portalUrl,
+              repo: cfg.repo,
+              platform,
+              desktopRuntime,
+              assets,
+              recommendedAsset: pickRecommendedAsset(assets, platform)
+            }
+          }
+        }
+      } catch {
+        // Fall back to reporting the original GitHub API status error
+      }
       return buildError(`GitHub retornou HTTP ${res.status} ao verificar atualizações.`)
     }
 

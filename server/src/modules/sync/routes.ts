@@ -10,7 +10,8 @@ import {
   handleServerPush,
   runClientSync,
   testRemoteConnection,
-  updateSyncConfig
+  updateSyncConfig,
+  updateSyncNetwork
 } from './service.js'
 
 function requireSyncBearer(authHeader: string | undefined) {
@@ -32,6 +33,15 @@ export function syncRoutes() {
     async (c) => {
       const body = await c.req.json().catch(() => ({}))
       return c.json(updateSyncConfig(c.get('userId'), body || {}))
+    }
+  )
+
+  route.put(
+    '/sync/network',
+    bodyLimit({ maxSize: 8000, onError: (c) => c.json({ error: 'Corpo muito grande' }, 413) }),
+    async (c) => {
+      const body = await c.req.json().catch(() => ({}))
+      return c.json(updateSyncNetwork(c.get('userId'), body || {}))
     }
   )
 

@@ -3,10 +3,10 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>CatHub — Downloads &amp; Atualizações</title>
+    <title>CatHub — Downloads Diretos &amp; Atualizações</title>
     <meta
       name="description"
-      content="Baixe a versão mais recente do CatHub para Windows (.exe), Linux (.AppImage / .deb) e Android (.apk)."
+      content="Baixe diretamente a versão mais recente do CatHub para Windows (.exe), Linux (.AppImage / .deb) e Android (.apk), sempre atualizada automaticamente."
     />
     <link rel="stylesheet" href="./styles.css" />
   </head>
@@ -17,43 +17,53 @@
           <span class="logo" aria-hidden="true">🐾</span>
           <div>
             <strong>CatHub</strong>
-            <small>Central oficial de downloads e atualizações</small>
+            <small>Downloads diretos · sempre na última versão</small>
           </div>
         </div>
-        <a
-          class="ghost-btn"
-          href="https://github.com/1mn3s/Catstudy/releases"
-          target="_blank"
-          rel="noopener noreferrer"
-        >
-          Ver no GitHub Releases ↗
-        </a>
+        <div class="topbar-actions">
+          <button type="button" class="ghost-btn" id="refresh-btn" title="Verificar nova versão agora">
+            ↻ Atualizar
+          </button>
+          <a
+            class="ghost-btn"
+            href="https://github.com/1mn3s/CatHub/releases"
+            target="_blank"
+            rel="noopener noreferrer"
+          >
+            GitHub Releases ↗
+          </a>
+        </div>
       </header>
 
       <main>
         <section class="hero">
-          <div class="pill" id="version-pill">Carregando última versão…</div>
-          <h1>Sua base pessoal de estudos, notas e IA local — em qualquer dispositivo.</h1>
+          <div class="pill" id="version-pill">Sincronizando versão mais recente…</div>
+          <h1>Baixe o CatHub direto — sempre atualizado automaticamente.</h1>
           <p class="subtitle">
-            Esta página sincroniza automaticamente com o GitHub Releases de
-            <code>1mn3s/Catstudy</code>. Sempre que uma nova versão for publicada, os instaladores
-            aparecem aqui imediatamente.
+            Os downloads abaixo apontam sempre para os instaladores oficiais mais recentes de
+            <code>1mn3s/CatHub</code>. Assim que uma nova versão é publicada, o site e os links
+            diretos se atualizam sozinhos.
           </p>
 
           <div class="hero-actions" id="primary-action">
+            <a class="primary-btn" href="/download/auto">
+              ⬇ Baixar versão mais recente (automático)
+            </a>
             <a
-              class="primary-btn"
-              href="https://github.com/1mn3s/Catstudy/releases"
+              class="ghost-btn"
+              href="https://github.com/1mn3s/CatHub/releases/latest"
               target="_blank"
               rel="noopener noreferrer"
             >
-              Abrir Releases no GitHub
+              Ver notas da versão
             </a>
           </div>
-          <p class="detected-note" id="detected-note"></p>
+          <p class="detected-note" id="detected-note">
+            Detectando seu sistema operacional para download direto…
+          </p>
         </section>
 
-        <section class="platforms-grid" id="platforms-grid" aria-label="Downloads por sistema">
+        <section class="platforms-grid" id="platforms-grid" aria-label="Downloads diretos por sistema">
           <article class="card" data-platform="windows">
             <div class="card-head">
               <h2>Windows</h2>
@@ -61,7 +71,14 @@
             </div>
             <p>Instalador completo (<code>.exe</code>) ou versão portátil sem instalação.</p>
             <div class="downloads-list" id="win-downloads">
-              <span class="muted">Aguardando release…</span>
+              <a class="dl-btn" href="/download/windows">
+                <span>⬇ Windows Instalador (.exe)</span>
+                <small>Última versão</small>
+              </a>
+              <a class="dl-btn" href="/download/windows-portable">
+                <span>⬇ Windows Portátil (.exe)</span>
+                <small>Última versão</small>
+              </a>
             </div>
           </article>
 
@@ -72,23 +89,45 @@
             </div>
             <p>AppImage universal ou pacote <code>.deb</code> para Ubuntu, Debian e derivados.</p>
             <div class="downloads-list" id="linux-downloads">
-              <span class="muted">Aguardando release…</span>
+              <a class="dl-btn" href="/download/linux">
+                <span>⬇ Linux AppImage (.AppImage)</span>
+                <small>Última versão</small>
+              </a>
+              <a class="dl-btn" href="/download/linux-deb">
+                <span>⬇ Linux Debian/Ubuntu (.deb)</span>
+                <small>Última versão</small>
+              </a>
             </div>
           </article>
 
           <article class="card" data-platform="android">
             <div class="card-head">
               <h2>Android</h2>
-              <span class="tag play">Em breve no Google Play</span>
+              <span class="tag play">Download direto .apk</span>
             </div>
             <p>
-              App Android leve (<code>.apk</code>) conectado ao seu servidor CatHub via Wi-Fi,
-              Tailscale ou domínio próprio.
+              App Android leve (<code>.apk</code>) conectado ao seu servidor CatHub via Tailscale,
+              Wi-Fi ou domínio próprio.
             </p>
             <div class="downloads-list" id="android-downloads">
-              <span class="muted">Aguardando release…</span>
+              <a class="dl-btn" href="/download/android">
+                <span>⬇ Android (.apk)</span>
+                <small>Última versão</small>
+              </a>
             </div>
           </article>
+        </section>
+
+        <section class="card permalinks-card" id="permalinks-section">
+          <div class="card-head">
+            <h3>Links permanentes de download direto</h3>
+            <span class="tag">Sempre atualizados</span>
+          </div>
+          <p>
+            Use estas URLs fixas para baixar ou compartilhar sempre a última versão sem precisar
+            trocar o link a cada atualização:
+          </p>
+          <div class="permalinks-grid" id="permalinks-grid"></div>
         </section>
 
         <section class="details-grid">
@@ -99,24 +138,29 @@
           </article>
 
           <article class="card">
-            <h3>Como atualizar no app</h3>
+            <h3>Atualização automática dentro do app</h3>
             <ol class="steps">
               <li>
-                Abra o CatHub e clique na engrenagem <strong>Configurações → Atualizações</strong>.
+                Abra o CatHub e acesse <strong>Configurações → Atualizações</strong>.
               </li>
               <li>
-                Cole a URL desta página no campo <strong>URL do Portal na Vercel</strong> (opcional)
-                e clique em <strong>Verificar atualizações agora</strong>.
+                Cole a URL deste site no campo <strong>URL do Portal na Vercel</strong> e ative o
+                aviso discreto de nova versão ao abrir o app.
               </li>
               <li>
-                <strong>Windows / Linux:</strong> seus dados ficam salvos separadamente na pasta de
+                <strong>Windows / Linux:</strong> seus dados ficam salvos separadamente na pasta do
                 usuário; instalar a versão nova preserva 100% das suas notas.
               </li>
               <li>
-                <strong>Android:</strong> instale o novo <code>.apk</code> por cima do anterior
-                (ative <em>Instalar apps desconhecidos</em> apenas na primeira vez).
+                <strong>Android:</strong> baixe e instale o novo <code>.apk</code> por cima do
+                anterior (ative <em>Instalar apps desconhecidos</em> apenas na primeira vez).
               </li>
             </ol>
+            <div class="meta-row">
+              <button type="button" class="ghost-btn" id="copy-portal-url-btn">
+                📋 Copiar URL deste portal para o app
+              </button>
+            </div>
           </article>
         </section>
 
@@ -127,8 +171,11 @@
       </main>
 
       <footer class="footer">
-        <span>CatHub (LM Study Hub) · Atualizações automáticas via GitHub Releases</span>
-        <a href="/api/latest" target="_blank" rel="noopener noreferrer">JSON /api/latest</a>
+        <span id="sync-footer-note">CatHub · Downloads diretos sincronizados automaticamente</span>
+        <div class="footer-links">
+          <a href="/api/latest" target="_blank" rel="noopener noreferrer">JSON /api/latest</a>
+          <a href="/download/checksums">SHA256SUMS.txt</a>
+        </div>
       </footer>
     </div>
     <script src="./app.js" defer></script>

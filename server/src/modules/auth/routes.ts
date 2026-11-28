@@ -2,7 +2,7 @@ import { Hono } from 'hono'
 import { getCookie, setCookie, deleteCookie } from 'hono/cookie'
 import type { AppEnv } from '../../http/types.js'
 import { config } from '../../config.js'
-import { getSession, hasAccount, deleteSession } from './repository.js'
+import { getSession, hasLoginableAccount, deleteSession } from './repository.js'
 import { createLoginService, createLocalUnlockService, setupAccount } from './service.js'
 import { SESSION_COOKIE } from './session.js'
 
@@ -48,7 +48,7 @@ export function authRoutes() {
     const token = getCookie(c, SESSION_COOKIE),
       session = token ? getSession(token) : null
     return c.json({
-      setupNeeded: !hasAccount(),
+      setupNeeded: !hasLoginableAccount(),
       user: session ? { id: session.id, username: session.username } : null
     })
   })
