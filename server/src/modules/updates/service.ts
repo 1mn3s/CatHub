@@ -1,6 +1,11 @@
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { spawn } from 'node:child_process'
+import { createWriteStream, existsSync, mkdirSync, openSync, readFileSync, readSync, closeSync, unlinkSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { Readable } from 'node:stream'
+import { pipeline } from 'node:stream/promises'
 import { DATA_DIR } from '../../config.js'
+import { logError, logInfo } from '../../diagnostics/logger.js'
 import { AppError } from '../../http/errors.js'
 import { APP_VERSION } from '../../version.js'
 import { isNewerVersion } from './semver.js'
@@ -442,6 +447,9 @@ export async function checkForUpdates(options?: {
     }
 
     if (!releaseObj || !releaseObj.tag_name) {
+      const privateHint = !cfg.portalUrl
+        ? `Nenhuma release pública encontrada em ${cfg.repo}. Se o repositório for privado, configure a URL do seu Portal na Vercel abaixo para atualizar direto do app.`
+        : 'Nenhuma release publicada ainda no repositório GitHub.'
       return {
         ok: true,
         checkedAt,
@@ -453,7 +461,7 @@ export async function checkForUpdates(options?: {
         tag: null,
         releaseName: null,
         publishedAt: null,
-        releaseNotes: 'Nenhuma release publicada ainda no repositório GitHub.',
+        releaseNotes: privateHint,
         releaseUrl: fallbackReleaseUrl,
         portalUrl: cfg.portalUrl,
         repo: cfg.repo,
@@ -493,4 +501,111 @@ export async function checkForUpdates(options?: {
         : 'Não foi possível verificar atualizações (verifique sua conexão com a internet).'
     return buildError(msg)
   }
+}
+
+export function isAllowedUpdateDownloadUrl(rawUrl: string, cfg: UpdateConfig): boolean {
+  let parsed: URL
+  try {
+    parsed = new URL(rawUrl)
+  } catch {
+    return false
+  }
+  if (parsed.protocol !== 'https:') return false
+  if (cfg.portalUrl) {
+    try {
+      const portal = new URL(cfg.portalUrl)
+      if (parsed.origin === portal.origin && parsed.pathname.startsWith('/download/')) {
+        return true
+      }
+    } catch {
+      // ignore invalid portal url
+    }
+  }
+  const host = parsed.hostname.toLowerCase()
+  if (host === 'github.com' && parsed.pathname.toLowerCase().startsWith(`/${cfg.repo.toLowerCase()}/releases/download/`)) {
+    return true
+  }
+  if (host === 'objects.githubusercontent.com' || host === 'release-assets.githubusercontent.com') {
+    return true
+  }
+  return false
+}
+
+export async function installDesktopUpdate(options: {
+  downloadUrl?: string
+  mode?: 'silent' | 'interactive'
+  dataDir?: string
+  fetcher?: FetchLike
+}) {
+  if (process.platform !== 'win32') {
+    throw new AppError('Atualização automática em 1 clique está disponível apenas no Windows Desktop.', 400)
+  }
+  const cfg = readUpdateConfig(options.dataDir)
+  let targetUrl = String(options.downloadUrl || '').trim()
+  if (!targetUrl) {
+    const check = await checkForUpdates({
+      platformHint: 'windows',
+      dataDir: options.dataDir,
+      fetcher: options.fetcher
+    })
+    if (!check.ok || !check.recommendedAsset?.downloadUrl) {
+      throw new AppError(check.error || 'Nenhum instalador Windows disponível para baixar.', 404)
+    }
+    targetUrl = check.recommendedAsset.downloadUrl
+  }
+
+  if (!isAllowedUpdateDownloadUrl(targetUrl, cfg)) {
+    throw new AppError('URL de download não pertence ao repositório GitHub nem ao Portal Vercel configurado.', 400)
+  }
+
+  const fetcher = options.fetcher || fetch
+  const mode = options.mode === 'interactive' ? 'interactive' : 'silent'
+  logInfo('updates.install', `Baixando atualização Windows (${mode})`, { targetUrl })
+
+  const res = await fetcher(targetUrl, {
+    redirect: 'follow',
+    headers: { 'User-Agent': `CatHub/${APP_VERSION}` }
+  })
+  if (!res.ok || !res.body) {
+    logError('updates.install', `Falha HTTP ${res.status} ao baixar instalador`, undefined, { targetUrl })
+    throw new AppError(`Falha ao baixar o instalador (HTTP ${res.status}).`, 502)
+  }
+
+  const destPath = join(tmpdir(), `CatHub-Update-${Date.now()}.exe`)
+  try {
+    await pipeline(
+      Readable.fromWeb(res.body as unknown as import('node:stream/web').ReadableStream),
+      createWriteStream(destPath)
+    )
+    const header = Buffer.alloc(2)
+    const fd = openSync(destPath, 'r')
+    try {
+      readSync(fd, header, 0, 2, 0)
+    } finally {
+      closeSync(fd)
+    }
+    if (header[0] !== 0x4d || header[1] !== 0x5a) {
+      throw new AppError('O arquivo baixado não é um executável Windows válido (.exe).', 502)
+    }
+  } catch (err) {
+    try {
+      if (existsSync(destPath)) unlinkSync(destPath)
+    } catch {
+      // ignore cleanup error
+    }
+    logError('updates.install', 'Erro ao baixar/validar instalador', err)
+    if (err instanceof AppError) throw err
+    throw new AppError('Não foi possível baixar o instalador de atualização.', 502)
+  }
+
+  const args = mode === 'silent' ? ['--silent', '--relaunch'] : []
+  const child = spawn(destPath, args, {
+    detached: true,
+    stdio: 'ignore',
+    windowsHide: mode === 'silent'
+  })
+  child.unref()
+
+  logInfo('updates.install', 'Instalador de atualização iniciado', { destPath, mode })
+  return { ok: true, filePath: destPath, mode, launching: true }
 }

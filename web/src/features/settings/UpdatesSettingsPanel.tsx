@@ -131,6 +131,9 @@ export function UpdatesSettingsPanel() {
   const [saveError, setSaveError] = useState('')
 
   const [checking, setChecking] = useState(false)
+  const [installing, setInstalling] = useState(false)
+  const [installFeedback, setInstallFeedback] = useState('')
+  const [installError, setInstallError] = useState('')
   const [result, setResult] = useState<UpdateCheckResult | null>(null)
 
   const effectiveVersion = mobileVersion || meta?.currentVersion || '1.0.0'
@@ -211,6 +214,36 @@ export function UpdatesSettingsPanel() {
       setSaveError(err instanceof Error ? err.message : 'Não foi possível salvar.')
     } finally {
       setSaving(false)
+    }
+  }
+
+  const handleInstallInApp = async (mode: 'silent' | 'interactive') => {
+    if (!result?.recommendedAsset?.downloadUrl) return
+    setInstalling(true)
+    setInstallError('')
+    setInstallFeedback(
+      mode === 'silent'
+        ? 'Baixando nova versão e aplicando atualização… o CatHub será reiniciado automaticamente.'
+        : 'Baixando instalador com escolha de pastas…'
+    )
+    try {
+      await api('/updates/install', {
+        method: 'POST',
+        body: JSON.stringify({
+          downloadUrl: result.recommendedAsset.downloadUrl,
+          mode
+        })
+      })
+      setInstallFeedback(
+        mode === 'silent'
+          ? 'Atualizador iniciado! Aguarde alguns segundos enquanto o CatHub reinicia na nova versão.'
+          : 'Instalador aberto! Escolha suas pastas e clique em Instalar CatHub.'
+      )
+    } catch (err) {
+      setInstallFeedback('')
+      setInstallError(err instanceof Error ? err.message : 'Falha ao iniciar atualização automática.')
+    } finally {
+      setInstalling(false)
     }
   }
 
@@ -299,15 +332,58 @@ export function UpdatesSettingsPanel() {
                   </small>
                 </div>
                 {result.recommendedAsset && (
-                  <button
-                    type="button"
-                    className="btn primary"
-                    onClick={() => openDownloadUrl(result.recommendedAsset!.downloadUrl)}
-                  >
-                    <Download size={15} /> Baixar {result.recommendedAsset.label}
-                  </button>
+                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
+                    {effectivePlatform === 'windows' &&
+                      meta?.desktopRuntime &&
+                      result.recommendedAsset.kind === 'windows-setup' && (
+                        <button
+                          type="button"
+                          className="btn primary"
+                          disabled={installing}
+                          onClick={() => void handleInstallInApp('silent')}
+                        >
+                          <Download size={15} />{' '}
+                          {installing ? 'Atualizando…' : 'Atualizar agora (1 clique)'}
+                        </button>
+                      )}
+                    <button
+                      type="button"
+                      className={
+                        effectivePlatform === 'windows' &&
+                        meta?.desktopRuntime &&
+                        result.recommendedAsset.kind === 'windows-setup'
+                          ? 'btn secondary'
+                          : 'btn primary'
+                      }
+                      disabled={installing}
+                      onClick={() =>
+                        effectivePlatform === 'windows' &&
+                        meta?.desktopRuntime &&
+                        result.recommendedAsset!.kind === 'windows-setup'
+                          ? void handleInstallInApp('interactive')
+                          : openDownloadUrl(result.recommendedAsset!.downloadUrl)
+                      }
+                    >
+                      <Download size={15} />{' '}
+                      {effectivePlatform === 'windows' &&
+                      meta?.desktopRuntime &&
+                      result.recommendedAsset.kind === 'windows-setup'
+                        ? 'Abrir instalador'
+                        : `Baixar ${result.recommendedAsset.label}`}
+                    </button>
+                  </div>
                 )}
               </div>
+              {installFeedback && (
+                <p role="status" className="settings-feedback" style={{ marginTop: 10 }}>
+                  {installFeedback}
+                </p>
+              )}
+              {installError && (
+                <p role="alert" className="updates-alert error" style={{ marginTop: 10 }}>
+                  {installError}
+                </p>
+              )}
             </div>
           ) : (
             <div className="updates-status-box up-to-date">

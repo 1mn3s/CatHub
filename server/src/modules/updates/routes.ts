@@ -5,6 +5,7 @@ import { APP_VERSION } from '../../version.js'
 import {
   checkForUpdates,
   detectRuntimePlatform,
+  installDesktopUpdate,
   isDesktopRuntime,
   readUpdateConfig,
   saveUpdateConfig
@@ -47,6 +48,22 @@ export function updateRoutes() {
     })
     return c.json(result)
   })
+
+  route.post(
+    '/updates/install',
+    bodyLimit({ maxSize: 8000, onError: (c) => c.json({ error: 'Corpo muito grande' }, 413) }),
+    async (c) => {
+      const body = (await c.req.json().catch(() => ({}))) as {
+        downloadUrl?: string
+        mode?: 'silent' | 'interactive'
+      }
+      const res = await installDesktopUpdate({
+        downloadUrl: body?.downloadUrl,
+        mode: body?.mode === 'interactive' ? 'interactive' : 'silent'
+      })
+      return c.json(res)
+    }
+  )
 
   return route
 }

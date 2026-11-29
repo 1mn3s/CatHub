@@ -269,8 +269,28 @@ namespace CatHubInstaller
             {
                 gz.CopyTo(outFile);
             }
-            if (File.Exists(targetExe)) File.Delete(targetExe);
-            File.Move(tempExe, targetExe);
+            Exception lastDeleteErr = null;
+            for (int attempt = 0; attempt < 20; attempt++)
+            {
+                try
+                {
+                    if (File.Exists(targetExe)) File.Delete(targetExe);
+                    File.Move(tempExe, targetExe);
+                    lastDeleteErr = null;
+                    break;
+                }
+                catch (Exception ex)
+                {
+                    lastDeleteErr = ex;
+                    StopRunningCatHub();
+                    System.Threading.Thread.Sleep(400);
+                }
+            }
+            if (lastDeleteErr != null)
+            {
+                TryDeleteFile(tempExe);
+                throw new InvalidOperationException("Não foi possível substituir CatHub.exe (feche o aplicativo e tente novamente): " + lastDeleteErr.Message);
+            }
 
             report(55, "Salvando ícone e configurando caminhos...");
             string iconPath = Path.Combine(cfg.InstallDir, "icon.ico");
@@ -1035,6 +1055,7 @@ namespace CatHubInstaller
             bool uninstall = false;
             bool checkPayload = false;
             bool removeData = false;
+            bool relaunch = false;
             var cfg = InstallerCore.LoadExistingOrDefaultConfig();
 
             foreach (var raw in args ?? new string[0])
@@ -1044,6 +1065,7 @@ namespace CatHubInstaller
                 else if (arg.Equals("--uninstall", StringComparison.OrdinalIgnoreCase)) uninstall = true;
                 else if (arg.Equals("--check-payload", StringComparison.OrdinalIgnoreCase)) checkPayload = true;
                 else if (arg.Equals("--remove-data", StringComparison.OrdinalIgnoreCase)) removeData = true;
+                else if (arg.Equals("--relaunch", StringComparison.OrdinalIgnoreCase)) relaunch = true;
                 else if (arg.Equals("--no-shortcuts", StringComparison.OrdinalIgnoreCase))
                 {
                     cfg.CreateDesktopShortcut = false;
@@ -1083,6 +1105,19 @@ namespace CatHubInstaller
                     else
                     {
                         InstallerCore.RunInstall(cfg, (p, m) => { });
+                        if (relaunch)
+                        {
+                            string exe = Path.Combine(cfg.InstallDir, "CatHub.exe");
+                            if (File.Exists(exe))
+                            {
+                                Process.Start(new ProcessStartInfo
+                                {
+                                    FileName = exe,
+                                    WorkingDirectory = cfg.InstallDir,
+                                    UseShellExecute = true
+                                });
+                            }
+                        }
                     }
                     return 0;
                 }
