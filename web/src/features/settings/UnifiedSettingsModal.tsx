@@ -40,6 +40,9 @@ const SyncSettingsPanel = lazy(() =>
 const UpdatesSettingsPanel = lazy(() =>
   import('./UpdatesSettingsPanel').then((m) => ({ default: m.UpdatesSettingsPanel }))
 )
+const FolderMirrorPanel = lazy(() =>
+  import('./FolderMirrorPanel').then((m) => ({ default: m.FolderMirrorPanel }))
+)
 
 export type SettingsSectionId =
   | 'general'
@@ -619,18 +622,14 @@ export function UnifiedSettingsModal({
             {section === 'ai' && (
               <div className="usm-stack">
                 <section className="usm-card">
-                  <h4>Modo padrão do Chat de IA</h4>
-                  <p className="usm-hint">
-                    Escolha se o Chat começa livre (sem restrições pedagógicas) ou já em modo
-                    específico. Você sempre pode alternar em 1 clique no topo do Chat.
-                  </p>
+                  <h4>Modo padrão do Chat</h4>
                   <div className="usm-segmented">
                     {(
                       [
-                        ['unrestricted', 'Livre (Sem Amarras)'],
+                        ['unrestricted', 'Livre'],
                         ['standard', 'Padrão'],
                         ['coding', 'Código'],
-                        ['tutor', 'Modo Tutor']
+                        ['tutor', 'Tutor']
                       ] as Array<[PromptMode, string]>
                     ).map(([mode, label]) => (
                       <button
@@ -678,6 +677,10 @@ export function UnifiedSettingsModal({
 
             {section === 'data' && (
               <div className="usm-stack">
+                <Suspense fallback={<LoadingState label="Carregando pasta de backup…" />}>
+                  <FolderMirrorPanel />
+                </Suspense>
+
                 <section className="usm-card">
                   <h4>
                     <Download size={16} /> Backup completo

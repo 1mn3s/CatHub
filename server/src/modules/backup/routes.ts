@@ -2,9 +2,30 @@ import { Hono } from 'hono'
 import type { AppEnv } from '../../http/types.js'
 import { AppError } from '../../http/errors.js'
 import { exportBackupWithJson, importBackup } from './service.js'
+import {
+  detectCloudFolders,
+  ensureMirrorSchedule,
+  getMirrorConfig,
+  runMirror,
+  updateMirrorConfig
+} from './mirror.js'
 
 export function backupRoutes() {
   const routes = new Hono<AppEnv>()
+  routes.get('/backup/mirror', (c) => {
+    const uid = c.get('userId')
+    ensureMirrorSchedule(uid)
+    return c.json({
+      config: getMirrorConfig(uid),
+      suggestions: detectCloudFolders()
+    })
+  })
+  routes.put('/backup/mirror', async (c) =>
+    c.json({
+      config: await updateMirrorConfig(c.get('userId'), await c.req.json().catch(() => null))
+    })
+  )
+  routes.post('/backup/mirror/run', async (c) => c.json(await runMirror(c.get('userId'))))
   routes.get('/backup', (c) => {
     const { json } = exportBackupWithJson(c.get('userId'))
     c.header('Content-Type', 'application/json; charset=utf-8')

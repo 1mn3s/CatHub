@@ -1,0 +1,636 @@
+import {
+  existsSync,
+  lstatSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  renameSync,
+  rmSync,
+  unlinkSync,
+  writeFileSync
+} from 'node:fs'
+import { homedir } from 'node:os'
+import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
+import { DATA_DIR } from '../../config.js'
+import { toMarkdown } from '../../content.js'
+import type { RichNode } from '../../content.js'
+import { AppError } from '../../http/errors.js'
+import { logError, logInfo } from '../../diagnostics/logger.js'
+import { listPages, now } from '../library/repository.js'
+import { listCards } from '../flashcards/repository.js'
+import { workspaceServiceFor, workspaceStoreFor } from '../local-workspace/routes.js'
+import { exportBackupWithJson } from './service.js'
+
+export type MirrorConfig = {
+  enabled: boolean
+  targetDir: string
+  includeNotesMd: boolean
+  includeFlashcardsMd: boolean
+  includeJsonBackup: boolean
+  keepBackups: number
+  autoMinutes: number
+  lastRunAt: string | null
+  lastStatus: 'idle' | 'ok' | 'error'
+  lastSummary: string
+  lastError: string
+}
+
+export type CloudFolderSuggestion = {
+  label: string
+  provider: 'google-drive' | 'onedrive' | 'dropbox' | 'local'
+  path: string
+}
+
+export type MirrorRunStats = {
+  notesExported: number
+  notesRemoved: number
+  flashcardsExported: number
+  decksExported: number
+  backupFile: string | null
+  backupSkippedReason?: string
+}
+
+type MirrorManifest = {
+  version: 1
+  updatedAt: string
+  noteFiles: string[]
+  flashcardFiles: string[]
+}
+
+const CONFIG_FILE = 'mirror-config.json'
+const MANIFEST_NAME = '.cathub-mirror.json'
+const VALID_INTERVALS = new Set([0, 5, 15, 30, 60, 360, 1440])
+
+const DEFAULT_CONFIG: MirrorConfig = {
+  enabled: false,
+  targetDir: '',
+  includeNotesMd: true,
+  includeFlashcardsMd: true,
+  includeJsonBackup: true,
+  keepBackups: 5,
+  autoMinutes: 0,
+  lastRunAt: null,
+  lastStatus: 'idle',
+  lastSummary: '',
+  lastError: ''
+}
+
+const scheduledTimers = new Map<string, ReturnType<typeof setInterval>>()
+
+function sanitizeSegment(raw: string, fallback: string): string {
+  const cleaned = raw
+    .replace(/[\\/:*?"<>|\r\n\t]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .replace(/^\.+|\.+$/g, '')
+    .trim()
+    .slice(0, 90)
+  return cleaned || fallback
+}
+
+function isProtectedSystemDir(resolvedPath: string): boolean {
+  const normalized = resolvedPath.replace(/[\\/]+$/, '')
+  if (!normalized || normalized === '/') return true
+  if (/^[A-Za-z]:$/.test(normalized)) return true
+  const lower = normalized.toLowerCase()
+  const blocked = [
+    '/etc',
+    '/usr',
+    '/bin',
+    '/sbin',
+    '/var',
+    '/boot',
+    '/proc',
+    '/sys',
+    '/dev',
+    '/system',
+    '/library',
+    'c:\\windows',
+    'c:\\program files',
+    'c:\\program files (x86)',
+    'c:\\programdata'
+  ]
+  return blocked.some((b) => lower === b || lower.startsWith(b + sep))
+}
+
+function isInsideDir(candidate: string, base: string): boolean {
+  const rel = relative(resolve(base), resolve(candidate))
+  return rel === '' || (!rel.startsWith('..') && !isAbsolute(rel))
+}
+
+export function validateTargetDir(raw: unknown): string {
+  const trimmed = typeof raw === 'string' ? raw.trim() : ''
+  if (!trimmed) return ''
+  if (!isAbsolute(trimmed)) {
+    throw new AppError(
+      'Informe um caminho absoluto da pasta (ex.: G:\\Meu Drive\\CatHub ou /home/usuario/Drive/CatHub).',
+      400
+    )
+  }
+  const resolved = resolve(trimmed)
+  if (isProtectedSystemDir(resolved)) {
+    throw new AppError('Pasta de sistema não permitida para backup.', 400)
+  }
+  if (isInsideDir(resolved, DATA_DIR) || isInsideDir(DATA_DIR, resolved)) {
+    throw new AppError(
+      'Escolha uma pasta fora do diretório interno de dados do CatHub (DATA_DIR).',
+      400
+    )
+  }
+  if (existsSync(resolved)) {
+    const stat = lstatSync(resolved)
+    if (!stat.isDirectory()) {
+      throw new AppError('O caminho informado existe, mas não é uma pasta.', 400)
+    }
+  } else {
+    // Ensure at least the parent drive/root exists so typos like Z:\nonexistent fail cleanly
+    let probe = dirname(resolved)
+    let foundExisting = false
+    for (let depth = 0; depth < 3; depth++) {
+      if (existsSync(probe)) {
+        foundExisting = true
+        break
+      }
+      const next = dirname(probe)
+      if (next === probe) break
+      probe = next
+    }
+    if (!foundExisting) {
+      throw new AppError('Pasta-mãe ou unidade não encontrada no computador.', 400)
+    }
+  }
+  return resolved
+}
+
+export function detectCloudFolders(): CloudFolderSuggestion[] {
+  const home = homedir()
+  const candidates: Array<{
+    label: string
+    provider: CloudFolderSuggestion['provider']
+    base: string | undefined
+  }> = [
+    { label: 'Google Drive (G:)', provider: 'google-drive', base: 'G:\\Meu Drive' },
+    { label: 'Google Drive (G:)', provider: 'google-drive', base: 'G:\\My Drive' },
+    { label: 'Google Drive (H:)', provider: 'google-drive', base: 'H:\\Meu Drive' },
+    { label: 'Google Drive (H:)', provider: 'google-drive', base: 'H:\\My Drive' },
+    { label: 'Google Drive', provider: 'google-drive', base: join(home, 'Google Drive') },
+    { label: 'Google Drive', provider: 'google-drive', base: join(home, 'GoogleDrive') },
+    { label: 'OneDrive', provider: 'onedrive', base: process.env.OneDrive },
+    { label: 'OneDrive', provider: 'onedrive', base: process.env.OneDriveConsumer },
+    { label: 'OneDrive', provider: 'onedrive', base: join(home, 'OneDrive') },
+    { label: 'Dropbox', provider: 'dropbox', base: join(home, 'Dropbox') },
+    { label: 'Documentos', provider: 'local', base: join(home, 'Documents') }
+  ]
+
+  const seen = new Set<string>()
+  const suggestions: CloudFolderSuggestion[] = []
+  for (const item of candidates) {
+    if (!item.base) continue
+    const resolvedBase = resolve(item.base)
+    if (seen.has(resolvedBase.toLowerCase())) continue
+    try {
+      if (existsSync(resolvedBase) && lstatSync(resolvedBase).isDirectory()) {
+        seen.add(resolvedBase.toLowerCase())
+        suggestions.push({
+          label: item.label,
+          provider: item.provider,
+          path: join(resolvedBase, 'CatHub')
+        })
+      }
+    } catch {
+      /* ignore inaccessible drives */
+    }
+  }
+  return suggestions.slice(0, 6)
+}
+
+export function getMirrorConfig(userId: string): MirrorConfig {
+  const store = workspaceStoreFor(userId)
+  const raw = store.read<Partial<MirrorConfig>>(CONFIG_FILE, {})
+  return {
+    ...DEFAULT_CONFIG,
+    ...raw,
+    enabled: Boolean(raw.enabled),
+    targetDir: typeof raw.targetDir === 'string' ? raw.targetDir : '',
+    includeNotesMd: raw.includeNotesMd !== false,
+    includeFlashcardsMd: raw.includeFlashcardsMd !== false,
+    includeJsonBackup: raw.includeJsonBackup !== false,
+    keepBackups:
+      typeof raw.keepBackups === 'number' && raw.keepBackups >= 1 && raw.keepBackups <= 20
+        ? Math.floor(raw.keepBackups)
+        : 5,
+    autoMinutes:
+      typeof raw.autoMinutes === 'number' && VALID_INTERVALS.has(raw.autoMinutes)
+        ? raw.autoMinutes
+        : 0
+  }
+}
+
+async function saveMirrorConfigState(userId: string, config: MirrorConfig): Promise<MirrorConfig> {
+  const store = workspaceStoreFor(userId)
+  await store.transaction(() => {
+    store.write(CONFIG_FILE, config)
+  })
+  return config
+}
+
+export function stopMirrorSchedule(userId: string) {
+  const existing = scheduledTimers.get(userId)
+  if (existing) {
+    clearInterval(existing)
+    scheduledTimers.delete(userId)
+  }
+}
+
+export function ensureMirrorSchedule(userId: string) {
+  if (scheduledTimers.has(userId)) return
+  try {
+    const cfg = getMirrorConfig(userId)
+    if (cfg.enabled && cfg.targetDir && cfg.autoMinutes > 0) {
+      refreshMirrorSchedule(userId, cfg)
+    }
+  } catch {
+    /* optional background mirror */
+  }
+}
+
+export function refreshMirrorSchedule(userId: string, cfg: MirrorConfig) {
+  stopMirrorSchedule(userId)
+  if (!cfg.enabled || !cfg.targetDir || cfg.autoMinutes <= 0) return
+  const intervalMs = cfg.autoMinutes * 60_000
+  const timer = setInterval(() => {
+    void runMirror(userId).catch((err) => {
+      logError('backup.mirror.auto', 'Auto mirror failed', err)
+    })
+  }, intervalMs)
+  timer.unref()
+  scheduledTimers.set(userId, timer)
+}
+
+export async function updateMirrorConfig(userId: string, input: unknown): Promise<MirrorConfig> {
+  if (!input || typeof input !== 'object' || Array.isArray(input)) {
+    throw new AppError('Configuração de espelhamento inválida', 400)
+  }
+  const data = input as Record<string, unknown>
+  const prev = getMirrorConfig(userId)
+
+  const targetDir = 'targetDir' in data ? validateTargetDir(data.targetDir) : prev.targetDir
+  const enabled = 'enabled' in data ? Boolean(data.enabled) : prev.enabled
+  if (enabled && !targetDir) {
+    throw new AppError('Informe a pasta de destino antes de ativar o espelhamento.', 400)
+  }
+
+  const autoMinutes =
+    'autoMinutes' in data
+      ? Number(data.autoMinutes)
+      : prev.autoMinutes
+  if (!VALID_INTERVALS.has(autoMinutes)) {
+    throw new AppError('Intervalo automático inválido.', 400)
+  }
+
+  const keepBackupsRaw = 'keepBackups' in data ? Number(data.keepBackups) : prev.keepBackups
+  const keepBackups = Math.max(1, Math.min(20, Math.floor(Number.isFinite(keepBackupsRaw) ? keepBackupsRaw : 5)))
+
+  const next: MirrorConfig = {
+    ...prev,
+    enabled,
+    targetDir,
+    includeNotesMd:
+      'includeNotesMd' in data ? Boolean(data.includeNotesMd) : prev.includeNotesMd,
+    includeFlashcardsMd:
+      'includeFlashcardsMd' in data
+        ? Boolean(data.includeFlashcardsMd)
+        : prev.includeFlashcardsMd,
+    includeJsonBackup:
+      'includeJsonBackup' in data ? Boolean(data.includeJsonBackup) : prev.includeJsonBackup,
+    keepBackups,
+    autoMinutes
+  }
+
+  await saveMirrorConfigState(userId, next)
+  refreshMirrorSchedule(userId, next)
+  return next
+}
+
+function writeFileAtomic(filePath: string, content: string) {
+  mkdirSync(dirname(filePath), { recursive: true })
+  const tmp = `${filePath}.tmp-${process.pid}-${Date.now()}`
+  writeFileSync(tmp, content, 'utf8')
+  renameSync(tmp, filePath)
+}
+
+function yamlEscape(value: string): string {
+  if (/[:#[\]{},&*?|<>=!%@`'"\n]/.test(value) || /^\s|\s$/.test(value)) {
+    return JSON.stringify(value)
+  }
+  return value
+}
+
+function buildNoteMarkdown(page: {
+  id: string
+  title: string
+  content_json: string
+  tags_json: string
+  pinned: number
+  updated_at: string
+}): string {
+  const tags = (JSON.parse(page.tags_json || '[]') as string[]).filter(Boolean)
+  const fmLines = ['---', `title: ${yamlEscape(page.title)}`]
+  if (tags.length) fmLines.push(`tags: [${tags.map(yamlEscape).join(', ')}]`)
+  if (page.pinned) fmLines.push('pinned: true')
+  fmLines.push(`updatedAt: ${page.updated_at}`)
+  fmLines.push('---', '')
+
+  let body = ''
+  try {
+    const parsed = JSON.parse(page.content_json) as RichNode
+    body = toMarkdown(parsed).trim()
+  } catch {
+    body = ''
+  }
+  return `${fmLines.join('\n')}\n# ${page.title}\n\n${body ? `${body}\n` : ''}`
+}
+
+function buildFlashcardsMarkdown(
+  cards: Array<{ deck: string; card_type: string; front: string; back: string }>
+): string {
+  const byDeck = new Map<string, typeof cards>()
+  for (const card of cards) {
+    const deck = card.deck || 'Geral'
+    const list = byDeck.get(deck) || []
+    list.push(card)
+    byDeck.set(deck, list)
+  }
+  const sections: string[] = []
+  for (const [deck, list] of byDeck.entries()) {
+    const blocks = [`# ${deck}`]
+    for (const card of list) {
+      if (card.card_type === 'cloze') {
+        blocks.push(
+          card.back.trim() ? `${card.front.trim()}\nNota: ${card.back.trim()}` : card.front.trim()
+        )
+      } else {
+        blocks.push(`Q: ${card.front.trim()}\nA: ${card.back.trim()}`)
+      }
+    }
+    sections.push(blocks.join('\n\n'))
+  }
+  return sections.join('\n\n') + (sections.length ? '\n' : '')
+}
+
+function readManifest(targetDir: string): MirrorManifest | null {
+  const manifestPath = join(targetDir, MANIFEST_NAME)
+  if (!existsSync(manifestPath)) return null
+  try {
+    const parsed = JSON.parse(readFileSync(manifestPath, 'utf8')) as Partial<MirrorManifest>
+    if (parsed.version !== 1) return null
+    return {
+      version: 1,
+      updatedAt: String(parsed.updatedAt || ''),
+      noteFiles: Array.isArray(parsed.noteFiles)
+        ? parsed.noteFiles.filter((x): x is string => typeof x === 'string')
+        : [],
+      flashcardFiles: Array.isArray(parsed.flashcardFiles)
+        ? parsed.flashcardFiles.filter((x): x is string => typeof x === 'string')
+        : []
+    }
+  } catch {
+    return null
+  }
+}
+
+function removeEmptyParentDirs(startDir: string, stopDir: string) {
+  let cursor = resolve(startDir)
+  const limit = resolve(stopDir)
+  while (cursor !== limit && cursor.startsWith(limit + sep)) {
+    try {
+      if (readdirSync(cursor).length > 0) break
+      rmSync(cursor, { recursive: false })
+      cursor = dirname(cursor)
+    } catch {
+      break
+    }
+  }
+}
+
+export async function runMirror(userId: string): Promise<{
+  ok: true
+  config: MirrorConfig
+  stats: MirrorRunStats
+}> {
+  const cfg = getMirrorConfig(userId)
+  const targetDir = validateTargetDir(cfg.targetDir)
+  if (!targetDir) {
+    throw new AppError('Configure primeiro uma pasta de destino para o espelho/backup.', 400)
+  }
+
+  try {
+    mkdirSync(targetDir, { recursive: true })
+    const prevManifest = readManifest(targetDir)
+    const nextNoteFiles: string[] = []
+    const nextFlashcardFiles: string[] = []
+    let notesExported = 0
+    let notesRemoved = 0
+    let flashcardsExported = 0
+    let decksExported = 0
+    let backupFile: string | null = null
+    let backupSkippedReason: string | undefined
+
+    // 1. Mirror Notes as Markdown preserving folder tree
+    if (cfg.includeNotesMd) {
+      const notesRoot = join(targetDir, 'notas')
+      mkdirSync(notesRoot, { recursive: true })
+      const pages = listPages(userId)
+      const libraryMeta = await workspaceServiceFor(userId).library()
+      const pageById = new Map(pages.map((p) => [p.id, p]))
+      const hasChildren = new Set<string>()
+      for (const p of pages) {
+        if (p.parent_id) hasChildren.add(p.parent_id)
+      }
+
+      const folderRelDir = new Map<string, string>()
+      const usedPaths = new Set<string>()
+
+      const uniqueRelPath = (dirRel: string, baseName: string, ext: string): string => {
+        let candidate = dirRel ? `${dirRel}/${baseName}${ext}` : `${baseName}${ext}`
+        let n = 2
+        while (usedPaths.has(candidate.toLowerCase())) {
+          candidate = dirRel ? `${dirRel}/${baseName} (${n++})${ext}` : `${baseName} (${n++})${ext}`
+        }
+        usedPaths.add(candidate.toLowerCase())
+        return candidate
+      }
+
+      const resolveContainerDir = (id: string, stack = new Set<string>()): string => {
+        const cached = folderRelDir.get(id)
+        if (cached !== undefined) return cached
+        const item = pageById.get(id)
+        if (!item || stack.has(id)) return ''
+        stack.add(id)
+        const parentDir = item.parent_id ? resolveContainerDir(item.parent_id, stack) : ''
+        const seg = sanitizeSegment(item.title, 'Pasta')
+        const rel = uniqueRelPath(parentDir, seg, '')
+        folderRelDir.set(id, rel)
+        return rel
+      }
+
+      // First resolve directories for folders & pages with children
+      for (const p of pages) {
+        if (libraryMeta[p.id]?.kind === 'folder' || hasChildren.has(p.id)) {
+          const relDir = resolveContainerDir(p.id)
+          if (relDir) mkdirSync(join(notesRoot, ...relDir.split('/')), { recursive: true })
+        }
+      }
+
+      // Write Markdown files for all non-folder pages
+      for (const p of pages) {
+        if (libraryMeta[p.id]?.kind === 'folder') continue
+        const parentDir = p.parent_id ? resolveContainerDir(p.parent_id) : ''
+        const baseName = sanitizeSegment(p.title, 'Nota')
+        const relFile = uniqueRelPath(parentDir, baseName, '.md')
+        const fullPath = join(notesRoot, ...relFile.split('/'))
+        writeFileAtomic(fullPath, buildNoteMarkdown(p))
+        nextNoteFiles.push(relFile)
+        notesExported++
+      }
+
+      // Remove only previously managed .md files that were deleted/renamed
+      const currentSet = new Set(nextNoteFiles.map((f) => f.toLowerCase()))
+      for (const oldRel of prevManifest?.noteFiles || []) {
+        if (currentSet.has(oldRel.toLowerCase())) continue
+        const full = resolve(notesRoot, ...oldRel.split('/'))
+        if (isInsideDir(full, notesRoot) && existsSync(full)) {
+          try {
+            unlinkSync(full)
+            removeEmptyParentDirs(dirname(full), notesRoot)
+            notesRemoved++
+          } catch {
+            /* ignore locked files */
+          }
+        }
+      }
+    }
+
+    // 2. Mirror Flashcards as standard Markdown
+    if (cfg.includeFlashcardsMd) {
+      const fcRoot = join(targetDir, 'flashcards')
+      mkdirSync(fcRoot, { recursive: true })
+      const cards = listCards(userId, {})
+      if (cards.length > 0) {
+        const allRel = 'todos-flashcards.md'
+        writeFileAtomic(join(fcRoot, allRel), buildFlashcardsMarkdown(cards))
+        nextFlashcardFiles.push(allRel)
+
+        const byDeck = new Map<string, typeof cards>()
+        for (const c of cards) {
+          const deck = c.deck || 'Geral'
+          const list = byDeck.get(deck) || []
+          list.push(c)
+          byDeck.set(deck, list)
+        }
+        const usedDeckFiles = new Set<string>([allRel])
+        for (const [deck, list] of byDeck.entries()) {
+          const safe = sanitizeSegment(deck, 'Baralho')
+          let rel = `${safe}.md`
+          let n = 2
+          while (usedDeckFiles.has(rel.toLowerCase())) {
+            rel = `${safe} (${n++}).md`
+          }
+          usedDeckFiles.add(rel.toLowerCase())
+          writeFileAtomic(join(fcRoot, rel), buildFlashcardsMarkdown(list))
+          nextFlashcardFiles.push(rel)
+          decksExported++
+        }
+        flashcardsExported = cards.length
+      }
+
+      const currentFcSet = new Set(nextFlashcardFiles.map((f) => f.toLowerCase()))
+      for (const oldRel of prevManifest?.flashcardFiles || []) {
+        if (currentFcSet.has(oldRel.toLowerCase())) continue
+        const full = resolve(fcRoot, oldRel)
+        if (isInsideDir(full, fcRoot) && existsSync(full)) {
+          try {
+            unlinkSync(full)
+          } catch {
+            /* ignore */
+          }
+        }
+      }
+    }
+
+    // 3. Full JSON Backup Snapshot with rotation
+    if (cfg.includeJsonBackup) {
+      const backupsRoot = join(targetDir, 'backups')
+      mkdirSync(backupsRoot, { recursive: true })
+      try {
+        const { json } = exportBackupWithJson(userId)
+        const stamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19)
+        const filename = `cathub-backup-${stamp}.json`
+        writeFileAtomic(join(backupsRoot, filename), json)
+        backupFile = filename
+
+        // Rotate old snapshots keeping the newest N
+        const snapshots = readdirSync(backupsRoot)
+          .filter((name) => /^cathub-backup-[\dT-]+\.json$/i.test(name))
+          .sort()
+          .reverse()
+        for (const stale of snapshots.slice(cfg.keepBackups)) {
+          try {
+            unlinkSync(join(backupsRoot, stale))
+          } catch {
+            /* ignore */
+          }
+        }
+      } catch (err) {
+        backupSkippedReason =
+          err instanceof Error ? err.message : 'Backup JSON excedeu o limite.'
+      }
+    }
+
+    // Write manifest tracking managed files
+    const manifest: MirrorManifest = {
+      version: 1,
+      updatedAt: now(),
+      noteFiles: nextNoteFiles,
+      flashcardFiles: nextFlashcardFiles
+    }
+    writeFileAtomic(join(targetDir, MANIFEST_NAME), JSON.stringify(manifest, null, 2) + '\n')
+
+    const parts: string[] = []
+    if (cfg.includeNotesMd) parts.push(`${notesExported} nota(s) .md`)
+    if (cfg.includeFlashcardsMd) parts.push(`${flashcardsExported} flashcard(s)`)
+    if (backupFile) parts.push('backup JSON salvo')
+    else if (backupSkippedReason) parts.push('JSON ignorado')
+
+    const updated = await saveMirrorConfigState(userId, {
+      ...cfg,
+      targetDir,
+      lastRunAt: now(),
+      lastStatus: 'ok',
+      lastSummary: parts.join(' · ') || 'Concluído',
+      lastError: backupSkippedReason || ''
+    })
+    logInfo('backup.mirror', `Mirror completed for ${userId}: ${updated.lastSummary}`)
+
+    return {
+      ok: true,
+      config: updated,
+      stats: {
+        notesExported,
+        notesRemoved,
+        flashcardsExported,
+        decksExported,
+        backupFile,
+        backupSkippedReason
+      }
+    }
+  } catch (err) {
+    const message = err instanceof Error ? err.message : 'Falha ao gravar na pasta de backup.'
+    await saveMirrorConfigState(userId, {
+      ...cfg,
+      lastRunAt: now(),
+      lastStatus: 'error',
+      lastError: message
+    }).catch(() => {})
+    throw err instanceof AppError ? err : new AppError(message, 409)
+  }
+}

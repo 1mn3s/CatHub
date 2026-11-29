@@ -21,6 +21,7 @@ import { authRoutes } from './modules/auth/routes.js'
 import { libraryRoutes } from './modules/library/routes.js'
 import { uploadRoutes } from './modules/uploads/routes.js'
 import { backupRoutes } from './modules/backup/routes.js'
+import { ensureMirrorSchedule } from './modules/backup/mirror.js'
 import { curriculumRoutes } from './modules/curriculum/routes.js'
 import { aiRoutes } from './modules/ai/routes.js'
 import { workspaceRoutes } from './modules/local-workspace/routes.js'
@@ -53,6 +54,7 @@ export function createApp() {
       seedPages(id)
       seedAreas(db, id)
     })
+    ensureMirrorSchedule(profile.id)
     app.use('/api/*', async (c, next) => {
       c.set('userId', profile.id)
       c.set('username', profile.username)
