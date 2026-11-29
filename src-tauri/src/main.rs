@@ -157,6 +157,28 @@ fn app_base_dir() -> PathBuf {
     std::env::temp_dir().join("CatHub")
 }
 
+fn resolve_log_file(data_dir: &Path) -> PathBuf {
+    if let Ok(custom) = std::env::var("CATHUB_LOG_FILE") {
+        if !custom.trim().is_empty() {
+            return PathBuf::from(custom);
+        }
+    }
+    data_dir.join("logs").join("cathub-debug.log")
+}
+
+fn append_desktop_log(log_file: &Path, level: &str, message: &str) {
+    if let Some(parent) = log_file.parent() {
+        let _ = fs::create_dir_all(parent);
+    }
+    if let Ok(mut file) = OpenOptions::new().create(true).append(true).open(log_file) {
+        let secs = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_secs())
+            .unwrap_or(0);
+        let _ = writeln!(file, "[epoch:{}] [{}] [desktop.tauri] {}", secs, level, message);
+    }
+}
+
 fn log_error(message: &str) {
     let dir = app_base_dir();
     let _ = fs::create_dir_all(&dir);
@@ -164,6 +186,8 @@ fn log_error(message: &str) {
     if let Ok(mut file) = OpenOptions::new().create(true).append(true).open(path) {
         let _ = writeln!(file, "{}", message);
     }
+    let debug_log = resolve_log_file(&dir.join("data"));
+    append_desktop_log(&debug_log, "ERROR", message);
 }
 
 fn safe_relative_path(raw: &str) -> Result<PathBuf, String> {
@@ -422,6 +446,10 @@ fn healthy(port: u16) -> bool {
 }
 
 fn main() {
+    std::panic::set_hook(Box::new(|info| {
+        log_error(&format!("RUST PANIC: {}", info));
+    }));
+
     let app = tauri::Builder::default()
         .setup(|app| {
             let paths_cfg = load_paths_config();
@@ -433,10 +461,34 @@ fn main() {
                 log_error(&err);
                 err
             })?;
+            let log_file = resolve_log_file(&data_dir);
+            append_desktop_log(
+                &log_file,
+                "INFO",
+                &format!(
+                    "Iniciando CatHub Desktop | data_dir={:?} | runtime_dir={:?}",
+                    data_dir, runtime_dir
+                ),
+            );
             let listener = TcpListener::bind(("127.0.0.1", 0))?;
             let port = listener.local_addr()?.port();
             drop(listener);
             let origin = format!("http://127.0.0.1:{}", port);
+
+            let (stdout_cfg, stderr_cfg) = match log_file
+                .parent()
+                .map(fs::create_dir_all)
+                .transpose()
+                .ok()
+                .flatten()
+                .and_then(|_| OpenOptions::new().create(true).append(true).open(&log_file).ok())
+            {
+                Some(file) => match file.try_clone() {
+                    Ok(cloned) => (Stdio::from(file), Stdio::from(cloned)),
+                    Err(_) => (Stdio::null(), Stdio::from(file)),
+                },
+                None => (Stdio::null(), Stdio::null()),
+            };
 
             let mut cmd = Command::new(runtime_dir.join(NODE_BIN));
             cmd.arg(runtime_dir.join("server/dist/index.js"))
@@ -444,6 +496,7 @@ fn main() {
                 .env("CATSTUDY_MODE", "PERSONAL_LOCAL")
                 .env("CATHUB_DESKTOP_RUNTIME", "1")
                 .env("CATHUB_PLATFORM", PLATFORM_NAME)
+                .env("CATHUB_LOG_FILE", &log_file)
                 .env("HOST", "127.0.0.1")
                 .env("PORT", port.to_string())
                 .env("PUBLIC_ORIGIN", &origin)
@@ -457,8 +510,8 @@ fn main() {
                     }),
                 )
                 .stdin(Stdio::null())
-                .stdout(Stdio::null())
-                .stderr(Stdio::null());
+                .stdout(stdout_cfg)
+                .stderr(stderr_cfg);
             if let Some(upload_dir) = &paths_cfg.upload_dir {
                 let _ = fs::create_dir_all(upload_dir);
                 cmd.env("UPLOAD_DIR", upload_dir);

@@ -7,6 +7,7 @@ import * as service from './service.js'
 import * as manager from './model-manager.js'
 import { catalog } from './model-catalog.js'
 import { AppError } from '../../http/errors.js'
+import { logError, logInfo, logWarn } from '../../diagnostics/logger.js'
 
 export function aiRoutes() {
   const r = new Hono<AppEnv>()
@@ -28,10 +29,11 @@ export function aiRoutes() {
     await next()
   })
   r.get('/ai/settings', (c) => c.json(service.settings(c.get('userId'))))
-  const managed = async <T>(work: () => Promise<T>) => {
+  const managed = async <T>(work: () => Promise<T>, label = 'ai.managed') => {
     try {
       return await work()
     } catch (error) {
+      logError(label, 'Erro ao consultar runtime de IA', error)
       if (error instanceof AppError) throw error
       if (error instanceof Error && error.name === 'TimeoutError')
         throw new AppError('Tempo esgotado ao consultar o runtime Ollama.', 409)
@@ -75,6 +77,7 @@ export function aiRoutes() {
         await output.write(JSON.stringify({ type: 'done' }) + '\n')
       } catch (error) {
         const safe = service.aiError(error, operation.signal)
+        logError('ai.pull', `Falha ao baixar modelo: ${safe.message}`, error, { code: safe.code })
         if (!output.aborted)
           await output.write(
             JSON.stringify({ type: 'error', code: safe.code, error: safe.message }) + '\n'
@@ -152,20 +155,42 @@ export function aiRoutes() {
     return c.json({ ok: true })
   })
   r.post('/ai/chat', async (c) => {
+    const startedAt = Date.now()
     const input = chatInput(await c.req.json().catch(() => null))
+    logInfo('ai.chat.start', 'Iniciando geração de IA', {
+      action: input.action,
+      conversationId: input.conversationId || null,
+      attachments: input.attachments?.length || 0,
+      hasSelection: Boolean(input.selection),
+      webSearch: Boolean(input.useWebSearch)
+    })
     const operation = service.start(c.get('userId'), input)
     c.req.raw.signal.addEventListener('abort', operation.cancel, { once: true })
     if (c.req.raw.signal.aborted) operation.cancel()
     c.header('Content-Type', 'application/x-ndjson; charset=utf-8')
     c.header('X-Accel-Buffering', 'no')
     return stream(c, async (output) => {
-      output.onAbort(operation.cancel)
+      output.onAbort(() => {
+        logWarn('ai.chat.abort', 'Stream de IA abortado pelo cliente', {
+          durationMs: Date.now() - startedAt
+        })
+        operation.cancel()
+      })
       try {
         for await (const chunk of operation.output)
           await output.write(JSON.stringify(chunk) + '\n')
         await output.write(JSON.stringify({ type: 'done' }) + '\n')
+        logInfo('ai.chat.done', 'Geração de IA concluída', {
+          durationMs: Date.now() - startedAt
+        })
       } catch (error) {
         const safe = service.aiError(error, operation.signal)
+        logError('ai.chat.error', `Falha durante stream de IA: ${safe.message}`, error, {
+          code: safe.code,
+          action: input.action,
+          durationMs: Date.now() - startedAt,
+          aborted: output.aborted
+        })
         if (!output.aborted)
           await output.write(
             JSON.stringify({ type: 'error', code: safe.code, error: safe.message }) + '\n'

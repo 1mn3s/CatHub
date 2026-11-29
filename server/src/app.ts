@@ -28,6 +28,8 @@ import { flashcardRoutes } from './modules/flashcards/routes.js'
 import { knowledgeRoutes } from './modules/knowledge/routes.js'
 import { syncRoutes } from './modules/sync/routes.js'
 import { updateRoutes } from './modules/updates/routes.js'
+import { diagnosticsRoutes } from './diagnostics/routes.js'
+import { logError, logWarn } from './diagnostics/logger.js'
 
 const compressMiddleware = compress()
 const STREAM_PATHS = new Set(['/api/ai/chat', '/api/ai/models/pull'])
@@ -58,8 +60,16 @@ export function createApp() {
     })
   }
   app.onError((err, c) => {
-    if (err instanceof AppError) return c.json({ error: err.message }, err.status)
-    console.error('[api]', err.message)
+    if (err instanceof AppError) {
+      if (err.status >= 500) {
+        logError('http.appError', `${c.req.method} ${c.req.path} -> ${err.status}: ${err.message}`, err)
+      } else if (err.status >= 400 && c.req.path !== '/api/auth/me') {
+        logWarn('http.appError', `${c.req.method} ${c.req.path} -> ${err.status}: ${err.message}`)
+      }
+      return c.json({ error: err.message }, err.status)
+    }
+    logError('http.unhandled', `${c.req.method} ${c.req.path} -> 500: ${err.message}`, err)
+    console.error('[api]', c.req.method, c.req.path, err)
     return c.json(
       {
         error:
@@ -71,6 +81,17 @@ export function createApp() {
       },
       500
     )
+  })
+  app.use('/api/*', async (c, next) => {
+    const start = Date.now()
+    await next()
+    const status = c.res.status
+    if (status >= 500 || (status >= 400 && c.req.path !== '/api/auth/me' && !c.req.path.startsWith('/api/diagnostics/'))) {
+      logWarn('http.response', `${c.req.method} ${c.req.path} -> ${status}`, {
+        status,
+        durationMs: Date.now() - start
+      })
+    }
   })
   app.use('/api/*', apiMiddleware)
   app.options('/api/health', (c) => {
@@ -99,6 +120,7 @@ export function createApp() {
   app.route('/api', knowledgeRoutes())
   app.route('/api', syncRoutes())
   app.route('/api', updateRoutes())
+  app.route('/api', diagnosticsRoutes())
   app.all('/api/*', (c) => c.json({ error: 'Rota não encontrada' }, 404))
   const webDist = join(PROJECT_DIR, 'web/dist')
   if (existsSync(webDist)) {

@@ -9,6 +9,7 @@ import {
 } from 'react'
 import type { ReactNode } from 'react'
 import { api, download } from '../../api'
+import { reportClientError } from '../../diagnostics/clientLogger'
 import { AsyncFeature } from '../../components/AsyncFeature'
 import { fileToCompressedJpegBase64, loadImageToCanvas, runLocalOcr } from '../ocr/ocrEngine'
 import { planContext } from './contextBudget'
@@ -883,6 +884,13 @@ export function AIProvider({
         return true
       } catch (err) {
         if (operation.current?.id !== id) return false
+        reportClientError('ai.stream', err, {
+          action,
+          model: currentInfo?.settings.model || '',
+          aborted: controller.signal.aborted,
+          partialLength: result.length,
+          convId
+        })
         setError(
           controller.signal.aborted
             ? 'Conexão cancelada ou tempo esgotado.'

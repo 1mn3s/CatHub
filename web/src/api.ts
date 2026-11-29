@@ -1,4 +1,5 @@
 export type { NoteDoc, User, PageMeta, Page, Stats } from './types'
+import { reportClientLog } from './diagnostics/clientLogger'
 
 const inflightGets = new Map<string, Promise<unknown>>()
 
@@ -17,12 +18,27 @@ export async function api<T>(path: string, options: RequestInit = {}): Promise<T
     let response: Response
     try {
       response = await fetch(`/api${path}`, { ...options, headers, credentials: 'same-origin' })
-    } catch {
+    } catch (err) {
+      if (!path.startsWith('/diagnostics/') && !(err instanceof DOMException && err.name === 'AbortError')) {
+        reportClientLog({
+          level: 'ERROR',
+          scope: 'api.network',
+          message: `Falha de rede em ${method} /api${path}: ${err instanceof Error ? err.message : String(err)}`
+        })
+      }
       throw new Error('Sem conexão com o servidor local. Suas edições continuam seguras nesta aba.')
     }
     if (!response.ok) {
       const data = await response.json().catch(() => ({ error: 'Falha de conexão' }))
-      throw new Error(typeof data.error === 'string' ? data.error : `Erro ${response.status}`)
+      const msg = typeof data.error === 'string' ? data.error : `Erro ${response.status}`
+      if (!path.startsWith('/diagnostics/') && !(response.status === 401 && path === '/auth/me')) {
+        reportClientLog({
+          level: response.status >= 500 ? 'ERROR' : 'WARN',
+          scope: 'api.http',
+          message: `${method} /api${path} -> HTTP ${response.status}: ${msg}`
+        })
+      }
+      throw new Error(msg)
     }
     return (await response.json()) as T
   })()
