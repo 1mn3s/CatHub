@@ -901,8 +901,8 @@ export function ChatWorkspace({
             <div className="chat-ws-stream">
               {!ai.messages.length && !ai.answer ? (
                 <div className="chat-ws-welcome">
-                  <div className="chat-ws-welcome-icon" aria-hidden="true">
-                    <Bot size={32} />
+                  <div className="chat-ws-welcome-icon is-brand-logo" aria-hidden="true">
+                    <img src="/logo.png" width={58} height={58} alt="" decoding="async" />
                   </div>
                   <h2>CatHub Chat · IA Local</h2>
                   {!enabled ? (

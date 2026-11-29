@@ -46,8 +46,16 @@ export function Logo({ compact = false }: { compact?: boolean }) {
     <div className={`brand ${compact ? 'brand-compact' : ''}`} aria-label={name}>
       {(settings.brandMode === 'mascot' || settings.brandMode === 'compact-cat' ||
         (settings.brandMode === 'icon' && settings.brandIcon === 'cat')) && (
-        <img className="brand-logo" src="/logo.png" width={compact ? 36 : 56}
-          height={compact ? 36 : 56} alt="" aria-hidden="true" />
+        <span className="brand-logo-frame" aria-hidden="true">
+          <img
+            className="brand-logo"
+            src="/logo.png"
+            width={compact ? 32 : 36}
+            height={compact ? 32 : 36}
+            decoding="async"
+            alt=""
+          />
+        </span>
       )}
       {settings.brandMode === 'icon' && settings.brandIcon !== 'cat' && (
         <span className="brand-mark brand-custom-badge" aria-hidden="true">

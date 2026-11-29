@@ -2,10 +2,13 @@ import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } fro
 import {
   ArrowDown,
   ArrowUp,
+  BarChart3,
+  BookOpen,
   Calendar,
   History,
   Layers,
   LayoutDashboard,
+  LayoutGrid,
   Menu,
   Moon,
   Network,
@@ -13,6 +16,7 @@ import {
   Settings2,
   SlidersHorizontal,
   Sun,
+  Target,
   Trash2
 } from 'lucide-react'
 import { AppSidebar, HeaderNav } from '../../components/AppSidebar'
@@ -1035,21 +1039,33 @@ export function Dashboard({
           <span>PAINEL DE ESTUDOS</span>
         </div>
         <div className="tree-list hybrid-sidebar-list">
-          {dashboardSections.map((view) => (
-            <div key={view.id} className={`tree-item ${section === view.id ? 'selected' : ''}`}>
-              <button
-                type="button"
-                className="tree-select"
-                onClick={() => {
-                  changeSection(view.id)
-                  setSidebar(false)
-                }}
-              >
-                <LayoutDashboard size={15} />
-                <span>{view.label}</span>
-              </button>
-            </div>
-          ))}
+          {dashboardSections.map((view) => {
+            const SectionIcon =
+              view.id === 'study'
+                ? BookOpen
+                : view.id === 'history'
+                  ? BarChart3
+                  : view.id === 'practice'
+                    ? Target
+                    : view.id === 'all'
+                      ? LayoutGrid
+                      : LayoutDashboard
+            return (
+              <div key={view.id} className={`tree-item ${section === view.id ? 'selected' : ''}`}>
+                <button
+                  type="button"
+                  className="tree-select"
+                  onClick={() => {
+                    changeSection(view.id)
+                    setSidebar(false)
+                  }}
+                >
+                  <SectionIcon size={15} />
+                  <span>{view.label}</span>
+                </button>
+              </div>
+            )
+          })}
         </div>
       </AppSidebar>
       <div className="hybrid-workspace">

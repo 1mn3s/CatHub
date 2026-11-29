@@ -1307,3 +1307,134 @@ a.ai-source-chip.is-web:hover {
     display: none !important;
   }
 }
+
+/* Official Logo Framing & Global UX/UI Visual Polish */
+.brand {
+  gap: 10px;
+  min-width: 0;
+}
+
+.brand-logo-frame {
+  width: 40px;
+  height: 40px;
+  padding: 3px;
+  border-radius: 11px;
+  background: radial-gradient(circle at 50% 30%, #1c2230 0%, #090c12 100%);
+  border: 1px solid color-mix(in srgb, var(--border) 90%, rgba(255, 255, 255, 0.08));
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.16);
+  display: inline-grid;
+  place-items: center;
+  flex-shrink: 0;
+  transition: transform 160ms ease, box-shadow 160ms ease, border-color 160ms ease;
+}
+
+.brand:hover .brand-logo-frame {
+  transform: translateY(-1px);
+  border-color: color-mix(in srgb, var(--accent) 45%, var(--border));
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.22);
+}
+
+.brand-compact .brand-logo-frame {
+  width: 36px;
+  height: 36px;
+  padding: 2.5px;
+  border-radius: 10px;
+}
+
+.brand-logo {
+  width: 100%;
+  height: 100%;
+  background: transparent !important;
+  border-radius: 8px;
+  object-fit: contain;
+}
+
+.brand-words strong {
+  font-size: 16.5px;
+  font-weight: 750;
+  letter-spacing: -0.025em;
+  line-height: 1.15;
+}
+
+.brand-words small {
+  font-size: 9.5px;
+  letter-spacing: 0.09em;
+  text-transform: uppercase;
+}
+
+.auth-panel .brand .brand-logo-frame {
+  width: 54px;
+  height: 54px;
+  padding: 4px;
+  border-radius: 15px;
+}
+
+.explorer-collapsed .sidebar-top {
+  height: auto;
+  min-height: 96px;
+  padding: 12px 0;
+  gap: 8px;
+}
+
+/* Eliminate half-width orphan button on odd-count sidebar quick grids */
+.sidebar-quick-links > :last-child:nth-child(odd) {
+  grid-column: 1 / -1;
+  justify-content: center;
+}
+
+.sidebar-quick-btn {
+  transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease, transform 120ms ease;
+}
+
+.sidebar-quick-btn:hover {
+  border-color: color-mix(in srgb, var(--accent) 40%, var(--border));
+  color: var(--text);
+}
+
+/* Dashboard & Chat sidebar breathing room */
+.hybrid-shell .sidebar-section-title {
+  padding: 14px 14px 6px;
+}
+
+.hybrid-sidebar-list {
+  padding: 0 8px 12px;
+}
+
+.chat-ws-shell .sidebar-context {
+  padding: 12px;
+}
+
+.chat-ws-welcome-icon.is-brand-logo {
+  width: 72px;
+  height: 72px;
+  padding: 6px;
+  border-radius: 20px;
+  background: radial-gradient(circle at 50% 30%, #1c2230 0%, #090c12 100%);
+  border: 1px solid color-mix(in srgb, var(--accent) 35%, var(--border));
+  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.24);
+}
+
+.chat-ws-welcome-icon.is-brand-logo img {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  display: block;
+}
+
+/* Library cards hover polish */
+.doc-card,
+.library-card {
+  transition: border-color 150ms ease, box-shadow 150ms ease, transform 150ms ease;
+}
+
+.doc-card:hover,
+.library-card:hover {
+  border-color: color-mix(in srgb, var(--accent) 42%, var(--border));
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.08);
+  transform: translateY(-1.5px);
+}
+
+:root[data-theme='dark'] .doc-card:hover,
+:root[data-theme='dark'] .library-card:hover {
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.28);
+}
