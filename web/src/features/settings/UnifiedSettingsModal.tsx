@@ -67,6 +67,7 @@ type OrphanReport = {
 
 export type UnifiedSettingsModalProps = {
   initialSection?: SettingsSectionId
+  autoCheckUpdates?: boolean
   username: string
   authMode?: string
   alert: string
@@ -121,6 +122,7 @@ function readEditorPrefs(): { mode: 'full' | 'reading' | 'focus'; fontSize: numb
 
 export function UnifiedSettingsModal({
   initialSection = 'general',
+  autoCheckUpdates = false,
   username,
   authMode,
   alert,
@@ -671,7 +673,7 @@ export function UnifiedSettingsModal({
 
             {section === 'updates' && (
               <Suspense fallback={<LoadingState label="Carregando atualizações…" />}>
-                <UpdatesSettingsPanel />
+                <UpdatesSettingsPanel autoCheck={autoCheckUpdates} />
               </Suspense>
             )}
 

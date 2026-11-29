@@ -3,12 +3,17 @@ import { bodyLimit } from 'hono/body-limit'
 import type { AppEnv } from '../../http/types.js'
 import { APP_VERSION } from '../../version.js'
 import {
+  cancelUpdateInstall,
   checkForUpdates,
   detectRuntimePlatform,
+  getUpdateInstallState,
   installDesktopUpdate,
   isDesktopRuntime,
+  listRecentReleases,
+  normalizeChannel,
   readUpdateConfig,
-  saveUpdateConfig
+  saveUpdateConfig,
+  startDesktopUpdateInstall
 } from './service.js'
 
 export function updateRoutes() {
@@ -42,12 +47,25 @@ export function updateRoutes() {
   route.get('/updates/check', async (c) => {
     const platformHint = c.req.query('platform')
     const currentVersion = c.req.query('currentVersion')
+    const channelParam = c.req.query('channel')
     const result = await checkForUpdates({
       platformHint,
-      currentVersion
+      currentVersion,
+      channel: channelParam ? normalizeChannel(channelParam) : undefined
     })
     return c.json(result)
   })
+
+  route.get('/updates/releases', async (c) => {
+    const platformHint = c.req.query('platform')
+    const limit = Number(c.req.query('limit') || 6)
+    const releases = await listRecentReleases({ platformHint, limit })
+    return c.json({ releases })
+  })
+
+  route.get('/updates/install/status', (c) => c.json(getUpdateInstallState()))
+
+  route.post('/updates/install/cancel', (c) => c.json(cancelUpdateInstall()))
 
   route.post(
     '/updates/install',
@@ -55,11 +73,29 @@ export function updateRoutes() {
     async (c) => {
       const body = (await c.req.json().catch(() => ({}))) as {
         downloadUrl?: string
+        assetName?: string
+        checksumUrl?: string
+        version?: string
         mode?: 'silent' | 'interactive'
+        async?: boolean
+      }
+      const mode = body?.mode === 'interactive' ? 'interactive' : 'silent'
+      if (body?.async) {
+        const job = startDesktopUpdateInstall({
+          downloadUrl: body?.downloadUrl,
+          assetName: body?.assetName,
+          checksumUrl: body?.checksumUrl,
+          version: body?.version,
+          mode
+        })
+        return c.json({ ok: true, job }, 202)
       }
       const res = await installDesktopUpdate({
         downloadUrl: body?.downloadUrl,
-        mode: body?.mode === 'interactive' ? 'interactive' : 'silent'
+        assetName: body?.assetName,
+        checksumUrl: body?.checksumUrl,
+        version: body?.version,
+        mode
       })
       return c.json(res)
     }

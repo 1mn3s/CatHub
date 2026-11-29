@@ -264,6 +264,7 @@ export default function App() {
   const [libraryFolder, setLibraryFolder] = useState<string | null>(null)
   const [settings, setSettings] = useState(false),
     [settingsSection, setSettingsSection] = useState<SettingsSectionId>('general'),
+    [autoCheckUpdates, setAutoCheckUpdates] = useState(false),
     [showRight, setShowRight] = useState(false),
     [mobileSidebar, setMobileSidebar] = useState(false),
     [mobileDetails, setMobileDetails] = useState(false)
@@ -281,8 +282,9 @@ export default function App() {
       window.removeEventListener('offline', onOffline)
     }
   }, [])
-  const openSettings = useCallback((section: SettingsSectionId = 'general') => {
+  const openSettings = useCallback((section: SettingsSectionId = 'general', autoCheck = false) => {
     setSettingsSection(section)
+    setAutoCheckUpdates(autoCheck)
     setSettings(true)
   }, [])
   const [restoreBusy, setRestoreBusy] = useState(false)
@@ -401,9 +403,9 @@ export default function App() {
       .then((check) => {
         if (!alive || !check?.ok || !check.updateAvailable) return
         const label = check.tag || (check.latestVersion ? `v${check.latestVersion}` : 'nova versão')
-        message(`Atualização disponível: ${label}`, {
-          label: 'Ver atualização',
-          run: () => openSettings('updates')
+        message(`Nova versão disponível: ${label}`, {
+          label: 'Atualizar',
+          run: () => openSettings('updates', true)
         })
       })
       .catch(() => {})
@@ -3498,6 +3500,7 @@ export default function App() {
         {settings && (
           <UnifiedSettingsModal
             initialSection={settingsSection}
+            autoCheckUpdates={autoCheckUpdates}
             username={user.username}
             authMode={auth.mode}
             alert={alert}

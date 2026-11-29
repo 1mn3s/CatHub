@@ -1,18 +1,24 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import {
+  Check,
   CheckCircle2,
+  Copy,
   Download,
   ExternalLink,
   Globe,
+  History,
   Laptop,
   RefreshCw,
   Server,
   ShieldCheck,
   Smartphone,
-  Sparkles
+  Sparkles,
+  Terminal,
+  X
 } from 'lucide-react'
 import { api } from '../../api'
 import { formatBytes } from '../library/docMetrics'
+import { MarkdownMessage } from '../ai/MarkdownMessage'
 
 declare global {
   interface Window {
@@ -25,6 +31,7 @@ declare global {
 }
 
 type UpdatePlatform = 'windows' | 'linux' | 'android' | 'macos' | 'web'
+type UpdateChannel = 'stable' | 'prerelease'
 
 type ReleaseAsset = {
   name: string
@@ -39,6 +46,7 @@ type UpdateConfig = {
   repo: string
   portalUrl: string
   autoCheckOnStart: boolean
+  channel: UpdateChannel
 }
 
 type UpdateConfigResponse = {
@@ -48,11 +56,23 @@ type UpdateConfigResponse = {
   desktopRuntime: boolean
 }
 
+type RecentReleaseSummary = {
+  tag: string
+  version: string
+  name: string
+  prerelease: boolean
+  publishedAt: string | null
+  releaseUrl: string
+  recommendedAsset: ReleaseAsset | null
+  checksumAsset: ReleaseAsset | null
+}
+
 type UpdateCheckResult = {
   ok: boolean
   error?: string
   checkedAt: string
   source: 'portal' | 'github' | 'none'
+  channel: UpdateChannel
   currentVersion: string
   latestVersion: string | null
   updateAvailable: boolean
@@ -68,6 +88,20 @@ type UpdateCheckResult = {
   desktopRuntime: boolean
   assets: ReleaseAsset[]
   recommendedAsset: ReleaseAsset | null
+  checksumAsset: ReleaseAsset | null
+}
+
+type UpdateInstallState = {
+  status: 'idle' | 'downloading' | 'verifying' | 'launching' | 'done' | 'error' | 'cancelled'
+  assetName: string
+  targetVersion: string
+  downloadedBytes: number
+  totalBytes: number
+  percent: number | null
+  verifiedSha256: boolean | null
+  message: string
+  error: string
+  startedAt: string | null
 }
 
 function detectBrowserPlatform(): UpdatePlatform {
@@ -100,7 +134,7 @@ function formatDate(iso: string | null): string {
   if (!iso) return ''
   try {
     return new Intl.DateTimeFormat('pt-BR', {
-      dateStyle: 'medium',
+      dateStyle: 'short',
       timeStyle: 'short'
     }).format(new Date(iso))
   } catch {
@@ -116,7 +150,7 @@ function openDownloadUrl(url: string) {
   window.open(url, '_blank', 'noopener,noreferrer')
 }
 
-export function UpdatesSettingsPanel() {
+export function UpdatesSettingsPanel({ autoCheck = false }: { autoCheck?: boolean }) {
   const isAndroidShell = typeof window !== 'undefined' && Boolean(window.CatHubMobile)
   const clientPlatform = detectBrowserPlatform()
   const mobileVersion =
@@ -125,55 +159,112 @@ export function UpdatesSettingsPanel() {
   const [meta, setMeta] = useState<UpdateConfigResponse | null>(null)
   const [repo, setRepo] = useState('1mn3s/CatHub')
   const [portalUrl, setPortalUrl] = useState('')
+  const [channel, setChannel] = useState<UpdateChannel>('stable')
   const [autoCheckOnStart, setAutoCheckOnStart] = useState(false)
   const [saving, setSaving] = useState(false)
   const [saveMessage, setSaveMessage] = useState('')
   const [saveError, setSaveError] = useState('')
 
   const [checking, setChecking] = useState(false)
-  const [installing, setInstalling] = useState(false)
-  const [installFeedback, setInstallFeedback] = useState('')
-  const [installError, setInstallError] = useState('')
   const [result, setResult] = useState<UpdateCheckResult | null>(null)
+  const [history, setHistory] = useState<RecentReleaseSummary[]>([])
+  const [historyOpen, setHistoryOpen] = useState(false)
+  const [historyLoading, setHistoryLoading] = useState(false)
+  const [copiedCmd, setCopiedCmd] = useState(false)
+
+  const [installJob, setInstallJob] = useState<UpdateInstallState | null>(null)
+  const [installError, setInstallError] = useState('')
+  const pollTimer = useRef<number | undefined>(undefined)
+  const autoCheckedRef = useRef(false)
 
   const effectiveVersion = mobileVersion || meta?.currentVersion || '1.0.0'
   const effectivePlatform: UpdatePlatform =
     isAndroidShell ? 'android' : meta?.desktopRuntime ? meta.platform : clientPlatform
+  const canInAppInstall = effectivePlatform === 'windows' && Boolean(meta?.desktopRuntime)
+  const isInstallActive =
+    installJob?.status === 'downloading' ||
+    installJob?.status === 'verifying' ||
+    installJob?.status === 'launching'
 
-  const runCheck = useCallback(async () => {
-    setChecking(true)
+  const stopPolling = useCallback(() => {
+    window.clearInterval(pollTimer.current)
+    pollTimer.current = undefined
+  }, [])
+
+  const pollInstallStatus = useCallback(() => {
+    stopPolling()
+    pollTimer.current = window.setInterval(() => {
+      void api<UpdateInstallState>('/updates/install/status')
+        .then((state) => {
+          setInstallJob(state)
+          if (state.status === 'error' && state.error) setInstallError(state.error)
+          if (['idle', 'done', 'error', 'cancelled'].includes(state.status)) {
+            stopPolling()
+          }
+        })
+        .catch(() => {
+          stopPolling()
+        })
+    }, 300)
+  }, [stopPolling])
+
+  useEffect(() => () => stopPolling(), [stopPolling])
+
+  const runCheck = useCallback(
+    async (overrideChannel?: UpdateChannel) => {
+      setChecking(true)
+      const targetChannel = overrideChannel || channel
+      try {
+        const qs = new URLSearchParams()
+        qs.set('platform', effectivePlatform)
+        qs.set('channel', targetChannel)
+        if (mobileVersion) qs.set('currentVersion', mobileVersion)
+        const data = await api<UpdateCheckResult>(`/updates/check?${qs.toString()}`)
+        setResult(data)
+      } catch (err) {
+        setResult({
+          ok: false,
+          error: err instanceof Error ? err.message : 'Falha ao verificar atualizações.',
+          checkedAt: new Date().toISOString(),
+          source: 'none',
+          channel: targetChannel,
+          currentVersion: effectiveVersion,
+          latestVersion: null,
+          updateAvailable: false,
+          prerelease: false,
+          tag: null,
+          releaseName: null,
+          publishedAt: null,
+          releaseNotes: '',
+          releaseUrl: `https://github.com/${repo}/releases`,
+          portalUrl,
+          repo,
+          platform: effectivePlatform,
+          desktopRuntime: Boolean(meta?.desktopRuntime),
+          assets: [],
+          recommendedAsset: null,
+          checksumAsset: null
+        })
+      } finally {
+        setChecking(false)
+      }
+    },
+    [channel, effectivePlatform, effectiveVersion, meta?.desktopRuntime, mobileVersion, portalUrl, repo]
+  )
+
+  const loadHistory = useCallback(async () => {
+    setHistoryLoading(true)
     try {
-      const qs = new URLSearchParams()
-      qs.set('platform', effectivePlatform)
-      if (mobileVersion) qs.set('currentVersion', mobileVersion)
-      const data = await api<UpdateCheckResult>(`/updates/check?${qs.toString()}`)
-      setResult(data)
-    } catch (err) {
-      setResult({
-        ok: false,
-        error: err instanceof Error ? err.message : 'Falha ao verificar atualizações.',
-        checkedAt: new Date().toISOString(),
-        source: 'none',
-        currentVersion: effectiveVersion,
-        latestVersion: null,
-        updateAvailable: false,
-        prerelease: false,
-        tag: null,
-        releaseName: null,
-        publishedAt: null,
-        releaseNotes: '',
-        releaseUrl: `https://github.com/${repo}/releases`,
-        portalUrl,
-        repo,
-        platform: effectivePlatform,
-        desktopRuntime: Boolean(meta?.desktopRuntime),
-        assets: [],
-        recommendedAsset: null
-      })
+      const res = await api<{ releases: RecentReleaseSummary[] }>(
+        `/updates/releases?platform=${encodeURIComponent(effectivePlatform)}&limit=6`
+      )
+      setHistory(res.releases || [])
+    } catch {
+      setHistory([])
     } finally {
-      setChecking(false)
+      setHistoryLoading(false)
     }
-  }, [effectivePlatform, effectiveVersion, meta?.desktopRuntime, mobileVersion, portalUrl, repo])
+  }, [effectivePlatform])
 
   useEffect(() => {
     let active = true
@@ -183,13 +274,31 @@ export function UpdatesSettingsPanel() {
         setMeta(res)
         setRepo(res.config.repo)
         setPortalUrl(res.config.portalUrl)
+        setChannel(res.config.channel || 'stable')
         setAutoCheckOnStart(res.config.autoCheckOnStart)
+      })
+      .catch(() => {})
+    void api<UpdateInstallState>('/updates/install/status')
+      .then((state) => {
+        if (!active) return
+        if (state.status !== 'idle') {
+          setInstallJob(state)
+          if (['downloading', 'verifying', 'launching'].includes(state.status)) {
+            pollInstallStatus()
+          }
+        }
       })
       .catch(() => {})
     return () => {
       active = false
     }
-  }, [clientPlatform])
+  }, [clientPlatform, pollInstallStatus])
+
+  useEffect(() => {
+    if (!meta || !autoCheck || autoCheckedRef.current) return
+    autoCheckedRef.current = true
+    void runCheck(meta.config.channel)
+  }, [meta, autoCheck, runCheck])
 
   const handleSaveConfig = async (e: React.FormEvent) => {
     e.preventDefault()
@@ -202,14 +311,16 @@ export function UpdatesSettingsPanel() {
         body: JSON.stringify({
           repo: repo.trim(),
           portalUrl: portalUrl.trim(),
+          channel,
           autoCheckOnStart
         })
       })
       setMeta(res)
       setRepo(res.config.repo)
       setPortalUrl(res.config.portalUrl)
+      setChannel(res.config.channel || 'stable')
       setAutoCheckOnStart(res.config.autoCheckOnStart)
-      setSaveMessage('Preferências de atualização salvas com sucesso.')
+      setSaveMessage('Preferências salvas.')
     } catch (err) {
       setSaveError(err instanceof Error ? err.message : 'Não foi possível salvar.')
     } finally {
@@ -217,35 +328,49 @@ export function UpdatesSettingsPanel() {
     }
   }
 
-  const handleInstallInApp = async (mode: 'silent' | 'interactive') => {
-    if (!result?.recommendedAsset?.downloadUrl) return
-    setInstalling(true)
+  const startInstall = async (params: {
+    downloadUrl: string
+    assetName?: string
+    checksumUrl?: string
+    version?: string
+    mode: 'silent' | 'interactive'
+  }) => {
     setInstallError('')
-    setInstallFeedback(
-      mode === 'silent'
-        ? 'Baixando nova versão e aplicando atualização… o CatHub será reiniciado automaticamente.'
-        : 'Baixando instalador com escolha de pastas…'
-    )
     try {
-      await api('/updates/install', {
+      const res = await api<{ ok: boolean; job: UpdateInstallState }>('/updates/install', {
         method: 'POST',
         body: JSON.stringify({
-          downloadUrl: result.recommendedAsset.downloadUrl,
-          mode
+          downloadUrl: params.downloadUrl,
+          assetName: params.assetName,
+          checksumUrl: params.checksumUrl,
+          version: params.version,
+          mode: params.mode,
+          async: true
         })
       })
-      setInstallFeedback(
-        mode === 'silent'
-          ? 'Atualizador iniciado! Aguarde alguns segundos enquanto o CatHub reinicia na nova versão.'
-          : 'Instalador aberto! Escolha suas pastas e clique em Instalar CatHub.'
-      )
+      setInstallJob(res.job)
+      pollInstallStatus()
     } catch (err) {
-      setInstallFeedback('')
-      setInstallError(err instanceof Error ? err.message : 'Falha ao iniciar atualização automática.')
-    } finally {
-      setInstalling(false)
+      setInstallError(
+        err instanceof Error ? err.message : 'Falha ao iniciar atualização.'
+      )
     }
   }
+
+  const cancelInstall = async () => {
+    try {
+      const state = await api<UpdateInstallState>('/updates/install/cancel', { method: 'POST' })
+      setInstallJob(state)
+      stopPolling()
+    } catch {
+      /* ignore */
+    }
+  }
+
+  const linuxInstallerAsset = result?.assets.find((a) => a.kind === 'linux-installer')
+  const linuxOneLiner = linuxInstallerAsset
+    ? `curl -fsSL "${linuxInstallerAsset.downloadUrl}" | bash`
+    : ''
 
   return (
     <div className="usm-stack">
@@ -253,13 +378,8 @@ export function UpdatesSettingsPanel() {
         <div className="usm-row-between">
           <div>
             <h4>
-              <Sparkles size={16} /> Versão e atualizações do CatHub
+              <Sparkles size={16} /> Atualizações do CatHub
             </h4>
-            <p className="usm-hint">
-              Baixe novas versões direto do <strong>GitHub Releases</strong> ou pelo seu{' '}
-              <strong>Portal de Downloads na Vercel</strong>. Nenhuma conexão externa é feita sem
-              sua ação.
-            </p>
           </div>
           <div className="updates-badges">
             <span className="updates-badge">v{effectiveVersion}</span>
@@ -271,16 +391,41 @@ export function UpdatesSettingsPanel() {
           </div>
         </div>
 
-        <div className="theme-choices" style={{ marginTop: 12 }}>
+        <div className="theme-choices" style={{ marginTop: 10 }}>
           <button
             type="button"
             className="btn primary"
-            disabled={checking}
+            disabled={checking || isInstallActive}
             onClick={() => void runCheck()}
           >
             <RefreshCw size={15} className={checking ? 'spin' : ''} />{' '}
-            {checking ? 'Verificando…' : 'Verificar atualizações agora'}
+            {checking ? 'Verificando…' : 'Verificar agora'}
           </button>
+
+          <div className="usm-segmented" role="group" aria-label="Canal de atualização">
+            {(
+              [
+                ['stable', 'Estável'],
+                ['prerelease', 'Beta']
+              ] as const
+            ).map(([ch, label]) => (
+              <button
+                key={ch}
+                type="button"
+                className={channel === ch ? 'active' : ''}
+                disabled={checking || isInstallActive}
+                onClick={() => {
+                  setChannel(ch)
+                  void api('/updates/config', {
+                    method: 'PUT',
+                    body: JSON.stringify({ channel: ch })
+                  }).catch(() => {})
+                }}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
 
           {portalUrl && (
             <button
@@ -288,7 +433,7 @@ export function UpdatesSettingsPanel() {
               className="btn secondary"
               onClick={() => openDownloadUrl(portalUrl)}
             >
-              <Globe size={15} /> Abrir Portal na Vercel
+              <Globe size={15} /> Portal
             </button>
           )}
 
@@ -297,7 +442,7 @@ export function UpdatesSettingsPanel() {
             className="btn secondary"
             onClick={() => openDownloadUrl(`https://github.com/${repo}/releases`)}
           >
-            <ExternalLink size={15} /> GitHub Releases
+            <ExternalLink size={15} /> Releases
           </button>
 
           {isAndroidShell && window.CatHubMobile?.openServerPicker && (
@@ -306,11 +451,82 @@ export function UpdatesSettingsPanel() {
               className="btn secondary"
               onClick={() => window.CatHubMobile?.openServerPicker?.()}
             >
-              <Server size={15} /> Trocar servidor CatHub
+              <Server size={15} /> Trocar servidor
             </button>
           )}
         </div>
       </section>
+
+      {installJob && installJob.status !== 'idle' && (
+        <section className="usm-card updates-progress-card" aria-live="polite">
+          <div className="usm-row-between">
+            <strong>
+              {installJob.status === 'downloading'
+                ? `Baixando ${installJob.targetVersion || installJob.assetName}…`
+                : installJob.status === 'verifying'
+                  ? 'Verificando SHA-256…'
+                  : installJob.status === 'launching'
+                    ? 'Iniciando instalador…'
+                    : installJob.status === 'done'
+                      ? 'Atualização pronta'
+                      : installJob.status === 'cancelled'
+                        ? 'Download cancelado'
+                        : 'Falha na atualização'}
+            </strong>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+              {installJob.verifiedSha256 && (
+                <span className="updates-sha-ok">
+                  <ShieldCheck size={13} /> SHA-256 OK
+                </span>
+              )}
+              {isInstallActive && (
+                <button
+                  type="button"
+                  className="btn quiet sm"
+                  onClick={() => void cancelInstall()}
+                >
+                  <X size={14} /> Cancelar
+                </button>
+              )}
+            </div>
+          </div>
+
+          {(isInstallActive || installJob.status === 'done') && (
+            <>
+              <div className="updates-progress-track">
+                <div
+                  className="updates-progress-fill"
+                  style={{
+                    width: `${
+                      installJob.status === 'done'
+                        ? 100
+                        : installJob.percent !== null
+                          ? installJob.percent
+                          : 35
+                    }%`
+                  }}
+                />
+              </div>
+              <div className="updates-progress-meta">
+                <span>{installJob.message || installJob.assetName}</span>
+                <span>
+                  {installJob.downloadedBytes > 0
+                    ? installJob.totalBytes > 0
+                      ? `${formatBytes(installJob.downloadedBytes)} / ${formatBytes(installJob.totalBytes)} (${installJob.percent ?? 0}%)`
+                      : formatBytes(installJob.downloadedBytes)
+                    : ''}
+                </span>
+              </div>
+            </>
+          )}
+
+          {(installError || installJob.error) && (
+            <p role="alert" className="updates-alert error" style={{ marginTop: 8 }}>
+              {installError || installJob.error}
+            </p>
+          )}
+        </section>
+      )}
 
       {result && (
         <section className="usm-card">
@@ -326,60 +542,61 @@ export function UpdatesSettingsPanel() {
                     Nova versão disponível: {result.tag || `v${result.latestVersion}`}
                   </strong>
                   <small className="usm-hint" style={{ display: 'block', marginTop: 2 }}>
-                    Instalada: v{result.currentVersion} · Fonte:{' '}
-                    {result.source === 'portal' ? 'Portal Vercel' : 'GitHub Releases'}
+                    v{result.currentVersion} → {result.tag}
                     {result.publishedAt ? ` · ${formatDate(result.publishedAt)}` : ''}
                   </small>
                 </div>
                 {result.recommendedAsset && (
                   <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
-                    {effectivePlatform === 'windows' &&
-                      meta?.desktopRuntime &&
-                      result.recommendedAsset.kind === 'windows-setup' && (
-                        <button
-                          type="button"
-                          className="btn primary"
-                          disabled={installing}
-                          onClick={() => void handleInstallInApp('silent')}
-                        >
-                          <Download size={15} />{' '}
-                          {installing ? 'Atualizando…' : 'Atualizar agora (1 clique)'}
-                        </button>
-                      )}
+                    {canInAppInstall && result.recommendedAsset.kind === 'windows-setup' && (
+                      <button
+                        type="button"
+                        className="btn primary"
+                        disabled={isInstallActive}
+                        onClick={() =>
+                          void startInstall({
+                            downloadUrl: result.recommendedAsset!.downloadUrl,
+                            assetName: result.recommendedAsset!.name,
+                            checksumUrl: result.checksumAsset?.downloadUrl,
+                            version: result.tag || result.latestVersion || '',
+                            mode: 'silent'
+                          })
+                        }
+                      >
+                        <Download size={15} />{' '}
+                        {isInstallActive ? 'Baixando…' : 'Atualizar agora'}
+                      </button>
+                    )}
                     <button
                       type="button"
                       className={
-                        effectivePlatform === 'windows' &&
-                        meta?.desktopRuntime &&
-                        result.recommendedAsset.kind === 'windows-setup'
+                        canInAppInstall && result.recommendedAsset.kind === 'windows-setup'
                           ? 'btn secondary'
                           : 'btn primary'
                       }
-                      disabled={installing}
+                      disabled={isInstallActive}
                       onClick={() =>
-                        effectivePlatform === 'windows' &&
-                        meta?.desktopRuntime &&
-                        result.recommendedAsset!.kind === 'windows-setup'
-                          ? void handleInstallInApp('interactive')
+                        canInAppInstall &&
+                        ['windows-setup', 'windows-portable'].includes(result.recommendedAsset!.kind)
+                          ? void startInstall({
+                              downloadUrl: result.recommendedAsset!.downloadUrl,
+                              assetName: result.recommendedAsset!.name,
+                              checksumUrl: result.checksumAsset?.downloadUrl,
+                              version: result.tag || result.latestVersion || '',
+                              mode: 'interactive'
+                            })
                           : openDownloadUrl(result.recommendedAsset!.downloadUrl)
                       }
                     >
                       <Download size={15} />{' '}
-                      {effectivePlatform === 'windows' &&
-                      meta?.desktopRuntime &&
-                      result.recommendedAsset.kind === 'windows-setup'
+                      {canInAppInstall && result.recommendedAsset.kind === 'windows-setup'
                         ? 'Abrir instalador'
                         : `Baixar ${result.recommendedAsset.label}`}
                     </button>
                   </div>
                 )}
               </div>
-              {installFeedback && (
-                <p role="status" className="settings-feedback" style={{ marginTop: 10 }}>
-                  {installFeedback}
-                </p>
-              )}
-              {installError && (
+              {installError && !installJob && (
                 <p role="alert" className="updates-alert error" style={{ marginTop: 10 }}>
                   {installError}
                 </p>
@@ -392,29 +609,53 @@ export function UpdatesSettingsPanel() {
                 <strong>
                   {result.latestVersion
                     ? `Você está na versão mais recente (v${result.currentVersion})`
-                    : 'Nenhuma release publicada ainda no GitHub'}
+                    : 'Nenhuma release publicada ainda'}
                 </strong>
                 <small className="usm-hint" style={{ display: 'block' }}>
                   {result.latestVersion
-                    ? `Última release encontrada: ${result.tag} via ${
-                        result.source === 'portal' ? 'Portal Vercel' : 'GitHub Releases'
-                      }.`
-                    : `Publique uma tag git (ex.: v${result.currentVersion}) para gerar os instaladores automaticamente.`}
+                    ? `${result.tag} · ${result.source === 'portal' ? 'Portal' : 'GitHub'}`
+                    : `Repositório: ${result.repo}`}
                 </small>
               </div>
             </div>
           )}
 
+          {effectivePlatform === 'linux' && linuxOneLiner && (
+            <div className="updates-linux-cmd">
+              <div className="usm-row-between">
+                <span>
+                  <Terminal size={13} /> Atualizar pelo terminal (Linux / Arch)
+                </span>
+                <button
+                  type="button"
+                  className="btn quiet sm"
+                  onClick={() => {
+                    void navigator.clipboard?.writeText(linuxOneLiner).then(() => {
+                      setCopiedCmd(true)
+                      window.setTimeout(() => setCopiedCmd(false), 1800)
+                    })
+                  }}
+                >
+                  {copiedCmd ? <Check size={13} /> : <Copy size={13} />}{' '}
+                  {copiedCmd ? 'Copiado' : 'Copiar'}
+                </button>
+              </div>
+              <code>{linuxOneLiner}</code>
+            </div>
+          )}
+
           {result.releaseNotes && (
             <div className="updates-notes">
-              <h5>Novidades da versão</h5>
-              <pre>{result.releaseNotes}</pre>
+              <h5>Novidades</h5>
+              <div className="updates-md-notes">
+                <MarkdownMessage content={result.releaseNotes} />
+              </div>
             </div>
           )}
 
           {result.assets.length > 0 && (
             <div className="updates-assets">
-              <h5>Instaladores disponíveis ({result.tag})</h5>
+              <h5>Pacotes ({result.tag})</h5>
               <div className="updates-assets-grid">
                 {result.assets.map((asset) => {
                   const isRecommended = result.recommendedAsset?.name === asset.name
@@ -448,11 +689,90 @@ export function UpdatesSettingsPanel() {
       )}
 
       <section className="usm-card">
-        <h4>Canal de atualizações (GitHub &amp; Vercel)</h4>
+        <div className="usm-row-between">
+          <h4>
+            <History size={16} /> Versões anteriores (Rollback)
+          </h4>
+          <button
+            type="button"
+            className="btn quiet sm"
+            disabled={historyLoading}
+            onClick={() => {
+              const next = !historyOpen
+              setHistoryOpen(next)
+              if (next && !history.length) void loadHistory()
+            }}
+          >
+            {historyLoading ? 'Carregando…' : historyOpen ? 'Ocultar' : 'Listar versões'}
+          </button>
+        </div>
+
+        {historyOpen && (
+          <div className="updates-history-list">
+            {!history.length && !historyLoading ? (
+              <p className="empty-mini" style={{ margin: 0 }}>
+                Nenhuma versão encontrada.
+              </p>
+            ) : (
+              history.map((rel) => {
+                const isCurrent = rel.version === effectiveVersion
+                return (
+                  <div key={rel.tag} className="updates-history-row">
+                    <div className="updates-history-meta">
+                      <strong>
+                        {rel.tag}
+                        {isCurrent && <span className="updates-pill muted">Atual</span>}
+                        {rel.prerelease && <span className="updates-pill muted">Beta</span>}
+                      </strong>
+                      <small>{formatDate(rel.publishedAt)}</small>
+                    </div>
+                    <div className="updates-history-actions">
+                      {rel.recommendedAsset && !isCurrent && (
+                        <button
+                          type="button"
+                          className="btn secondary sm"
+                          disabled={isInstallActive}
+                          onClick={() =>
+                            canInAppInstall &&
+                            ['windows-setup', 'windows-portable'].includes(
+                              rel.recommendedAsset!.kind
+                            )
+                              ? void startInstall({
+                                  downloadUrl: rel.recommendedAsset!.downloadUrl,
+                                  assetName: rel.recommendedAsset!.name,
+                                  checksumUrl: rel.checksumAsset?.downloadUrl,
+                                  version: rel.tag,
+                                  mode: 'silent'
+                                })
+                              : openDownloadUrl(rel.recommendedAsset!.downloadUrl)
+                          }
+                        >
+                          <Download size={13} />{' '}
+                          {canInAppInstall ? 'Instalar' : 'Baixar'}
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        className="btn quiet sm"
+                        onClick={() => openDownloadUrl(rel.releaseUrl)}
+                      >
+                        <ExternalLink size={13} />
+                      </button>
+                    </div>
+                  </div>
+                )
+              })
+            )}
+          </div>
+        )}
+      </section>
+
+      <section className="usm-card">
+        <h4>Fonte de atualizações</h4>
         <form className="hybrid-form" onSubmit={(e) => void handleSaveConfig(e)}>
           <div className="usm-form-grid">
             <label>
-              Repositório GitHub (usuario/repositorio)
+              Repositório GitHub
               <input
                 value={repo}
                 placeholder="1mn3s/CatHub"
@@ -460,7 +780,7 @@ export function UpdatesSettingsPanel() {
               />
             </label>
             <label>
-              URL do Portal na Vercel (opcional)
+              Portal Vercel (opcional)
               <input
                 type="url"
                 value={portalUrl}
@@ -476,10 +796,7 @@ export function UpdatesSettingsPanel() {
               checked={autoCheckOnStart}
               onChange={(e) => setAutoCheckOnStart(e.target.checked)}
             />
-            <span>
-              Permitir aviso discreto de nova versão ao abrir o app (desligado por padrão para modo
-              100% offline)
-            </span>
+            <span>Verificar atualizações ao abrir o app</span>
           </label>
 
           {saveError && <p role="alert">{saveError}</p>}
@@ -491,7 +808,7 @@ export function UpdatesSettingsPanel() {
 
           <div>
             <button type="submit" className="btn secondary" disabled={saving}>
-              {saving ? 'Salvando…' : 'Salvar canal de atualizações'}
+              {saving ? 'Salvando…' : 'Salvar'}
             </button>
           </div>
         </form>

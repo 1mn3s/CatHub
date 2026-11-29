@@ -1,5 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import { createHash } from 'node:crypto'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -7,6 +8,8 @@ import { compareSemver, isNewerVersion } from './modules/updates/semver.js'
 import {
   checkForUpdates,
   classifyReleaseAssets,
+  installDesktopUpdate,
+  parseSha256Sums,
   pickRecommendedAsset,
   readUpdateConfig,
   saveUpdateConfig
@@ -174,6 +177,66 @@ test('checkForUpdates prefers portal URL and falls back cleanly to GitHub Releas
     assert.equal(fallbackResult.prerelease, true)
     assert.equal(fallbackResult.updateAvailable, true)
     assert.equal(fallbackResult.recommendedAsset?.kind, 'linux-appimage')
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('parseSha256Sums and installDesktopUpdate verify SHA-256 and reject tampered downloads', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'cathub-updates-sha-'))
+  try {
+    const fakeExe = Buffer.from('MZfake-installer-binary-payload')
+    const validHash = createHash('sha256').update(fakeExe).digest('hex')
+    const sumsText = `${validHash}  CatHub-1.0.6-windows-x64-setup.exe\n`
+    const parsed = parseSha256Sums(sumsText)
+    assert.equal(parsed.get('cathub-1.0.6-windows-x64-setup.exe'), validHash)
+
+    saveUpdateConfig({ repo: '1mn3s/CatHub', channel: 'prerelease' }, dir)
+    assert.equal(readUpdateConfig(dir).channel, 'prerelease')
+
+    // Valid SHA-256 succeeds
+    const okRes = await installDesktopUpdate({
+      dataDir: dir,
+      skipSpawn: true,
+      assetName: 'CatHub-1.0.6-windows-x64-setup.exe',
+      downloadUrl:
+        'https://github.com/1mn3s/CatHub/releases/download/v1.0.6/CatHub-1.0.6-windows-x64-setup.exe',
+      checksumUrl:
+        'https://github.com/1mn3s/CatHub/releases/download/v1.0.6/SHA256SUMS.txt',
+      fetcher: async (url) => {
+        if (String(url).endsWith('SHA256SUMS.txt')) {
+          return new Response(sumsText, { status: 200 })
+        }
+        return new Response(fakeExe, {
+          status: 200,
+          headers: { 'content-length': String(fakeExe.byteLength) }
+        })
+      }
+    })
+    assert.equal(okRes.ok, true)
+    assert.equal(okRes.verifiedSha256, true)
+    rmSync(okRes.filePath, { force: true })
+
+    // Tampered payload fails SHA-256 check
+    await assert.rejects(
+      () =>
+        installDesktopUpdate({
+          dataDir: dir,
+          skipSpawn: true,
+          assetName: 'CatHub-1.0.6-windows-x64-setup.exe',
+          downloadUrl:
+            'https://github.com/1mn3s/CatHub/releases/download/v1.0.6/CatHub-1.0.6-windows-x64-setup.exe',
+          checksumUrl:
+            'https://github.com/1mn3s/CatHub/releases/download/v1.0.6/SHA256SUMS.txt',
+          fetcher: async (url) => {
+            if (String(url).endsWith('SHA256SUMS.txt')) {
+              return new Response(sumsText, { status: 200 })
+            }
+            return new Response(Buffer.from('MZtampered-binary'), { status: 200 })
+          }
+        }),
+      /SHA-256/
+    )
   } finally {
     rmSync(dir, { recursive: true, force: true })
   }

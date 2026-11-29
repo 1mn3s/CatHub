@@ -1,9 +1,18 @@
 import { spawn } from 'node:child_process'
-import { createWriteStream, existsSync, mkdirSync, openSync, readFileSync, readSync, closeSync, unlinkSync, writeFileSync } from 'node:fs'
+import { createHash } from 'node:crypto'
+import {
+  closeSync,
+  createWriteStream,
+  existsSync,
+  mkdirSync,
+  openSync,
+  readFileSync,
+  readSync,
+  unlinkSync,
+  writeFileSync
+} from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
-import { Readable } from 'node:stream'
-import { pipeline } from 'node:stream/promises'
+import { basename, join } from 'node:path'
 import { DATA_DIR } from '../../config.js'
 import { logError, logInfo } from '../../diagnostics/logger.js'
 import { AppError } from '../../http/errors.js'
@@ -11,6 +20,7 @@ import { APP_VERSION } from '../../version.js'
 import { isNewerVersion } from './semver.js'
 
 export type UpdatePlatform = 'windows' | 'linux' | 'android' | 'macos' | 'web'
+export type UpdateChannel = 'stable' | 'prerelease'
 
 export type ReleaseAssetKind =
   | 'windows-setup'
@@ -37,6 +47,18 @@ export type UpdateConfig = {
   repo: string
   portalUrl: string
   autoCheckOnStart: boolean
+  channel: UpdateChannel
+}
+
+export type RecentReleaseSummary = {
+  tag: string
+  version: string
+  name: string
+  prerelease: boolean
+  publishedAt: string | null
+  releaseUrl: string
+  recommendedAsset: ReleaseAsset | null
+  checksumAsset: ReleaseAsset | null
 }
 
 export type UpdateCheckResult = {
@@ -44,6 +66,7 @@ export type UpdateCheckResult = {
   error?: string
   checkedAt: string
   source: 'portal' | 'github' | 'none'
+  channel: UpdateChannel
   currentVersion: string
   latestVersion: string | null
   updateAvailable: boolean
@@ -59,6 +82,20 @@ export type UpdateCheckResult = {
   desktopRuntime: boolean
   assets: ReleaseAsset[]
   recommendedAsset: ReleaseAsset | null
+  checksumAsset: ReleaseAsset | null
+}
+
+export type UpdateInstallState = {
+  status: 'idle' | 'downloading' | 'verifying' | 'launching' | 'done' | 'error' | 'cancelled'
+  assetName: string
+  targetVersion: string
+  downloadedBytes: number
+  totalBytes: number
+  percent: number | null
+  verifiedSha256: boolean | null
+  message: string
+  error: string
+  startedAt: string | null
 }
 
 const DEFAULT_REPO = process.env.CATHUB_UPDATE_REPO?.trim() || '1mn3s/CatHub'
@@ -93,6 +130,10 @@ export function normalizePortalUrl(raw: string | undefined): string {
   return parsed.toString().replace(/\/$/, '')
 }
 
+export function normalizeChannel(raw: unknown): UpdateChannel {
+  return raw === 'prerelease' ? 'prerelease' : 'stable'
+}
+
 export function readUpdateConfig(dataDir = DATA_DIR): UpdateConfig {
   const path = configFilePath(dataDir)
   if (existsSync(path)) {
@@ -100,8 +141,12 @@ export function readUpdateConfig(dataDir = DATA_DIR): UpdateConfig {
       const parsed = JSON.parse(readFileSync(path, 'utf8'))
       return {
         repo: REPO_PATTERN.test(parsed?.repo || '') ? parsed.repo : DEFAULT_REPO,
-        portalUrl: typeof parsed?.portalUrl === 'string' ? parsed.portalUrl.replace(/\/$/, '') : DEFAULT_PORTAL_URL,
-        autoCheckOnStart: Boolean(parsed?.autoCheckOnStart)
+        portalUrl:
+          typeof parsed?.portalUrl === 'string'
+            ? parsed.portalUrl.replace(/\/$/, '')
+            : DEFAULT_PORTAL_URL,
+        autoCheckOnStart: Boolean(parsed?.autoCheckOnStart),
+        channel: normalizeChannel(parsed?.channel)
       }
     } catch {
       // Fall back to defaults on corrupted JSON
@@ -110,7 +155,8 @@ export function readUpdateConfig(dataDir = DATA_DIR): UpdateConfig {
   return {
     repo: DEFAULT_REPO,
     portalUrl: DEFAULT_PORTAL_URL,
-    autoCheckOnStart: false
+    autoCheckOnStart: false,
+    channel: 'stable'
   }
 }
 
@@ -125,7 +171,8 @@ export function saveUpdateConfig(
     autoCheckOnStart:
       patch.autoCheckOnStart !== undefined
         ? Boolean(patch.autoCheckOnStart)
-        : current.autoCheckOnStart
+        : current.autoCheckOnStart,
+    channel: patch.channel !== undefined ? normalizeChannel(patch.channel) : current.channel
   }
   mkdirSync(dataDir, { recursive: true })
   writeFileSync(configFilePath(dataDir), JSON.stringify(next, null, 2) + '\n', 'utf8')
@@ -220,9 +267,23 @@ export function classifyReleaseAssets(rawAssets: RawAsset[]): ReleaseAsset[] {
         downloadUrl
       })
     } else if (lower.endsWith('.pkg.tar.zst')) {
-      result.push({ name, kind: 'linux-arch', platform: 'linux', label: 'Arch Linux (.pkg.tar.zst)', size, downloadUrl })
+      result.push({
+        name,
+        kind: 'linux-arch',
+        platform: 'linux',
+        label: 'Arch Linux (.pkg.tar.zst)',
+        size,
+        downloadUrl
+      })
     } else if (lower === 'install-linux.sh') {
-      result.push({ name, kind: 'linux-installer', platform: 'linux', label: 'Instalador Linux (terminal)', size, downloadUrl })
+      result.push({
+        name,
+        kind: 'linux-installer',
+        platform: 'linux',
+        label: 'Instalador Linux (terminal)',
+        size,
+        downloadUrl
+      })
     } else if (lower.includes('sha256') || lower.endsWith('.sha256')) {
       result.push({
         name,
@@ -255,12 +316,29 @@ export function pickRecommendedAsset(
     return byKind('windows-setup') || byKind('windows-portable')
   }
   if (platform === 'linux') {
-    return byKind('linux-appimage') || byKind('linux-deb')
+    return byKind('linux-appimage') || byKind('linux-deb') || byKind('linux-arch')
   }
   if (platform === 'android') {
     return byKind('android-apk')
   }
   return byKind('windows-setup') || byKind('linux-appimage') || byKind('android-apk')
+}
+
+export function pickChecksumAsset(assets: ReleaseAsset[]): ReleaseAsset | null {
+  return assets.find((a) => a.kind === 'checksums') || null
+}
+
+/** Parses standard `sha256sum` output (`<hex>  <filename>`) into a lowercase filename -> hex hash map. */
+export function parseSha256Sums(raw: string): Map<string, string> {
+  const map = new Map<string, string>()
+  for (const line of String(raw || '').split(/\r?\n/)) {
+    const match = line.trim().match(/^([a-fA-F0-9]{64})\s+\*?(.+)$/)
+    if (!match) continue
+    const hash = match[1].toLowerCase()
+    const file = basename(match[2].trim()).toLowerCase()
+    if (file) map.set(file, hash)
+  }
+  return map
 }
 
 type FetchLike = typeof fetch
@@ -286,19 +364,64 @@ type GitHubRelease = {
   tag_name?: string
   name?: string
   prerelease?: boolean
+  draft?: boolean
   published_at?: string
   body?: string
   html_url?: string
   assets?: RawAsset[]
 }
 
+export async function listRecentReleases(options?: {
+  platformHint?: string
+  limit?: number
+  dataDir?: string
+  fetcher?: FetchLike
+}): Promise<RecentReleaseSummary[]> {
+  const cfg = readUpdateConfig(options?.dataDir)
+  const platform = detectRuntimePlatform(options?.platformHint)
+  const limit = Math.max(1, Math.min(10, Number(options?.limit || 6)))
+  const fetcher = options?.fetcher || fetch
+
+  try {
+    const res = await fetchJsonWithTimeout(
+      `https://api.github.com/repos/${cfg.repo}/releases?per_page=${limit}`,
+      fetcher
+    )
+    if (!res.ok) return []
+    const list = (await res.json()) as GitHubRelease[]
+    if (!Array.isArray(list)) return []
+    return list
+      .filter((rel) => rel && !rel.draft && rel.tag_name)
+      .slice(0, limit)
+      .map((rel) => {
+        const tag = String(rel.tag_name)
+        const version = tag.replace(/^v/i, '')
+        const assets = classifyReleaseAssets(rel.assets || [])
+        return {
+          tag,
+          version,
+          name: rel.name || tag,
+          prerelease: Boolean(rel.prerelease),
+          publishedAt: rel.published_at || null,
+          releaseUrl: rel.html_url || `https://github.com/${cfg.repo}/releases/tag/${tag}`,
+          recommendedAsset: pickRecommendedAsset(assets, platform),
+          checksumAsset: pickChecksumAsset(assets)
+        }
+      })
+  } catch {
+    return []
+  }
+}
+
 export async function checkForUpdates(options?: {
   platformHint?: string
   currentVersion?: string
+  channel?: UpdateChannel
   dataDir?: string
   fetcher?: FetchLike
 }): Promise<UpdateCheckResult> {
   const cfg = readUpdateConfig(options?.dataDir)
+  const channel = options?.channel ? normalizeChannel(options.channel) : cfg.channel
   const platform = detectRuntimePlatform(options?.platformHint)
   const currentVersion = String(options?.currentVersion || APP_VERSION).trim().replace(/^v/i, '')
   const fetcher = options?.fetcher || fetch
@@ -311,6 +434,7 @@ export async function checkForUpdates(options?: {
     error: message,
     checkedAt,
     source: 'none',
+    channel,
     currentVersion,
     latestVersion: null,
     updateAvailable: false,
@@ -325,11 +449,12 @@ export async function checkForUpdates(options?: {
     platform,
     desktopRuntime,
     assets: [],
-    recommendedAsset: null
+    recommendedAsset: null,
+    checksumAsset: null
   })
 
-  // 1. Try custom Vercel Portal API first if configured
-  if (cfg.portalUrl) {
+  // 1. Try custom Vercel Portal API first if configured (for stable channel)
+  if (cfg.portalUrl && channel === 'stable') {
     try {
       const portalEndpoint = cfg.portalUrl.endsWith('/api/latest')
         ? cfg.portalUrl
@@ -356,6 +481,7 @@ export async function checkForUpdates(options?: {
             ok: true,
             checkedAt,
             source: 'portal',
+            channel,
             currentVersion,
             latestVersion,
             updateAvailable: isNewerVersion(currentVersion, latestVersion),
@@ -370,7 +496,8 @@ export async function checkForUpdates(options?: {
             platform,
             desktopRuntime,
             assets,
-            recommendedAsset: pickRecommendedAsset(assets, platform)
+            recommendedAsset: pickRecommendedAsset(assets, platform),
+            checksumAsset: pickChecksumAsset(assets)
           }
         }
       }
@@ -381,79 +508,95 @@ export async function checkForUpdates(options?: {
 
   // 2. Query GitHub Releases API directly (with fallback to latest.json manifest on rate limits)
   try {
-    const latestUrl = `https://api.github.com/repos/${cfg.repo}/releases/latest`
-    let res = await fetchJsonWithTimeout(latestUrl, fetcher)
     let releaseObj: GitHubRelease | null = null
 
-    if (res.ok) {
-      releaseObj = (await res.json()) as GitHubRelease
-    } else if (res.status === 404) {
-      // Repo may only have pre-releases or no releases yet
-      res = await fetchJsonWithTimeout(
-        `https://api.github.com/repos/${cfg.repo}/releases?per_page=1`,
+    if (channel === 'prerelease') {
+      const res = await fetchJsonWithTimeout(
+        `https://api.github.com/repos/${cfg.repo}/releases?per_page=10`,
         fetcher
       )
       if (res.ok) {
         const list = (await res.json()) as GitHubRelease[]
-        releaseObj = Array.isArray(list) && list.length > 0 ? list[0] : null
+        releaseObj = Array.isArray(list) ? list.find((r) => r && !r.draft && r.tag_name) || null : null
+      } else {
+        return buildError(`GitHub retornou HTTP ${res.status} ao verificar atualizações.`)
       }
     } else {
-      // Rate limit (403/429) or transient GitHub API error: try direct latest.json artifact fallback
-      try {
-        const manifestRes = await fetchJsonWithTimeout(
-          `https://github.com/${cfg.repo}/releases/latest/download/latest.json`,
+      const latestUrl = `https://api.github.com/repos/${cfg.repo}/releases/latest`
+      let res = await fetchJsonWithTimeout(latestUrl, fetcher)
+
+      if (res.ok) {
+        releaseObj = (await res.json()) as GitHubRelease
+      } else if (res.status === 404) {
+        res = await fetchJsonWithTimeout(
+          `https://api.github.com/repos/${cfg.repo}/releases?per_page=1`,
           fetcher
         )
-        if (manifestRes.ok) {
-          const manifest = (await manifestRes.json()) as {
-            version?: string
-            tag?: string
-            name?: string
-            prerelease?: boolean
-            publishedAt?: string
-            notes?: string
-            releaseUrl?: string
-            assets?: RawAsset[]
-          }
-          if (manifest?.version || manifest?.tag) {
-            const latestVersion = String(manifest.version || manifest.tag || '').replace(/^v/i, '')
-            const assets = classifyReleaseAssets(manifest.assets || [])
-            return {
-              ok: true,
-              checkedAt,
-              source: 'github',
-              currentVersion,
-              latestVersion,
-              updateAvailable: isNewerVersion(currentVersion, latestVersion),
-              prerelease: Boolean(manifest.prerelease),
-              tag: manifest.tag || `v${latestVersion}`,
-              releaseName: manifest.name || manifest.tag || `v${latestVersion}`,
-              publishedAt: manifest.publishedAt || null,
-              releaseNotes: String(manifest.notes || ''),
-              releaseUrl: manifest.releaseUrl || fallbackReleaseUrl,
-              portalUrl: cfg.portalUrl,
-              repo: cfg.repo,
-              platform,
-              desktopRuntime,
-              assets,
-              recommendedAsset: pickRecommendedAsset(assets, platform)
+        if (res.ok) {
+          const list = (await res.json()) as GitHubRelease[]
+          releaseObj = Array.isArray(list) && list.length > 0 ? list[0] : null
+        }
+      } else {
+        // Rate limit (403/429) or transient GitHub API error: try direct latest.json artifact fallback
+        try {
+          const manifestRes = await fetchJsonWithTimeout(
+            `https://github.com/${cfg.repo}/releases/latest/download/latest.json`,
+            fetcher
+          )
+          if (manifestRes.ok) {
+            const manifest = (await manifestRes.json()) as {
+              version?: string
+              tag?: string
+              name?: string
+              prerelease?: boolean
+              publishedAt?: string
+              notes?: string
+              releaseUrl?: string
+              assets?: RawAsset[]
+            }
+            if (manifest?.version || manifest?.tag) {
+              const latestVersion = String(manifest.version || manifest.tag || '').replace(/^v/i, '')
+              const assets = classifyReleaseAssets(manifest.assets || [])
+              return {
+                ok: true,
+                checkedAt,
+                source: 'github',
+                channel,
+                currentVersion,
+                latestVersion,
+                updateAvailable: isNewerVersion(currentVersion, latestVersion),
+                prerelease: Boolean(manifest.prerelease),
+                tag: manifest.tag || `v${latestVersion}`,
+                releaseName: manifest.name || manifest.tag || `v${latestVersion}`,
+                publishedAt: manifest.publishedAt || null,
+                releaseNotes: String(manifest.notes || ''),
+                releaseUrl: manifest.releaseUrl || fallbackReleaseUrl,
+                portalUrl: cfg.portalUrl,
+                repo: cfg.repo,
+                platform,
+                desktopRuntime,
+                assets,
+                recommendedAsset: pickRecommendedAsset(assets, platform),
+                checksumAsset: pickChecksumAsset(assets)
+              }
             }
           }
+        } catch {
+          // Fall back to reporting the original GitHub API status error
         }
-      } catch {
-        // Fall back to reporting the original GitHub API status error
+        return buildError(`GitHub retornou HTTP ${res.status} ao verificar atualizações.`)
       }
-      return buildError(`GitHub retornou HTTP ${res.status} ao verificar atualizações.`)
     }
 
     if (!releaseObj || !releaseObj.tag_name) {
       const privateHint = !cfg.portalUrl
-        ? `Nenhuma release pública encontrada em ${cfg.repo}. Se o repositório for privado, configure a URL do seu Portal na Vercel abaixo para atualizar direto do app.`
+        ? `Nenhuma release pública encontrada em ${cfg.repo}. Se o repositório for privado, configure a URL do seu Portal na Vercel abaixo.`
         : 'Nenhuma release publicada ainda no repositório GitHub.'
       return {
         ok: true,
         checkedAt,
         source: 'github',
+        channel,
         currentVersion,
         latestVersion: null,
         updateAvailable: false,
@@ -468,7 +611,8 @@ export async function checkForUpdates(options?: {
         platform,
         desktopRuntime,
         assets: [],
-        recommendedAsset: null
+        recommendedAsset: null,
+        checksumAsset: null
       }
     }
 
@@ -478,6 +622,7 @@ export async function checkForUpdates(options?: {
       ok: true,
       checkedAt,
       source: 'github',
+      channel,
       currentVersion,
       latestVersion,
       updateAvailable: isNewerVersion(currentVersion, latestVersion),
@@ -492,7 +637,8 @@ export async function checkForUpdates(options?: {
       platform,
       desktopRuntime,
       assets,
-      recommendedAsset: pickRecommendedAsset(assets, platform)
+      recommendedAsset: pickRecommendedAsset(assets, platform),
+      checksumAsset: pickChecksumAsset(assets)
     }
   } catch (err) {
     const msg =
@@ -522,7 +668,10 @@ export function isAllowedUpdateDownloadUrl(rawUrl: string, cfg: UpdateConfig): b
     }
   }
   const host = parsed.hostname.toLowerCase()
-  if (host === 'github.com' && parsed.pathname.toLowerCase().startsWith(`/${cfg.repo.toLowerCase()}/releases/download/`)) {
+  if (
+    host === 'github.com' &&
+    parsed.pathname.toLowerCase().startsWith(`/${cfg.repo.toLowerCase()}/releases/download/`)
+  ) {
     return true
   }
   if (host === 'objects.githubusercontent.com' || host === 'release-assets.githubusercontent.com') {
@@ -531,17 +680,88 @@ export function isAllowedUpdateDownloadUrl(rawUrl: string, cfg: UpdateConfig): b
   return false
 }
 
+// Live in-memory desktop update job state (supports progress bar + cancel)
+let installState: UpdateInstallState = {
+  status: 'idle',
+  assetName: '',
+  targetVersion: '',
+  downloadedBytes: 0,
+  totalBytes: 0,
+  percent: null,
+  verifiedSha256: null,
+  message: '',
+  error: '',
+  startedAt: null
+}
+let activeInstallController: AbortController | null = null
+
+export function getUpdateInstallState(): UpdateInstallState {
+  return { ...installState }
+}
+
+export function cancelUpdateInstall(): UpdateInstallState {
+  if (activeInstallController) {
+    activeInstallController.abort()
+    activeInstallController = null
+    installState = {
+      ...installState,
+      status: 'cancelled',
+      message: 'Download cancelado.',
+      error: ''
+    }
+  }
+  return getUpdateInstallState()
+}
+
+async function resolveExpectedSha256(
+  checksumUrl: string,
+  assetName: string,
+  cfg: UpdateConfig,
+  fetcher: FetchLike,
+  signal: AbortSignal
+): Promise<string | null> {
+  if (!checksumUrl || !assetName || !isAllowedUpdateDownloadUrl(checksumUrl, cfg)) return null
+  try {
+    const res = await fetcher(checksumUrl, {
+      redirect: 'follow',
+      signal,
+      headers: { 'User-Agent': `CatHub/${APP_VERSION}` }
+    })
+    if (!res.ok) return null
+    const text = await res.text()
+    const map = parseSha256Sums(text)
+    return map.get(basename(assetName).toLowerCase()) || null
+  } catch {
+    return null
+  }
+}
+
 export async function installDesktopUpdate(options: {
   downloadUrl?: string
+  assetName?: string
+  checksumUrl?: string
+  version?: string
   mode?: 'silent' | 'interactive'
   dataDir?: string
   fetcher?: FetchLike
+  skipSpawn?: boolean
 }) {
-  if (process.platform !== 'win32') {
-    throw new AppError('Atualização automática em 1 clique está disponível apenas no Windows Desktop.', 400)
+  if (process.platform !== 'win32' && !options.skipSpawn) {
+    throw new AppError(
+      'Atualização automática em 1 clique está disponível apenas no Windows Desktop.',
+      400
+    )
   }
+  if (activeInstallController) {
+    throw new AppError('Já existe uma atualização em andamento.', 409)
+  }
+
   const cfg = readUpdateConfig(options.dataDir)
   let targetUrl = String(options.downloadUrl || '').trim()
+  let checksumUrl = String(options.checksumUrl || '').trim()
+  let assetName = String(options.assetName || '').trim()
+  let targetVersion = String(options.version || '').trim()
+
   if (!targetUrl) {
     const check = await checkForUpdates({
       platformHint: 'windows',
@@ -552,31 +772,120 @@ export async function installDesktopUpdate(options: {
       throw new AppError(check.error || 'Nenhum instalador Windows disponível para baixar.', 404)
     }
     targetUrl = check.recommendedAsset.downloadUrl
+    assetName = assetName || check.recommendedAsset.name
+    checksumUrl = checksumUrl || check.checksumAsset?.downloadUrl || ''
+    targetVersion = targetVersion || check.tag || check.latestVersion || ''
   }
 
   if (!isAllowedUpdateDownloadUrl(targetUrl, cfg)) {
-    throw new AppError('URL de download não pertence ao repositório GitHub nem ao Portal Vercel configurado.', 400)
+    throw new AppError(
+      'URL de download não pertence ao repositório GitHub nem ao Portal Vercel configurado.',
+      400
+    )
+  }
+
+  if (!assetName) {
+    try {
+      assetName = decodeURIComponent(basename(new URL(targetUrl).pathname))
+    } catch {
+      assetName = 'CatHub-Update.exe'
+    }
   }
 
   const fetcher = options.fetcher || fetch
   const mode = options.mode === 'interactive' ? 'interactive' : 'silent'
-  logInfo('updates.install', `Baixando atualização Windows (${mode})`, { targetUrl })
+  const controller = new AbortController()
+  activeInstallController = controller
 
-  const res = await fetcher(targetUrl, {
-    redirect: 'follow',
-    headers: { 'User-Agent': `CatHub/${APP_VERSION}` }
-  })
-  if (!res.ok || !res.body) {
-    logError('updates.install', `Falha HTTP ${res.status} ao baixar instalador`, undefined, { targetUrl })
-    throw new AppError(`Falha ao baixar o instalador (HTTP ${res.status}).`, 502)
+  installState = {
+    status: 'downloading',
+    assetName,
+    targetVersion,
+    downloadedBytes: 0,
+    totalBytes: 0,
+    percent: 0,
+    verifiedSha256: null,
+    message: 'Baixando atualização…',
+    error: '',
+    startedAt: new Date().toISOString()
   }
+
+  logInfo('updates.install', `Baixando atualização Windows (${mode})`, { targetUrl, assetName })
 
   const destPath = join(tmpdir(), `CatHub-Update-${Date.now()}.exe`)
   try {
-    await pipeline(
-      Readable.fromWeb(res.body as unknown as import('node:stream/web').ReadableStream),
-      createWriteStream(destPath)
+    const expectedHash = await resolveExpectedSha256(
+      checksumUrl,
+      assetName,
+      cfg,
+      fetcher,
+      controller.signal
     )
+
+    const res = await fetcher(targetUrl, {
+      redirect: 'follow',
+      signal: controller.signal,
+      headers: { 'User-Agent': `CatHub/${APP_VERSION}` }
+    })
+    if (!res.ok || !res.body) {
+      logError('updates.install', `Falha HTTP ${res.status} ao baixar instalador`, undefined, {
+        targetUrl
+      })
+      throw new AppError(`Falha ao baixar o instalador (HTTP ${res.status}).`, 502)
+    }
+
+    const totalBytes = Number(res.headers.get('content-length') || 0)
+    installState = {
+      ...installState,
+      totalBytes: Number.isFinite(totalBytes) && totalBytes > 0 ? totalBytes : 0
+    }
+
+    const hash = createHash('sha256')
+    const out = createWriteStream(destPath)
+    const reader = res.body.getReader()
+    let downloaded = 0
+
+    try {
+      while (true) {
+        const { done, value } = await reader.read()
+        if (done) break
+        if (controller.signal.aborted) {
+          throw new Error('ABORTED')
+        }
+        if (value && value.byteLength > 0) {
+          hash.update(value)
+          downloaded += value.byteLength
+          if (!out.write(value)) {
+            await new Promise<void>((resolve) => out.once('drain', resolve))
+          }
+          const pct =
+            installState.totalBytes > 0
+              ? Math.min(99, Math.round((downloaded / installState.totalBytes) * 100))
+              : null
+          installState = {
+            ...installState,
+            downloadedBytes: downloaded,
+            percent: pct
+          }
+        }
+      }
+      await new Promise<void>((resolve, reject) => {
+        out.end(() => resolve())
+        out.on('error', reject)
+      })
+    } catch (streamErr) {
+      out.destroy()
+      throw streamErr
+    }
+
+    installState = {
+      ...installState,
+      status: 'verifying',
+      percent: 100,
+      message: 'Verificando integridade do arquivo…'
+    }
+
+    // Validate Windows PE signature ("MZ")
     const header = Buffer.alloc(2)
     const fd = openSync(destPath, 'r')
     try {
@@ -587,25 +896,122 @@ export async function installDesktopUpdate(options: {
     if (header[0] !== 0x4d || header[1] !== 0x5a) {
       throw new AppError('O arquivo baixado não é um executável Windows válido (.exe).', 502)
     }
+
+    // Verify SHA-256 against official SHA256SUMS.txt when available
+    const actualHash = hash.digest('hex').toLowerCase()
+    let verifiedSha256: boolean | null = null
+    if (expectedHash) {
+      if (actualHash !== expectedHash) {
+        throw new AppError(
+          'Falha na verificação SHA-256: o arquivo baixado não corresponde ao hash oficial.',
+          502
+        )
+      }
+      verifiedSha256 = true
+    }
+
+    installState = {
+      ...installState,
+      status: 'launching',
+      verifiedSha256,
+      message:
+        mode === 'silent'
+          ? 'Aplicando atualização… o CatHub será reiniciado automaticamente.'
+          : 'Abrindo instalador…'
+    }
+
+    const isPortable = assetName.toLowerCase().includes('portable')
+    if (!options.skipSpawn) {
+      const args = !isPortable && mode === 'silent' ? ['--silent', '--relaunch'] : []
+      const child = spawn(destPath, args, {
+        detached: true,
+        stdio: 'ignore',
+        windowsHide: !isPortable && mode === 'silent'
+      })
+      child.unref()
+    }
+
+    installState = {
+      ...installState,
+      status: 'done',
+      verifiedSha256,
+      message:
+        mode === 'silent' && !isPortable
+          ? 'Instalador iniciado! O CatHub vai reiniciar na nova versão.'
+          : 'Executável aberto!'
+    }
+
+    logInfo('updates.install', 'Instalador de atualização iniciado', {
+      destPath,
+      mode,
+      verifiedSha256
+    })
+    return { ok: true, filePath: destPath, mode, verifiedSha256, launching: true }
   } catch (err) {
     try {
       if (existsSync(destPath)) unlinkSync(destPath)
     } catch {
       // ignore cleanup error
     }
+    const aborted =
+      controller.signal.aborted ||
+      (err instanceof Error && (err.name === 'AbortError' || err.message === 'ABORTED'))
+    if (aborted) {
+      installState = {
+        ...installState,
+        status: 'cancelled',
+        message: 'Download cancelado.',
+        error: ''
+      }
+      throw new AppError('Download cancelado.', 409)
+    }
+    const message =
+      err instanceof AppError
+        ? err.message
+        : 'Não foi possível baixar o instalador de atualização.'
+    installState = {
+      ...installState,
+      status: 'error',
+      message: '',
+      error: message
+    }
     logError('updates.install', 'Erro ao baixar/validar instalador', err)
     if (err instanceof AppError) throw err
-    throw new AppError('Não foi possível baixar o instalador de atualização.', 502)
+    throw new AppError(message, 502)
+  } finally {
+    if (activeInstallController === controller) {
+      activeInstallController = null
+    }
   }
+}
 
-  const args = mode === 'silent' ? ['--silent', '--relaunch'] : []
-  const child = spawn(destPath, args, {
-    detached: true,
-    stdio: 'ignore',
-    windowsHide: mode === 'silent'
+export function startDesktopUpdateInstall(options: {
+  downloadUrl?: string
+  assetName?: string
+  checksumUrl?: string
+  version?: string
+  mode?: 'silent' | 'interactive'
+  dataDir?: string
+  fetcher?: FetchLike
+}) {
+  if (process.platform !== 'win32') {
+    throw new AppError(
+      'Atualização automática em 1 clique está disponível apenas no Windows Desktop.',
+      400
+    )
+  }
+  if (activeInstallController) {
+    throw new AppError('Já existe uma atualização em andamento.', 409)
+  }
+  const cfg = readUpdateConfig(options.dataDir)
+  if (options.downloadUrl && !isAllowedUpdateDownloadUrl(options.downloadUrl, cfg)) {
+    throw new AppError(
+      'URL de download não pertence ao repositório GitHub nem ao Portal Vercel configurado.',
+      400
+    )
+  }
+  void installDesktopUpdate(options).catch(() => {
+    /* Error state is tracked in installState and logged inside installDesktopUpdate. */
   })
-  child.unref()
-
-  logInfo('updates.install', 'Instalador de atualização iniciado', { destPath, mode })
-  return { ok: true, filePath: destPath, mode, launching: true }
+  return getUpdateInstallState()
 }
