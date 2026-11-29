@@ -99,16 +99,18 @@
   min-width: 0;
   background: var(--surface);
   border: 1px solid var(--border);
-  border-radius: 8px;
+  border-radius: 12px;
   padding: 16px;
-}
-.knowledge-entry {
   transition:
     border-color 140ms ease,
-    background-color 140ms ease;
+    background-color 140ms ease,
+    box-shadow 140ms ease,
+    transform 140ms ease;
 }
 .knowledge-entry:hover {
-  border-color: var(--subtle);
+  border-color: color-mix(in srgb, var(--accent) 45%, var(--border));
+  box-shadow: var(--shadow);
+  transform: translateY(-1px);
 }
 .knowledge-entry.is-checked {
   border-color: var(--accent);
@@ -425,6 +427,53 @@
   display: flex;
   align-items: center;
   gap: 2px;
+}
+.sidebar-selection-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  margin: 0 12px 8px;
+  padding: 5px 8px 5px 10px;
+  border-radius: 10px;
+  border: 1px solid color-mix(in srgb, var(--accent) 45%, var(--border));
+  background: var(--accent-dim);
+  flex-shrink: 0;
+}
+.sidebar-selection-count {
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--accent);
+  white-space: nowrap;
+}
+.sidebar-selection-actions {
+  display: flex;
+  align-items: center;
+  gap: 1px;
+}
+.sidebar-selection-actions .icon-btn.sm {
+  padding: 4px;
+  color: var(--text);
+}
+.sidebar-selection-actions .icon-btn.sm:hover {
+  background: var(--surface);
+  color: var(--accent);
+}
+.sidebar-selection-actions .icon-btn.sm.danger-text:hover {
+  color: var(--danger);
+}
+.tree-check {
+  width: 14px;
+  height: 14px;
+  margin: 0 6px 0 2px;
+  flex-shrink: 0;
+  cursor: pointer;
+  accent-color: var(--accent);
+}
+.tree-item.is-multi-selected {
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
+  color: var(--text);
+  box-shadow: inset 2px 0 0 var(--accent);
 }
 .sidebar-section-title.is-drop-target,
 .tree-list.is-drop-target {

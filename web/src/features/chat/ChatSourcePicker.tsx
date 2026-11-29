@@ -33,9 +33,7 @@ export function ChatSourcePicker({ pages, selected, onToggle, onClear, onClose }
       <header className="modal-heading">
         <div>
           <h2 id="chat-sources-title">Fontes da Biblioteca</h2>
-          <p className="chat-source-sub">
-            Selecione até 5 notas locais para enviar como contexto nesta conversa ({selected.length}/5).
-          </p>
+          <p className="chat-source-sub">Até 5 notas ({selected.length}/5)</p>
         </div>
         <button type="button" className="icon-btn" aria-label="Fechar fontes" onClick={onClose}>
           <X size={18} />

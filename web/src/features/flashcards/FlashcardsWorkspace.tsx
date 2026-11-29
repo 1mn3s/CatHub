@@ -1,7 +1,9 @@
-import { Fragment, useCallback, useEffect, useMemo, useState } from 'react'
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   CheckCircle2,
+  Download,
   Edit3,
+  FileCode2,
   FileText,
   Layers,
   Menu,
@@ -10,8 +12,10 @@ import {
   Plus,
   Search,
   Settings2,
+  Sparkles,
   Sun,
   Trash2,
+  Upload,
   X
 } from 'lucide-react'
 import { api } from '../../api'
@@ -20,6 +24,11 @@ import { AppSidebar, HeaderNav } from '../../components/AppSidebar'
 import { SidebarTools } from '../../components/SidebarTools'
 import { Dialog } from '../../components/Dialog'
 import { LearningIndicator } from '../learning/LearningContext'
+import {
+  STANDARD_FLASHCARDS_TEMPLATE,
+  exportFlashcardsToMarkdown,
+  parseFlashcardsMarkdown
+} from './markdownFormat'
 import './flashcards.css'
 
 type Flashcard = {
@@ -43,6 +52,18 @@ type FlashcardStats = {
   due: number
   reviewedToday: number
   decks: Array<{ deck: string; total: number; due: number }>
+}
+
+function downloadTextFile(filename: string, content: string) {
+  const blob = new Blob([content], { type: 'text/markdown;charset=utf-8' })
+  const url = URL.createObjectURL(blob)
+  const link = document.createElement('a')
+  link.href = url
+  link.download = filename
+  document.body.appendChild(link)
+  link.click()
+  link.remove()
+  window.setTimeout(() => URL.revokeObjectURL(url), 1000)
 }
 
 function renderCloze(text: string, revealed: boolean) {
@@ -105,6 +126,14 @@ export function FlashcardsWorkspace({
   const [loading, setLoading] = useState(true)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
+  const [notice, setNotice] = useState('')
+  const [mdDragOver, setMdDragOver] = useState(false)
+  const [importOpen, setImportOpen] = useState(false)
+  const [mdSource, setMdSource] = useState('')
+  const [mdDefaultDeck, setMdDefaultDeck] = useState('')
+  const [mdSkipDuplicates, setMdSkipDuplicates] = useState(true)
+  const [mdPageId, setMdPageId] = useState('')
+  const mdFileInputRef = useRef<HTMLInputElement>(null)
   const [editor, setEditor] = useState<{
     id?: string
     deck: string
@@ -116,6 +145,14 @@ export function FlashcardsWorkspace({
 
   const pageMap = useMemo(() => new Map(pages.map((p) => [p.id, p])), [pages])
 
+  const parsedMd = useMemo(
+    () =>
+      parseFlashcardsMarkdown(mdSource, {
+        defaultDeck: mdDefaultDeck.trim() || deckFilter || 'Geral'
+      }),
+    [mdSource, mdDefaultDeck, deckFilter]
+  )
+
   const load = useCallback(async () => {
     setLoading(true)
     setError('')
@@ -124,7 +161,9 @@ export function FlashcardsWorkspace({
       const [s, due, all] = await Promise.all([
         api<FlashcardStats>('/flashcards/stats'),
         api<{ cards: Flashcard[] }>(`/flashcards?dueOnly=true${deckQs}`),
-        api<{ cards: Flashcard[] }>(`/flashcards?${deckFilter ? `deck=${encodeURIComponent(deckFilter)}` : ''}`)
+        api<{ cards: Flashcard[] }>(
+          `/flashcards?${deckFilter ? `deck=${encodeURIComponent(deckFilter)}` : ''}`
+        )
       ])
       setStats(s)
       setDueQueue(due.cards)
@@ -163,7 +202,7 @@ export function FlashcardsWorkspace({
   )
 
   useEffect(() => {
-    if (mode !== 'review' || !currentCard || editor) return
+    if (mode !== 'review' || !currentCard || editor || importOpen) return
     const onKey = (event: KeyboardEvent) => {
       if ((event.target as HTMLElement)?.closest('input, textarea, select, dialog')) return
       if (event.code === 'Space' && !revealed) {
@@ -176,7 +215,79 @@ export function FlashcardsWorkspace({
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [mode, currentCard, revealed, editor, submitRating])
+  }, [mode, currentCard, revealed, editor, importOpen, submitRating])
+
+  const openImportDialog = (initialText = '', initialDeck = '') => {
+    setMdDefaultDeck(initialDeck || deckFilter || '')
+    if (initialText) setMdSource(initialText)
+    setMdPageId('')
+    setError('')
+    setImportOpen(true)
+  }
+
+  const loadMarkdownFiles = async (files: FileList | File[]) => {
+    const mdFiles = Array.from(files).filter((f) => /\.(md|markdown|txt)$/i.test(f.name))
+    if (!mdFiles.length) {
+      setError('Selecione arquivos .md ou .txt.')
+      return
+    }
+    const chunks: string[] = []
+    let fallbackDeck = mdDefaultDeck || deckFilter || ''
+    for (const file of mdFiles) {
+      const text = (await file.text()).trim()
+      if (!text) continue
+      const fileDeck = file.name.replace(/\.(md|markdown|txt)$/i, '').trim()
+      if (!fallbackDeck && fileDeck) fallbackDeck = fileDeck
+      const hasH1 = /^#\s+/m.test(text)
+      chunks.push(hasH1 || mdFiles.length === 1 ? text : `# ${fileDeck || 'Geral'}\n\n${text}`)
+    }
+    if (!chunks.length) {
+      setError('Arquivo vazio.')
+      return
+    }
+    setMdDefaultDeck(fallbackDeck)
+    setMdSource((prev) => (prev.trim() ? `${prev.trim()}\n\n${chunks.join('\n\n')}` : chunks.join('\n\n')))
+    setImportOpen(true)
+    setError('')
+  }
+
+  const runMarkdownImport = async (e: React.FormEvent) => {
+    e.preventDefault()
+    if (!parsedMd.cards.length || busy) return
+    setBusy(true)
+    setError('')
+    try {
+      const result = await api<{ created: number; skipped: number }>('/flashcards/batch', {
+        method: 'POST',
+        body: JSON.stringify({
+          skipDuplicates: mdSkipDuplicates,
+          cards: parsedMd.cards.map((c) => ({
+            ...c,
+            pageId: mdPageId || null
+          }))
+        })
+      })
+      setImportOpen(false)
+      setMdSource('')
+      setNotice(
+        result.skipped
+          ? `${result.created} cartão(ões) importado(s) · ${result.skipped} duplicado(s) ignorado(s).`
+          : `${result.created} cartão(ões) importado(s) com sucesso.`
+      )
+      await load()
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Falha ao importar flashcards')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const exportCurrentMarkdown = () => {
+    if (!allCards.length) return
+    const md = exportFlashcardsToMarkdown(allCards)
+    const slug = (deckFilter || 'flashcards').replace(/[\\/*?:"<>|\r\n]+/g, '-').slice(0, 60)
+    downloadTextFile(`${slug}.md`, md)
+  }
 
   const saveCard = async (e: React.FormEvent) => {
     e.preventDefault()
@@ -245,42 +356,45 @@ export function FlashcardsWorkspace({
       >
         <div className="sidebar-section-title">
           <span>BARALHOS</span>
-          <button
-            type="button"
-            className="icon-btn sm"
-            title="Novo flashcard"
-            aria-label="Novo flashcard"
-            onClick={() =>
-              setEditor({
-                deck: deckFilter || 'Geral',
-                cardType: 'basic',
-                front: '',
-                back: '',
-                pageId: ''
-              })
-            }
-          >
-            <Plus size={18} />
-          </button>
+          <div className="sidebar-section-actions">
+            <button
+              type="button"
+              className="icon-btn sm"
+              title="Importar flashcards (.md)"
+              aria-label="Importar flashcards (.md)"
+              onClick={() => openImportDialog()}
+            >
+              <Upload size={16} />
+            </button>
+            <button
+              type="button"
+              className="icon-btn sm"
+              title="Novo flashcard"
+              aria-label="Novo flashcard"
+              onClick={() =>
+                setEditor({
+                  deck: deckFilter || 'Geral',
+                  cardType: 'basic',
+                  front: '',
+                  back: '',
+                  pageId: ''
+                })
+              }
+            >
+              <Plus size={18} />
+            </button>
+          </div>
         </div>
         <div className="tree-list">
           <div className={`tree-item ${deckFilter === '' ? 'selected' : ''}`}>
-            <button
-              type="button"
-              className="tree-select"
-              onClick={() => setDeckFilter('')}
-            >
+            <button type="button" className="tree-select" onClick={() => setDeckFilter('')}>
               <Layers size={15} />
-              <span>Todos os baralhos ({stats?.due ?? 0})</span>
+              <span>Todos ({stats?.due ?? 0})</span>
             </button>
           </div>
           {(stats?.decks || []).map((d) => (
             <div key={d.deck} className={`tree-item ${deckFilter === d.deck ? 'selected' : ''}`}>
-              <button
-                type="button"
-                className="tree-select"
-                onClick={() => setDeckFilter(d.deck)}
-              >
+              <button type="button" className="tree-select" onClick={() => setDeckFilter(d.deck)}>
                 <Layers size={15} />
                 <span>
                   {d.deck} ({d.due}/{d.total})
@@ -311,7 +425,7 @@ export function FlashcardsWorkspace({
               onGraph={onGraph}
             />
             <span className="breadcrumb">
-              <strong>Flashcards · Revisão Ativa (SM-2)</strong>
+              <strong>Flashcards</strong>
             </span>
           </div>
           <div className="topbar-actions">
@@ -339,7 +453,28 @@ export function FlashcardsWorkspace({
             )}
           </div>
         </header>
-        <main id="main-content" tabIndex={-1} className="flashcards-main">
+        <main
+          id="main-content"
+          tabIndex={-1}
+          className={`flashcards-main ${mdDragOver ? 'is-md-drop' : ''}`}
+          onDragOver={(e) => {
+            if (e.dataTransfer.types.includes('Files')) {
+              e.preventDefault()
+              e.dataTransfer.dropEffect = 'copy'
+              setMdDragOver(true)
+            }
+          }}
+          onDragLeave={(e) => {
+            if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setMdDragOver(false)
+          }}
+          onDrop={(e) => {
+            if (e.dataTransfer.files?.length) {
+              e.preventDefault()
+              setMdDragOver(false)
+              void loadMarkdownFiles(e.dataTransfer.files)
+            }
+          }}
+        >
           <div className="flashcards-shell">
             <header className="fc-header">
               <div>
@@ -358,8 +493,25 @@ export function FlashcardsWorkspace({
                   className={`btn ${mode === 'manage' ? 'primary' : 'secondary'}`}
                   onClick={() => setMode('manage')}
                 >
-                  <Layers size={16} /> Gerenciar ({allCards.length})
+                  <Layers size={16} /> Cartões ({allCards.length})
                 </button>
+                <button
+                  type="button"
+                  className="btn secondary"
+                  onClick={() => openImportDialog()}
+                >
+                  <Upload size={16} /> Importar .md
+                </button>
+                {allCards.length > 0 && (
+                  <button
+                    type="button"
+                    className="btn quiet"
+                    title="Exportar baralho em Markdown"
+                    onClick={exportCurrentMarkdown}
+                  >
+                    <Download size={16} /> .md
+                  </button>
+                )}
                 <button
                   type="button"
                   className="btn primary"
@@ -380,36 +532,43 @@ export function FlashcardsWorkspace({
             <section className="fc-stats-row" aria-label="Estatísticas de flashcards">
               <div className="fc-stat-card">
                 <strong>{stats?.due ?? 0}</strong>
-                <span>Pendentes agora</span>
+                <span>Pendentes</span>
               </div>
               <div className="fc-stat-card">
                 <strong>{stats?.reviewedToday ?? 0}</strong>
-                <span>Revisados hoje</span>
+                <span>Hoje</span>
               </div>
               <div className="fc-stat-card">
                 <strong>{stats?.total ?? 0}</strong>
-                <span>Total de cartões</span>
+                <span>Total</span>
               </div>
               <div className="fc-stat-card">
                 <strong>{stats?.decks.length ?? 0}</strong>
                 <span>Baralhos</span>
               </div>
             </section>
+            {notice && (
+              <div className="fc-notice" role="status">
+                <span>{notice}</span>
+                <button type="button" className="icon-btn sm" aria-label="Fechar" onClick={() => setNotice('')}>
+                  <X size={14} />
+                </button>
+              </div>
+            )}
             {error && (
               <p role="alert" className="error-banner">
                 {error}
               </p>
             )}
             {loading ? (
-              <p role="status">Carregando flashcards…</p>
+              <p role="status">Carregando…</p>
             ) : mode === 'review' ? (
               <section className="fc-review-stage" aria-label="Sessão de revisão">
                 {currentCard ? (
                   <>
                     <div className="fc-review-meta">
                       <span>
-                        Baralho: <strong>{currentCard.deck}</strong> · Restantes na fila:{' '}
-                        {dueQueue.length}
+                        <strong>{currentCard.deck}</strong> · {dueQueue.length} na fila
                       </span>
                       {currentCard.pageId && pageMap.get(currentCard.pageId) && (
                         <button
@@ -417,7 +576,7 @@ export function FlashcardsWorkspace({
                           className="btn quiet sm"
                           onClick={() => onOpenNote(currentCard.pageId!)}
                         >
-                          <FileText size={14} /> Abrir nota: {pageMap.get(currentCard.pageId)?.title}
+                          <FileText size={14} /> {pageMap.get(currentCard.pageId)?.title}
                         </button>
                       )}
                     </div>
@@ -432,7 +591,7 @@ export function FlashcardsWorkspace({
                         className="btn primary"
                         onClick={() => setRevealed(true)}
                       >
-                        Mostrar resposta (Espaço)
+                        Mostrar resposta
                       </button>
                     ) : (
                       <>
@@ -462,14 +621,42 @@ export function FlashcardsWorkspace({
                     )}
                   </>
                 ) : (
-                  <div className="library-empty">
-                    <CheckCircle2 size={32} />
-                    <h2>Tudo revisado por enquanto!</h2>
-                    <p>
-                      {allCards.length
-                        ? 'Você zerou a fila pendente deste baralho. Crie novos cartões ou selecione texto em qualquer nota para gerar flashcards.'
-                        : 'Crie seu primeiro flashcard ou selecione um trecho em uma nota na Biblioteca e clique em "Card".'}
-                    </p>
+                  <div className="fc-empty-state">
+                    <CheckCircle2 size={34} />
+                    <h2>{allCards.length ? 'Fila concluída' : 'Monte seus flashcards'}</h2>
+                    <div className="fc-empty-actions">
+                      <button
+                        type="button"
+                        className="btn primary"
+                        onClick={() => openImportDialog()}
+                      >
+                        <Upload size={16} /> Importar .md
+                      </button>
+                      <button
+                        type="button"
+                        className="btn secondary"
+                        onClick={() =>
+                          setEditor({
+                            deck: deckFilter || 'Geral',
+                            cardType: 'basic',
+                            front: '',
+                            back: '',
+                            pageId: ''
+                          })
+                        }
+                      >
+                        <Plus size={16} /> Novo cartão
+                      </button>
+                      <button
+                        type="button"
+                        className="btn quiet"
+                        onClick={() =>
+                          downloadTextFile('modelo-flashcards.md', STANDARD_FLASHCARDS_TEMPLATE)
+                        }
+                      >
+                        <Download size={16} /> Modelo .md
+                      </button>
+                    </div>
                   </div>
                 )}
               </section>
@@ -480,7 +667,7 @@ export function FlashcardsWorkspace({
                     <Search size={15} />
                     <input
                       aria-label="Pesquisar flashcards"
-                      placeholder="Buscar por frente, verso ou baralho…"
+                      placeholder="Buscar cartões…"
                       value={query}
                       onChange={(e) => setQuery(e.target.value)}
                     />
@@ -492,7 +679,7 @@ export function FlashcardsWorkspace({
                       <div className="fc-item-top">
                         <span>{card.deck}</span>
                         <span>
-                          {card.cardType === 'cloze' ? 'Cloze' : 'Básico'} · Int: {card.intervalDays}d
+                          {card.cardType === 'cloze' ? 'Cloze' : 'Básico'} · {card.intervalDays}d
                         </span>
                       </div>
                       <div className="fc-item-front">{card.front}</div>
@@ -539,6 +726,174 @@ export function FlashcardsWorkspace({
           </div>
         </main>
       </div>
+
+      {importOpen && (
+        <Dialog
+          className="fc-md-dialog"
+          labelledBy="fc-md-import-title"
+          busy={busy}
+          onClose={() => setImportOpen(false)}
+        >
+          <div className="modal-heading">
+            <span className="modal-icon">
+              <FileCode2 size={20} />
+            </span>
+            <div>
+              <h2 id="fc-md-import-title">Importar Flashcards (.md)</h2>
+            </div>
+            <button
+              type="button"
+              className="icon-btn"
+              aria-label="Fechar"
+              disabled={busy}
+              onClick={() => setImportOpen(false)}
+            >
+              <X size={18} />
+            </button>
+          </div>
+          <form className="fc-md-form" onSubmit={(e) => void runMarkdownImport(e)}>
+            <input
+              ref={mdFileInputRef}
+              type="file"
+              multiple
+              hidden
+              accept=".md,.markdown,.txt"
+              onChange={(e) => {
+                if (e.target.files?.length) void loadMarkdownFiles(e.target.files)
+                e.target.value = ''
+              }}
+            />
+            <div className="fc-md-top-actions">
+              <button
+                type="button"
+                className="btn secondary sm"
+                onClick={() => mdFileInputRef.current?.click()}
+              >
+                <Upload size={14} /> Escolher arquivo .md
+              </button>
+              <button
+                type="button"
+                className="btn quiet sm"
+                onClick={() => setMdSource(STANDARD_FLASHCARDS_TEMPLATE)}
+              >
+                <Sparkles size={14} /> Carregar exemplo
+              </button>
+              <button
+                type="button"
+                className="btn quiet sm"
+                onClick={() =>
+                  downloadTextFile('modelo-flashcards.md', STANDARD_FLASHCARDS_TEMPLATE)
+                }
+              >
+                <Download size={14} /> Baixar modelo .md
+              </button>
+            </div>
+
+            <div className="fc-md-meta-row">
+              <label>
+                Baralho padrão
+                <input
+                  value={mdDefaultDeck}
+                  onChange={(e) => setMdDefaultDeck(e.target.value)}
+                  placeholder={deckFilter || 'Geral'}
+                  maxLength={80}
+                />
+              </label>
+              <label>
+                Nota vinculada
+                <select value={mdPageId} onChange={(e) => setMdPageId(e.target.value)}>
+                  <option value="">Nenhuma</option>
+                  {pages.map((p) => (
+                    <option key={p.id} value={p.id}>
+                      {p.title}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            </div>
+
+            <div className="fc-md-grid">
+              <label className="fc-md-editor-col">
+                <span>Markdown</span>
+                <textarea
+                  rows={11}
+                  spellCheck={false}
+                  value={mdSource}
+                  onChange={(e) => setMdSource(e.target.value)}
+                  placeholder={`# Baralho\n\nQ: Pergunta\nA: Resposta\n\nTermo :: Definição\n\nTexto com {{c1::lacuna}}`}
+                />
+              </label>
+
+              <div className="fc-md-preview-col">
+                <div className="fc-md-preview-head">
+                  <span>
+                    Prévia ({parsedMd.cards.length} {parsedMd.cards.length === 1 ? 'cartão' : 'cartões'})
+                  </span>
+                  {parsedMd.decks.length > 0 && (
+                    <small>{parsedMd.decks.join(' · ')}</small>
+                  )}
+                </div>
+                <div className="fc-md-preview-list">
+                  {parsedMd.cards.length === 0 ? (
+                    <div className="fc-md-format-ref">
+                      <code># Baralho</code>
+                      <code>Q: Pergunta / A: Resposta</code>
+                      <code>Frente :: Verso</code>
+                      <code>## Pergunta + resposta</code>
+                      <code>{'Texto com {{c1::lacuna}}'}</code>
+                    </div>
+                  ) : (
+                    parsedMd.cards.slice(0, 30).map((c, idx) => (
+                      <div key={idx} className="fc-md-preview-card">
+                        <div className="fc-md-preview-meta">
+                          <span>{c.deck}</span>
+                          <span>{c.cardType === 'cloze' ? 'Cloze' : 'Básico'}</span>
+                        </div>
+                        <strong>{c.front}</strong>
+                        {c.back && <p>{c.back}</p>}
+                      </div>
+                    ))
+                  )}
+                  {parsedMd.cards.length > 30 && (
+                    <small className="fc-md-more">+{parsedMd.cards.length - 30} cartões…</small>
+                  )}
+                </div>
+              </div>
+            </div>
+
+            <div className="fc-md-footer">
+              <label className="fc-md-check">
+                <input
+                  type="checkbox"
+                  checked={mdSkipDuplicates}
+                  onChange={(e) => setMdSkipDuplicates(e.target.checked)}
+                />
+                <span>Ignorar duplicados</span>
+              </label>
+              <div className="modal-bottom">
+                <button
+                  type="button"
+                  className="btn quiet"
+                  disabled={busy}
+                  onClick={() => setImportOpen(false)}
+                >
+                  Cancelar
+                </button>
+                <button
+                  type="submit"
+                  className="btn primary"
+                  disabled={busy || parsedMd.cards.length === 0}
+                >
+                  {busy
+                    ? 'Importando…'
+                    : `Importar ${parsedMd.cards.length} ${parsedMd.cards.length === 1 ? 'cartão' : 'cartões'}`}
+                </button>
+              </div>
+            </div>
+          </form>
+        </Dialog>
+      )}
+
       {editor && (
         <Dialog
           className="quick-fc-dialog"
@@ -565,7 +920,7 @@ export function FlashcardsWorkspace({
           </div>
           <form className="fc-form" onSubmit={(e) => void saveCard(e)}>
             <label>
-              Baralho (Deck)
+              Baralho
               <input
                 value={editor.deck}
                 onChange={(e) => setEditor({ ...editor, deck: e.target.value })}
@@ -584,13 +939,11 @@ export function FlashcardsWorkspace({
                 }
               >
                 <option value="basic">Frente e Verso</option>
-                <option value="cloze">Omissão de palavras (Cloze: {'{{c1::termo}}'})</option>
+                <option value="cloze">Cloze ({'{{c1::termo}}'})</option>
               </select>
             </label>
             <label>
-              {editor.cardType === 'cloze'
-                ? 'Texto com lacunas ({{c1::resposta}})'
-                : 'Frente (Pergunta)'}
+              {editor.cardType === 'cloze' ? 'Texto ({{c1::resposta}})' : 'Frente'}
               <textarea
                 rows={3}
                 value={editor.front}
@@ -599,7 +952,7 @@ export function FlashcardsWorkspace({
               />
             </label>
             <label>
-              {editor.cardType === 'cloze' ? 'Explicação extra (opcional)' : 'Verso (Resposta)'}
+              {editor.cardType === 'cloze' ? 'Nota (opcional)' : 'Verso'}
               <textarea
                 rows={3}
                 value={editor.back}
@@ -608,7 +961,7 @@ export function FlashcardsWorkspace({
               />
             </label>
             <label>
-              Nota vinculada (opcional)
+              Nota vinculada
               <select
                 value={editor.pageId}
                 onChange={(e) => setEditor({ ...editor, pageId: e.target.value })}
@@ -622,7 +975,12 @@ export function FlashcardsWorkspace({
               </select>
             </label>
             <div className="modal-bottom">
-              <button type="button" className="btn quiet" disabled={busy} onClick={() => setEditor(null)}>
+              <button
+                type="button"
+                className="btn quiet"
+                disabled={busy}
+                onClick={() => setEditor(null)}
+              >
                 Cancelar
               </button>
               <button type="submit" className="btn primary" disabled={busy}>

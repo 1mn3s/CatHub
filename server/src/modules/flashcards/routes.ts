@@ -21,6 +21,12 @@ export function flashcardRoutes() {
       201
     )
   )
+  routes.post('/flashcards/batch', async (c) =>
+    c.json(
+      service.createFlashcardsBatch(c.get('userId'), await c.req.json().catch(() => null)),
+      201
+    )
+  )
   routes.patch('/flashcards/:id', async (c) =>
     c.json({
       card: service.updateFlashcard(

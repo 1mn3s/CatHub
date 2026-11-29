@@ -27,7 +27,13 @@ import {
   Sparkles,
   Edit3,
   Eye,
-  WifiOff
+  WifiOff,
+  CheckSquare,
+  Copy,
+  FolderInput,
+  MessageSquare,
+  Star,
+  Upload
 } from 'lucide-react'
 import type { CSSProperties } from 'react'
 import { useEditorPreferences } from './features/library/editorPreferences'
@@ -52,13 +58,16 @@ import type { BacklinksData } from './features/library/NoteDetailsContent'
 import { formatHash, parseHash } from './navigation/router'
 import type { AppRoute } from './navigation/router'
 import {
+  canMoveTo,
   countDescendants,
+  folderPath,
   hasExternalFiles,
   readDraggedPages
 } from './features/library/organization'
 import type { LibraryBatch } from './features/library/organization'
 import {
   collectDroppedTree,
+  collectInputTree,
   downloadLibraryItem,
   textToNoteDoc,
   uploadLibraryTree
@@ -280,6 +289,16 @@ export default function App() {
   const [backupBusy, setBackupBusy] = useState(false)
   const [treeMenu, setTreeMenu] = useState<{ page: PageMeta; x: number; y: number } | null>(null)
   const [treeRootDrop, setTreeRootDrop] = useState(false)
+  const [treeSelected, setTreeSelected] = useState<Set<string>>(new Set())
+  const [treeSelectMode, setTreeSelectMode] = useState(false)
+  const [treeMoveDialog, setTreeMoveDialog] = useState<{
+    ids: string[]
+    destination: string
+    busy: boolean
+  } | null>(null)
+  const treeAnchor = useRef<string | null>(null)
+  const sidebarMdInputRef = useRef<HTMLInputElement>(null)
+  const sidebarMdParentRef = useRef<string | null>(null)
   const [treeDialog, setTreeDialog] = useState<{
     mode: 'folder' | 'rename'
     parentId: string | null
@@ -1057,8 +1076,84 @@ export default function App() {
     return trail
   }, [current?.id, current?.parentId, pageById])
 
+  const visibleTreeIds = useMemo(() => {
+    if (query.trim() || favoritesOnly) return roots.map((p) => p.id)
+    const ids: string[] = []
+    const walk = (list: PageMeta[]) => {
+      for (const item of list) {
+        ids.push(item.id)
+        if (!collapsed.has(item.id)) {
+          const kids = childrenMap.get(item.id)
+          if (kids?.length) walk(kids)
+        }
+      }
+    }
+    walk(roots)
+    return ids
+  }, [query, favoritesOnly, roots, collapsed, childrenMap])
+
+  useEffect(() => {
+    const existing = new Set(pages.map((p) => p.id))
+    setTreeSelected((prev) => {
+      if (!prev.size) return prev
+      const next = new Set([...prev].filter((id) => existing.has(id)))
+      return next.size === prev.size ? prev : next
+    })
+  }, [pages])
+
+  const treeSelectedIds = useMemo(() => [...treeSelected], [treeSelected])
+  const allTreeSelectedPinned = useMemo(
+    () => treeSelectedIds.length > 0 && treeSelectedIds.every((id) => pageById.get(id)?.pinned),
+    [treeSelectedIds, pageById]
+  )
+  const treeSelectedNotes = useMemo(
+    () =>
+      treeSelectedIds
+        .map((id) => pageById.get(id))
+        .filter((p): p is PageMeta => !!p && libraryMetadata[p.id]?.kind !== 'folder'),
+    [treeSelectedIds, pageById, libraryMetadata]
+  )
+
+  const toggleTreeSelection = useCallback(
+    (id: string, range = false) => {
+      setTreeSelected((prev) => {
+        const next = new Set(prev)
+        const start = visibleTreeIds.indexOf(treeAnchor.current || '')
+        const end = visibleTreeIds.indexOf(id)
+        if (range && start >= 0 && end >= 0) {
+          visibleTreeIds
+            .slice(Math.min(start, end), Math.max(start, end) + 1)
+            .forEach((itemId) => next.add(itemId))
+        } else if (next.has(id)) {
+          next.delete(id)
+        } else {
+          next.add(id)
+        }
+        return next
+      })
+      treeAnchor.current = id
+    },
+    [visibleTreeIds]
+  )
+
+  const clearTreeSelection = useCallback(() => {
+    setTreeSelected(new Set())
+    setTreeSelectMode(false)
+  }, [])
+
   const handleTreeSelect = useCallback(
-    (id: string) => {
+    (id: string, event?: React.MouseEvent) => {
+      if (event && (event.ctrlKey || event.metaKey || event.shiftKey)) {
+        event.preventDefault()
+        toggleTreeSelection(id, event.shiftKey)
+        return
+      }
+      if (treeSelectMode) {
+        toggleTreeSelection(id, Boolean(event?.shiftKey))
+        return
+      }
+      if (treeSelected.size > 0) setTreeSelected(new Set())
+      treeAnchor.current = id
       if (libraryMetadata[id]?.kind !== 'folder') {
         void openPage(id)
         return
@@ -1068,7 +1163,45 @@ export default function App() {
         setLibraryFolder(id)
       })()
     },
-    [libraryMetadata, openPage, goHome]
+    [toggleTreeSelection, treeSelectMode, treeSelected.size, libraryMetadata, openPage, goHome]
+  )
+
+  const triggerSidebarMdImport = useCallback((parentId: string | null) => {
+    sidebarMdParentRef.current = parentId
+    sidebarMdInputRef.current?.click()
+  }, [])
+
+  const handleSidebarMdFiles = useCallback(
+    (files: FileList) => {
+      const parentId = sidebarMdParentRef.current
+      const nodes = collectInputTree(files)
+      if (!nodes.length) return
+      void uploadLibraryTree(nodes, parentId)
+        .then(async (summary) => {
+          await refreshList()
+          if (summary.errors.length) {
+            message(summary.errors[0])
+            return
+          }
+          if (summary.createdPageIds.length === 1 && !summary.createdFolders) {
+            setShowChat(false)
+            setShowCurriculum(false)
+            setShowFullDashboard(false)
+            setShowFlashcards(false)
+            setShowGraph(false)
+            await openPage(summary.createdPageIds[0])
+            message('Nota Markdown importada.')
+          } else if (summary.importedFiles || summary.createdFolders) {
+            message(
+              `${summary.importedFiles} ${summary.importedFiles === 1 ? 'nota importada' : 'notas importadas'}.`
+            )
+          }
+        })
+        .catch((err) =>
+          message(err instanceof Error ? err.message : 'Falha ao importar Markdown')
+        )
+    },
+    [refreshList, openPage, message]
   )
 
   const handleTreeAdd = useCallback((id: string) => void addPage(id), [addPage])
@@ -1077,17 +1210,20 @@ export default function App() {
       const needsMove = ids.some((id) => (pageById.get(id)?.parentId ?? null) !== parentId)
       if (!needsMove) return
       void organizePages({ action: 'move', ids, parentId })
-        .then(refreshList)
+        .then(async () => {
+          clearTreeSelection()
+          await refreshList()
+        })
         .then(() =>
           message(
             parentId === null
-              ? 'Itens movidos para a raiz da biblioteca.'
-              : 'Itens movidos com sucesso.'
+              ? 'Movido para a raiz.'
+              : `${ids.length} ${ids.length === 1 ? 'item movido' : 'itens movidos'}.`
           )
         )
         .catch((error) => message(error.message))
     },
-    [organizePages, refreshList, message, pageById]
+    [organizePages, clearTreeSelection, refreshList, message, pageById]
   )
 
   const handleTreeDropFiles = useCallback(
@@ -1844,6 +1980,28 @@ export default function App() {
             <span>{favoritesOnly ? 'FAVORITOS' : 'ARQUIVOS'}</span>
             <div className="sidebar-section-actions">
               <button
+                type="button"
+                className={`icon-btn sm ${treeSelectMode || treeSelected.size > 0 ? 'active-action' : ''}`}
+                title="Selecionar notas (ou segure Ctrl / Shift)"
+                aria-label="Selecionar múltiplas notas"
+                aria-pressed={treeSelectMode || treeSelected.size > 0}
+                onClick={() => {
+                  if (treeSelectMode || treeSelected.size > 0) clearTreeSelection()
+                  else setTreeSelectMode(true)
+                }}
+              >
+                <CheckSquare size={16} />
+              </button>
+              <button
+                type="button"
+                className="icon-btn sm"
+                title="Importar notas .md"
+                aria-label="Importar notas .md"
+                onClick={() => triggerSidebarMdImport(libraryFolder)}
+              >
+                <Upload size={16} />
+              </button>
+              <button
                 className="icon-btn sm"
                 title="Nova pasta na raiz"
                 aria-label="Nova pasta na raiz"
@@ -1864,10 +2022,165 @@ export default function App() {
                 <Plus size={19} />
               </button>
             </div>
+            <input
+              ref={sidebarMdInputRef}
+              type="file"
+              multiple
+              hidden
+              accept=".md,.markdown,.txt"
+              aria-label="Importar arquivos Markdown"
+              onChange={(event) => {
+                if (event.target.files?.length) handleSidebarMdFiles(event.target.files)
+                event.target.value = ''
+              }}
+            />
           </div>
+          {treeSelectedIds.length > 0 && (
+            <div className="sidebar-selection-bar" role="region" aria-label="Ações de notas selecionadas">
+              <span className="sidebar-selection-count">
+                {treeSelectedIds.length} {treeSelectedIds.length === 1 ? 'item' : 'itens'}
+              </span>
+              <div className="sidebar-selection-actions">
+                <button
+                  type="button"
+                  className="icon-btn sm"
+                  title="Mover selecionados"
+                  aria-label="Mover selecionados"
+                  onClick={() =>
+                    setTreeMoveDialog({ ids: treeSelectedIds, destination: '', busy: false })
+                  }
+                >
+                  <FolderInput size={15} />
+                </button>
+                <button
+                  type="button"
+                  className="icon-btn sm"
+                  title={allTreeSelectedPinned ? 'Desfavoritar selecionados' : 'Favoritar selecionados'}
+                  aria-label={allTreeSelectedPinned ? 'Desfavoritar selecionados' : 'Favoritar selecionados'}
+                  onClick={() =>
+                    void organizePages({
+                      action: allTreeSelectedPinned ? 'unpin' : 'pin',
+                      ids: treeSelectedIds
+                    })
+                      .then(refreshList)
+                      .catch((error) => message(error.message))
+                  }
+                >
+                  <Star size={15} fill={allTreeSelectedPinned ? 'currentColor' : 'none'} />
+                </button>
+                <button
+                  type="button"
+                  className="icon-btn sm"
+                  title="Duplicar selecionados"
+                  aria-label="Duplicar selecionados"
+                  onClick={() =>
+                    void organizePages({
+                      action: 'duplicate',
+                      ids: treeSelectedIds,
+                      recursive: true
+                    })
+                      .then(async () => {
+                        clearTreeSelection()
+                        await refreshList()
+                        message('Itens duplicados.')
+                      })
+                      .catch((error) => message(error.message))
+                  }
+                >
+                  <Copy size={15} />
+                </button>
+                {treeSelectedNotes.length > 0 && (
+                  <>
+                    <button
+                      type="button"
+                      className="icon-btn sm"
+                      title="Baixar selecionados (.md)"
+                      aria-label="Baixar selecionados"
+                      onClick={() =>
+                        void (async () => {
+                          for (const note of treeSelectedNotes.slice(0, 20)) {
+                            await downloadLibraryItem(note.id, note.title)
+                          }
+                        })().catch((err) =>
+                          message(err instanceof Error ? err.message : 'Falha ao baixar')
+                        )
+                      }
+                    >
+                      <Download size={15} />
+                    </button>
+                    <button
+                      type="button"
+                      className="icon-btn sm"
+                      title="Usar selecionados no Chat"
+                      aria-label="Usar selecionados no Chat"
+                      onClick={() => {
+                        const payload = treeSelectedNotes
+                          .slice(0, 5)
+                          .map((n) => ({ id: n.id, title: n.title }))
+                        window.dispatchEvent(
+                          new CustomEvent('cathub:attach-chat-notes', { detail: payload })
+                        )
+                        clearTreeSelection()
+                        openChatView()
+                      }}
+                    >
+                      <MessageSquare size={15} />
+                    </button>
+                  </>
+                )}
+                <button
+                  type="button"
+                  className="icon-btn sm danger-text"
+                  title="Excluir selecionados"
+                  aria-label="Excluir selecionados"
+                  onClick={() =>
+                    requestDeletePages(
+                      treeSelectedIds,
+                      treeSelectedIds.length === 1
+                        ? pageById.get(treeSelectedIds[0])?.title || 'item'
+                        : `${treeSelectedIds.length} itens`
+                    )
+                  }
+                >
+                  <Trash2 size={15} />
+                </button>
+                <button
+                  type="button"
+                  className="icon-btn sm"
+                  title="Limpar seleção"
+                  aria-label="Limpar seleção da árvore"
+                  onClick={clearTreeSelection}
+                >
+                  <X size={15} />
+                </button>
+              </div>
+            </div>
+          )}
           <div
             className={`tree-list ${treeRootDrop ? 'is-drop-target' : ''}`}
             aria-busy={searchBusy}
+            onKeyDown={(event) => {
+              if ((event.target as HTMLElement).closest('input:not([type="checkbox"])')) return
+              if (event.key === 'Escape' && (treeSelected.size > 0 || treeSelectMode)) {
+                event.preventDefault()
+                clearTreeSelection()
+              } else if (
+                (event.ctrlKey || event.metaKey) &&
+                event.key.toLowerCase() === 'a' &&
+                (treeSelected.size > 0 || treeSelectMode)
+              ) {
+                event.preventDefault()
+                setTreeSelected(new Set(visibleTreeIds))
+              } else if (event.key === 'Delete' && treeSelectedIds.length > 0) {
+                event.preventDefault()
+                requestDeletePages(
+                  treeSelectedIds,
+                  treeSelectedIds.length === 1
+                    ? pageById.get(treeSelectedIds[0])?.title || 'item'
+                    : `${treeSelectedIds.length} itens`
+                )
+              }
+            }}
             onDragOver={(event) => {
               if (event.target !== event.currentTarget) return
               if (
@@ -1897,24 +2210,37 @@ export default function App() {
           >
             {searchBusy ? (
               <p className="empty-mini" role="status">
-                Buscando páginas…
+                Buscando…
               </p>
             ) : roots.length ? (
               roots.map((p) => {
                 if (query || favoritesOnly) {
                   const SearchIcon = libraryIcon(p, libraryMetadata)
+                  const isMulti = treeSelected.has(p.id)
                   return (
                     <div
                       key={p.id}
-                      className={`tree-item search-tree-item ${selected === p.id ? 'selected' : ''}`}
+                      className={`tree-item search-tree-item ${selected === p.id ? 'selected' : ''} ${isMulti ? 'is-multi-selected' : ''}`}
                       onContextMenu={(event) => {
                         event.preventDefault()
                         handleTreeContextMenu(p, event.clientX, event.clientY)
                       }}
                     >
+                      {(treeSelectMode || treeSelected.size > 0) && (
+                        <input
+                          type="checkbox"
+                          className="tree-check"
+                          aria-label={`Selecionar ${p.title} no menu`}
+                          checked={isMulti}
+                          onClick={(event) => event.stopPropagation()}
+                          onChange={(event) =>
+                            toggleTreeSelection(p.id, (event.nativeEvent as MouseEvent).shiftKey)
+                          }
+                        />
+                      )}
                       <button
                         className="tree-select"
-                        onClick={() => handleTreeSelect(p.id)}
+                        onClick={(event) => handleTreeSelect(p.id, event)}
                         onMouseEnter={() => prefetchPage(p.id)}
                       >
                         <SearchIcon size={16} />
@@ -1932,7 +2258,10 @@ export default function App() {
                     metadata={libraryMetadata}
                     depth={0}
                     selected={selected}
+                    multiSelected={treeSelected}
+                    selectionMode={treeSelectMode}
                     onSelect={handleTreeSelect}
+                    onToggleCheck={toggleTreeSelection}
                     onPrefetch={prefetchPage}
                     onAdd={handleTreeAdd}
                     onMove={handleTreeMove}
@@ -1945,9 +2274,7 @@ export default function App() {
               })
             ) : (
               <div className="empty-mini" role="status">
-                {query || favoritesOnly
-                  ? 'Nenhuma página encontrada. Tente outro termo ou remova os filtros.'
-                  : 'Sua biblioteca está vazia. Use + para criar sua primeira página.'}
+                {query || favoritesOnly ? 'Nenhum resultado.' : 'Biblioteca vazia.'}
               </div>
             )}
           </div>
@@ -2462,116 +2789,319 @@ export default function App() {
           <div
             className="library-context-menu"
             role="menu"
-            aria-label={`Ações na árvore para ${treeMenu.page.title}`}
+            aria-label={
+              treeSelectedIds.length > 1 && treeSelected.has(treeMenu.page.id)
+                ? `Ações para ${treeSelectedIds.length} itens selecionados`
+                : `Ações na árvore para ${treeMenu.page.title}`
+            }
             style={{
               left: Math.min(treeMenu.x, Math.max(8, innerWidth - 245)),
-              top: Math.min(treeMenu.y, Math.max(8, innerHeight - 320))
+              top: Math.min(treeMenu.y, Math.max(8, innerHeight - 340))
             }}
             onClick={(event) => event.stopPropagation()}
           >
-            <button
-              role="menuitem"
-              onClick={() => {
-                handleTreeSelect(treeMenu.page.id)
-                setTreeMenu(null)
-              }}
-            >
-              Abrir
-            </button>
-            <button
-              role="menuitem"
-              onClick={() => {
-                const parentId = treeMenu.page.id
-                setTreeMenu(null)
-                void addPage(parentId)
-              }}
-            >
-              Nova subpágina
-            </button>
-            <button
-              role="menuitem"
-              onClick={() => {
-                const parentId = treeMenu.page.id
-                setTreeMenu(null)
-                setTreeDialogName('')
-                setTreeDialog({ mode: 'folder', parentId })
-              }}
-            >
-              Nova subpasta
-            </button>
-            <button
-              role="menuitem"
-              onClick={() => {
-                const page = treeMenu.page
-                setTreeMenu(null)
-                setTreeDialogName(page.title)
-                setTreeDialog({ mode: 'rename', parentId: page.parentId, page })
-              }}
-            >
-              Renomear
-            </button>
-            <button
-              role="menuitem"
-              onClick={() => {
-                const id = treeMenu.page.id
-                setTreeMenu(null)
-                void organizePages({ action: 'duplicate', ids: [id], recursive: true })
-                  .then(refreshList)
-                  .then(() => message('Item duplicado com sucesso.'))
-                  .catch((error) => message(error.message))
-              }}
-            >
-              Duplicar
-            </button>
-            <button
-              role="menuitem"
-              onClick={() => {
-                const page = treeMenu.page
-                setTreeMenu(null)
-                void organizePages({
-                  action: page.pinned ? 'unpin' : 'pin',
-                  ids: [page.id]
-                })
-                  .then(refreshList)
-                  .catch((error) => message(error.message))
-              }}
-            >
-              {treeMenu.page.pinned ? 'Desfavoritar' : 'Favoritar'}
-            </button>
-            {libraryMetadata[treeMenu.page.id]?.kind !== 'folder' && (
-              <button
-                role="menuitem"
-                onClick={() => {
-                  const page = treeMenu.page
-                  setTreeMenu(null)
-                  void downloadLibraryItem(page.id, page.title).catch((error) =>
-                    message(error instanceof Error ? error.message : 'Falha ao baixar')
-                  )
-                }}
-              >
-                Baixar arquivo / Markdown
-              </button>
+            {treeSelectedIds.length > 1 && treeSelected.has(treeMenu.page.id) ? (
+              <>
+                <div className="library-context-header">
+                  {treeSelectedIds.length} itens selecionados
+                </div>
+                <button
+                  role="menuitem"
+                  onClick={() => {
+                    setTreeMenu(null)
+                    setTreeMoveDialog({ ids: treeSelectedIds, destination: '', busy: false })
+                  }}
+                >
+                  Mover {treeSelectedIds.length} itens…
+                </button>
+                <button
+                  role="menuitem"
+                  onClick={() => {
+                    setTreeMenu(null)
+                    void organizePages({
+                      action: allTreeSelectedPinned ? 'unpin' : 'pin',
+                      ids: treeSelectedIds
+                    })
+                      .then(refreshList)
+                      .catch((error) => message(error.message))
+                  }}
+                >
+                  {allTreeSelectedPinned ? 'Desfavoritar selecionados' : 'Favoritar selecionados'}
+                </button>
+                <button
+                  role="menuitem"
+                  onClick={() => {
+                    setTreeMenu(null)
+                    void organizePages({
+                      action: 'duplicate',
+                      ids: treeSelectedIds,
+                      recursive: true
+                    })
+                      .then(async () => {
+                        clearTreeSelection()
+                        await refreshList()
+                        message('Itens duplicados.')
+                      })
+                      .catch((error) => message(error.message))
+                  }}
+                >
+                  Duplicar {treeSelectedIds.length} itens
+                </button>
+                {treeSelectedNotes.length > 0 && (
+                  <>
+                    <button
+                      role="menuitem"
+                      onClick={() => {
+                        setTreeMenu(null)
+                        void (async () => {
+                          for (const note of treeSelectedNotes.slice(0, 20)) {
+                            await downloadLibraryItem(note.id, note.title)
+                          }
+                        })().catch((err) =>
+                          message(err instanceof Error ? err.message : 'Falha ao baixar')
+                        )
+                      }}
+                    >
+                      Baixar selecionados (.md)
+                    </button>
+                    <button
+                      role="menuitem"
+                      onClick={() => {
+                        const payload = treeSelectedNotes
+                          .slice(0, 5)
+                          .map((n) => ({ id: n.id, title: n.title }))
+                        setTreeMenu(null)
+                        window.dispatchEvent(
+                          new CustomEvent('cathub:attach-chat-notes', { detail: payload })
+                        )
+                        clearTreeSelection()
+                        openChatView()
+                      }}
+                    >
+                      Usar no Chat de IA
+                    </button>
+                  </>
+                )}
+                <button
+                  role="menuitem"
+                  className="danger-text"
+                  onClick={() =>
+                    requestDeletePages(treeSelectedIds, `${treeSelectedIds.length} itens`)
+                  }
+                >
+                  Excluir {treeSelectedIds.length} itens
+                </button>
+              </>
+            ) : (
+              <>
+                <button
+                  role="menuitem"
+                  onClick={() => {
+                    handleTreeSelect(treeMenu.page.id)
+                    setTreeMenu(null)
+                  }}
+                >
+                  Abrir
+                </button>
+                <button
+                  role="menuitem"
+                  onClick={() => {
+                    const parentId = treeMenu.page.id
+                    setTreeMenu(null)
+                    void addPage(parentId)
+                  }}
+                >
+                  Nova subpágina
+                </button>
+                <button
+                  role="menuitem"
+                  onClick={() => {
+                    const parentId = treeMenu.page.id
+                    setTreeMenu(null)
+                    setTreeDialogName('')
+                    setTreeDialog({ mode: 'folder', parentId })
+                  }}
+                >
+                  Nova subpasta
+                </button>
+                {libraryMetadata[treeMenu.page.id]?.kind === 'folder' && (
+                  <button
+                    role="menuitem"
+                    onClick={() => {
+                      const folderId = treeMenu.page.id
+                      setTreeMenu(null)
+                      triggerSidebarMdImport(folderId)
+                    }}
+                  >
+                    Importar .md aqui
+                  </button>
+                )}
+                <button
+                  role="menuitem"
+                  onClick={() => {
+                    const page = treeMenu.page
+                    setTreeMenu(null)
+                    setTreeDialogName(page.title)
+                    setTreeDialog({ mode: 'rename', parentId: page.parentId, page })
+                  }}
+                >
+                  Renomear
+                </button>
+                <button
+                  role="menuitem"
+                  onClick={() => {
+                    const id = treeMenu.page.id
+                    setTreeMenu(null)
+                    void organizePages({ action: 'duplicate', ids: [id], recursive: true })
+                      .then(refreshList)
+                      .then(() => message('Item duplicado.'))
+                      .catch((error) => message(error.message))
+                  }}
+                >
+                  Duplicar
+                </button>
+                <button
+                  role="menuitem"
+                  onClick={() => {
+                    const page = treeMenu.page
+                    setTreeMenu(null)
+                    void organizePages({
+                      action: page.pinned ? 'unpin' : 'pin',
+                      ids: [page.id]
+                    })
+                      .then(refreshList)
+                      .catch((error) => message(error.message))
+                  }}
+                >
+                  {treeMenu.page.pinned ? 'Desfavoritar' : 'Favoritar'}
+                </button>
+                {libraryMetadata[treeMenu.page.id]?.kind !== 'folder' && (
+                  <button
+                    role="menuitem"
+                    onClick={() => {
+                      const page = treeMenu.page
+                      setTreeMenu(null)
+                      void downloadLibraryItem(page.id, page.title).catch((error) =>
+                        message(error instanceof Error ? error.message : 'Falha ao baixar')
+                      )
+                    }}
+                  >
+                    Baixar Markdown
+                  </button>
+                )}
+                {treeMenu.page.parentId && (
+                  <button
+                    role="menuitem"
+                    onClick={() => {
+                      const id = treeMenu.page.id
+                      setTreeMenu(null)
+                      handleTreeMove([id], null)
+                    }}
+                  >
+                    Mover para a raiz
+                  </button>
+                )}
+                <button
+                  role="menuitem"
+                  className="danger-text"
+                  onClick={() => requestDeletePages([treeMenu.page.id], treeMenu.page.title)}
+                >
+                  Excluir
+                </button>
+              </>
             )}
-            {treeMenu.page.parentId && (
-              <button
-                role="menuitem"
-                onClick={() => {
-                  const id = treeMenu.page.id
-                  setTreeMenu(null)
-                  handleTreeMove([id], null)
-                }}
-              >
-                Mover para a raiz
-              </button>
-            )}
-            <button
-              role="menuitem"
-              className="danger-text"
-              onClick={() => requestDeletePages([treeMenu.page.id], treeMenu.page.title)}
-            >
-              Excluir
-            </button>
           </div>
+        )}
+        {treeMoveDialog && (
+          <Dialog
+            labelledBy="tree-move-title"
+            className="settings-modal library-batch-dialog"
+            busy={treeMoveDialog.busy}
+            onClose={() => setTreeMoveDialog(null)}
+          >
+            <div className="modal-heading">
+              <h2 id="tree-move-title">
+                Mover {treeMoveDialog.ids.length}{' '}
+                {treeMoveDialog.ids.length === 1 ? 'item' : 'itens'}
+              </h2>
+              <button
+                className="icon-btn"
+                aria-label="Fechar"
+                disabled={treeMoveDialog.busy}
+                onClick={() => setTreeMoveDialog(null)}
+              >
+                <X size={18} />
+              </button>
+            </div>
+            <form
+              className="library-edit-form"
+              onSubmit={(event) => {
+                event.preventDefault()
+                const { ids, destination } = treeMoveDialog
+                const parentId = destination || null
+                if (!canMoveTo(ids, parentId, pages)) {
+                  message('Destino inválido para uma das pastas selecionadas.')
+                  return
+                }
+                setTreeMoveDialog((prev) => (prev ? { ...prev, busy: true } : null))
+                void organizePages({ action: 'move', ids, parentId })
+                  .then(async () => {
+                    clearTreeSelection()
+                    setTreeMoveDialog(null)
+                    await refreshList()
+                    message(
+                      `${ids.length} ${ids.length === 1 ? 'item movido' : 'itens movidos'}.`
+                    )
+                  })
+                  .catch((err) => {
+                    setTreeMoveDialog((prev) => (prev ? { ...prev, busy: false } : null))
+                    message(err instanceof Error ? err.message : 'Falha ao mover')
+                  })
+              }}
+            >
+              <label>
+                Pasta de destino
+                <select
+                  value={treeMoveDialog.destination}
+                  disabled={treeMoveDialog.busy}
+                  onChange={(event) =>
+                    setTreeMoveDialog((prev) =>
+                      prev ? { ...prev, destination: event.target.value } : null
+                    )
+                  }
+                >
+                  <option value="">Biblioteca (raiz)</option>
+                  {pages
+                    .filter(
+                      (page) =>
+                        libraryMetadata[page.id]?.kind === 'folder' &&
+                        canMoveTo(treeMoveDialog.ids, page.id, pages)
+                    )
+                    .sort((a, b) =>
+                      folderPath(a.id, pages).localeCompare(folderPath(b.id, pages), 'pt-BR')
+                    )
+                    .map((page) => (
+                      <option key={page.id} value={page.id}>
+                        {folderPath(page.id, pages)}
+                      </option>
+                    ))}
+                </select>
+              </label>
+              <div className="library-dialog-actions">
+                <button
+                  type="button"
+                  className="btn secondary"
+                  disabled={treeMoveDialog.busy}
+                  onClick={() => setTreeMoveDialog(null)}
+                >
+                  Cancelar
+                </button>
+                <button className="btn primary" disabled={treeMoveDialog.busy}>
+                  <FolderInput size={16} /> Mover
+                </button>
+              </div>
+            </form>
+          </Dialog>
         )}
         {treeDialog && (
           <Dialog

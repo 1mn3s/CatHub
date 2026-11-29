@@ -13,7 +13,10 @@ export const TreeItem = memo(function TreeItem({
   metadata = {},
   depth,
   selected,
+  multiSelected,
+  selectionMode = false,
   onSelect,
+  onToggleCheck,
   onPrefetch,
   onAdd,
   onMove,
@@ -28,7 +31,10 @@ export const TreeItem = memo(function TreeItem({
   metadata?: LibraryMetadata
   depth: number
   selected: string | null
-  onSelect: (id: string) => void
+  multiSelected?: Set<string>
+  selectionMode?: boolean
+  onSelect: (id: string, event?: React.MouseEvent) => void
+  onToggleCheck?: (id: string, shiftKey?: boolean) => void
   onPrefetch?: (id: string) => void
   onAdd: (parentId: string) => void
   onMove: (ids: string[], parentId: string | null) => void
@@ -40,6 +46,8 @@ export const TreeItem = memo(function TreeItem({
   const [dropTarget, setDropTarget] = useState(false)
   const expandTimer = useRef<number | undefined>(undefined)
   const isFolder = metadata[page.id]?.kind === 'folder'
+  const isMultiSelected = !!multiSelected?.has(page.id)
+  const showCheckbox = selectionMode || (multiSelected ? multiSelected.size > 0 : false)
   const children = useMemo(() => {
     if (childrenMap) return childrenMap.get(page.id) || []
     return pages
@@ -59,8 +67,8 @@ export const TreeItem = memo(function TreeItem({
   return (
     <div className="tree-subtree">
       <div
-        className={`tree-item ${selected === page.id ? 'selected' : ''} ${dropTarget ? 'is-drop-target' : ''}`}
-        style={{ paddingLeft: 12 + depth * 17 }}
+        className={`tree-item ${selected === page.id ? 'selected' : ''} ${isMultiSelected ? 'is-multi-selected' : ''} ${dropTarget ? 'is-drop-target' : ''}`}
+        style={{ paddingLeft: 10 + depth * 16 }}
         draggable
         onContextMenu={(event) => {
           if (!onContextMenu) return
@@ -70,8 +78,20 @@ export const TreeItem = memo(function TreeItem({
         }}
         onDragStart={(event) => {
           event.stopPropagation()
+          const ids =
+            isMultiSelected && multiSelected && multiSelected.size > 1
+              ? [...multiSelected]
+              : [page.id]
           event.dataTransfer.effectAllowed = 'move'
-          event.dataTransfer.setData(PAGE_DRAG_TYPE, JSON.stringify([page.id]))
+          event.dataTransfer.setData(PAGE_DRAG_TYPE, JSON.stringify(ids))
+          if (ids.length > 1 && typeof document !== 'undefined') {
+            const badge = document.createElement('div')
+            badge.className = 'library-drag-badge'
+            badge.textContent = `Movendo ${ids.length} itens`
+            document.body.appendChild(badge)
+            event.dataTransfer.setDragImage(badge, 16, 16)
+            window.setTimeout(() => badge.remove(), 0)
+          }
         }}
         onDragOver={(event) => {
           const isInternal = event.dataTransfer.types.includes(PAGE_DRAG_TYPE)
@@ -140,9 +160,21 @@ export const TreeItem = memo(function TreeItem({
             <span className="fold-spacer" />
           )}
         </button>
+        {showCheckbox && onToggleCheck && (
+          <input
+            type="checkbox"
+            className="tree-check"
+            aria-label={`Selecionar ${page.title} no menu`}
+            checked={isMultiSelected}
+            onClick={(event) => event.stopPropagation()}
+            onChange={(event) =>
+              onToggleCheck(page.id, (event.nativeEvent as MouseEvent).shiftKey)
+            }
+          />
+        )}
         <button
           className="tree-select"
-          onClick={() => onSelect(page.id)}
+          onClick={(event) => onSelect(page.id, event)}
           onMouseEnter={() => onPrefetch?.(page.id)}
         >
           <Icon size={16} strokeWidth={1.8} />
@@ -184,7 +216,10 @@ export const TreeItem = memo(function TreeItem({
             metadata={metadata}
             depth={depth + 1}
             selected={selected}
+            multiSelected={multiSelected}
+            selectionMode={selectionMode}
             onSelect={onSelect}
+            onToggleCheck={onToggleCheck}
             onPrefetch={onPrefetch}
             onAdd={onAdd}
             onMove={onMove}

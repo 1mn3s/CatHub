@@ -101,6 +101,20 @@ test('flashcards API CRUD, review flow and stats', async () => {
     const statsAfterImport = await (await req('/flashcards/stats')).json()
     assert.equal(statsAfterImport.total, 4)
 
+    // Batch import with duplicate skipping
+    const batch1 = await req('/flashcards/batch', 'POST', {
+      skipDuplicates: true,
+      cards: [
+        { deck: 'Redes', cardType: 'basic', front: 'Qual camada do modelo OSI trata roteamento IP?', back: 'Camada 3' },
+        { deck: 'SO', cardType: 'basic', front: 'O que é deadlock?', back: 'Bloqueio mútuo de processos' },
+        { deck: 'SO', cardType: 'cloze', front: 'A troca de processo pela CPU chama-se {{c1::context switch}}.', back: '' }
+      ]
+    })
+    assert.equal(batch1.status, 201)
+    const batchBody = await batch1.json()
+    assert.equal(batchBody.created, 2)
+    assert.equal(batchBody.skipped, 1)
+
     assert.equal((await req(`/flashcards/${card.id}`, 'DELETE')).status, 200)
     assert.equal((await req(`/flashcards/${card.id}`, 'DELETE')).status, 404)
   } finally {

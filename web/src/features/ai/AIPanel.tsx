@@ -400,7 +400,7 @@ export function AIPanel() {
 
           {ai.info && !enabled && (
             <div className="ai-quick-connect">
-              <p>Conecte-se ao seu Ollama local sem nuvem em 1 clique.</p>
+              <p>Conecte seu modelo local.</p>
               <button
                 type="button"
                 className="btn primary"

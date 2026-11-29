@@ -127,25 +127,25 @@ const starterPrompts = [
   {
     id: 'code',
     title: 'Escrever ou revisar código',
-    subtitle: 'Crie, refatore ou depure código em qualquer linguagem',
+    subtitle: 'Criar, refatorar ou depurar',
     prompt: 'Me ajude a escrever um código limpo e bem estruturado em '
   },
   {
     id: 'general',
-    title: 'Pergunta geral ou ideia',
-    subtitle: 'Tire dúvidas, compare opções ou organize um plano',
+    title: 'Tirar uma dúvida',
+    subtitle: 'Respostas diretas e objetivas',
     prompt: 'Explique de forma clara e objetiva '
   },
   {
     id: 'file',
-    title: 'Analisar um arquivo',
-    subtitle: 'Envie código, JSON, CSV, logs ou texto para análise',
+    title: 'Analisar arquivo',
+    subtitle: 'Código, JSON, CSV ou texto',
     prompt: ''
   },
   {
     id: 'notes',
     title: 'Consultar minhas notas',
-    subtitle: 'Busque informações na sua Biblioteca local (RAG)',
+    subtitle: 'Buscar na biblioteca',
     prompt: 'Com base nas minhas notas, encontre e resuma '
   }
 ]
@@ -866,51 +866,17 @@ export function ChatWorkspace({
         </header>
 
         <main id="main-content" className="chat-ws-main">
-          <div className="chat-mode-strip" role="group" aria-label="Modo de conversa da IA">
-            {(
-              [
-                ['unrestricted', 'Livre (Sem Amarras)', 'Aberto para qualquer assunto, manipulação de arquivos, código e ideias — sem persona pedagógica.'],
-                ['standard', 'Padrão', 'Assistente geral equilibrado e objetivo.'],
-                ['coding', 'Código', 'Engenheiro de software direto e técnico.'],
-                ['tutor', 'Modo Tutor', 'Atua explicitamente como tutor de estudos, explicando passo a passo e sugerindo perguntas de fixação.']
-              ] as const
-            ).map(([modeId, label, desc]) => (
-              <button
-                key={modeId}
-                type="button"
-                className={`chat-mode-pill mode-${modeId} ${ai.chatMode === modeId ? 'is-active' : ''}`}
-                aria-pressed={ai.chatMode === modeId}
-                title={desc}
-                onClick={() => ai.setChatMode(modeId)}
-              >
-                {modeId === 'tutor' && <GraduationCap size={13} aria-hidden="true" />}
-                <span>{label}</span>
-              </button>
-            ))}
-            <span className="chat-mode-desc">
-              {ai.chatMode === 'tutor'
-                ? 'Modo Tutor ativo · ensino guiado (troque para Livre quando quiser sem amarras)'
-                : ai.chatMode === 'unrestricted'
-                  ? 'Chat totalmente livre · sem amarras pedagógicas'
-                  : ai.chatMode === 'coding'
-                    ? 'Foco técnico em código e depuração'
-                    : 'Assistente geral equilibrado'}
-            </span>
-          </div>
           <div ref={viewportRef} className="chat-ws-viewport">
             <div className="chat-ws-stream">
               {!ai.messages.length && !ai.answer ? (
                 <div className="chat-ws-welcome">
                   <div className="chat-ws-welcome-icon is-brand-logo" aria-hidden="true">
-                    <img src="/logo.png" width={58} height={58} alt="" decoding="async" />
+                    <img src="/logo.png" width={54} height={54} alt="" decoding="async" />
                   </div>
-                  <h2>CatHub Chat · IA Local</h2>
+                  <h2 aria-label="CatHub Chat · IA Local">CatHub Chat</h2>
                   {!enabled ? (
                     <>
-                      <p>
-                        Assistente LLM 100% local (Ollama, LM Studio ou llama.cpp) para programar,
-                        responder qualquer pergunta, analisar arquivos e consultar suas notas.
-                      </p>
+                      <p>Conecte um modelo local para começar.</p>
                       <div className="chat-ws-welcome-cta">
                         <button
                           type="button"
@@ -929,22 +895,21 @@ export function ChatWorkspace({
                             setSidebarOpen(true)
                           }}
                         >
-                          Configurar modelos
+                          Modelos
                         </button>
                       </div>
                     </>
                   ) : (
                     <>
-                      <p>
-                        Modelo ativo: <strong>{currentModel || 'nenhum selecionado'}</strong> ·
-                        Perguntas gerais, código, análise de arquivos e suas notas — 100% offline.
-                      </p>
+                      {currentModel && (
+                        <span className="chat-welcome-model-tag">{currentModel}</span>
+                      )}
                       {isTinyLocalModel(currentModel) && (
                         <div className="ai-tiny-tip">
                           <span>
-                            <strong>{currentModel}</strong> é ultra-leve e pode repetir frases.
-                            Troque para <strong>qwen3:8b</strong> ou <strong>qwen3:4b</strong> na
-                            aba Modelos para qualidade muito superior.
+                            <strong>{currentModel}</strong> é um modelo ultra-leve. Para respostas
+                            melhores, experimente <strong>qwen3:8b</strong> ou{' '}
+                            <strong>qwen3:4b</strong>.
                           </span>
                         </div>
                       )}
@@ -1204,27 +1169,33 @@ export function ChatWorkspace({
                 <button
                   type="button"
                   className="chat-context-btn"
+                  title="Anexar imagem"
                   disabled={ai.busy}
                   onClick={() => imageInputRef.current?.click()}
                 >
-                  <ImagePlus size={13} /> Imagem / Foto
+                  <ImagePlus size={13} /> Imagem
                 </button>
                 <button
                   type="button"
                   className="chat-context-btn"
+                  title="Anexar arquivo de texto ou código"
                   disabled={ai.busy}
                   onClick={() => fileInputRef.current?.click()}
                 >
-                  <Paperclip size={13} /> Anexar arquivo
+                  <Paperclip size={13} /> Arquivo
                 </button>
                 <button
                   type="button"
                   className="chat-context-btn"
+                  title="Anexar notas da biblioteca"
                   onClick={() => setSourcePickerOpen(true)}
                 >
-                  <Plus size={13} /> Anexar notas
+                  <Plus size={13} /> Notas
                 </button>
-                <label className={`ai-context-chip ${ai.useLibraryRag ? 'is-active' : ''}`}>
+                <label
+                  className={`ai-context-chip ${ai.useLibraryRag ? 'is-active' : ''}`}
+                  title="Buscar automaticamente na biblioteca"
+                >
                   <input
                     type="checkbox"
                     checked={ai.useLibraryRag}
@@ -1232,11 +1203,11 @@ export function ChatWorkspace({
                     onChange={(e) => ai.setUseLibraryRag(e.target.checked)}
                   />
                   <Sparkles size={13} aria-hidden="true" />
-                  <span>Buscar na biblioteca (RAG)</span>
+                  <span>Biblioteca</span>
                 </label>
                 <label
                   className={`ai-context-chip ${ai.useWebSearch ? 'is-active' : ''}`}
-                  title="Consulta DuckDuckGo / Wikipédia (ou SearXNG próprio) e envia as fontes para a IA responder com fatos atualizados"
+                  title="Pesquisar na web"
                 >
                   <input
                     type="checkbox"
@@ -1245,7 +1216,7 @@ export function ChatWorkspace({
                     onChange={(e) => ai.setUseWebSearch(e.target.checked)}
                   />
                   <Globe size={13} aria-hidden="true" />
-                  <span>Pesquisar na web</span>
+                  <span>Web</span>
                 </label>
                 {ai.attachedImages.map((img) => (
                   <span key={img.id} className="chat-attached-chip chat-image-chip">
@@ -1316,9 +1287,7 @@ export function ChatWorkspace({
                 value={ai.prompt}
                 disabled={!enabled || ai.busy}
                 placeholder={
-                  enabled
-                    ? 'Pergunte qualquer coisa, cole um código ou arraste arquivos aqui… (Enter envia, Shift+Enter quebra linha)'
-                    : 'Conecte o Ollama local acima para começar a conversar…'
+                  enabled ? 'Envie uma mensagem…' : 'Conecte um modelo local para começar…'
                 }
                 onChange={(e) => ai.setPrompt(e.target.value)}
                 onPaste={(e) => {
@@ -1350,9 +1319,25 @@ export function ChatWorkspace({
               />
 
               <div className="chat-composer-bar">
-                <span className="chat-composer-hint">
-                  {ai.status || (currentModel ? `${currentModel} · 100% local` : 'IA local desligada')}
-                </span>
+                <div className="chat-composer-meta">
+                  <label className="chat-mode-compact" title="Estilo de resposta">
+                    {ai.chatMode === 'tutor' && <GraduationCap size={13} aria-hidden="true" />}
+                    <select
+                      aria-label="Modo de conversa"
+                      value={ai.chatMode}
+                      disabled={ai.busy}
+                      onChange={(e) => ai.setChatMode(e.target.value as typeof ai.chatMode)}
+                    >
+                      <option value="unrestricted">Livre</option>
+                      <option value="standard">Padrão</option>
+                      <option value="coding">Código</option>
+                      <option value="tutor">Tutor</option>
+                    </select>
+                  </label>
+                  <span className="chat-composer-hint">
+                    {ai.status || currentModel || 'Offline'}
+                  </span>
+                </div>
                 <div className="chat-composer-actions">
                   {ai.busy ? (
                     <button

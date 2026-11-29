@@ -481,21 +481,22 @@
 /* Welcome empty state */
 .chat-ws-welcome {
   margin: auto;
-  max-width: 620px;
+  max-width: 600px;
   width: 100%;
   text-align: center;
   display: grid;
   justify-items: center;
   gap: 14px;
-  padding: 24px 0;
+  padding: 28px 0;
 }
 
 .chat-ws-welcome-icon {
-  width: 60px;
-  height: 60px;
+  width: 62px;
+  height: 62px;
   border-radius: 18px;
-  background: var(--surface2);
+  background: var(--surface);
   border: 1px solid var(--border);
+  box-shadow: var(--shadow);
   display: grid;
   place-items: center;
   color: var(--accent);
@@ -503,14 +504,27 @@
 
 .chat-ws-welcome h2 {
   margin: 0;
-  font-size: 24px;
+  font-size: 26px;
+  letter-spacing: -0.02em;
 }
 
 .chat-ws-welcome p {
   margin: 0;
   color: var(--muted);
   font-size: 14px;
-  line-height: 1.6;
+  line-height: 1.5;
+}
+
+.chat-welcome-model-tag {
+  display: inline-flex;
+  align-items: center;
+  padding: 4px 12px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 500;
 }
 
 .chat-ws-welcome-cta {
@@ -526,24 +540,25 @@
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 10px;
   width: 100%;
-  margin-top: 10px;
+  margin-top: 8px;
 }
 
 .chat-starter-card {
   display: grid;
-  gap: 4px;
+  gap: 3px;
   padding: 14px 16px;
-  border-radius: var(--radius-md);
+  border-radius: 14px;
   border: 1px solid var(--border);
   background: var(--surface);
   color: var(--text);
   text-align: left;
   cursor: pointer;
-  transition: border-color 140ms ease, transform 140ms ease;
+  transition: border-color 140ms ease, transform 140ms ease, box-shadow 140ms ease;
 }
 
 .chat-starter-card:hover {
-  border-color: var(--accent);
+  border-color: color-mix(in srgb, var(--accent) 60%, var(--border));
+  box-shadow: var(--shadow);
   transform: translateY(-1px);
 }
 
@@ -790,8 +805,40 @@
   align-items: center;
   justify-content: space-between;
   gap: 10px;
-  padding-top: 6px;
+  padding-top: 8px;
   border-top: 1px solid var(--border);
+}
+
+.chat-composer-meta {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  flex: 1;
+}
+
+.chat-mode-compact {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 9px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--surface2);
+  color: var(--text);
+  font-size: 12px;
+  flex-shrink: 0;
+}
+
+.chat-mode-compact select {
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  outline: none;
+  padding-right: 2px;
 }
 
 .chat-composer-hint {

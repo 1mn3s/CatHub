@@ -8,10 +8,12 @@ export type DroppedNode =
 export type ImportSummary = {
   importedFiles: number
   createdFolders: number
+  createdPageIds: string[]
   errors: string[]
 }
 
 const MAX_ATTACHMENT_BYTES = 20 * 1024 * 1024
+const SAFE_LINK_RE = /^(https?:\/\/|mailto:)/i
 
 export async function uploadWorkspaceAsset(file: File): Promise<{ id: string; href: string }> {
   if (file.size > MAX_ATTACHMENT_BYTES) {
@@ -26,8 +28,152 @@ export async function uploadWorkspaceAsset(file: File): Promise<{ id: string; hr
   return { id: attachment.id, href: `/api/workspace/assets/${attachment.id}` }
 }
 
-function paragraphNode(text: string): NoteDoc {
-  return text ? { type: 'paragraph', content: [{ type: 'text', text }] } : { type: 'paragraph' }
+/** Extracts optional YAML frontmatter (title & tags) from a Markdown document. */
+export function parseMarkdownFrontmatter(raw: string): {
+  body: string
+  title?: string
+  tags: string[]
+} {
+  const normalized = raw.replace(/\r\n?/g, '\n')
+  const match = normalized.match(/^---\n([\s\S]*?)\n---(?:\n|$)/)
+  if (!match) return { body: normalized, tags: [] }
+
+  const header = match[1]
+  const body = normalized.slice(match[0].length)
+  let title: string | undefined
+  const tags: string[] = []
+  let inTagsList = false
+
+  for (const line of header.split('\n')) {
+    const trimmed = line.trim()
+    if (!trimmed || trimmed.startsWith('#')) continue
+
+    if (inTagsList) {
+      const listMatch = trimmed.match(/^-\s+(.+)$/)
+      if (listMatch) {
+        const cleaned = listMatch[1].replace(/^['"]|['"]$/g, '').replace(/^#/, '').trim()
+        if (cleaned) tags.push(cleaned)
+        continue
+      }
+      inTagsList = false
+    }
+
+    const titleMatch = trimmed.match(/^title\s*:\s*(.+)$/i)
+    if (titleMatch) {
+      const cleaned = titleMatch[1].trim().replace(/^['"]|['"]$/g, '').trim()
+      if (cleaned) title = cleaned.slice(0, 160)
+      continue
+    }
+
+    const tagsLine = trimmed.match(/^tags\s*:\s*(.*)$/i)
+    if (tagsLine) {
+      const val = tagsLine[1].trim()
+      if (!val) {
+        inTagsList = true
+      } else if (val.startsWith('[') && val.endsWith(']')) {
+        val
+          .slice(1, -1)
+          .split(',')
+          .map((t) => t.trim().replace(/^['"]|['"]$/g, '').replace(/^#/, '').trim())
+          .filter(Boolean)
+          .forEach((t) => tags.push(t))
+      } else {
+        val
+          .split(/[,\s]+/)
+          .map((t) => t.trim().replace(/^['"]|['"]$/g, '').replace(/^#/, '').trim())
+          .filter(Boolean)
+          .forEach((t) => tags.push(t))
+      }
+    }
+  }
+
+  return { body, title, tags: [...new Set(tags)].slice(0, 16) }
+}
+
+/** Parses inline Markdown (bold, italic, strike, code, highlight, inline math, links) into Tiptap nodes. */
+export function parseInlineMarkdown(text: string): NoteDoc[] {
+  if (!text) return []
+  const nodes: NoteDoc[] = []
+  const tokenRe =
+    /`([^`\n]+)`|\[([^\]]+)\]\(([^)\s]+)\)|\*\*([^*\n]+)\*\*|__([^_\n]+)__|~~([^~\n]+)~~|==([^=\n]+)==|\$([^\s$][^$\n]*?[^\s$]|[^\s$])\$|\*([^*\n]+)\*/g
+  let lastIndex = 0
+  let match: RegExpExecArray | null
+
+  while ((match = tokenRe.exec(text)) !== null) {
+    if (match.index > lastIndex) {
+      nodes.push({ type: 'text', text: text.slice(lastIndex, match.index) })
+    }
+
+    if (match[1] !== undefined) {
+      nodes.push({ type: 'text', text: match[1], marks: [{ type: 'code' }] })
+    } else if (match[2] !== undefined && match[3] !== undefined) {
+      const href = match[3].trim()
+      if (SAFE_LINK_RE.test(href)) {
+        nodes.push({
+          type: 'text',
+          text: match[2],
+          marks: [{ type: 'link', attrs: { href } }]
+        })
+      } else {
+        nodes.push({ type: 'text', text: match[2] })
+      }
+    } else if (match[4] !== undefined || match[5] !== undefined) {
+      nodes.push({ type: 'text', text: match[4] ?? match[5], marks: [{ type: 'bold' }] })
+    } else if (match[6] !== undefined) {
+      nodes.push({ type: 'text', text: match[6], marks: [{ type: 'strike' }] })
+    } else if (match[7] !== undefined) {
+      nodes.push({
+        type: 'text',
+        text: match[7],
+        marks: [{ type: 'highlight', attrs: { color: 'yellow' } }]
+      })
+    } else if (match[8] !== undefined) {
+      nodes.push({ type: 'inlineMath', attrs: { formula: match[8].trim().slice(0, 500) } })
+    } else if (match[9] !== undefined) {
+      nodes.push({ type: 'text', text: match[9], marks: [{ type: 'italic' }] })
+    }
+
+    lastIndex = match.index + match[0].length
+  }
+
+  if (lastIndex < text.length) {
+    nodes.push({ type: 'text', text: text.slice(lastIndex) })
+  }
+  return nodes.length ? nodes : [{ type: 'text', text }]
+}
+
+function paragraphNode(text: string, parseInline = false): NoteDoc {
+  if (!text) return { type: 'paragraph' }
+  return {
+    type: 'paragraph',
+    content: parseInline ? parseInlineMarkdown(text) : [{ type: 'text', text }]
+  }
+}
+
+function splitTableRow(line: string): string[] {
+  const trimmed = line.trim().replace(/^\|/, '').replace(/\|$/, '')
+  return trimmed.split(/(?<!\\)\|/).map((cell) => cell.replace(/\\\|/g, '|').trim())
+}
+
+function isTableSeparator(line: string): boolean {
+  const cells = splitTableRow(line)
+  return cells.length > 0 && cells.every((c) => /^:?-{3,}:?$/.test(c))
+}
+
+const CALLOUT_VARIANT_MAP: Record<string, 'note' | 'tip' | 'warning' | 'important' | 'definition'> = {
+  note: 'note',
+  nota: 'note',
+  info: 'note',
+  tip: 'tip',
+  dica: 'tip',
+  warning: 'warning',
+  aviso: 'warning',
+  caution: 'warning',
+  important: 'important',
+  importante: 'important',
+  definition: 'definition',
+  definicao: 'definition',
+  definição: 'definition'
 }
 
 /** Converts imported plain text or Markdown into structured Tiptap JSON nodes. */
@@ -50,7 +196,8 @@ export function textToNoteDoc(raw: string, isMarkdown: boolean): NoteDoc {
     return { type: 'doc', content: content.slice(0, 4000) }
   }
 
-  const lines = normalized.split('\n')
+  const { body } = parseMarkdownFrontmatter(normalized)
+  const lines = body.split('\n')
   const content: NoteDoc[] = []
   let i = 0
 
@@ -96,18 +243,70 @@ export function textToNoteDoc(raw: string, isMarkdown: boolean): NoteDoc {
       content.push({
         type: 'heading',
         attrs: { level: heading[1].length },
-        content: [{ type: 'text', text: heading[2] }]
+        content: parseInlineMarkdown(heading[2])
       })
       i++
       continue
     }
 
-    // Blockquote
+    // Markdown table (header + separator + rows)
+    if (line.includes('|') && i + 1 < lines.length && isTableSeparator(lines[i + 1])) {
+      const headerCells = splitTableRow(line)
+      const colCount = headerCells.length
+      i += 2
+      const rows: NoteDoc[] = [
+        {
+          type: 'tableRow',
+          content: headerCells.map((cell) => ({
+            type: 'tableHeader',
+            content: [paragraphNode(cell, true)]
+          }))
+        }
+      ]
+      while (i < lines.length && lines[i].trim() && lines[i].includes('|')) {
+        const rawCells = splitTableRow(lines[i])
+        const normalizedCells = Array.from({ length: colCount }, (_, idx) => rawCells[idx] || '')
+        rows.push({
+          type: 'tableRow',
+          content: normalizedCells.map((cell) => ({
+            type: 'tableCell',
+            content: [paragraphNode(cell, true)]
+          }))
+        })
+        i++
+      }
+      content.push({ type: 'table', content: rows })
+      continue
+    }
+
+    // Callout or Blockquote
     if (/^>\s?/.test(line)) {
+      const firstLine = line.replace(/^>\s?/, '')
+      const calloutMatch = firstLine.match(/^\[!([a-zA-Zçãõáéíóú]+)\]\s*(.*)$/i)
+      const variant = calloutMatch ? CALLOUT_VARIANT_MAP[calloutMatch[1].toLowerCase()] : undefined
+      if (calloutMatch && variant) {
+        const calloutParagraphs: NoteDoc[] = []
+        if (calloutMatch[2].trim()) {
+          calloutParagraphs.push(paragraphNode(calloutMatch[2].trim(), true))
+        }
+        i++
+        while (i < lines.length && /^>\s?/.test(lines[i])) {
+          const text = lines[i].replace(/^>\s?/, '')
+          if (text.trim()) calloutParagraphs.push(paragraphNode(text, true))
+          i++
+        }
+        content.push({
+          type: 'callout',
+          attrs: { variant },
+          content: calloutParagraphs.length ? calloutParagraphs : [{ type: 'paragraph' }]
+        })
+        continue
+      }
+
       const quoteParagraphs: NoteDoc[] = []
       while (i < lines.length && /^>\s?/.test(lines[i])) {
         const text = lines[i].replace(/^>\s?/, '')
-        quoteParagraphs.push(paragraphNode(text))
+        quoteParagraphs.push(paragraphNode(text, true))
         i++
       }
       content.push({ type: 'blockquote', content: quoteParagraphs })
@@ -123,7 +322,7 @@ export function textToNoteDoc(raw: string, isMarkdown: boolean): NoteDoc {
         items.push({
           type: 'taskItem',
           attrs: { checked: match[1].toLowerCase() === 'x' },
-          content: [paragraphNode(match[2])]
+          content: [paragraphNode(match[2], true)]
         })
         i++
       }
@@ -137,7 +336,7 @@ export function textToNoteDoc(raw: string, isMarkdown: boolean): NoteDoc {
       while (i < lines.length) {
         const match = lines[i].match(/^\s*[-*+]\s+(.*)$/)
         if (!match) break
-        items.push({ type: 'listItem', content: [paragraphNode(match[1])] })
+        items.push({ type: 'listItem', content: [paragraphNode(match[1], true)] })
         i++
       }
       content.push({ type: 'bulletList', content: items })
@@ -150,7 +349,7 @@ export function textToNoteDoc(raw: string, isMarkdown: boolean): NoteDoc {
       while (i < lines.length) {
         const match = lines[i].match(/^\s*\d+\.\s+(.*)$/)
         if (!match) break
-        items.push({ type: 'listItem', content: [paragraphNode(match[1])] })
+        items.push({ type: 'listItem', content: [paragraphNode(match[1], true)] })
         i++
       }
       content.push({ type: 'orderedList', content: items })
@@ -167,14 +366,15 @@ export function textToNoteDoc(raw: string, isMarkdown: boolean): NoteDoc {
       !/^>\s?/.test(lines[i]) &&
       !/^\s*[-*+]\s+/.test(lines[i]) &&
       !/^\s*\d+\.\s+/.test(lines[i]) &&
-      !/^\s*(?:---+|___+|\*\*\*+)\s*$/.test(lines[i])
+      !/^\s*(?:---+|___+|\*\*\*+)\s*$/.test(lines[i]) &&
+      !(lines[i].includes('|') && i + 1 < lines.length && isTableSeparator(lines[i + 1]))
     ) {
       paraLines.push(lines[i])
       i++
     }
     const inline: NoteDoc[] = []
     paraLines.forEach((textLine, index) => {
-      inline.push({ type: 'text', text: textLine })
+      inline.push(...parseInlineMarkdown(textLine))
       if (index < paraLines.length - 1) inline.push({ type: 'hardBreak' })
     })
     content.push({ type: 'paragraph', content: inline })
@@ -250,7 +450,8 @@ export async function collectDroppedTree(transfer: DataTransfer): Promise<Droppe
 export function collectInputTree(files: FileList | File[]): DroppedNode[] {
   const list = Array.from(files)
   const hasRelativePath = list.some(
-    (file) => typeof (file as File & { webkitRelativePath?: string }).webkitRelativePath === 'string' &&
+    (file) =>
+      typeof (file as File & { webkitRelativePath?: string }).webkitRelativePath === 'string' &&
       (file as File & { webkitRelativePath?: string }).webkitRelativePath!.includes('/')
   )
   if (!hasRelativePath) {
@@ -293,14 +494,23 @@ function countFiles(nodes: DroppedNode[]): number {
   return total
 }
 
-async function importSingleFile(file: File, parentId: string | null) {
+async function importSingleFile(file: File, parentId: string | null): Promise<string> {
   if (file.size > MAX_ATTACHMENT_BYTES) {
     throw new Error(`${file.name}: limite de 20 MB por arquivo`)
   }
   let content: NoteDoc
+  let title = file.name.replace(/\.(md|markdown|txt)$/i, '') || file.name
+  let tags: string[] = []
+
   if (/\.(txt|md|markdown)$/i.test(file.name)) {
     const text = await file.text()
-    content = textToNoteDoc(text, /\.(md|markdown)$/i.test(file.name))
+    const isMd = /\.(md|markdown)$/i.test(file.name)
+    if (isMd) {
+      const fm = parseMarkdownFrontmatter(text)
+      if (fm.title) title = fm.title
+      tags = fm.tags
+    }
+    content = textToNoteDoc(text, isMd)
   } else if (file.type.startsWith('image/')) {
     const src = await uploadImage(file)
     content = {
@@ -325,14 +535,21 @@ async function importSingleFile(file: File, parentId: string | null) {
       ]
     }
   }
-  await api('/pages', {
+  const created = await api<{ page: Page }>('/pages', {
     method: 'POST',
     body: JSON.stringify({
-      title: file.name.replace(/\.(md|markdown|txt)$/i, '') || file.name,
+      title,
       parentId,
       content
     })
   })
+  if (tags.length) {
+    await api(`/pages/${created.page.id}`, {
+      method: 'PATCH',
+      body: JSON.stringify({ tags })
+    }).catch(() => {})
+  }
+  return created.page.id
 }
 
 export async function uploadLibraryTree(
@@ -344,6 +561,7 @@ export async function uploadLibraryTree(
   let processedFiles = 0
   let importedFiles = 0
   let createdFolders = 0
+  const createdPageIds: string[] = []
   const errors: string[] = []
 
   const walk = async (items: DroppedNode[], parentId: string | null) => {
@@ -368,32 +586,43 @@ export async function uploadLibraryTree(
         }
       } else {
         processedFiles++
-        onProgress?.(processedFiles, totalFiles, `Importando ${processedFiles} de ${totalFiles}: ${node.name}`)
+        onProgress?.(
+          processedFiles,
+          totalFiles,
+          `Importando ${processedFiles} de ${totalFiles}: ${node.name}`
+        )
         try {
-          await importSingleFile(node.file, parentId)
+          const pageId = await importSingleFile(node.file, parentId)
+          createdPageIds.push(pageId)
           importedFiles++
         } catch (error) {
-          errors.push(
-            error instanceof Error ? error.message : `${node.name}: falha ao importar`
-          )
+          errors.push(error instanceof Error ? error.message : `${node.name}: falha ao importar`)
         }
       }
     }
   }
 
   await walk(nodes, targetParentId)
-  return { importedFiles, createdFolders, errors }
+  return { importedFiles, createdFolders, createdPageIds, errors }
 }
 
 /** Extracts single-attachment link if a page wraps a workspace asset file. */
-export function extractSingleAssetLink(doc: NoteDoc | null | undefined): { href: string; name: string } | null {
+export function extractSingleAssetLink(
+  doc: NoteDoc | null | undefined
+): { href: string; name: string } | null {
   if (!doc || !Array.isArray(doc.content) || doc.content.length !== 1) return null
-  const para = doc.content[0] as { type?: string; content?: Array<{ type?: string; text?: string; marks?: Array<{ type?: string; attrs?: { href?: string } }> }> }
+  const para = doc.content[0] as {
+    type?: string
+    content?: Array<{ type?: string; text?: string; marks?: Array<{ type?: string; attrs?: { href?: string } }> }>
+  }
   if (para?.type !== 'paragraph' || !Array.isArray(para.content) || para.content.length !== 1)
     return null
   const textNode = para.content[0]
   const linkMark = textNode?.marks?.find(
-    (m) => m.type === 'link' && typeof m.attrs?.href === 'string' && m.attrs.href.startsWith('/api/workspace/assets/')
+    (m) =>
+      m.type === 'link' &&
+      typeof m.attrs?.href === 'string' &&
+      m.attrs.href.startsWith('/api/workspace/assets/')
   )
   if (!linkMark?.attrs?.href) return null
   return { href: linkMark.attrs.href, name: textNode.text || 'anexo' }
@@ -406,6 +635,7 @@ export async function downloadLibraryItem(id: string, fallbackTitle: string) {
     await download(asset.href.slice(4), asset.name)
     return
   }
-  const safeName = (page.title || fallbackTitle).replace(/[\\/*?:"<>|\r\n]+/g, '-').slice(0, 75) || 'nota'
+  const safeName =
+    (page.title || fallbackTitle).replace(/[\\/*?:"<>|\r\n]+/g, '-').slice(0, 75) || 'nota'
   await download(`/pages/${id}/markdown`, `${safeName}.md`)
 }

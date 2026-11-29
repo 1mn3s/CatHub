@@ -105,7 +105,6 @@ function EditorAISelectionBar({
           {label}
         </button>
       ))}
-      <span>Somente a seleção, com prévia antes de aplicar.</span>
     </div>
   )
 }
@@ -199,8 +198,7 @@ export function EditorPane({
       InlineMath,
       HighlightedCode,
       Placeholder.configure({
-        placeholder:
-          'Comece a escrever… Use / para blocos, [[ para vincular notas ou cole imagens.'
+        placeholder: 'Escreva aqui… (/ para blocos)'
       })
     ],
     content,
@@ -1263,11 +1261,8 @@ export function EditorPane({
           e.target.value = ''
         }}
       />
-      <div className="editor-hint" id={hintId}>
-        Ctrl/⌘+B negrito · Ctrl/⌘+I itálico · / blocos · [[ vincular nota · Arraste imagens (5 MB) ou arquivos (20 MB)
-        <span className="editor-mobile-guide">
-          Deslize a barra de formatação para ver mais opções.
-        </span>
+      <div className="sr-only" id={hintId}>
+        Ctrl+B negrito, Ctrl+I itálico, barra para blocos e colchetes duplos para vincular notas.
       </div>
     </div>
   )

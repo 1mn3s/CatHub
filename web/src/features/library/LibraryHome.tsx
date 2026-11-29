@@ -173,6 +173,7 @@ export function LibraryHome({
   const [name, setName] = useState(''),
     [icon, setIcon] = useState('folder')
   const importRef = useRef<HTMLInputElement>(null)
+  const mdImportRef = useRef<HTMLInputElement>(null)
   const folderImportRef = useRef<HTMLInputElement>(null)
 
   const preference = (key: string, value: string, update: (value: string) => void) => {
@@ -533,6 +534,13 @@ export function LibraryHome({
             <button
               className="btn secondary"
               disabled={busy}
+              onClick={() => mdImportRef.current?.click()}
+            >
+              <Upload size={17} /> Importar .md
+            </button>
+            <button
+              className="btn secondary"
+              disabled={busy}
               onClick={() => {
                 setName('')
                 setIcon('folder')
@@ -544,6 +552,19 @@ export function LibraryHome({
             <button className="btn primary" onClick={() => onAdd(folder)}>
               <Plus size={17} /> Nova página
             </button>
+            <input
+              type="file"
+              multiple
+              accept=".md,.markdown,.txt"
+              ref={mdImportRef}
+              hidden
+              aria-label="Importar notas Markdown"
+              onChange={(event) => {
+                if (event.target.files?.length)
+                  void importNodes(collectInputTree(event.target.files), folder)
+                event.target.value = ''
+              }}
+            />
           </div>
         </header>
         <div className="library-toolbar">
@@ -816,9 +837,7 @@ export function LibraryHome({
             <div className="library-empty">
               <Folder size={30} />
               <h2>{query ? 'Nenhum documento encontrado' : 'Pasta vazia'}</h2>
-              {!query && (
-                <p>Arraste arquivos ou pastas do computador para cá, ou crie uma nova página.</p>
-              )}
+              {!query && <p>Arraste arquivos .md para cá ou crie uma página.</p>}
             </div>
           )}
           {shown.map((page) => {

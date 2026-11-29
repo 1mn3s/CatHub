@@ -1,6 +1,11 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
-import { extractSingleAssetLink, textToNoteDoc } from './fileImport.ts'
+import {
+  extractSingleAssetLink,
+  parseInlineMarkdown,
+  parseMarkdownFrontmatter,
+  textToNoteDoc
+} from './fileImport.ts'
 import { attachmentBadge, countDescendants } from './organization.ts'
 import type { PageMeta } from '../../types.ts'
 
@@ -88,4 +93,44 @@ test('countDescendants, attachmentBadge e extractSingleAssetLink', () => {
     href: '/api/workspace/assets/abc-123',
     name: 'Apostila.pdf'
   })
+})
+
+test('parseMarkdownFrontmatter, parseInlineMarkdown, tabelas e callouts em Markdown', () => {
+  const md = [
+    '---',
+    'title: Resumo de Grafos',
+    'tags: [algoritmos, grafos]',
+    '---',
+    '',
+    'Texto com **negrito**, *itálico*, `código`, ==destaque==, $O(V+E)$ e [Docs](https://example.com).',
+    '',
+    '> [!TIP]',
+    '> Use fila de prioridade.',
+    '',
+    '| Algoritmo | Complexidade |',
+    '| --- | --- |',
+    '| BFS | $O(V+E)$ |'
+  ].join('\n')
+
+  const fm = parseMarkdownFrontmatter(md)
+  assert.equal(fm.title, 'Resumo de Grafos')
+  assert.deepEqual(fm.tags, ['algoritmos', 'grafos'])
+
+  const doc = textToNoteDoc(md, true)
+  const nodes = doc.content as Array<{ type: string; attrs?: Record<string, unknown> }>
+  assert.deepEqual(
+    nodes.map((n) => n.type),
+    ['paragraph', 'callout', 'table']
+  )
+  assert.equal(nodes[1].attrs?.variant, 'tip')
+
+  const inlineNodes = parseInlineMarkdown('Veja **bold** e `code`')
+  assert.equal(
+    inlineNodes.some((n) => (n as { marks?: Array<{ type: string }> }).marks?.[0]?.type === 'bold'),
+    true
+  )
+  assert.equal(
+    inlineNodes.some((n) => (n as { marks?: Array<{ type: string }> }).marks?.[0]?.type === 'code'),
+    true
+  )
 })

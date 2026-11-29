@@ -400,6 +400,23 @@ export function AIProvider({
     setAttachedPages([])
   }, [])
 
+  useEffect(() => {
+    const onAttach = (event: Event) => {
+      const notes = (event as CustomEvent<AttachedNote[]>).detail
+      if (!Array.isArray(notes) || !notes.length) return
+      setAttachedPages((prev) => {
+        const merged = [...prev]
+        for (const note of notes) {
+          if (merged.length >= 5) break
+          if (!merged.some((item) => item.id === note.id)) merged.push(note)
+        }
+        return merged
+      })
+    }
+    window.addEventListener('cathub:attach-chat-notes', onAttach)
+    return () => window.removeEventListener('cathub:attach-chat-notes', onAttach)
+  }, [])
+
   const addAttachedFiles = useCallback(async (fileList: FileList | File[]) => {
     const incoming = Array.from(fileList)
     if (!incoming.length) return
