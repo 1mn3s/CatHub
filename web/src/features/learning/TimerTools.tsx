@@ -170,10 +170,7 @@ export function TimerTools({
               </button>
             </div>
           ) : (
-            <p role="status">
-              Sessão controlada por outra aba. Atualize após finalizá-la; sessões interrompidas são
-              recuperadas pelo último checkpoint.
-            </p>
+            <p role="status">Sessão ativa em outra aba.</p>
           )}
         </>
       ) : (
@@ -270,7 +267,7 @@ export function TimerTools({
       </div>
       {tick < breakUntil && (
         <p role="status">
-          Pausa: {displayTime(breakUntil - tick)} · não conta como estudo.{' '}
+          Pausa: {displayTime(breakUntil - tick)}{' '}
           <button className="text-button" onClick={() => setBreakUntil(0)}>
             Encerrar pausa
           </button>

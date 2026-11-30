@@ -163,7 +163,7 @@ function AIHeaderToggle() {
     <button
       type="button"
       className={`icon-btn header-icon-btn ${open ? 'active-action' : ''}`}
-      title="CatHub AI (IA local)"
+      title="CatHub AI"
       aria-label="CatHub AI"
       aria-pressed={open}
       onClick={() => setOpen(!open)}
@@ -901,11 +901,7 @@ export default function App() {
           }
         })
       } else {
-        message(
-          hadRecursive
-            ? 'Exclusão concluída, incluindo subitens internos.'
-            : 'Página excluída. As subpáginas foram preservadas.'
-        )
+        message(hadRecursive ? 'Itens excluídos.' : 'Página excluída.')
       }
     } catch (e) {
       setDeleteDialog((prev) => (prev ? { ...prev, busy: false } : null))
@@ -945,11 +941,7 @@ export default function App() {
   }
 
   const importBackup = async (file: File) => {
-    if (
-      !confirm(
-        'Importar este backup e ADICIONAR as páginas atuais? Isso não apaga o conteúdo existente, mas poderá duplicar páginas.'
-      )
-    )
+    if (!confirm('Importar este backup? Os itens serão adicionados sem apagar os atuais.'))
       return
     if (!(await saves.current!.flushAll())) return
     setRestoreBusy(true)
@@ -1879,7 +1871,7 @@ export default function App() {
               <button
                 type="button"
                 className="sidebar-quick-btn"
-                title="Revisão ativa com Flashcards (SM-2)"
+                title="Flashcards"
                 aria-label="Flashcards"
                 onClick={openFlashcardsView}
               >
@@ -1897,7 +1889,7 @@ export default function App() {
               <button
                 type="button"
                 className="sidebar-quick-btn"
-                title="OCR de livros, fotos e consulta em PDFs (com ou sem IA)"
+                title="OCR e PDFs"
                 aria-label="OCR e PDFs"
                 onClick={() => setOcrStudio({ open: true, asset: null })}
               >
@@ -1984,7 +1976,7 @@ export default function App() {
               <button
                 type="button"
                 className={`icon-btn sm ${treeSelectMode || treeSelected.size > 0 ? 'active-action' : ''}`}
-                title="Selecionar notas (ou segure Ctrl / Shift)"
+                title="Selecionar notas"
                 aria-label="Selecionar múltiplas notas"
                 aria-pressed={treeSelectMode || treeSelected.size > 0}
                 onClick={() => {
@@ -3182,8 +3174,8 @@ export default function App() {
                 <>
                   <p>
                     {nestedCount > 0 && deleteDialog.recursive
-                      ? `Os itens serão movidos para a Lixeira ("${deleteDialog.title}" e ${nestedCount} subitem(ns)) e poderão ser restaurados depois.`
-                      : 'A página será movida para a Lixeira (você pode restaurá-la depois). As subpáginas serão movidas para a raiz da biblioteca.'}
+                      ? `Excluir "${deleteDialog.title}" e ${nestedCount} subitem(ns)?`
+                      : `Excluir "${deleteDialog.title}"? Subpáginas serão mantidas na raiz.`}
                   </p>
                   {nestedCount > 0 && (
                     <label className="library-recursive-option">
@@ -3281,7 +3273,7 @@ export default function App() {
         {offline && (
           <div role="status" className="offline-pill-banner">
             <WifiOff size={15} aria-hidden="true" />
-            <span>Sem conexão com a rede. Verifique seu Wi-Fi ou Tailscale.</span>
+            <span>Sem conexão com a rede.</span>
           </div>
         )}
         {alert && !settings && (

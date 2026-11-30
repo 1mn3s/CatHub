@@ -194,7 +194,7 @@ export function CommandPalette({
             {
               id: 'act-daily',
               group: 'Ações' as const,
-              label: 'Abrir Nota de Hoje (Diário de Estudos)',
+              label: 'Nota de hoje',
               icon: CalendarDays,
               run: wrap(onDailyNote)
             }
@@ -205,24 +205,24 @@ export function CommandPalette({
             {
               id: 'act-pomo',
               group: 'Ações' as const,
-              label: 'Iniciar Pomodoro rápido (25 min)',
+              label: 'Pomodoro (25 min)',
               icon: Clock,
               run: wrap(onStartPomodoro)
             }
           ]
         : []),
-      { id: 'act-lib', group: 'Ações', label: 'Ir para Biblioteca', icon: Library, run: wrap(onLibrary) },
+      { id: 'act-lib', group: 'Ações', label: 'Biblioteca', icon: Library, run: wrap(onLibrary) },
       {
         id: 'act-curr',
         group: 'Ações',
-        label: 'Ir para Planejamento de estudos',
+        label: 'Planejamento de estudos',
         icon: ListTree,
         run: wrap(() => onCurriculum())
       },
       {
         id: 'act-dash',
         group: 'Ações',
-        label: 'Ir para Painel de aprendizagem',
+        label: 'Painel de aprendizagem',
         icon: LayoutDashboard,
         run: wrap(onDashboard)
       },
@@ -231,7 +231,7 @@ export function CommandPalette({
             {
               id: 'act-flashcards',
               group: 'Ações' as const,
-              label: 'Ir para Flashcards (Revisão ativa)',
+              label: 'Flashcards',
               icon: Layers,
               run: wrap(onFlashcards)
             }
@@ -242,7 +242,7 @@ export function CommandPalette({
             {
               id: 'act-graph',
               group: 'Ações' as const,
-              label: 'Abrir Grafo de Conhecimento',
+              label: 'Grafo de conhecimento',
               icon: Network,
               run: wrap(onGraph)
             }
@@ -253,7 +253,7 @@ export function CommandPalette({
             {
               id: 'act-ocr',
               group: 'Ações' as const,
-              label: 'OCR de Livros / Imagens & Consultar PDFs',
+              label: 'OCR e PDFs',
               icon: ScanText,
               run: wrap(onOcr)
             }
@@ -264,7 +264,7 @@ export function CommandPalette({
             {
               id: 'act-chat',
               group: 'Ações' as const,
-              label: 'Ir para Chat de IA',
+              label: 'Chat de IA',
               icon: MessageSquare,
               run: wrap(onChat)
             }
@@ -275,7 +275,7 @@ export function CommandPalette({
             {
               id: 'act-trash',
               group: 'Ações' as const,
-              label: 'Abrir Lixeira (restaurar páginas)',
+              label: 'Lixeira',
               icon: Trash2,
               run: wrap(onTrash)
             }
@@ -286,7 +286,7 @@ export function CommandPalette({
             {
               id: 'act-print',
               group: 'Ações' as const,
-              label: 'Imprimir / Salvar página em PDF',
+              label: 'Imprimir / Salvar PDF',
               icon: Printer,
               run: wrap(onPrint)
             }
@@ -295,7 +295,7 @@ export function CommandPalette({
       {
         id: 'act-theme',
         group: 'Ações',
-        label: theme === 'dark' ? 'Alternar para tema claro' : 'Alternar para tema escuro',
+        label: theme === 'dark' ? 'Tema claro' : 'Tema escuro',
         icon: theme === 'dark' ? Sun : Moon,
         run: wrap(onToggleTheme)
       },
@@ -304,7 +304,7 @@ export function CommandPalette({
             {
               id: 'act-focus',
               group: 'Ações' as const,
-              label: 'Alternar modo foco no editor',
+              label: 'Modo foco',
               icon: Command,
               run: wrap(onToggleFocus)
             }
@@ -315,19 +315,19 @@ export function CommandPalette({
             {
               id: 'act-scratchpad',
               group: 'Ações' as const,
-              label: 'Abrir / Fechar Rascunho rápido (Alt+N)',
+              label: 'Rascunho rápido',
               icon: NotebookPen,
               run: wrap(onToggleScratchpad)
             }
           ]
         : []),
-      { id: 'act-ai', group: 'Ações', label: 'Abrir / Fechar CatHub AI', icon: Sparkles, run: wrap(onToggleAI) },
+      { id: 'act-ai', group: 'Ações', label: 'CatHub AI', icon: Sparkles, run: wrap(onToggleAI) },
       ...(onOpenAppearance
         ? [
             {
               id: 'act-appearance',
               group: 'Ações' as const,
-              label: 'Personalizar Aparência, Temas, Cores e Ícones',
+              label: 'Aparência e temas',
               icon: Palette,
               run: wrap(onOpenAppearance)
             }
@@ -338,7 +338,7 @@ export function CommandPalette({
             {
               id: 'act-sync',
               group: 'Ações' as const,
-              label: 'Sincronizar notas agora (Trilium Sync)',
+              label: 'Sincronizar agora',
               icon: RefreshCw,
               run: wrap(onSyncNow)
             }
@@ -349,13 +349,13 @@ export function CommandPalette({
             {
               id: 'act-tailscale',
               group: 'Ações' as const,
-              label: 'Configurar Sincronização & IP do Tailscale',
+              label: 'Sincronização e rede',
               icon: RefreshCw,
               run: wrap(onOpenSync)
             }
           ]
         : []),
-      { id: 'act-cfg', group: 'Ações', label: 'Abrir Configurações', icon: Settings2, run: wrap(onSettings) }
+      { id: 'act-cfg', group: 'Ações', label: 'Configurações', icon: Settings2, run: wrap(onSettings) }
     ]
     const matchedActions = q
       ? actions.filter((a) => a.label.toLocaleLowerCase('pt-BR').includes(q))
@@ -472,7 +472,7 @@ export function CommandPalette({
         <input
           ref={inputRef}
           aria-label="Buscar páginas, currículo, conversas ou comandos"
-          placeholder="Buscar páginas, currículo, chat ou executar comando…"
+          placeholder="Buscar páginas ou comandos…"
           value={query}
           onChange={(e) => setQuery(e.target.value)}
           onKeyDown={(e) => {

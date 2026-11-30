@@ -623,7 +623,7 @@ export function FlashcardsWorkspace({
                 ) : (
                   <div className="fc-empty-state">
                     <CheckCircle2 size={34} />
-                    <h2>{allCards.length ? 'Fila concluída' : 'Monte seus flashcards'}</h2>
+                    <h2>{allCards.length ? 'Fila concluída' : 'Nenhum flashcard'}</h2>
                     <div className="fc-empty-actions">
                       <button
                         type="button"

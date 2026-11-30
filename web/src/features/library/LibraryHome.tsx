@@ -837,7 +837,6 @@ export function LibraryHome({
             <div className="library-empty">
               <Folder size={30} />
               <h2>{query ? 'Nenhum documento encontrado' : 'Pasta vazia'}</h2>
-              {!query && <p>Arraste arquivos .md para cá ou crie uma página.</p>}
             </div>
           )}
           {shown.map((page) => {
@@ -1136,8 +1135,8 @@ export function LibraryHome({
               <>
                 <p>
                   {batchDescendantCount > 0 && recursiveDelete
-                    ? `Esta exclusão é permanente e removerá os ${batchDialog.ids.length} item(ns) selecionado(s) junto com todos os ${batchDescendantCount} subitem(ns) internos.`
-                    : 'Esta exclusão é permanente. Subpáginas e documentos dentro das pastas excluídas serão preservados na raiz da biblioteca, exceto os que também estiverem selecionados.'}
+                    ? `Excluir permanentemente ${batchDialog.ids.length} item(ns) e ${batchDescendantCount} subitem(ns)?`
+                    : 'Excluir permanentemente? Subitens não selecionados serão mantidos na raiz.'}
                 </p>
                 {batchDescendantCount > 0 && (
                   <label className="library-recursive-option">
@@ -1177,8 +1176,8 @@ export function LibraryHome({
                         setBatchDialog(null)
                         setNotice(
                           recursiveDelete && batchDescendantCount > 0
-                            ? 'Itens e conteúdo das pastas excluídos permanentemente.'
-                            : 'Itens excluídos. As subpáginas não selecionadas foram preservadas.'
+                            ? 'Itens excluídos permanentemente.'
+                            : 'Itens excluídos.'
                         )
                       })
                     }

@@ -23,6 +23,7 @@
   display: flex;
   align-items: center;
   gap: 8px;
+  min-width: 0;
 }
 
 .ai-admin-title svg {
@@ -33,6 +34,9 @@
   margin: 0;
   font-size: 16px;
   font-weight: 650;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .ai-admin-pill {
@@ -113,6 +117,7 @@
   max-width: 980px;
   margin: 0 auto;
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 20px;
 }
 
@@ -122,7 +127,9 @@
   border-radius: 14px;
   padding: 20px 22px;
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 16px;
+  min-width: 0;
 }
 
 .ai-admin-card h2 {
@@ -258,7 +265,8 @@
 
 .ai-direct-pull input {
   flex: 1;
-  min-width: 240px;
+  min-width: min(240px, 100%);
+  max-width: 100%;
   padding: 10px 12px;
   border-radius: var(--radius-md);
   border: 1px solid var(--border);
@@ -307,6 +315,7 @@
 
 .ai-catalog-search input {
   flex: 1;
+  min-width: 0;
   border: 0;
   background: transparent;
   color: var(--text);
@@ -343,7 +352,7 @@
 
 .ai-catalog-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 260px), 1fr));
   gap: 12px;
 }
 
@@ -382,6 +391,7 @@
 
 .ai-catalog-card-foot {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
@@ -409,6 +419,9 @@
 .ai-runtime-form select,
 .ai-params-grid select,
 .ai-params-grid input[type='number'] {
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
   padding: 8px 10px;
   border-radius: var(--radius-md);
   border: 1px solid var(--border);
@@ -421,6 +434,7 @@
 .ai-behavior-form,
 .ai-runtime-form {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 16px;
 }
 
@@ -547,6 +561,17 @@
   margin-top: 8px;
 }
 
+@media (max-width: 1140px) {
+  .ai-admin-nav {
+    width: 204px;
+    min-width: 204px;
+  }
+  .ai-mode-cards,
+  .ai-params-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
 @media (max-width: 900px) {
   .ai-admin-body {
     flex-direction: column;
@@ -564,10 +589,16 @@
     white-space: nowrap;
   }
   .ai-admin-main {
+    padding: 14px 12px 28px;
+  }
+  .ai-admin-card {
     padding: 16px;
   }
   .ai-mode-cards,
   .ai-params-grid {
     grid-template-columns: 1fr;
+  }
+  .ai-direct-pull {
+    flex-wrap: wrap;
   }
 }

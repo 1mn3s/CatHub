@@ -76,7 +76,7 @@ export function CurriculumEditor({
         })
         await onSaved(result.item)
         if (revision.current !== currentRevision) {
-          onError('Há novas alterações. Salve novamente antes de navegar.')
+          onError('Alterações pendentes. Salve antes de navegar.')
           return false
         }
         setDirty(false)
@@ -156,7 +156,7 @@ export function CurriculumEditor({
         <button
           type="button"
           className="btn secondary sm curr-quick-study-btn"
-          title="Iniciar Pomodoro de 25 min vinculado a este conteúdo"
+          title="Pomodoro (25 min)"
           onClick={() =>
             void startQuickSession({
               source: 'pomodoro',
@@ -181,8 +181,7 @@ export function CurriculumEditor({
       </label>
       <div className="curr-save-row">
         <span role="status">
-          {saving ? 'Salvando…' : dirty ? 'Alterações não salvas' : 'Tudo salvo'} · salve ou navegue
-          para salvar
+          {saving ? 'Salvando…' : dirty ? 'Alterações não salvas' : 'Tudo salvo'}
         </span>
         <button
           type="button"
@@ -194,10 +193,10 @@ export function CurriculumEditor({
         </button>
       </div>
       <details className="curr-options" open={item.kind === 'topic' ? true : undefined}>
-        <summary>Objetivo e opções do conteúdo (opcionais)</summary>
+        <summary>Detalhes</summary>
         <div className="curr-form curr-metadata">
           <label className="curr-description">
-            {item.kind === 'topic' ? 'Objetivo / instruções da atividade' : 'Descrição e objetivos'}
+            Descrição
             <textarea
               rows={3}
               value={draft.description}
@@ -295,11 +294,8 @@ export function CurriculumEditor({
           </div>
           <section className="curr-linked">
             <h2>
-              <Link2 size={18} /> Notas da biblioteca vinculadas
+              <Link2 size={18} /> Notas vinculadas
             </h2>
-            <p>
-              O vínculo mantém a nota original. Editar o conteúdo da aula não altera essas notas.
-            </p>
             <div className="curr-link-form">
               <label className="curr-sr-only" htmlFor="curr-link-note">
                 Nota existente

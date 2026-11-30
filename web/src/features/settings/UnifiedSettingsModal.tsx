@@ -196,7 +196,6 @@ export function UnifiedSettingsModal({
             </span>
             <div>
               <h2 id="settings-title">Configurações e dados</h2>
-              <small>Central única do sistema</small>
             </div>
           </div>
 
@@ -317,7 +316,7 @@ export function UnifiedSettingsModal({
 
                 <section className="usm-card">
                   <div className="usm-row-between">
-                    <h4>Atalhos rápidos das seções</h4>
+                    <h4>Atalhos</h4>
                     <button
                       type="button"
                       className="btn secondary"
@@ -334,10 +333,7 @@ export function UnifiedSettingsModal({
                       onClick={() => setSection('colors')}
                     >
                       <Pipette size={16} />
-                      <div>
-                        <strong>Cores & Textos</strong>
-                        <small>Ajuste fino de destaque, fundo e contraste</small>
-                      </div>
+                      <strong>Cores &amp; Textos</strong>
                     </button>
                     <button
                       type="button"
@@ -345,10 +341,7 @@ export function UnifiedSettingsModal({
                       onClick={() => setSection('brand')}
                     >
                       <Sparkles size={16} />
-                      <div>
-                        <strong>Marca & Ícones</strong>
-                        <small>Mascote, nome do sistema e estilo de ícones</small>
-                      </div>
+                      <strong>Marca &amp; Ícones</strong>
                     </button>
                     <button
                       type="button"
@@ -356,10 +349,7 @@ export function UnifiedSettingsModal({
                       onClick={() => setSection('study')}
                     >
                       <Timer size={16} />
-                      <div>
-                        <strong>Estudo & Timer</strong>
-                        <small>Pomodoro, fuso horário e mapa de calor</small>
-                      </div>
+                      <strong>Estudo &amp; Timer</strong>
                     </button>
                     <button
                       type="button"
@@ -367,10 +357,7 @@ export function UnifiedSettingsModal({
                       onClick={() => setSection('sync')}
                     >
                       <Cloud size={16} />
-                      <div>
-                        <strong>Sincronização &amp; Tailscale</strong>
-                        <small>IP Tailscale, acesso no celular e sync de notas</small>
-                      </div>
+                      <strong>Sincronização</strong>
                     </button>
                     <button
                       type="button"
@@ -378,10 +365,7 @@ export function UnifiedSettingsModal({
                       onClick={() => setSection('data')}
                     >
                       <HardDrive size={16} />
-                      <div>
-                        <strong>Dados & Backup</strong>
-                        <small>Exportar, importar e limpar anexos órfãos</small>
-                      </div>
+                      <strong>Dados &amp; Backup</strong>
                     </button>
                   </div>
                 </section>
@@ -440,7 +424,7 @@ export function UnifiedSettingsModal({
                       checked={autoPreviewBlocks}
                       onChange={(e) => onToggleAutoPreview(e.target.checked)}
                     />
-                    <span>Abrir prévia automática de blocos LaTeX / Mermaid / Gráficos</span>
+                    <span>Prévia automática de LaTeX e Mermaid</span>
                   </label>
                 </section>
 
@@ -582,7 +566,7 @@ export function UnifiedSettingsModal({
                             setStudyDraft((v) => v && { ...v, trackEditing: e.target.checked })
                           }
                         />
-                        <span>Registrar edição ativa (opcional; começa somente ao editar)</span>
+                        <span>Registrar tempo ao editar</span>
                       </label>
 
                       <label className="usm-check">
@@ -601,7 +585,7 @@ export function UnifiedSettingsModal({
                               )
                           }}
                         />
-                        <span>Notificações locais ao concluir pausas/ciclos</span>
+                        <span>Notificações do timer</span>
                       </label>
 
                       {learning.error && <p role="alert">{learning.error}</p>}
@@ -658,7 +642,7 @@ export function UnifiedSettingsModal({
                         onOpenAIAdmin()
                       }}
                     >
-                      <Bot size={15} /> Abrir Central Avançada de IA (Perfis, VRAM e HuggingFace)
+                      <Bot size={15} /> Central de IA Local
                     </button>
                   </div>
                 </section>
@@ -687,10 +671,6 @@ export function UnifiedSettingsModal({
                   <h4>
                     <Download size={16} /> Backup completo
                   </h4>
-                  <p className="usm-hint">
-                    Exporta biblioteca, currículo, flashcards SM-2, exercícios e imagens (limite de
-                    40 MB de imagens por arquivo).
-                  </p>
                   <button
                     type="button"
                     className="btn secondary"
@@ -705,9 +685,6 @@ export function UnifiedSettingsModal({
                   <h4>
                     <Upload size={16} /> Importar backup
                   </h4>
-                  <p className="usm-hint">
-                    A importação mantém os dados atuais e pode gerar duplicatas.
-                  </p>
                   <button
                     type="button"
                     className="btn secondary"
@@ -732,13 +709,8 @@ export function UnifiedSettingsModal({
 
                 <section className="usm-card">
                   <h4>
-                    <HardDrive size={16} /> Manutenção de anexos locais
+                    <HardDrive size={16} /> Arquivos órfãos
                   </h4>
-                  <p className="usm-hint">
-                    Identifique e remova imagens (<code>data/uploads/</code>) e anexos (
-                    <code>data/.cathub/</code>) que não são mais usados por nenhuma nota, lixeira,
-                    snapshot ou aula.
-                  </p>
                   <div className="theme-choices">
                     <button
                       type="button"

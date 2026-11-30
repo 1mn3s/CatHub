@@ -131,9 +131,6 @@ export const Heatmap = memo(function Heatmap({
           <i data-level={level} key={level} />
         ))}
         <span>Mais</span>
-        <small>
-          Colunas de sete dias consecutivos a partir de {days[0]}; cada célula é uma data real.
-        </small>
       </div>
       <label className="selected-day-control">
         Dia selecionado

@@ -19,10 +19,7 @@ class FeatureBoundary extends Component<BoundaryProps, { failed: boolean }> {
     return (
       <section className="feature-error" role="alert">
         <h2>Não foi possível abrir {this.props.label}</h2>
-        <p>
-          Confira a conexão e tente novamente. Nenhum dado foi apagado. Se o aplicativo foi
-          atualizado, pode ser necessário recarregar a página depois de salvar suas alterações.
-        </p>
+        <p>Tente novamente ou recarregue a página.</p>
         <div>
           <button type="button" className="btn secondary" onClick={this.props.retry}>
             Tentar abrir novamente

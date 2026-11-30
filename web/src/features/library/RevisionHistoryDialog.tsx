@@ -121,7 +121,7 @@ export function RevisionHistoryDialog({
 
   const restoreSelected = async () => {
     if (!selected) return
-    if (!confirm('Restaurar esta versão? O estado atual será guardado automaticamente no histórico.'))
+    if (!confirm('Restaurar esta versão?'))
       return
     setBusy(true)
     try {
@@ -149,13 +149,13 @@ export function RevisionHistoryDialog({
     const added = curWords.filter((w) => !oldSet.has(w)).slice(0, 60)
     return [
       ...(removed.length
-        ? [{ kind: 'del' as const, text: `Nesta versão antiga (ausente na atual): ${removed.join(' ')}` }]
+        ? [{ kind: 'del' as const, text: `Removido: ${removed.join(' ')}` }]
         : []),
       ...(added.length
-        ? [{ kind: 'add' as const, text: `Adicionado desde esta versão: ${added.join(' ')}` }]
+        ? [{ kind: 'add' as const, text: `Adicionado: ${added.join(' ')}` }]
         : []),
       ...(!removed.length && !added.length
-        ? [{ kind: 'same' as const, text: 'Texto idêntico ao da nota atual.' }]
+        ? [{ kind: 'same' as const, text: 'Sem diferenças.' }]
         : [])
     ]
   })()
@@ -191,7 +191,7 @@ export function RevisionHistoryDialog({
           disabled={busy}
           onClick={() => void saveManualSnapshot()}
         >
-          <Plus size={14} /> Salvar ponto de restauração agora
+          <Plus size={14} /> Salvar versão
         </button>
         {selected && (
           <>
@@ -218,9 +218,7 @@ export function RevisionHistoryDialog({
           {loading ? (
             <p role="status">Carregando…</p>
           ) : !revisions.length ? (
-            <p className="empty-mini">
-              Nenhuma versão anterior ainda. Versões são salvas automaticamente durante edições ou clicando acima.
-            </p>
+            <p className="empty-mini">Nenhuma versão salva.</p>
           ) : (
             revisions.map((rev) => (
               <button
@@ -253,7 +251,7 @@ export function RevisionHistoryDialog({
               </>
             )
           ) : (
-            <p className="empty-mini">Selecione uma versão à esquerda para visualizar.</p>
+            <p className="empty-mini">Selecione uma versão.</p>
           )}
         </section>
       </div>

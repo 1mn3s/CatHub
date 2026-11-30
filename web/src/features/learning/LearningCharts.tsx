@@ -135,13 +135,13 @@ export default memo(function LearningCharts({
           <option value="yearly">Evolução anual</option>
           <option value="subjects">Comparar disciplinas</option>
           <option value="goals">Cumprimento de metas</option>
-          <option value="exercises">Exercícios concluídos (tentativas)</option>
+          <option value="exercises">Exercícios</option>
           <option value="sessions">Sessões realizadas</option>
           <option value="consistency">Consistência de estudos</option>
         </select>
       </label>
       {!rows.some((row) => row.value > 0) && (
-        <p className="hybrid-muted">Ainda não há registros para este indicador.</p>
+        <p className="hybrid-muted">Sem registros.</p>
       )}
       <div className="interactive-bars">
         {rows.map((row) => (

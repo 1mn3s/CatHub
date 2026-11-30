@@ -41,7 +41,6 @@ export function SidebarTools({ showPalette = true }: { showPalette?: boolean } =
               <X size={18} />
             </button>
           </div>
-          <p className="dialog-intro">No Mac, use ⌘ no lugar de Ctrl e Option no lugar de Alt.</p>
           <dl className="shortcut-list">
             <div>
               <dt>Biblioteca</dt>
@@ -62,13 +61,13 @@ export function SidebarTools({ showPalette = true }: { showPalette?: boolean } =
               </dd>
             </div>
             <div>
-              <dt>Chat de IA local</dt>
+              <dt>Chat de IA</dt>
               <dd>
                 <kbd>Alt</kbd> + <kbd>Shift</kbd> + <kbd>4</kbd>
               </dd>
             </div>
             <div>
-              <dt>Flashcards (Revisão ativa SM-2)</dt>
+              <dt>Flashcards</dt>
               <dd>
                 <kbd>Alt</kbd> + <kbd>Shift</kbd> + <kbd>5</kbd>
               </dd>
@@ -80,61 +79,61 @@ export function SidebarTools({ showPalette = true }: { showPalette?: boolean } =
               </dd>
             </div>
             <div>
-              <dt>Buscar na Biblioteca ou Plano</dt>
+              <dt>Buscar</dt>
               <dd>
                 <kbd>Ctrl</kbd> + <kbd>P / K</kbd>
               </dd>
             </div>
             <div>
-              <dt>Localizar / substituir dentro da nota</dt>
+              <dt>Localizar / substituir</dt>
               <dd>
                 <kbd>Ctrl</kbd> + <kbd>F / H</kbd>
               </dd>
             </div>
             <div>
-              <dt>Salvar nota ou conteúdo do Plano</dt>
+              <dt>Salvar</dt>
               <dd>
                 <kbd>Ctrl</kbd> + <kbd>S</kbd>
               </dd>
             </div>
             <div>
-              <dt>Fechar menu móvel ou modal</dt>
+              <dt>Fechar modal ou menu</dt>
               <dd>
                 <kbd>Esc</kbd>
               </dd>
             </div>
             <div>
-              <dt>Paleta de comandos (Alt+Enter abre dividido)</dt>
+              <dt>Paleta de comandos</dt>
               <dd>
                 <kbd>Ctrl</kbd> + <kbd>Shift</kbd> + <kbd>K</kbd>
               </dd>
             </div>
             <div>
-              <dt>Na biblioteca: selecionar tudo / intervalo / excluir</dt>
+              <dt>Seleção em lote</dt>
               <dd>
                 <kbd>Ctrl</kbd> + <kbd>A</kbd> · <kbd>Shift</kbd> + Clique · <kbd>Del</kbd>
               </dd>
             </div>
             <div>
-              <dt>No editor: negrito / itálico / fórmula / blocos</dt>
+              <dt>Editor: formatação e blocos</dt>
               <dd>
                 <kbd>Ctrl</kbd> + <kbd>B / I</kbd> · <kbd>$x^2$</kbd> · <kbd>/</kbd> · <kbd>[[</kbd>
               </dd>
             </div>
             <div>
-              <dt>Nos Flashcards: revelar e avaliar (Errei–Fácil)</dt>
+              <dt>Flashcards: revelar e avaliar</dt>
               <dd>
                 <kbd>Espaço</kbd> · <kbd>1</kbd>–<kbd>4</kbd>
               </dd>
             </div>
             <div>
-              <dt>Abrir Configurações do sistema</dt>
+              <dt>Configurações</dt>
               <dd>
                 <kbd>Ctrl</kbd> + <kbd>,</kbd>
               </dd>
             </div>
             <div>
-              <dt>Abrir / fechar Rascunho rápido (Scratchpad)</dt>
+              <dt>Rascunho rápido</dt>
               <dd>
                 <kbd>Alt</kbd> + <kbd>N</kbd>
               </dd>

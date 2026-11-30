@@ -165,19 +165,15 @@ export function OcrStudioDialog({
           if (native) {
             setOutputText(native)
             setTextOrigin('pdf-text')
-            setStatus(
-              `PDF carregado (${session.numPages} pág.). Texto da página 1 extraído instantaneamente (sem IA).`
-            )
+            setStatus(`PDF (${session.numPages} pág.) · texto extraído.`)
           } else {
-            setStatus(
-              `PDF carregado (${session.numPages} pág.). Página 1 parece escaneada — use OCR Offline ou Visão IA.`
-            )
+            setStatus(`PDF (${session.numPages} pág.) · página escaneada.`)
           }
         } else {
           setSourceKind('image')
           const canvas = await loadImageToCanvas(isFile ? input : `${input.href}?inline=1`)
           renderPreviewFromRaw(canvas)
-          setStatus('Imagem carregada. Recorte uma área (opcional) e clique em OCR Offline ou Visão IA.')
+          setStatus('Imagem carregada.')
         }
       } catch (err) {
         setStatus(err instanceof Error ? err.message : 'Falha ao abrir arquivo.')
@@ -204,12 +200,12 @@ export function OcrStudioDialog({
             return
           }
         }
-        setStatus('Nenhuma imagem encontrada na área de transferência. Tire um print ou copie uma imagem primeiro.')
+        setStatus('Nenhuma imagem na área de transferência.')
         return
       }
-      setStatus('Pressione Ctrl+V nesta janela para colar a imagem da área de transferência.')
+      setStatus('Use Ctrl+V para colar a imagem.')
     } catch {
-      setStatus('Pressione Ctrl+V nesta janela para colar a imagem da área de transferência.')
+      setStatus('Use Ctrl+V para colar a imagem.')
     }
   }, [busy, openFileOrUrl])
 
@@ -306,16 +302,14 @@ export function OcrStudioDialog({
           )
         : await pdfSession.extractPageText(pdfPage)
       if (!text.trim()) {
-        setStatus(
-          'Nenhum texto selecionável encontrado (PDF escaneado). Use OCR Offline ou Visão IA.'
-        )
+        setStatus('Nenhum texto selecionável nesta página.')
       } else {
         setOutputText(text)
         setTextOrigin('pdf-text')
         setStatus(
           allPages
-            ? `Texto completo extraído sem IA (${text.length.toLocaleString('pt-BR')} caracteres).`
-            : `Texto da página ${pdfPage} extraído sem IA.`
+            ? `Texto extraído (${text.length.toLocaleString('pt-BR')} caracteres).`
+            : `Texto da página ${pdfPage} extraído.`
         )
       }
     } catch (e) {
@@ -336,8 +330,8 @@ export function OcrStudioDialog({
       setTextOrigin('ocr-local')
       setStatus(
         text
-          ? `OCR offline concluído (${text.length.toLocaleString('pt-BR')} caracteres).`
-          : 'Nenhum texto reconhecido. Tente ativar Alto contraste ou recortar apenas o trecho de texto.'
+          ? `OCR concluído (${text.length.toLocaleString('pt-BR')} caracteres).`
+          : 'Nenhum texto reconhecido.'
       )
     } catch (e) {
       setStatus(e instanceof Error ? e.message : 'Falha no OCR offline')
@@ -388,8 +382,8 @@ export function OcrStudioDialog({
           pageId: activePageId
         })
       })
-      setStatus('Salvo no índice pesquisável (FTS5)! Agora você pode consultar sem IA e via RAG.')
-      onMessage('Texto salvo no índice de PDFs/livros pesquisáveis.')
+      setStatus('Salvo no índice.')
+      onMessage('Documento salvo no índice.')
     } catch (e) {
       setStatus(e instanceof Error ? e.message : 'Falha ao indexar documento')
     } finally {
@@ -454,7 +448,7 @@ export function OcrStudioDialog({
           <ScanText size={20} />
         </span>
         <div>
-          <h2 id="ocr-studio-title">OCR, Livros & Consulta em PDF (com ou sem IA)</h2>
+          <h2 id="ocr-studio-title">OCR &amp; PDF</h2>
         </div>
         <button
           type="button"
@@ -477,7 +471,7 @@ export function OcrStudioDialog({
           className={`btn sm ${tab === 'extract' ? 'primary' : 'secondary'}`}
           onClick={() => setTab('extract')}
         >
-          <ScanText size={14} /> Extrair de Imagem / PDF
+          <ScanText size={14} /> Extrair
         </button>
         <button
           type="button"
@@ -486,7 +480,7 @@ export function OcrStudioDialog({
           className={`btn sm ${tab === 'search' ? 'primary' : 'secondary'}`}
           onClick={() => setTab('search')}
         >
-          <BookOpen size={14} /> Consultar PDFs & Livros Indexados (Sem IA)
+          <BookOpen size={14} /> Documentos indexados
         </button>
       </div>
 
@@ -514,8 +508,7 @@ export function OcrStudioDialog({
                 onClick={() => fileInputRef.current?.click()}
               >
                 <Upload size={28} />
-                <strong>Cole (Ctrl+V), arraste ou suba uma foto de livro, print ou PDF</strong>
-                <small>Funciona 100% offline sem IA, ou com Visão IA local no Ollama.</small>
+                <strong>Cole, arraste ou escolha uma imagem ou PDF</strong>
                 <div className="ocr-controls-row" style={{ marginTop: 8 }}>
                   <button
                     type="button"
@@ -545,7 +538,7 @@ export function OcrStudioDialog({
               <>
                 <div
                   className="ocr-canvas-stage"
-                  title="Arraste sobre a imagem para recortar uma área específica"
+                  title="Arraste para recortar"
                   onPointerDown={onStagePointerDown}
                   onPointerMove={onStagePointerMove}
                   onPointerUp={onStagePointerUp}
@@ -569,7 +562,7 @@ export function OcrStudioDialog({
                     className="btn secondary sm"
                     disabled={busy}
                     onClick={() => void pasteFromClipboardButton()}
-                    title="Colar novo print ou imagem da área de transferência (Ctrl+V)"
+                    title="Colar imagem (Ctrl+V)"
                   >
                     <ClipboardPaste size={14} /> Colar imagem
                   </button>
@@ -596,7 +589,7 @@ export function OcrStudioDialog({
                       checked={enhanceContrast}
                       onChange={(e) => setEnhanceContrast(e.target.checked)}
                     />
-                    Alto contraste (foto de livro)
+                    Alto contraste
                   </label>
                   {pdfSession && (
                     <span className="ocr-controls-row" style={{ marginLeft: 'auto' }}>
@@ -647,7 +640,7 @@ export function OcrStudioDialog({
                       disabled={busy}
                       onClick={() => void runPdfNativeExtract(false)}
                     >
-                      <FileText size={14} /> Texto da pág. {pdfPage} (Sem IA)
+                      <FileText size={14} /> Texto da pág. {pdfPage}
                     </button>
                     <button
                       type="button"
@@ -655,7 +648,7 @@ export function OcrStudioDialog({
                       disabled={busy}
                       onClick={() => void runPdfNativeExtract(true)}
                     >
-                      <BookOpen size={14} /> Extrair PDF inteiro (Sem IA)
+                      <BookOpen size={14} /> Extrair PDF inteiro
                     </button>
                   </div>
                 )}
@@ -666,9 +659,9 @@ export function OcrStudioDialog({
                     value={ocrLang}
                     onChange={(e) => setOcrLang(e.target.value as 'por' | 'eng' | 'por+eng')}
                   >
-                    <option value="por">OCR: Português</option>
-                    <option value="eng">OCR: Inglês</option>
-                    <option value="por+eng">OCR: PT + EN</option>
+                    <option value="por">Português</option>
+                    <option value="eng">Inglês</option>
+                    <option value="por+eng">PT + EN</option>
                   </select>
                   <button
                     type="button"
@@ -676,7 +669,7 @@ export function OcrStudioDialog({
                     disabled={busy}
                     onClick={() => void runOfflineOcrAction()}
                   >
-                    <ScanText size={14} /> OCR Offline (Sem IA)
+                    <ScanText size={14} /> OCR Offline
                   </button>
                 </div>
 
@@ -699,7 +692,7 @@ export function OcrStudioDialog({
                     title={
                       aiReady
                         ? `Analisar com modelo local ${ai.info?.settings.model}`
-                        : 'Ative a IA local com um modelo de visão (ex.: qwen2.5vl:3b ou gemma3:4b) nas configurações'
+                        : 'Requer modelo de visão ativo nas configurações'
                     }
                     onClick={() => void runVisionAiAction()}
                   >
@@ -731,7 +724,7 @@ export function OcrStudioDialog({
             <textarea
               className="ocr-output-area"
               aria-label="Texto extraído"
-              placeholder="O texto extraído do PDF, foto de livro ou imagem aparecerá aqui para revisão, edição e envio…"
+              placeholder="Texto extraído…"
               value={outputText}
               onChange={(e) => setOutputText(e.target.value)}
             />
@@ -790,7 +783,7 @@ export function OcrStudioDialog({
                 disabled={!outputText.trim() || busy}
                 onClick={() => void saveToSearchIndex()}
               >
-                <Database size={14} /> Indexar para busca (FTS5)
+                <Database size={14} /> Salvar na busca
               </button>
             </div>
           </div>
@@ -801,19 +794,19 @@ export function OcrStudioDialog({
             <Search size={15} />
             <input
               aria-label="Consultar dentro dos PDFs e livros indexados"
-              placeholder="Pesquisar termos dentro dos seus PDFs, livros e imagens indexados (100% sem IA)…"
+              placeholder="Buscar nos documentos indexados…"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
             />
           </label>
           <div className="ocr-index-list">
             {searchLoading ? (
-              <p role="status">Consultando índice FTS5…</p>
+              <p role="status">Buscando…</p>
             ) : !indexedDocs.length ? (
               <p className="empty-mini">
                 {searchQuery.trim()
-                  ? 'Nenhum trecho encontrado nos documentos indexados.'
-                  : 'Nenhum PDF ou livro indexado ainda. Use a aba "Extrair de Imagem / PDF" e clique em "Indexar para busca (FTS5)".'}
+                  ? 'Nenhum resultado.'
+                  : 'Nenhum documento indexado.'}
               </p>
             ) : (
               indexedDocs.map((doc) => (

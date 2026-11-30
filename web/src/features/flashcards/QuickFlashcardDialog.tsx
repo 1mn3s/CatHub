@@ -59,7 +59,7 @@ export function QuickFlashcardDialog({
           pageId
         })
       })
-      onCreated('Flashcard criado e agendado para revisão ativa.')
+      onCreated('Flashcard criado.')
       onClose()
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Falha ao criar flashcard')
@@ -99,21 +99,21 @@ export function QuickFlashcardDialog({
       )}
       <form className="fc-form" onSubmit={(e) => void submit(e)}>
         <label>
-          Baralho (Deck)
+          Baralho
           <input value={deck} onChange={(e) => setDeck(e.target.value)} maxLength={80} />
         </label>
         <label>
-          Tipo de cartão
+          Tipo
           <select
             value={cardType}
             onChange={(e) => setCardType(e.target.value === 'cloze' ? 'cloze' : 'basic')}
           >
             <option value="basic">Frente e Verso</option>
-            <option value="cloze">Omissão de palavras (Cloze: {'{{c1::termo}}'})</option>
+            <option value="cloze">Omissão (Cloze)</option>
           </select>
         </label>
         <label>
-          {cardType === 'cloze' ? 'Texto com lacuna ({{c1::resposta}})' : 'Frente (Pergunta / Conceito)'}
+          {cardType === 'cloze' ? 'Texto com {{c1::lacuna}}' : 'Frente'}
           <textarea
             rows={3}
             value={front}
@@ -122,7 +122,7 @@ export function QuickFlashcardDialog({
           />
         </label>
         <label>
-          {cardType === 'cloze' ? 'Nota complementar (opcional)' : 'Verso (Resposta)'}
+          {cardType === 'cloze' ? 'Nota (opcional)' : 'Verso'}
           <textarea
             rows={3}
             value={back}

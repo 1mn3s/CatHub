@@ -155,11 +155,6 @@ export function FolderMirrorPanel() {
         )}
       </div>
 
-      <p className="usm-hint">
-        Espelha notas e flashcards em <code>.md</code> + backup <code>.json</code> para Google
-        Drive, OneDrive, Dropbox ou pasta local.
-      </p>
-
       {suggestions.length > 0 && (
         <div className="usm-mirror-chips" role="group" aria-label="Pastas detectadas">
           {suggestions.map((s) => (

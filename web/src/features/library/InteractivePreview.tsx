@@ -242,7 +242,7 @@ export function InteractivePreview({
                 ? Number.isFinite(exprResult)
                   ? `= ${Number(exprResult.toFixed(8))}`
                   : 'Expressão inválida'
-                : 'Digite uma expressão (sqrt, sin, cos, log, ^, pi, e)'}
+                : 'Expressão (sqrt, sin, cos, log, ^, pi, e)'}
             </output>
           </div>
         )}

@@ -98,47 +98,47 @@ export const BRAND_ICON_IDS = [
 
 export const UI_FONT_STACKS: Record<UiFontId, { label: string; sample: string; stack: string }> = {
   system: {
-    label: 'Padrão (Inter / Sistema)',
-    sample: 'Limpa e equilibrada',
+    label: 'Padrão (Inter)',
+    sample: 'Inter / Sistema',
     stack:
       "Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif"
   },
   modern: {
-    label: 'Geométrica Moderna',
-    sample: 'Visual contemporâneo',
+    label: 'Moderna',
+    sample: 'Sans-serif',
     stack:
       "'Segoe UI Variable', 'Segoe UI', 'SF Pro Display', 'Avenir Next', 'Helvetica Neue', system-ui, sans-serif"
   },
   serif: {
-    label: 'Editorial (Serifa)',
-    sample: 'Clima de livro e revista',
+    label: 'Serifa',
+    sample: 'Editorial',
     stack: "Charter, 'Iowan Old Style', Georgia, Cambria, 'Times New Roman', serif"
   },
   mono: {
-    label: 'Técnica (Monoespaçada)',
-    sample: 'Estilo terminal / dev',
+    label: 'Monoespaçada',
+    sample: 'Código',
     stack:
       "'Cascadia Code', 'JetBrains Mono', 'Fira Code', ui-monospace, SFMono-Regular, Consolas, monospace"
   },
   rounded: {
-    label: 'Suave / Arredondada',
-    sample: 'Leve e amigável',
+    label: 'Arredondada',
+    sample: 'Suave',
     stack: "ui-rounded, 'SF Pro Rounded', 'Trebuchet MS', 'Segoe UI', system-ui, sans-serif"
   }
 }
 
 export const EDITOR_FONT_STACKS: Record<EditorFontId, { label: string; stack: string }> = {
-  inherit: { label: 'Seguir fonte da interface', stack: 'inherit' },
+  inherit: { label: 'Seguir interface', stack: 'inherit' },
   serif: {
-    label: 'Editorial Clássica (Serifa)',
+    label: 'Serifa',
     stack: "Charter, Georgia, Cambria, 'Times New Roman', serif"
   },
   sans: {
-    label: 'Moderna Limpa (Sans-serif)',
+    label: 'Sans-serif',
     stack: "Inter, 'Segoe UI', system-ui, -apple-system, sans-serif"
   },
   mono: {
-    label: 'Caderno Técnico (Mono)',
+    label: 'Monoespaçada',
     stack: "'Cascadia Code', 'JetBrains Mono', ui-monospace, Consolas, monospace"
   }
 }
@@ -147,7 +147,7 @@ export const THEME_PRESETS: ThemePreset[] = [
   {
     id: 'classic-light',
     name: 'CatHub Clássico',
-    description: 'Claro limpo e focado (padrão)',
+    description: 'Claro padrão',
     polarity: 'light',
     palette: {
       bg: '#f7f8fa',
@@ -169,7 +169,7 @@ export const THEME_PRESETS: ThemePreset[] = [
   {
     id: 'paper-ink',
     name: 'Papel & Tinta',
-    description: 'Sépia quente de leitura longa',
+    description: 'Sépia',
     polarity: 'light',
     palette: {
       bg: '#f6f1e7',
@@ -191,7 +191,7 @@ export const THEME_PRESETS: ThemePreset[] = [
   {
     id: 'nord-light',
     name: 'Nórdico Claro',
-    description: 'Gelo ártico com azul sereno',
+    description: 'Azul frio',
     polarity: 'light',
     palette: {
       bg: '#eceff4',
@@ -213,7 +213,7 @@ export const THEME_PRESETS: ThemePreset[] = [
   {
     id: 'lavender-study',
     name: 'Lavanda Estudo',
-    description: 'Branco lilás suave e criativo',
+    description: 'Lilás',
     polarity: 'light',
     palette: {
       bg: '#f6f4fb',
@@ -235,7 +235,7 @@ export const THEME_PRESETS: ThemePreset[] = [
   {
     id: 'mint-sand',
     name: 'Menta & Areia',
-    description: 'Verde botânico com fundo areia',
+    description: 'Verde suave',
     polarity: 'light',
     palette: {
       bg: '#f3f6f2',
@@ -257,7 +257,7 @@ export const THEME_PRESETS: ThemePreset[] = [
   {
     id: 'forest-dark',
     name: 'CatHub Floresta',
-    description: 'Escuro orgânico verde-musgo (padrão)',
+    description: 'Escuro padrão',
     polarity: 'dark',
     palette: {
       bg: '#141716',
@@ -279,7 +279,7 @@ export const THEME_PRESETS: ThemePreset[] = [
   {
     id: 'tokyo-night',
     name: 'Meia-Noite (Tokyo)',
-    description: 'Índigo profundo com azul elétrico',
+    description: 'Índigo e azul',
     polarity: 'dark',
     palette: {
       bg: '#141622',
@@ -301,7 +301,7 @@ export const THEME_PRESETS: ThemePreset[] = [
   {
     id: 'dracula-synth',
     name: 'Drácula / Synth',
-    description: 'Roxo grafite com destaque vibrante',
+    description: 'Roxo escuro',
     polarity: 'dark',
     palette: {
       bg: '#1b1a24',
@@ -323,7 +323,7 @@ export const THEME_PRESETS: ThemePreset[] = [
   {
     id: 'espresso-dark',
     name: 'Café Expresso',
-    description: 'Escuro quente com âmbar dourado',
+    description: 'Âmbar escuro',
     polarity: 'dark',
     palette: {
       bg: '#171412',
@@ -345,7 +345,7 @@ export const THEME_PRESETS: ThemePreset[] = [
   {
     id: 'oled-pure',
     name: 'OLED Puro',
-    description: 'Preto absoluto com alto contraste',
+    description: 'Preto alto contraste',
     polarity: 'dark',
     palette: {
       bg: '#000000',
@@ -367,7 +367,7 @@ export const THEME_PRESETS: ThemePreset[] = [
   {
     id: 'nord-dark',
     name: 'Nord Escuro',
-    description: 'Ardósia nórdica suave aos olhos',
+    description: 'Cinza azulado',
     polarity: 'dark',
     palette: {
       bg: '#242933',
@@ -389,7 +389,7 @@ export const THEME_PRESETS: ThemePreset[] = [
   {
     id: 'rose-pine',
     name: 'Rosé Pine',
-    description: 'Ameixa noturna com ouro rosado',
+    description: 'Vinho e rosé',
     polarity: 'dark',
     palette: {
       bg: '#191724',

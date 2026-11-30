@@ -192,7 +192,7 @@ export function StudyPlanner({
           <input
             aria-label="Pesquisar planejamentos"
             data-global-search
-            placeholder="Pesquisar títulos, objetivos e conteúdos…"
+            placeholder="Pesquisar…"
             value={search}
             onChange={(event) => onSearch(event.target.value)}
           />
@@ -282,11 +282,11 @@ export function StudyPlanner({
           concluídos
         </span>
         <span>
-          <strong>{plannedTasks.length}</strong> tarefas pendentes no acompanhamento
+          <strong>{plannedTasks.length}</strong> tarefas pendentes
         </span>
         <span>
           Meta semanal:{' '}
-          {learning?.goals.revision ? hours(learning.goals.weeklyMinutes) : 'defina no painel'}
+          {learning?.goals.revision ? hours(learning.goals.weeklyMinutes) : 'não definida'}
         </span>
       </div>
       {error && (
@@ -411,7 +411,7 @@ export function StudyPlanner({
           ) : (
             <div className="planner-table-scroll">
               <table className="planner-table">
-                <caption>Planejamentos na estrutura atual</caption>
+                <caption>Planejamentos</caption>
                 <thead>
                   <tr>
                     {[

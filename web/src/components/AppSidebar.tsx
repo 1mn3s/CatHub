@@ -74,7 +74,7 @@ export function HeaderNav({
           {
             id: 'chat' as const,
             label: 'Chat de IA',
-            tooltip: 'Chat de IA local (Alt+Shift+4)',
+            tooltip: 'Chat de IA (Alt+Shift+4)',
             Icon: MessageSquare,
             onClick: onChat,
             secondary: false
@@ -86,7 +86,7 @@ export function HeaderNav({
           {
             id: 'flashcards' as const,
             label: 'Flashcards',
-            tooltip: 'Flashcards SM-2 (Alt+Shift+5)',
+            tooltip: 'Flashcards (Alt+Shift+5)',
             Icon: Layers,
             onClick: onFlashcards,
             secondary: true

@@ -591,7 +591,7 @@ export function AIPanel() {
                 <textarea
                   rows={2}
                   maxLength={2000}
-                  placeholder="Ex.: Seja direto e inclua exemplos práticos de código."
+                  placeholder="Instruções opcionais…"
                   value={profileDraft.systemPrompt}
                   onChange={(e) =>
                     setProfileDraft((p) => ({ ...p, systemPrompt: e.target.value }))
@@ -634,8 +634,8 @@ export function AIPanel() {
                     setModels([])
                   }}
                 >
-                  <option value="OFF">OFF — desligada</option>
-                  <option value="LOCAL_SERVER">LOCAL_SERVER — Ollama / runtime local</option>
+                  <option value="OFF">Desligada</option>
+                  <option value="LOCAL_SERVER">Servidor local (Ollama)</option>
                 </select>
               </label>
               {draft.mode === 'LOCAL_SERVER' && (
@@ -680,7 +680,7 @@ export function AIPanel() {
                       value={draft.model}
                       onChange={(e) => setDraft({ ...draft, model: e.target.value })}
                     >
-                      <option value="">Selecione após verificar conexão</option>
+                      <option value="">Selecione um modelo</option>
                       {availableModels.map((name) => (
                         <option key={name}>{name}</option>
                       ))}
@@ -769,7 +769,7 @@ export function AIPanel() {
               onClick={() => {
                 if (
                   confirm(
-                    'Excluir preferências e histórico de IA desta conta? Notas e avaliações serão preservadas.'
+                    'Excluir preferências e histórico de IA?'
                   )
                 )
                   void work(async () => {
@@ -820,9 +820,8 @@ export function AIPanel() {
             {currentModel && isTinyModel(currentModel) && !dismissTinyTip && (
               <div className="ai-tiny-tip">
                 <span>
-                  <strong>{currentModel}</strong> é ultra-leve (pode repetir frases). Troque para{' '}
-                  <strong>qwen3:8b</strong> ou <strong>qwen3:4b</strong> nas opções para respostas
-                  muito melhores.
+                  <strong>{currentModel}</strong> é compacto. Use <strong>qwen3:8b</strong> ou{' '}
+                  <strong>qwen3:4b</strong> para maior precisão.
                 </span>
                 <button
                   type="button"
@@ -861,7 +860,7 @@ export function AIPanel() {
               {!ai.messages.length && !ai.answer && !ai.selection && (
                 <div className="ai-mini-empty">
                   <Bot size={26} aria-hidden="true" />
-                  <p>Mini Chat local pronto. Pergunte qualquer coisa, cole código ou anexe um arquivo.</p>
+                  <p>Envie uma mensagem ou anexe um arquivo.</p>
                 </div>
               )}
 
@@ -942,7 +941,7 @@ export function AIPanel() {
 
               {showStreamingPreview && (
                 <div className="ai-preview-response">
-                  <h3>Prévia — resposta gerada</h3>
+                  <h3>Prévia</h3>
                   {ai.lastSources.length > 0 && (
                     <SourceChips sources={ai.lastSources} onOpenPage={ai.onOpenPage} />
                   )}
@@ -1042,7 +1041,7 @@ export function AIPanel() {
                 )}
                 <label
                   className={`ai-context-chip ${ai.useLibraryRag ? 'is-active' : ''}`}
-                  title="Buscar automaticamente nas suas notas locais (FTS5)"
+                  title="Buscar nas notas locais"
                 >
                   <input
                     type="checkbox"
@@ -1055,7 +1054,7 @@ export function AIPanel() {
                 </label>
                 <label
                   className={`ai-context-chip ${ai.useWebSearch ? 'is-active' : ''}`}
-                  title="Pesquisar na internet antes de responder (opt-in)"
+                  title="Pesquisar na web"
                 >
                   <input
                     type="checkbox"
@@ -1098,7 +1097,7 @@ export function AIPanel() {
                 }
               }}
               disabled={ai.busy || !enabled}
-              placeholder="Pergunte qualquer coisa… (Enter envia)"
+              placeholder="Mensagem…"
             />
 
             {!ai.busy && ai.contextNotice && (

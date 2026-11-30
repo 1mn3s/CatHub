@@ -445,7 +445,7 @@ export function Exercises({ contextId, items }: { contextId: string | null; item
       )}
       {!editing && (
         <>
-          <h3>{errors ? 'Biblioteca de erros' : 'Tentativas — selecione duas para comparar'}</h3>
+          <h3>{errors ? 'Biblioteca de erros' : 'Tentativas'}</h3>
           {selected.length > 0 && (
             <button className="btn secondary" onClick={() => setSelected([])}>
               Mostrar todas

@@ -131,10 +131,6 @@ export function KnowledgeGraphWorkspace({
               ? `${data.nodes.length} nós · ${data.edges.length} conexões · ${orphanCount} órfãos`
               : 'Carregando…'}
           </p>
-          <p className="empty-mini">
-            Clique em um nó para abrir a nota, pasta ou aula. Arraste nós para reorganizar ou use o
-            scroll para dar zoom.
-          </p>
         </div>
       </AppSidebar>
       <div className="workspace">
@@ -263,7 +259,7 @@ export function KnowledgeGraphWorkspace({
                 <p>
                   {search.trim()
                     ? `Nenhum nó corresponde a “${search.trim()}”.`
-                    : 'Nenhuma nota ou conexão visível com os filtros atuais.'}
+                    : 'Nenhum item visível.'}
                 </p>
                 {(search.trim() || !showOrphans) && (
                   <button

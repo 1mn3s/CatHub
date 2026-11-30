@@ -127,14 +127,14 @@ const starterPrompts = [
   {
     id: 'code',
     title: 'Escrever ou revisar código',
-    subtitle: 'Criar, refatorar ou depurar',
-    prompt: 'Me ajude a escrever um código limpo e bem estruturado em '
+    subtitle: 'Criar ou depurar',
+    prompt: 'Me ajude a escrever um código em '
   },
   {
     id: 'general',
     title: 'Tirar uma dúvida',
-    subtitle: 'Respostas diretas e objetivas',
-    prompt: 'Explique de forma clara e objetiva '
+    subtitle: 'Explicação objetiva',
+    prompt: 'Explique '
   },
   {
     id: 'file',
@@ -146,7 +146,7 @@ const starterPrompts = [
     id: 'notes',
     title: 'Consultar minhas notas',
     subtitle: 'Buscar na biblioteca',
-    prompt: 'Com base nas minhas notas, encontre e resuma '
+    prompt: 'Nas minhas notas, encontre '
   }
 ]
 
@@ -513,9 +513,7 @@ export function ChatWorkspace({
               <span className="chat-aside-label">Modelos instalados</span>
               {!availableModels.length ? (
                 <p className="empty-mini">
-                  {enabled
-                    ? 'Clique em "Atualizar modelos locais" ou baixe um modelo abaixo.'
-                    : 'Conecte o Ollama ou LM Studio para listar modelos.'}
+                  {enabled ? 'Nenhum modelo encontrado.' : 'Conecte um servidor local.'}
                 </p>
               ) : (
                 <ul className="chat-model-list">
@@ -581,8 +579,8 @@ export function ChatWorkspace({
                     })
                   }
                 >
-                  <option value="OFF">OFF — desligada</option>
-                  <option value="LOCAL_SERVER">LOCAL_SERVER — Ollama / LM Studio / llama.cpp</option>
+                  <option value="OFF">Desligada</option>
+                  <option value="LOCAL_SERVER">Servidor local (Ollama / LM Studio / llama.cpp)</option>
                 </select>
               </label>
 
@@ -609,7 +607,7 @@ export function ChatWorkspace({
                       checked={draft.consent}
                       onChange={(e) => setDraft({ ...draft, consent: e.target.checked })}
                     />
-                    Autorizo o envio 100% local ao servidor escolhido.
+                    Autorizo o envio ao servidor local escolhido.
                   </label>
                   <label className="ai-check">
                     <input
@@ -617,7 +615,7 @@ export function ChatWorkspace({
                       checked={draft.historyEnabled}
                       onChange={(e) => setDraft({ ...draft, historyEnabled: e.target.checked })}
                     />
-                    Também salvar log resumido no histórico de IA.
+                    Salvar no histórico de IA.
                   </label>
                 </>
               )}
@@ -652,7 +650,7 @@ export function ChatWorkspace({
                 onClick={() => {
                   if (
                     window.confirm(
-                      'Excluir todas as conversas, perfis e preferências de IA? Suas notas serão preservadas.'
+                      'Excluir conversas, perfis e preferências de IA?'
                     )
                   ) {
                     void work(() => ai.erase())
@@ -856,7 +854,7 @@ export function ChatWorkspace({
             <button
               type="button"
               className="icon-btn header-icon-btn"
-              title="Administrar IA local (Modelos, GGUF e Modo Livre)"
+              title="Administrar IA local"
               aria-label="Administrar IA local"
               onClick={() => (ai.onOpenAIAdmin ? ai.onOpenAIAdmin('models') : onSettings())}
             >
@@ -907,9 +905,8 @@ export function ChatWorkspace({
                       {isTinyLocalModel(currentModel) && (
                         <div className="ai-tiny-tip">
                           <span>
-                            <strong>{currentModel}</strong> é um modelo ultra-leve. Para respostas
-                            melhores, experimente <strong>qwen3:8b</strong> ou{' '}
-                            <strong>qwen3:4b</strong>.
+                            <strong>{currentModel}</strong> é compacto. Para maior precisão, use{' '}
+                            <strong>qwen3:8b</strong> ou <strong>qwen3:4b</strong>.
                           </span>
                         </div>
                       )}
@@ -1225,7 +1222,7 @@ export function ChatWorkspace({
                     <button
                       type="button"
                       className="chat-img-ocr-btn"
-                      title="Extrair texto desta imagem via OCR offline (para modelos sem visão)"
+                      title="Extrair texto via OCR"
                       disabled={img.ocrBusy || ai.busy}
                       onClick={() => void ai.convertImageToOcrAttachment(img.id)}
                     >
@@ -1497,7 +1494,7 @@ export function ChatWorkspace({
               <textarea
                 rows={3}
                 maxLength={2000}
-                placeholder="Ex.: Seja direto, use exemplos de código prontos para rodar e responda em português."
+                placeholder="Instruções opcionais…"
                 value={profileDraft.systemPrompt}
                 onChange={(e) =>
                   setProfileDraft((p) => ({ ...p, systemPrompt: e.target.value }))

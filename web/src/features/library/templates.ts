@@ -33,43 +33,37 @@ export const NOTE_TEMPLATES: NoteTemplate[] = [
   {
     id: 'cornell',
     name: 'Método Cornell',
-    category: 'Estudo ativo',
-    description: 'Tópicos-chave e perguntas à esquerda, anotações principais à direita e síntese no rodapé.',
+    category: 'Estudo',
+    description: 'Tópicos, anotações e síntese.',
     defaultTitle: 'Estudo Cornell',
     buildDoc: () => ({
       type: 'doc',
       content: [
-        h(2, 'Tema e objetivo'),
-        p('Disciplina / fonte: '),
+        h(2, 'Tema'),
+        p('Disciplina: '),
         {
           type: 'columns',
           content: [
             {
               type: 'column',
               content: [
-                h(3, 'Perguntas & Palavras-chave'),
+                h(3, 'Tópicos e perguntas'),
                 {
                   type: 'bulletList',
-                  content: [
-                    { type: 'listItem', content: [p('Qual o conceito central?')] },
-                    { type: 'listItem', content: [p('Onde isso se aplica na prática?')] }
-                  ]
+                  content: [{ type: 'listItem', content: [p('')] }]
                 }
               ]
             },
             {
               type: 'column',
-              content: [
-                h(3, 'Anotações principais'),
-                p('Registre explicações, exemplos, diagramas e fórmulas aqui.')
-              ]
+              content: [h(3, 'Anotações'), p('')]
             }
           ]
         },
         {
           type: 'callout',
           attrs: { variant: 'tip' },
-          content: [h(3, 'Síntese com minhas palavras'), p('Resuma o essencial em 3 a 5 linhas.')]
+          content: [h(3, 'Síntese'), p('')]
         }
       ]
     })
@@ -78,23 +72,23 @@ export const NOTE_TEMPLATES: NoteTemplate[] = [
     id: 'lesson-summary',
     name: 'Resumo de Aula',
     category: 'Aulas',
-    description: 'Estrutura completa com objetivos, conceitos, exemplos, dúvidas e próximos passos.',
+    description: 'Objetivos, conceitos, exemplos e dúvidas.',
     defaultTitle: 'Resumo de Aula',
     buildDoc: () => ({
       type: 'doc',
       content: [
-        h(2, 'Objetivos da aula'),
-        taskList(['Compreender os conceitos centrais', 'Resolver exemplos práticos']),
-        h(2, 'Conceitos-chave'),
+        h(2, 'Objetivos'),
+        taskList(['']),
+        h(2, 'Conceitos'),
         {
           type: 'callout',
           attrs: { variant: 'definition' },
-          content: [p('Escreva aqui a definição principal ou fórmula do tema.')]
+          content: [p('')]
         },
-        h(2, 'Exemplos e prática'),
+        h(2, 'Exemplos'),
         p(''),
-        h(2, 'Dúvidas para revisar'),
-        taskList(['Revisar pontos em aberto após 24h'])
+        h(2, 'Dúvidas'),
+        taskList([''])
       ]
     })
   },
@@ -102,7 +96,7 @@ export const NOTE_TEMPLATES: NoteTemplate[] = [
     id: 'concept-card',
     name: 'Ficha de Conceito',
     category: 'Referência',
-    description: 'Definição formal, analogia intuitiva, contraexemplos e conexões.',
+    description: 'Definição, exemplo e contraexemplos.',
     defaultTitle: 'Conceito: ',
     buildDoc: () => ({
       type: 'doc',
@@ -110,20 +104,20 @@ export const NOTE_TEMPLATES: NoteTemplate[] = [
         {
           type: 'callout',
           attrs: { variant: 'definition' },
-          content: [p('Definição objetiva em 1–2 frases.')]
+          content: [p('')]
         },
-        h(2, 'Como explicar de forma simples (Feynman)'),
+        h(2, 'Explicação simples'),
         p(''),
-        h(2, 'Exemplo prático'),
+        h(2, 'Exemplo'),
         p(''),
-        h(2, 'Armadilhas e erros comuns'),
+        h(2, 'Erros comuns'),
         {
           type: 'callout',
           attrs: { variant: 'warning' },
-          content: [p('O que NÃO confundir com este conceito.')]
+          content: [p('')]
         },
-        h(2, 'Links relacionados'),
-        p('Use [[ para conectar notas relacionadas.')
+        h(2, 'Relacionados'),
+        p('')
       ]
     })
   },
@@ -131,65 +125,60 @@ export const NOTE_TEMPLATES: NoteTemplate[] = [
     id: 'daily-log',
     name: 'Diário de Estudos',
     category: 'Rotina',
-    description: 'Planejamento do dia, foco, o que aprendi e pendências para amanhã.',
+    description: 'Metas do dia, notas e pendências.',
     defaultTitle: 'Diário de Estudos',
     buildDoc: (dateStr = new Date().toISOString().slice(0, 10)) => ({
       type: 'doc',
       content: [
-        h(2, `Metas de estudo — ${dateStr}`),
-        taskList(['Revisar flashcards/revisões pendentes', 'Concluir bloco de foco principal']),
-        h(2, 'O que aprendi hoje'),
+        h(2, `Metas · ${dateStr}`),
+        taskList(['']),
+        h(2, 'Anotações'),
         p(''),
-        h(2, 'Dúvidas e bloqueios'),
-        p(''),
-        {
-          type: 'callout',
-          attrs: { variant: 'note' },
-          content: [p('Próximo passo para amanhã: ')]
-        }
+        h(2, 'Pendências'),
+        p('')
       ]
     })
   },
   {
     id: 'error-postmortem',
-    name: 'Análise de Erros / Postmortem',
+    name: 'Análise de Erro',
     category: 'Prática',
-    description: 'Dissecação estruturada de erros em provas, exercícios ou projetos.',
+    description: 'Contexto, causa raiz e solução.',
     defaultTitle: 'Análise de Erro',
     buildDoc: () => ({
       type: 'doc',
       content: [
-        h(2, 'Contexto do problema'),
-        p('Questão / projeto / sintoma observado: '),
-        h(2, 'Causa raiz'),
+        h(2, 'Problema'),
+        p(''),
+        h(2, 'Causa'),
         {
           type: 'callout',
           attrs: { variant: 'warning' },
-          content: [p('Por que errei? (lacuna teórica, leitura apressada, caso de borda...)')]
+          content: [p('')]
         },
-        h(2, 'Solução correta'),
+        h(2, 'Solução'),
         p(''),
-        h(2, 'Checklist preventivo'),
-        taskList(['Criar flashcard ou exercício de reforço', 'Revisar em D+7'])
+        h(2, 'Revisão'),
+        taskList([''])
       ]
     })
   },
   {
     id: 'project-plan',
-    name: 'Planejamento de Projeto',
+    name: 'Projeto',
     category: 'Projetos',
-    description: 'Escopo, arquitetura, marcos, riscos e checklist de entrega.',
+    description: 'Escopo, requisitos e tarefas.',
     defaultTitle: 'Projeto: ',
     buildDoc: () => ({
       type: 'doc',
       content: [
-        h(2, 'Objetivo e escopo'),
+        h(2, 'Escopo'),
         p(''),
-        h(2, 'Requisitos e arquitetura'),
+        h(2, 'Requisitos'),
         p(''),
-        h(2, 'Marcos e tarefas'),
-        taskList(['Definir MVP', 'Implementar núcleo', 'Testar e documentar']),
-        h(2, 'Notas e referências'),
+        h(2, 'Tarefas'),
+        taskList(['']),
+        h(2, 'Referências'),
         p('')
       ]
     })

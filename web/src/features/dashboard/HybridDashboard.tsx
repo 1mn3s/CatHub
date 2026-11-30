@@ -358,7 +358,7 @@ export function Dashboard({
           ` a ${new Date(historyEnd + 'T12:00Z').toLocaleDateString('pt-BR', { timeZone: 'UTC' })}`}
       </h3>
       {!selectedSessions.length && (
-        <p className="hybrid-muted">Nenhuma sessão registrada neste dia com o filtro atual.</p>
+        <p className="hybrid-muted">Sem sessões neste dia.</p>
       )}
       {selectedSessions.map((session) => {
         const effective = session.intervals
@@ -384,9 +384,7 @@ export function Dashboard({
                   : 'em andamento'}{' '}
                 · {session.intervals.length} intervalos
               </small>
-              {session.status === 'interrupted' && (
-                <small>Sessão interrompida recuperada pelo último checkpoint</small>
-              )}
+              {session.status === 'interrupted' && <small>Sessão recuperada</small>}
               {session.note && <p>{session.note}</p>}
             </div>
             {session.endedAt && (
@@ -429,7 +427,7 @@ export function Dashboard({
     </div>
   )
   const widgetBody = (id: WidgetId) => {
-    if (!data) return <p role="status">Lendo registros locais…</p>
+    if (!data) return <p role="status">Carregando…</p>
     if (id === 'summary')
       return (
         <>
@@ -748,7 +746,7 @@ export function Dashboard({
                 </label>
               ))}
             {!data.tasks.some((task) => task.date === selectedDay) && (
-              <p className="hybrid-muted">Seu dia ainda não tem tarefas planejadas.</p>
+              <p className="hybrid-muted">Nenhuma tarefa neste dia.</p>
             )}
           </div>
         </>
@@ -865,9 +863,7 @@ export function Dashboard({
     if (id === 'pending')
       return (
         <>
-          <p>
-            {academic?.exerciseProgress.completed || 0} questões concluídas com resposta avaliada.
-          </p>
+          <p>{academic?.exerciseProgress.completed || 0} questões avaliadas.</p>
           {academic?.exerciseProgress.pending.map((entry) => (
             <button
               key={entry.id}
@@ -875,7 +871,7 @@ export function Dashboard({
               onClick={() => onCurriculum(entry.context_id || undefined)}
             >
               {entry.title}
-              <small>Ainda não respondida</small>
+              <small>Sem resposta</small>
             </button>
           ))}
           {academic?.pending.length ? (
@@ -889,7 +885,7 @@ export function Dashboard({
               </button>
             ))
           ) : (
-            <p className="hybrid-muted">Nenhum exercício aguardando correção.</p>
+            <p className="hybrid-muted">Nenhuma pendência.</p>
           )}
           {academic?.pendingAssessments.map((item) => (
             <button className="hybrid-link" key={item.id} onClick={() => onCurriculum()}>
@@ -916,7 +912,7 @@ export function Dashboard({
               </button>
             ))
           ) : (
-            <p className="hybrid-muted">Nenhuma revisão prevista até hoje.</p>
+            <p className="hybrid-muted">Sem revisões para hoje.</p>
           )}
           <button className="text-button" onClick={() => onCurriculum()}>
             Abrir revisão espaçada
@@ -993,7 +989,7 @@ export function Dashboard({
               <button
                 type="button"
                 className="sidebar-quick-btn"
-                title="Revisão ativa com Flashcards (SM-2)"
+                title="Flashcards"
                 aria-label="Flashcards"
                 onClick={() => {
                   setSidebar(false)
@@ -1152,12 +1148,8 @@ export function Dashboard({
               {error || academicError}
             </p>
           )}
-          {data?.recovered && (
-            <p role="status">
-              Uma sessão interrompida foi recuperada com o tempo confirmado antes da interrupção.
-            </p>
-          )}
-          {!data && <p role="status">Lendo seus registros locais…</p>}
+          {data?.recovered && <p role="status">Sessão anterior recuperada.</p>}
+          {!data && <p role="status">Carregando…</p>}
           {customize && data && (
             <div className="widget-visibility">
               <h2>Widgets visíveis</h2>
@@ -1275,9 +1267,8 @@ export function Dashboard({
             )}
           <footer className="hybrid-footer">
             <button className="text-button" onClick={() => setLegacy(true)}>
-              Registros anteriores, metas mensais, projetos e certificações
+              Registros anteriores
             </button>
-            <span>Seus registros permanecem neste dispositivo.</span>
           </footer>
         </main>
         {preferences && (
@@ -1341,7 +1332,7 @@ export function Dashboard({
                     )
                   }
                 />
-                Registrar edição ativa (opcional; começa somente ao editar)
+                Registrar tempo ao editar
               </label>
               <fieldset>
                 <legend>Faixas do mapa de calor (minutos)</legend>
@@ -1406,7 +1397,7 @@ export function Dashboard({
                       )
                   }}
                 />
-                Notificações locais opcionais
+                Notificações locais
               </label>
               {error && <p role="alert">{error}</p>}
               <button className="btn primary" disabled={busy}>

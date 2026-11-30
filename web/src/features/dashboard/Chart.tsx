@@ -33,7 +33,7 @@ export function Chart({
         ))}
       </div>
       <details>
-        <summary>Tabela de dados acessível</summary>
+        <summary>Ver tabela</summary>
         <table>
           <caption>{title}</caption>
           <thead>

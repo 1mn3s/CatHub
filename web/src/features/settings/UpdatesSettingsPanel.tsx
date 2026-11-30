@@ -691,7 +691,7 @@ export function UpdatesSettingsPanel({ autoCheck = false }: { autoCheck?: boolea
       <section className="usm-card">
         <div className="usm-row-between">
           <h4>
-            <History size={16} /> Versões anteriores (Rollback)
+            <History size={16} /> Versões anteriores
           </h4>
           <button
             type="button"

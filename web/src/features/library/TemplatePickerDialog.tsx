@@ -27,7 +27,7 @@ export function TemplatePickerDialog({
           <Sparkles size={20} />
         </span>
         <div>
-          <h2 id="template-picker-title">Criar página a partir de template</h2>
+          <h2 id="template-picker-title">Templates</h2>
         </div>
         <button
           type="button"

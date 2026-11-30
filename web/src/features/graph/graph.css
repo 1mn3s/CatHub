@@ -26,7 +26,7 @@
 .graph-canvas-wrap {
   position: relative;
   flex: 1;
-  min-height: 420px;
+  min-height: 260px;
   border-radius: 16px;
   border: 1px solid var(--border);
   background: var(--surface);
@@ -100,11 +100,12 @@
   position: absolute;
   bottom: 12px;
   left: 12px;
+  max-width: calc(100% - 24px);
   display: flex;
   flex-wrap: wrap;
-  gap: 12px;
+  gap: 6px 12px;
   padding: 6px 12px;
-  border-radius: 999px;
+  border-radius: 12px;
   background: color-mix(in srgb, var(--surface) 88%, transparent);
   border: 1px solid var(--border);
   font-size: 12px;
@@ -125,4 +126,16 @@
   background: var(--surface2);
   overflow: hidden;
   margin-top: 6px;
+}
+
+@media (max-width: 640px) {
+  .graph-main {
+    padding: 12px;
+    gap: 8px;
+  }
+  .graph-legend {
+    gap: 8px;
+    padding: 5px 10px;
+    font-size: 11px;
+  }
 }

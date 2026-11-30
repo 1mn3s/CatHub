@@ -53,11 +53,10 @@ export class AppErrorBoundary extends React.Component<{ children: React.ReactNod
           }}
         >
           <h2 style={{ margin: '0 0 8px', fontSize: 20 }}>
-            O CatHub encontrou um erro inesperado nesta tela
+            Erro inesperado
           </h2>
           <p style={{ margin: '0 0 16px', opacity: 0.8, fontSize: 14 }}>
-            O erro completo já foi gravado automaticamente no arquivo de logs (<code>cathub-debug.log</code>)
-            para análise. Suas notas salvas estão seguras.
+            Registrado em <code>cathub-debug.log</code>.
           </p>
           <pre
             style={{

@@ -198,7 +198,7 @@ export function EditorPane({
       InlineMath,
       HighlightedCode,
       Placeholder.configure({
-        placeholder: 'Escreva aqui… (/ para blocos)'
+        placeholder: 'Escreva…'
       })
     ],
     content,

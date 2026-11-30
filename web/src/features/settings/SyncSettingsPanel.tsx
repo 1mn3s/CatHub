@@ -127,10 +127,10 @@ export function SyncSettingsPanel({
         kind: 'ok',
         text:
           role === 'off'
-            ? 'Sincronização desativada neste dispositivo.'
+            ? 'Sincronização desativada.'
             : role === 'server'
-              ? 'Este equipamento agora aceita sincronização de notas protegida por senha.'
-              : 'Configuração de cliente salva! Você já pode clicar em Sincronizar agora.'
+              ? 'Servidor de sincronização ativo.'
+              : 'Configuração salva.'
       })
       window.dispatchEvent(new CustomEvent('cathub:sync-config-changed', { detail: next }))
     } catch (e) {
@@ -157,7 +157,7 @@ export function SyncSettingsPanel({
       })
       setFeedback({
         kind: 'ok',
-        text: `Conexão aprovada! Servidor online (${res.mode === 'e2e' ? 'E2E' : 'Padrão'} · ${fmtDate(res.serverTime)}).`
+        text: `Servidor online (${res.mode === 'e2e' ? 'E2E' : 'Padrão'} · ${fmtDate(res.serverTime)}).`
       })
     } catch (e) {
       setFeedback({
@@ -208,8 +208,8 @@ export function SyncSettingsPanel({
       setFeedback({
         kind: 'ok',
         text: next.network?.tailscaleIp
-          ? `IP Tailscale salvo (${next.network.suggestedTailscaleUrl || next.network.tailscaleIp})! Origem liberada automaticamente no modo servidor.`
-          : 'IP Tailscale removido da configuração local.'
+          ? `Endereço salvo (${next.network.suggestedTailscaleUrl || next.network.tailscaleIp}).`
+          : 'IP Tailscale removido.'
       })
     } catch (e) {
       setFeedback({
@@ -248,18 +248,15 @@ export function SyncSettingsPanel({
           )}
         </div>
         <p className="usm-hint">
-          Informe abaixo o <strong>IP do Tailscale</strong> deste computador (faixa{' '}
-          <code>100.x.y.z</code> ou MagicDNS <code>*.ts.net</code>). Essa origem passa a ser aceita
-          no modo servidor sem erro de <code>PUBLIC_ORIGIN</code> — também configurável via{' '}
-          <code>TAILSCALE_IP</code> no <code>.env</code>.
+          IP Tailscale (<code>100.x.y.z</code>) ou MagicDNS (<code>*.ts.net</code>) deste servidor.
         </p>
 
         <div className="usm-form-grid">
           <label>
-            IP ou endereço Tailscale deste servidor
+            Endereço Tailscale
             <input
               type="text"
-              placeholder="ex.: 100.80.12.34 ou meu-pc.tailxxxx.ts.net"
+              placeholder="100.80.12.34 ou meu-pc.tailxxxx.ts.net"
               value={tailscaleIp}
               onChange={(e) => setTailscaleIp(e.target.value)}
             />
@@ -301,17 +298,14 @@ export function SyncSettingsPanel({
 
         {net?.suggestedTailscaleUrl && (
           <p className="usm-hint">
-            URL pronta para o celular / Android / outro PC:{' '}
-            <code>{net.suggestedTailscaleUrl}</code>
+            Endereço remoto: <code>{net.suggestedTailscaleUrl}</code>
           </p>
         )}
 
         {net && !net.remoteReady && (
           <p className="usm-hint">
             <ShieldAlert size={14} style={{ marginRight: 5, verticalAlign: 'middle' }} />
-            O servidor está restrito a este computador (<code>{net.mode}</code> /{' '}
-            <code>{net.host}</code>). Para acessar via Tailscale ou app Android, inicie com{' '}
-            <code>npm run start:tailscale</code> ou abra <code>iniciar-tailscale.bat</code>.
+            Modo local (<code>{net.host}</code>) · remoto via <code>npm run start:tailscale</code>.
           </p>
         )}
       </section>
@@ -319,7 +313,7 @@ export function SyncSettingsPanel({
       <section className="usm-card">
         <div className="usm-row-between">
           <h4>
-            <Cloud size={16} /> Sincronização de Notas (Estilo Trilium)
+            <Cloud size={16} /> Sincronização de Notas
           </h4>
           {status?.role === 'client' && (
             <button
@@ -333,15 +327,9 @@ export function SyncSettingsPanel({
             </button>
           )}
         </div>
-        <p className="usm-hint">
-          Sincronize <strong>somente suas Notas</strong> (pastas, tags, imagens das notas e
-          exclusões) entre Desktop, Notebook e Celular usando um servidor CatHub próprio protegido
-          por senha. Conflitos simultâneos são preservados automaticamente no{' '}
-          <strong>Histórico de Versões</strong>.
-        </p>
 
         <div className="usm-field-row">
-          <span className="usm-field-label">Papel deste dispositivo</span>
+          <span className="usm-field-label">Modo</span>
           <div className="usm-segmented">
             <button
               type="button"
@@ -356,7 +344,7 @@ export function SyncSettingsPanel({
               onClick={() => setRole('client')}
             >
               <Laptop size={14} style={{ marginRight: 5 }} />
-              Cliente (PC / Notebook)
+              Cliente
             </button>
             <button
               type="button"
@@ -364,7 +352,7 @@ export function SyncSettingsPanel({
               onClick={() => setRole('server')}
             >
               <Server size={14} style={{ marginRight: 5 }} />
-              Servidor de Sincronização
+              Servidor
             </button>
           </div>
         </div>
@@ -397,10 +385,10 @@ export function SyncSettingsPanel({
             </label>
             <label>
               Senha de sincronização{' '}
-              {status?.hasClientPassword && <small>(salva — digite apenas para trocar)</small>}
+              {status?.hasClientPassword && <small>(salva)</small>}
               <input
                 type="password"
-                placeholder={status?.hasClientPassword ? '••••••••' : 'Digite a senha do servidor'}
+                placeholder={status?.hasClientPassword ? '••••••••' : 'Senha do servidor'}
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
               />
@@ -408,7 +396,7 @@ export function SyncSettingsPanel({
           </div>
 
           <div className="usm-field-row">
-            <span className="usm-field-label">Modo de privacidade</span>
+            <span className="usm-field-label">Privacidade</span>
             <div className="usm-segmented">
               <button
                 type="button"
@@ -416,7 +404,7 @@ export function SyncSettingsPanel({
                 onClick={() => setE2eEnabled(false)}
               >
                 <Smartphone size={14} style={{ marginRight: 5 }} />
-                Padrão (abre no celular pelo navegador)
+                Padrão
               </button>
               <button
                 type="button"
@@ -424,24 +412,24 @@ export function SyncSettingsPanel({
                 onClick={() => setE2eEnabled(true)}
               >
                 <Lock size={14} style={{ marginRight: 5 }} />
-                Criptografia E2E (AES-256-GCM)
+                Criptografia E2E
               </button>
             </div>
             <p className="usm-hint">
               {e2eEnabled
-                ? 'Modo Cofre E2E: suas notas e imagens são cifradas neste dispositivo antes de sair. O servidor guarda apenas blocos cifrados (não exibe texto legível no navegador do servidor).'
-                : 'Modo Padrão: protegido por senha na autenticação; o servidor também mantém suas notas prontas para abrir e editar direto no navegador do celular (PWA).'}
+                ? 'Notas cifradas no dispositivo (AES-256-GCM).'
+                : 'Compatível com edição direta pelo navegador.'}
             </p>
           </div>
 
           <div className="usm-field-row">
-            <span className="usm-field-label">Frequência de sincronização</span>
+            <span className="usm-field-label">Frequência</span>
             <div className="usm-segmented">
               {[
-                [0, 'Manual (só quando eu clicar)'],
-                [5, 'A cada 5 min'],
-                [15, 'A cada 15 min'],
-                [30, 'A cada 30 min']
+                [0, 'Manual'],
+                [5, '5 min'],
+                [15, '15 min'],
+                [30, '30 min']
               ].map(([min, label]) => (
                 <button
                   key={min}
@@ -493,22 +481,17 @@ export function SyncSettingsPanel({
             <Server size={16} /> Configurar este equipamento como Servidor
           </h4>
           <label>
-            Senha de sincronização deste servidor{' '}
-            {status?.hasServerPassword && <small>(já definida — digite apenas para alterar)</small>}
+            Senha de sincronização{' '}
+            {status?.hasServerPassword && <small>(definida)</small>}
             <input
               type="password"
-              placeholder={
-                status?.hasServerPassword ? '••••••••' : 'Crie uma senha forte (mín. 4 caracteres)'
-              }
+              placeholder={status?.hasServerPassword ? '••••••••' : 'Mín. 4 caracteres'}
               value={password}
               onChange={(e) => setPassword(e.target.value)}
             />
           </label>
           <p className="usm-hint">
-            Endereço atual: <code>{net?.suggestedTailscaleUrl || currentOrigin}</code>. Para aceitar
-            conexões de outros equipamentos via Tailscale, rede local ou VPS, inicie com{' '}
-            <code>npm run start:tailscale</code> (ou <code>CATSTUDY_MODE=AUTHENTICATED</code> e{' '}
-            <code>HOST=0.0.0.0</code>). No celular ou app Android, basta informar esse endereço!
+            Endereço: <code>{net?.suggestedTailscaleUrl || currentOrigin}</code>
           </p>
           <div>
             <button
@@ -517,7 +500,7 @@ export function SyncSettingsPanel({
               disabled={busy}
               onClick={() => void saveConfig(false)}
             >
-              <KeyRound size={15} /> {busy ? 'Salvando…' : 'Ativar servidor de sincronização'}
+              <KeyRound size={15} /> {busy ? 'Salvando…' : 'Ativar servidor'}
             </button>
           </div>
         </section>
@@ -525,7 +508,6 @@ export function SyncSettingsPanel({
 
       {role === 'off' && status?.role !== 'off' && (
         <section className="usm-card">
-          <p className="usm-hint">Clique abaixo para confirmar a desativação da sincronização.</p>
           <div>
             <button
               type="button"

@@ -7,7 +7,9 @@
 }
 
 .study-ux-search {
-  flex: 1 1 220px;
+  flex: 1 1 200px;
+  min-width: 0;
+  max-width: 100%;
   display: flex;
   align-items: center;
   gap: 8px;
@@ -21,18 +23,21 @@
   border: 0;
   background: transparent;
   width: 100%;
+  min-width: 0;
   outline: none;
   color: inherit;
 }
 
 .study-ux-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 230px), 1fr));
   gap: 10px;
   margin-bottom: 16px;
 }
 
 .study-ux-card {
+  min-width: 0;
+  overflow-wrap: anywhere;
   display: flex;
   flex-direction: column;
   align-items: flex-start;
@@ -94,6 +99,8 @@
   align-items: center;
   gap: 10px;
   width: 100%;
+  min-width: 0;
+  overflow-wrap: anywhere;
   text-align: left;
   padding: 10px 12px;
   border-radius: 10px;

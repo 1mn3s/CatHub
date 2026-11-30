@@ -244,7 +244,7 @@ function Review({
                 .finally(() => setBusy(false))
             }}
           >
-            Concluir revisão (somente na data ou após)
+            Concluir revisão
           </button>
         </>
       )}
@@ -334,7 +334,7 @@ export function Learning({ items, onChange }: { items: Item[]; onChange?: () => 
             />
           </label>
           <label>
-            Limite em minutos (vazio = sem limite)
+            Limite (min)
             <input
               type="number"
               min="1"
@@ -346,8 +346,14 @@ export function Learning({ items, onChange }: { items: Item[]; onChange?: () => 
             Dificuldade
             <select value={difficulty} onChange={(e) => setDifficulty(e.target.value)}>
               <option value="">Todas</option>
-              {['beginner', 'intermediate', 'advanced'].map((v) => (
-                <option key={v}>{v}</option>
+              {[
+                ['beginner', 'Iniciante'],
+                ['intermediate', 'Intermediário'],
+                ['advanced', 'Avançado']
+              ].map(([v, label]) => (
+                <option key={v} value={v}>
+                  {label}
+                </option>
               ))}
             </select>
           </label>
@@ -355,8 +361,18 @@ export function Learning({ items, onChange }: { items: Item[]; onChange?: () => 
             Tipo
             <select value={type} onChange={(e) => setType(e.target.value)}>
               <option value="">Todos</option>
-              {['choice', 'boolean', 'short', 'essay', 'code', 'math', 'image'].map((v) => (
-                <option key={v}>{v}</option>
+              {[
+                ['choice', 'Múltipla escolha'],
+                ['boolean', 'Verdadeiro / Falso'],
+                ['short', 'Resposta curta'],
+                ['essay', 'Dissertativa'],
+                ['code', 'Código'],
+                ['math', 'Matemática'],
+                ['image', 'Imagem']
+              ].map(([v, label]) => (
+                <option key={v} value={v}>
+                  {label}
+                </option>
               ))}
             </select>
           </label>
@@ -374,7 +390,7 @@ export function Learning({ items, onChange }: { items: Item[]; onChange?: () => 
             </select>
           </label>
           <label>
-            Seleção manual opcional (senão usa filtros)
+            Seleção manual (opcional)
             <select
               multiple
               value={selected}
@@ -389,10 +405,6 @@ export function Learning({ items, onChange }: { items: Item[]; onChange?: () => 
                 ))}
             </select>
           </label>
-          <p>
-            A quantidade e os filtros são validados no escopo escolhido, incluindo seus
-            descendentes.
-          </p>
           <button
             disabled={busy}
             className="btn primary"
@@ -497,7 +509,7 @@ export function Learning({ items, onChange }: { items: Item[]; onChange?: () => 
                   )
                 })()}
               </div>
-              <p>Salve cada resposta antes de encerrar. Itens não respondidos recebem zero.</p>
+              <p>Itens sem resposta recebem zero.</p>
               <button
                 disabled={busy}
                 className="btn primary"
@@ -524,7 +536,7 @@ export function Learning({ items, onChange }: { items: Item[]; onChange?: () => 
                   ? run.summary.passed
                     ? '· Meta atingida'
                     : '· Abaixo da meta'
-                  : '· Provisório: avaliações manuais pendentes'}
+                  : '· Provisório'}
               </h4>
               {run.summary.topics.map((t: any) => (
                 <p key={t.topicId}>
@@ -606,7 +618,7 @@ export function Learning({ items, onChange }: { items: Item[]; onChange?: () => 
           <div className="curr-form">
             <h3>Intervalos e domínio</h3>
             <label>
-              Offsets em dias desde o início do ciclo
+              Intervalos (dias)
               <input value={intervals} onChange={(e) => setIntervals(e.target.value)} />
             </label>
             <label>
@@ -629,7 +641,7 @@ export function Learning({ items, onChange }: { items: Item[]; onChange?: () => 
                 })
               }
             >
-              Salvar intervalos (próximas etapas)
+              Salvar intervalos
             </button>
             <label>
               Tópico
@@ -657,7 +669,7 @@ export function Learning({ items, onChange }: { items: Item[]; onChange?: () => 
                 })
               }
             >
-              Agendar revisão sem duplicar
+              Agendar revisão
             </button>
             <label>
               Domínio manual
@@ -685,7 +697,7 @@ export function Learning({ items, onChange }: { items: Item[]; onChange?: () => 
                     body: JSON.stringify({ status })
                   })
                   await load()
-                  setMessage('Domínio manual registrado; prevalece sobre evidências automáticas.')
+                  setMessage('Domínio manual salvo.')
                 })
               }
             >

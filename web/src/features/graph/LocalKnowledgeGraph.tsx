@@ -137,7 +137,7 @@ export function LocalKnowledgeGraph({
   }, [data, pageId])
 
   if (!local || local.nodes.length <= 1) {
-    return <p className="empty-mini">Sem conexões diretas ainda. Use [[ para ligar notas.</p>
+    return <p className="empty-mini">Sem conexões diretas.</p>
   }
 
   const byId = new Map(local.nodes.map((n) => [n.id, n]))

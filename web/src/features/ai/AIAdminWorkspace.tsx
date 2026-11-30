@@ -98,20 +98,20 @@ const promptModeCards: Array<{
 }> = [
   {
     id: 'standard',
-    title: 'Padrão CatHub',
-    desc: 'Equilibrado, anti-repetição e objetivo para qualquer tema ou código.',
+    title: 'Padrão',
+    desc: 'Equilibrado',
     Icon: Sparkles
   },
   {
     id: 'coding',
-    title: 'Técnico / Código',
-    desc: 'Respostas diretas e código pronto para rodar, sem preâmbulos.',
+    title: 'Código',
+    desc: 'Foco técnico',
     Icon: Code2
   },
   {
     id: 'unrestricted',
-    title: 'Modo Livre (Sem restrições do app)',
-    desc: 'Não injeta regras extras do CatHub. Envia apenas seu prompt (ou vazio), deixando Hermes/Dolphin/Qwen 100% livres.',
+    title: 'Modo Livre',
+    desc: 'Sem regras extras',
     Icon: Unlock
   }
 ]
@@ -338,7 +338,7 @@ export function AIAdminWorkspace({ initialTab = 'models', theme, onTheme, onBack
     }
     if (!done) throw new Error('Download interrompido. Confirme novamente para tentar retomar.')
     if (mounted.current && !signal.aborted) {
-      setNotice(`Modelo "${targetModel}" baixado com sucesso! Clique em "Ativar" para usá-lo.`)
+      setNotice(`Modelo "${targetModel}" baixado.`)
     }
     await probeRuntime(signal)
   }
@@ -449,11 +449,7 @@ export function AIAdminWorkspace({ initialTab = 'models', theme, onTheme, onBack
               {!enabled && (
                 <section className="ai-admin-card ai-admin-banner">
                   <div>
-                    <h2>Conecte seu runtime local para baixar e gerenciar modelos</h2>
-                    <p>
-                      Ative o Ollama local em 1 clique para detectar sua GPU, baixar modelos (Ollama
-                      ou HuggingFace GGUF) e gerenciar a VRAM.
-                    </p>
+                    <h2>Runtime local desconectado</h2>
                   </div>
                   <button
                     type="button"
@@ -479,7 +475,7 @@ export function AIAdminWorkspace({ initialTab = 'models', theme, onTheme, onBack
                       {runtime
                         ? `${runtime.models.length} instalado(s) · ${runtime.running.length} carregado(s) na GPU/RAM em ${runtime.endpoint}`
                         : enabled
-                          ? 'Clique em Atualizar para consultar modelos em execução.'
+                          ? 'Atualize para consultar modelos em execução.'
                           : 'Runtime desligado.'}
                     </p>
                   </div>
@@ -580,9 +576,7 @@ export function AIAdminWorkspace({ initialTab = 'models', theme, onTheme, onBack
                   </div>
                 ) : (
                   <p className="empty-mini">
-                    {enabled
-                      ? 'Nenhum modelo instalado ainda. Escolha um modelo abaixo para baixar.'
-                      : 'Ative o servidor local para listar seus modelos.'}
+                    {enabled ? 'Nenhum modelo instalado.' : 'Runtime desligado.'}
                   </p>
                 )}
               </section>
@@ -590,11 +584,8 @@ export function AIAdminWorkspace({ initialTab = 'models', theme, onTheme, onBack
               <section className="ai-admin-card">
                 <div className="ai-admin-card-head">
                   <div>
-                    <h2>Baixar modelos locais (Ollama + HuggingFace GGUF)</h2>
-                    <p>
-                      Baixe diretamente da biblioteca Ollama ou qualquer GGUF público do HuggingFace
-                      (ex.: <code>hf.co/NousResearch/Hermes-3-Llama-3.2-3B-GGUF:Q4_K_M</code>).
-                    </p>
+                    <h2>Baixar modelos</h2>
+                    <p>Ollama ou GGUF via <code>hf.co/usuario/repositorio:quant</code>.</p>
                   </div>
                 </div>
 
@@ -721,11 +712,7 @@ export function AIAdminWorkspace({ initialTab = 'models', theme, onTheme, onBack
               <section className="ai-admin-card">
                 <div className="ai-admin-card-head">
                   <div>
-                    <h2>Comportamento, Modo Livre & Parâmetros por Modelo</h2>
-                    <p>
-                      Escolha como o modelo responde — incluindo o <strong>Modo Livre</strong> sem
-                      regras extras do aplicativo, ideal para modelos como Hermes 3 ou Dolphin.
-                    </p>
+                    <h2>Comportamento por modelo</h2>
                   </div>
                   <label className="ai-model-pick">
                     Modelo configurado
@@ -747,7 +734,7 @@ export function AIAdminWorkspace({ initialTab = 'models', theme, onTheme, onBack
 
                 {!enabled || !profileModel ? (
                   <p className="empty-mini">
-                    Conecte o runtime local e selecione um modelo para editar seu perfil.
+                    Selecione um modelo para configurar o perfil.
                   </p>
                 ) : (
                   <form
@@ -808,20 +795,11 @@ export function AIAdminWorkspace({ initialTab = 'models', theme, onTheme, onBack
                     </div>
 
                     <label className="ai-system-prompt-field">
-                      <span>
-                        System Prompt personalizado{' '}
-                        {profileDraft.promptMode === 'unrestricted' && (
-                          <em>(vazio = modelo 100% nativo, sem nenhuma instrução extra)</em>
-                        )}
-                      </span>
+                      <span>System Prompt</span>
                       <textarea
                         rows={4}
                         maxLength={2000}
-                        placeholder={
-                          profileDraft.promptMode === 'unrestricted'
-                            ? 'Deixe em branco para rodar o modelo sem nenhum prompt adicional, ou defina a persona que desejar…'
-                            : 'Instruções extras para este modelo (ex.: sempre responda em português com exemplos práticos)…'
-                        }
+                        placeholder="Opcional…"
                         value={profileDraft.systemPrompt}
                         onChange={(e) =>
                           setProfileDraft((p) => ({ ...p, systemPrompt: e.target.value }))
@@ -916,7 +894,7 @@ export function AIAdminWorkspace({ initialTab = 'models', theme, onTheme, onBack
                             }))
                           }
                         >
-                          <option value="0">0 — descarregar após cada resposta</option>
+                          <option value="0">Descarregar após responder</option>
                           <option value="5m">5 minutos (padrão)</option>
                           <option value="15m">15 minutos</option>
                           <option value="30m">30 minutos</option>
@@ -951,10 +929,9 @@ export function AIAdminWorkspace({ initialTab = 'models', theme, onTheme, onBack
               <section className="ai-admin-card">
                 <div className="ai-admin-card-head">
                   <div>
-                    <h2>Conexão & Runtimes Locais</h2>
+                    <h2>Conexão &amp; Runtime</h2>
                     <p>
-                      <ShieldCheck size={14} /> 100% local na sua máquina (Ollama :11434, LM Studio
-                      :1234 ou llama.cpp :8080). Sem chaves de nuvem.
+                      <ShieldCheck size={14} /> Ollama (:11434), LM Studio (:1234) ou llama.cpp (:8080).
                     </p>
                   </div>
                   <div className="ai-installed-actions">
@@ -1022,8 +999,8 @@ export function AIAdminWorkspace({ initialTab = 'models', theme, onTheme, onBack
                         })
                       }
                     >
-                      <option value="OFF">OFF — IA desligada</option>
-                      <option value="LOCAL_SERVER">LOCAL_SERVER — Servidor local aprovado</option>
+                      <option value="OFF">Desligada</option>
+                      <option value="LOCAL_SERVER">Servidor local</option>
                     </select>
                   </label>
 
@@ -1061,7 +1038,7 @@ export function AIAdminWorkspace({ initialTab = 'models', theme, onTheme, onBack
                             setSettingsDraft({ ...settingsDraft, consent: e.target.checked })
                           }
                         />
-                        Autorizo enviar mensagens exclusivamente ao servidor local escolhido.
+                        Autorizo o envio ao servidor local escolhido.
                       </label>
                       <label className="ai-check">
                         <input
@@ -1071,7 +1048,7 @@ export function AIAdminWorkspace({ initialTab = 'models', theme, onTheme, onBack
                             setSettingsDraft({ ...settingsDraft, historyEnabled: e.target.checked })
                           }
                         />
-                        Guardar log adicional de respostas no histórico de IA (até 50 entradas).
+                        Salvar histórico de IA (até 50 entradas).
                       </label>
                     </>
                   )}
@@ -1097,11 +1074,7 @@ export function AIAdminWorkspace({ initialTab = 'models', theme, onTheme, onBack
           {tab === 'data' && (
             <div className="ai-admin-stack">
               <section className="ai-admin-card">
-                <h2>Dados, Conversas & Privacidade</h2>
-                <p>
-                  Todas as conversas, perfis de modelo e preferências ficam salvos localmente no
-                  banco SQLite do CatHub.
-                </p>
+                <h2>Dados e Histórico</h2>
                 <div className="ai-data-stats">
                   <div>
                     <strong>{ai.conversations.length}</strong>
@@ -1145,7 +1118,7 @@ export function AIAdminWorkspace({ initialTab = 'models', theme, onTheme, onBack
                     onClick={() => {
                       if (
                         window.confirm(
-                          'Excluir todas as conversas, perfis e preferências de IA? Suas notas da Biblioteca serão preservadas.'
+                          'Excluir conversas, perfis e preferências de IA?'
                         )
                       ) {
                         void runTask('erase', async () => {
@@ -1216,9 +1189,8 @@ export function AIAdminWorkspace({ initialTab = 'models', theme, onTheme, onBack
                 <a href={pullOriginUrl} target="_blank" rel="noreferrer">
                   {modelInput.trim().startsWith('hf.co/')
                     ? 'HuggingFace GGUF'
-                    : 'Biblioteca oficial Ollama'}
+                    : 'Biblioteca Ollama'}
                 </a>
-                . O runtime baixará os pesos localmente para a sua máquina.
               </p>
               <label className="ai-check">
                 <input
@@ -1226,7 +1198,7 @@ export function AIAdminWorkspace({ initialTab = 'models', theme, onTheme, onBack
                   checked={spaceConfirmed}
                   onChange={(e) => setSpaceConfirmed(e.target.checked)}
                 />
-                Conferi que há espaço livre em disco para este modelo.
+                Confirmo espaço livre em disco.
               </label>
               <label className="ai-check">
                 <input
@@ -1234,14 +1206,12 @@ export function AIAdminWorkspace({ initialTab = 'models', theme, onTheme, onBack
                   checked={originConfirmed}
                   onChange={(e) => setOriginConfirmed(e.target.checked)}
                 />
-                Autorizo o download local deste modelo no runtime.
+                Autorizo o download local.
               </label>
             </>
           ) : (
             <>
-              <p>
-                O arquivo será removido do runtime local. Suas conversas e notas não serão afetadas.
-              </p>
+              <p>O arquivo será removido do runtime local.</p>
               <label className="ai-check">
                 <input
                   type="checkbox"

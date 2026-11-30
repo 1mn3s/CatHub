@@ -31,17 +31,16 @@ const QUICK_EMOJIS = ['🐱', '📚', '🧠', '🚀', '⚡', '✨', '🎯', '�
 const COLOR_FIELDS: Array<{
   key: keyof CustomColors
   label: string
-  hint: string
 }> = [
-  { key: 'accent', label: 'Cor de destaque', hint: 'Botões ativos, links, ícones e foco' },
-  { key: 'bg', label: 'Fundo principal', hint: 'Fundo geral da área de trabalho' },
-  { key: 'sidebar', label: 'Barra lateral', hint: 'Menu esquerdo e árvore de notas' },
-  { key: 'surface', label: 'Cards e superfícies', hint: 'Painéis, modais e cartões' },
-  { key: 'text', label: 'Texto principal', hint: 'Títulos, parágrafos e leitura' },
-  { key: 'muted', label: 'Texto secundário', hint: 'Legendas, datas e rótulos sutis' },
-  { key: 'border', label: 'Bordas e divisórias', hint: 'Linhas entre painéis e botões' },
-  { key: 'codeBg', label: 'Fundo de código', hint: 'Blocos de código e fórmulas' },
-  { key: 'codeText', label: 'Texto de código', hint: 'Cor do código fonte' }
+  { key: 'accent', label: 'Destaque' },
+  { key: 'bg', label: 'Fundo' },
+  { key: 'sidebar', label: 'Barra lateral' },
+  { key: 'surface', label: 'Superfícies' },
+  { key: 'text', label: 'Texto' },
+  { key: 'muted', label: 'Texto secundário' },
+  { key: 'border', label: 'Bordas' },
+  { key: 'codeBg', label: 'Fundo de código' },
+  { key: 'codeText', label: 'Texto de código' }
 ]
 
 function PresetGrid({
@@ -88,7 +87,6 @@ function PresetGrid({
               <strong>
                 {preset.name} {active && <Check size={13} />}
               </strong>
-              <small>{preset.description}</small>
             </div>
           </button>
         )
@@ -115,7 +113,7 @@ export function SettingsAppearancePanels({
     a.download = `cathub-tema-${appearance.settings.presetId}.json`
     a.click()
     URL.revokeObjectURL(url)
-    setThemeFeedback('Tema exportado como arquivo JSON.')
+    setThemeFeedback('Tema exportado.')
   }
 
   const handleImportTheme = async (e: ChangeEvent<HTMLInputElement>) => {
@@ -126,7 +124,7 @@ export function SettingsAppearancePanels({
       const text = await file.text()
       const parsed = parseImportedAppearanceJson(text)
       appearance.importSettings(parsed)
-      setThemeFeedback('Tema importado e aplicado com sucesso!')
+      setThemeFeedback('Tema importado.')
     } catch (err) {
       setThemeFeedback(err instanceof Error ? err.message : 'Falha ao importar arquivo de tema.')
     }
@@ -138,10 +136,7 @@ export function SettingsAppearancePanels({
     return (
       <div className="usm-stack">
         <section className="usm-card">
-          <div className="usm-row-between">
-            <h4>Temas claros</h4>
-            <span className="usm-hint">Mude toda a paleta em 1 clique</span>
-          </div>
+          <h4>Temas claros</h4>
           <PresetGrid
             presets={lightPresets}
             activeId={appearance.settings.presetId}
@@ -156,7 +151,7 @@ export function SettingsAppearancePanels({
         </section>
 
         <section className="usm-card">
-          <h4>Tipografia (100% local)</h4>
+          <h4>Tipografia</h4>
           <div className="usm-form-grid">
             <label>
               Fonte da interface
@@ -290,7 +285,7 @@ export function SettingsAppearancePanels({
               checked={appearance.settings.reduceMotion}
               onChange={(e) => appearance.updateSettings({ reduceMotion: e.target.checked })}
             />
-            <span>Reduzir animações e transições do sistema</span>
+            <span>Reduzir animações</span>
           </label>
         </section>
       </div>
@@ -309,7 +304,7 @@ export function SettingsAppearancePanels({
           <div className="usm-row-between">
             <h4>Cor de destaque rápida</h4>
             <span className={`usm-contrast-badge ${contrastClass}`}>
-              Contraste texto/fundo: {ratio}:1 ({contrastLabel})
+              {ratio}:1 · {contrastLabel}
             </span>
           </div>
           <div className="usm-swatches">
@@ -346,14 +341,13 @@ export function SettingsAppearancePanels({
             )}
           </div>
           <div className="usm-color-list">
-            {COLOR_FIELDS.map(({ key, label, hint }) => {
+            {COLOR_FIELDS.map(({ key, label }) => {
               const effective = appearance.palette[key]
               const isOverridden = Boolean(appearance.settings.customColors[key])
               return (
                 <div key={key} className="usm-color-row">
                   <div className="usm-color-info">
                     <strong>{label}</strong>
-                    <small>{hint}</small>
                   </div>
                   <div className="usm-color-controls">
                     <input
@@ -490,7 +484,7 @@ export function SettingsAppearancePanels({
               ))}
             </div>
             <label>
-              Ou digite qualquer emoji / símbolo
+              Emoji ou símbolo
               <input
                 value={appearance.settings.brandEmoji}
                 maxLength={4}
@@ -525,7 +519,7 @@ export function SettingsAppearancePanels({
           </div>
         </div>
         <div className="usm-field-row">
-          <span className="usm-field-label">Visual dos ícones na interface</span>
+          <span className="usm-field-label">Estilo dos ícones</span>
           <div className="usm-segmented">
             {(
               [
@@ -545,14 +539,10 @@ export function SettingsAppearancePanels({
             ))}
           </div>
         </div>
-        <p className="usm-hint">
-          Dica: você também pode escolher entre 27 ícones individuais para cada pasta ou nota na
-          Biblioteca clicando em <strong>Personalizar documento</strong>.
-        </p>
       </section>
 
       <section className="usm-card">
-        <h4>Exportar, importar ou restaurar visual</h4>
+        <h4>Backup de aparência</h4>
         {themeFeedback && (
           <p role="status" className="settings-feedback">
             {themeFeedback}

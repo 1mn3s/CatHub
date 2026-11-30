@@ -74,7 +74,7 @@
 }
 .curr-filter-grid {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 9px;
   margin: 10px 0;
 }
@@ -247,7 +247,7 @@
 }
 .curr-summary {
   display: grid;
-  grid-template-columns: repeat(4, 1fr);
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 12px;
   margin-bottom: 35px;
 }
@@ -484,18 +484,25 @@
 }
 .curr-link-form {
   display: flex;
+  flex-wrap: wrap;
   gap: 10px;
   margin: 18px 0;
 }
+.curr-link-form select {
+  flex: 1 1 200px;
+}
 .curr-linked-row {
   display: flex;
+  flex-wrap: wrap;
   justify-content: space-between;
   align-items: center;
-  gap: 12px;
+  gap: 8px 12px;
   padding: 9px 0;
   border-bottom: 1px solid var(--border);
 }
 .curr-linked-row > button:first-child {
+  flex: 1;
+  min-width: 0;
   display: flex;
   align-items: center;
   gap: 9px;
@@ -536,7 +543,7 @@
     padding: 32px 25px 50px;
   }
   .curr-summary {
-    grid-template-columns: repeat(2, 1fr);
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
 @media (max-width: 840px) {
@@ -547,22 +554,40 @@
     padding: 30px 22px 45px;
   }
   .curr-topbar {
-    padding: 0 14px;
+    height: auto;
+    min-height: 54px;
+    flex-wrap: wrap;
+    padding: 6px 12px;
+    gap: 6px 10px;
   }
   .curr-breadcrumbs button {
     max-width: 170px;
   }
-}
-@media (max-width: 570px) {
-  .curr-content {
-    padding: 27px 17px 40px;
-  }
   .curr-heading {
     align-items: flex-start;
     flex-direction: column;
+    gap: 12px;
+  }
+  .curr-section-heading {
+    align-items: flex-start;
+    flex-direction: column;
+    gap: 6px;
+  }
+  .curr-section-heading .curr-progress {
+    width: 100%;
+  }
+  .curr-metadata {
+    grid-template-columns: 1fr;
+    padding: 16px;
+    gap: 14px;
+  }
+}
+@media (max-width: 570px) {
+  .curr-content {
+    padding: 20px 14px 36px;
   }
   .curr-heading h1 {
-    font-size: 31px;
+    font-size: clamp(24px, 7vw, 30px);
   }
   .curr-summary {
     gap: 8px;
@@ -573,27 +598,12 @@
   .curr-cards {
     grid-template-columns: 1fr;
   }
-  .curr-metadata {
-    padding: 16px;
-    gap: 15px;
-  }
-  .curr-metadata label {
-    grid-column: 1/-1;
-  }
   .curr-save-row {
     align-items: flex-start;
     flex-direction: column;
   }
-  .curr-section-heading {
-    align-items: flex-start;
-    flex-direction: column;
-    gap: 4px;
-  }
-  .curr-section-heading .curr-progress {
-    width: 100%;
-  }
   .curr-toolbar {
-    gap: 15px;
+    gap: 12px;
   }
   .curr-toolbar .btn {
     padding: 9px 10px;
@@ -605,6 +615,11 @@
     max-width: 130px;
   }
   .curr-title {
-    font-size: 32px;
+    font-size: clamp(24px, 7vw, 30px);
+  }
+}
+@media (max-width: 400px) {
+  .curr-summary {
+    grid-template-columns: 1fr;
   }
 }

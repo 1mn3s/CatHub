@@ -68,7 +68,7 @@ a {
 }
 .app-shell {
   height: 100dvh;
-  min-height: 620px;
+  min-height: 0;
   display: flex;
   overflow: hidden;
 }
@@ -572,7 +572,7 @@ a {
 }
 .home-content-grid {
   display: grid;
-  grid-template-columns: minmax(0, 1.35fr) minmax(290px, 1fr);
+  grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr);
   gap: 18px;
   margin-top: 25px;
 }
@@ -1060,12 +1060,12 @@ a {
   color: var(--accent);
 }
 .auth-screen {
-  height: 100dvh;
-  min-height: 630px;
+  min-height: 100dvh;
   display: grid;
   grid-template-columns: 1fr 1fr;
   position: relative;
-  overflow: hidden;
+  overflow-x: hidden;
+  overflow-y: auto;
   background: var(--sidebar);
 }
 .auth-panel {
@@ -1265,8 +1265,8 @@ a {
   padding: 3px;
 }
 .settings-modal {
-  width: min(560px, 100%);
-  max-height: 92vh;
+  width: min(560px, calc(100vw - 20px));
+  max-height: calc(100dvh - 24px);
   overflow: auto;
   border-radius: 18px;
   background: var(--surface);
@@ -1330,6 +1330,8 @@ a {
 }
 .theme-choices {
   display: flex;
+  flex-wrap: wrap;
+  align-items: center;
   gap: 8px;
   margin-top: 17px;
 }
@@ -1337,6 +1339,8 @@ a {
   border-top: 1px solid var(--border);
   padding-top: 18px;
   display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
   align-items: center;
   justify-content: space-between;
   color: var(--muted);
@@ -1417,8 +1421,11 @@ a {
     display: none;
   }
   .topbar {
-    height: 64px;
-    min-height: 64px;
+    height: auto;
+    min-height: 54px;
+    flex-wrap: wrap;
+    padding: 6px 12px;
+    gap: 6px 10px;
   }
   .breadcrumb strong {
     max-width: 180px;
@@ -1438,11 +1445,11 @@ a {
 }
 @media (max-width: 570px) {
   .topbar {
-    padding: 0 14px;
+    padding: 6px 10px;
   }
   .topbar-left,
   .topbar-actions {
-    gap: 7px;
+    gap: 6px;
   }
   .breadcrumb {
     gap: 6px;
@@ -1462,31 +1469,31 @@ a {
     width: 18px;
   }
   .dashboard-inner {
-    padding: 32px 17px;
+    padding: 24px 16px;
   }
   .welcome-row {
     display: block;
-    margin: 20px 0 30px;
+    margin: 16px 0 24px;
   }
   .welcome-row h1 {
-    font-size: 41px;
-    letter-spacing: -1.8px;
+    font-size: clamp(24px, 7.5vw, 32px);
+    letter-spacing: -1px;
   }
   .welcome-row p {
     font-size: 13px;
   }
   .new-cta {
-    margin-top: 22px;
+    margin-top: 18px;
     width: 100%;
   }
   .stat-grid {
     gap: 10px;
   }
   .stat-card {
-    padding: 16px 14px;
+    padding: 14px;
   }
   .stat-card strong {
-    font-size: 29px;
+    font-size: 26px;
   }
   .stat-head {
     font-size: 11px;
@@ -1495,7 +1502,7 @@ a {
     font-size: 10px;
   }
   .surface-section {
-    padding: 19px 16px;
+    padding: 16px 14px;
   }
   .recent-item {
     gap: 10px;
@@ -1504,7 +1511,8 @@ a {
     display: none;
   }
   .note-title {
-    font-size: 36px;
+    font-size: clamp(24px, 7vw, 32px);
+    letter-spacing: -0.8px;
   }
   .editor-toolbar {
     gap: 2px;
@@ -1520,25 +1528,31 @@ a {
     margin-left: 0;
   }
   .tiptap-body {
-    font-size: 14px;
+    font-size: 15px;
   }
   .note-updated {
     display: none;
   }
   .auth-panel {
-    padding: 28px 26px;
+    padding: 24px 20px;
   }
   .auth-panel .brand {
-    margin-bottom: 42px;
+    margin-bottom: 32px;
   }
   .auth-panel h1 {
-    font-size: 35px;
+    font-size: clamp(26px, 7.5vw, 34px);
   }
   .settings-modal {
-    padding: 22px 18px;
+    padding: 18px 16px;
   }
   .modal-heading h2 {
     font-size: 17px;
+  }
+}
+
+@media (max-width: 420px) {
+  .stat-grid {
+    grid-template-columns: 1fr;
   }
 }
 
@@ -1550,7 +1564,7 @@ a {
     display: flex;
     position: fixed;
     z-index: 18;
-    top: 64px;
+    top: 0;
     right: 0;
     bottom: 0;
     width: min(320px, 90vw);

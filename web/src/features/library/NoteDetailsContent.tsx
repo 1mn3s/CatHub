@@ -1,6 +1,5 @@
 import { lazy, Suspense } from 'react'
 import {
-  Cloud,
   Download,
   FileText,
   History,
@@ -95,7 +94,7 @@ export function NoteDetailsContent({
       )}
       <div className="right-section">
         <label>
-          <Link2 size={13} /> REFERÊNCIAS (BACKLINKS)
+          <Link2 size={13} /> REFERÊNCIAS
         </label>
         {backlinks && (backlinks.notes.length > 0 || backlinks.lessons.length > 0) ? (
           <div className="backlinks-list">
@@ -121,7 +120,7 @@ export function NoteDetailsContent({
             ))}
           </div>
         ) : (
-          <p className="empty-mini">Nenhuma nota ou aula aponta para esta página.</p>
+          <p className="empty-mini">Nenhuma referência.</p>
         )}
       </div>
       <div className="right-section">
@@ -194,9 +193,6 @@ export function NoteDetailsContent({
         <button className="option-line danger" onClick={onRemovePage}>
           <Trash2 size={17} /> Excluir página
         </button>
-      </div>
-      <div className="right-bottom">
-        <Cloud size={16} /> Armazenada no seu servidor
       </div>
     </DetailsPanel>
   )

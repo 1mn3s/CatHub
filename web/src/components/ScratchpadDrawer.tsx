@@ -121,7 +121,7 @@ export function ScratchpadDrawer({
         ref={areaRef}
         className="scratchpad-textarea"
         aria-label="Texto do rascunho rápido"
-        placeholder="Anote uma ideia, link, fórmula ou trecho rápido de qualquer tela… (salvo automaticamente neste navegador)"
+        placeholder="Anotações rápidas…"
         value={text}
         onChange={(e) => setText(e.target.value)}
       />
