@@ -76,7 +76,6 @@ export function SyncSettingsPanel({
   const [serverUrl, setServerUrl] = useState('')
   const [password, setPassword] = useState('')
   const [e2eEnabled, setE2eEnabled] = useState(false)
-  const [autoSyncMinutes, setAutoSyncMinutes] = useState(0)
   const [tailscaleIp, setTailscaleIp] = useState('')
   const [savingNetwork, setSavingNetwork] = useState(false)
   const [copiedUrl, setCopiedUrl] = useState(false)
@@ -92,7 +91,6 @@ export function SyncSettingsPanel({
       setRole(data.role)
       setServerUrl(data.serverUrl)
       setE2eEnabled(data.e2eEnabled)
-      setAutoSyncMinutes(data.autoSyncMinutes)
       setTailscaleIp(data.network?.tailscaleIp || data.network?.envTailscaleIp || '')
     } catch (e) {
       setFeedback({
@@ -117,7 +115,7 @@ export function SyncSettingsPanel({
           serverUrl,
           password: password.trim() || undefined,
           e2eEnabled,
-          autoSyncMinutes,
+          autoSyncMinutes: 0,
           resetCursor
         })
       })
@@ -373,6 +371,10 @@ export function SyncSettingsPanel({
           <h4>
             <Laptop size={16} /> Conectar ao Servidor de Sincronização
           </h4>
+          <p className="usm-hint">
+            Escolha o celular com o sincronizador ativo ou outro CatHub em modo Servidor.
+            Você pode trocar a URL depois; suas notas locais são mantidas.
+          </p>
           <div className="usm-form-grid">
             <label>
               URL do servidor CatHub
@@ -424,23 +426,7 @@ export function SyncSettingsPanel({
 
           <div className="usm-field-row">
             <span className="usm-field-label">Frequência</span>
-            <div className="usm-segmented">
-              {[
-                [0, 'Manual'],
-                [5, '5 min'],
-                [15, '15 min'],
-                [30, '30 min']
-              ].map(([min, label]) => (
-                <button
-                  key={min}
-                  type="button"
-                  className={autoSyncMinutes === min ? 'active' : ''}
-                  onClick={() => setAutoSyncMinutes(Number(min))}
-                >
-                  {label}
-                </button>
-              ))}
-            </div>
+            <p className="usm-hint">Manual · as notas são trocadas somente ao clicar em Sincronizar agora.</p>
           </div>
 
           <div className="theme-choices">

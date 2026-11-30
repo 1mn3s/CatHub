@@ -396,7 +396,7 @@ export function getSyncStatus(userId: string) {
     hasServerPassword: !!cfg.server_password_hash || !!process.env.CATSTUDY_SYNC_PASSWORD,
     hasClientPassword: !!cfg.client_password_enc,
     e2eEnabled: !!cfg.e2e_enabled,
-    autoSyncMinutes: cfg.auto_sync_minutes,
+    autoSyncMinutes: 0,
     lastSyncAt: cfg.last_sync_at,
     lastSyncStatus: cfg.last_sync_status,
     lastSyncSummary: cfg.last_sync_summary,
@@ -437,12 +437,8 @@ export function updateSyncConfig(
     input.role && ['off', 'client', 'server'].includes(input.role) ? input.role : cfg.role
   const serverUrl =
     input.serverUrl !== undefined ? normalizeServerUrl(input.serverUrl) : cfg.server_url
-  const autoSyncMinutes =
-    input.autoSyncMinutes !== undefined
-      ? [0, 5, 15, 30, 60].includes(Number(input.autoSyncMinutes))
-        ? Number(input.autoSyncMinutes)
-        : 0
-      : cfg.auto_sync_minutes
+  // Notes sync is explicitly requested by the user, including older saved profiles.
+  const autoSyncMinutes = 0
 
   const nextE2e = input.e2eEnabled !== undefined ? (input.e2eEnabled ? 1 : 0) : cfg.e2e_enabled
   let serverPasswordHash = cfg.server_password_hash

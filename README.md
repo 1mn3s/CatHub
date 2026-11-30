@@ -1,10 +1,10 @@
-﻿# CatHub · versão 1.1.0
+# CatHub · versão 1.1.1
 
 Base pessoal de conhecimento e estudos: notas, planejamento, exercícios, revisão e IA local. React 19 + TypeScript + Vite + Tiptap no frontend; Hono + Node.js + SQLite no backend; Tauri no desktop.
 
 Esta versão consolida estudos, agenda, finanças e cofre criptografado. As 21 migrações são aditivas e preservam os dados anteriores.
 
-Consulte as [notas da versão 1.1.0](docs/RELEASE-v1.1.0.md), a [auditoria da versão 1](docs/AUDITORIA-V1.md) e o [guia de releases](RELEASING.md).
+Consulte as [notas da versão 1.1.1](docs/RELEASE-v1.1.1.md), a [auditoria da versão 1](docs/AUDITORIA-V1.md) e o [guia de releases](RELEASING.md).
 
 ## Funcionalidades
 
@@ -48,7 +48,7 @@ npm run build:desktop:installer
 
 O desktop inclui Node.js, backend, frontend e dependências nativas. A compilação exige Rust e ferramentas da plataforma. Dados ficam por padrão em `%LOCALAPPDATA%\CatHub\data` no Windows e em `$XDG_DATA_HOME/CatHub/data` ou `~/.local/share/CatHub/data` no Linux. Uma pasta `data` ao lado do executável ativa armazenamento portátil.
 
-O Android é um **cliente WebView de um servidor CatHub**; não inclui backend SQLite nem funcionamento autônomo offline. Aponte-o para um servidor no modo `AUTHENTICATED`. O workflow prepara Windows, Linux e Android. Consulte o estado real dos builds em [Actions](https://github.com/1mn3s/CatHub/actions).
+O Android oferece um **sincronizador de notas com armazenamento SQLite local**: o celular pode ser a central pela rede Tailscale, ou trocar notas manualmente com outro servidor escolhido. Os computadores usam o botão **Sincronizar agora**. Veja a [configuração e troca de servidor](docs/ANDROID-SYNC.md). O cliente WebView continua disponível para editar em um servidor CatHub completo no modo `AUTHENTICATED`; a biblioteca do sincronizador ainda não tem editor offline. O workflow prepara Windows, Linux e Android. Consulte o estado real dos builds em [Actions](https://github.com/1mn3s/CatHub/actions).
 
 ## Instalar no Arch Linux e baixar pelo terminal
 
@@ -87,7 +87,7 @@ Os testes de navegador usam bancos e diretórios temporários. Cobrem acesso, ed
 
 - OCR pode baixar worker, WebAssembly e idiomas no primeiro uso; não há garantia de primeiro uso sem internet.
 - Sync não transporta currículo, flashcards, sessões, todo o histórico e todas as configurações. O modo chamado E2E usa a mesma senha no handshake: não fornece sigilo contra o próprio servidor. Consulte a auditoria.
-- Sem colaboração em tempo real ou Android autônomo offline.
+- Sem colaboração em tempo real ou editor Android offline. O sincronizador Android guarda notas localmente e atende pedidos de outros dispositivos enquanto o serviço e o Tailscale estiverem ativos.
 - Atualizações são verificadas e oferecidas para download; não há instalação automática com assinatura verificada.
 - O build contém módulos grandes de editor, matemática, PDF e diagramas.
 - A API exige SQLite e disco persistente. `portal` é apenas o portal de downloads.

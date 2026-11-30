@@ -279,6 +279,13 @@ class MainActivity : AppCompatActivity() {
         }
 
         @JavascriptInterface
+        fun openSynchronizer() {
+            runOnUiThread {
+                startActivity(Intent(this@MainActivity, com.cathub.mobile.sync.SyncActivity::class.java))
+            }
+        }
+
+        @JavascriptInterface
         fun openExternalUrl(url: String) {
             runOnUiThread { openExternal(url) }
         }
