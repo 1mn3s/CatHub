@@ -74,6 +74,7 @@ export type ChatInput = {
   sourcePageIds?: string[]
   useLibraryRag?: boolean
   useWebSearch?: boolean
+  deepResearch?: boolean
   attachments?: ChatAttachment[]
   images?: string[]
   promptModeOverride?: PromptMode
@@ -102,3 +103,4 @@ export class AIError extends Error {
   }
 }
 export const MAX_RESPONSE = 16000
+export const MAX_DEEP_RESEARCH_RESPONSE = 32000

@@ -1,10 +1,10 @@
-﻿# CatHub · versão 1.0.1
+﻿# CatHub · versão 1.1.0
 
 Base pessoal de conhecimento e estudos: notas, planejamento, exercícios, revisão e IA local. React 19 + TypeScript + Vite + Tiptap no frontend; Hono + Node.js + SQLite no backend; Tauri no desktop.
 
-Esta é a primeira versão consolidada. O histórico usava `2.0.0-alpha.6`. As 19 migrações de banco foram preservadas: a numeração da release não altera o esquema nem apaga dados.
+Esta versão consolida estudos, agenda, finanças e cofre criptografado. As 21 migrações são aditivas e preservam os dados anteriores.
 
-Consulte a [análise técnica e validação](docs/AUDITORIA-V1.md), as [notas da versão 1](docs/RELEASE-v1.0.0.md) e o [guia de releases](RELEASING.md).
+Consulte as [notas da versão 1.1.0](docs/RELEASE-v1.1.0.md), a [auditoria da versão 1](docs/AUDITORIA-V1.md) e o [guia de releases](RELEASING.md).
 
 ## Funcionalidades
 
@@ -18,6 +18,12 @@ Consulte a [análise técnica e validação](docs/AUDITORIA-V1.md), as [notas da
 - Aparência, atalhos, navegação por hash e configurações unificadas.
 - Sincronização de notas/imagens/metadados da biblioteca e verificação de novas releases.
 
+- Central de plugins e Estudos com abas de painel, planejamento e flashcards.
+- Agenda iCal somente leitura com cache local.
+- Finanças pessoais com contas, cartões, parcelas, transferências, orçamentos e metas.
+- Cofre criptografado com exportação/restauração local e Google Drive opcional.
+- Bloqueio local por senha opcional, configurável no app.
+
 ## Executar no computador
 
 Requer Node.js 22.12+ e npm. Dentro da pasta do projeto:
@@ -29,7 +35,7 @@ npm run build
 npm run start:local
 ```
 
-Abra `http://127.0.0.1:8787`. A senha padrão é `catstudy`; altere `CATSTUDY_LOCAL_PASSWORD` no `.env`. `npm run dev` inicia o frontend em `http://localhost:5173` e a API na porta 8787.
+Abra `http://127.0.0.1:8787`. O modo padrão é `PERSONAL_LOCAL`, com acesso apenas neste computador. Ative a senha opcional nas configurações ou configure `CATSTUDY_MODE=PERSONAL_PASSWORD` no `.env`; nesse modo a senha padrão é `catstudy`, alterável por `CATSTUDY_LOCAL_PASSWORD`. `npm run dev` inicia o frontend em `http://localhost:5173` e a API na porta 8787.
 
 `PERSONAL_PASSWORD` e `PERSONAL_LOCAL` aceitam apenas acesso neste computador. `PERSONAL_LOCAL` dispensa senha; o desktop usa esse modo. Para outros dispositivos, configure deliberadamente `CATSTUDY_MODE=AUTHENTICATED`, `HOST`, `PUBLIC_ORIGIN` e HTTPS, com `COOKIE_SECURE=true`. Consulte [acesso local](docs/PERSONAL-LOCAL.md).
 
@@ -64,7 +70,7 @@ O SQLite guarda notas e módulos estruturados; acompanhamento e preferências fi
 npm run backup:local
 ```
 
-Pare as gravações antes do backup. O comando copia SQLite, uploads e `.cathub`, validando integridade e hashes. Guarde também as configurações locais necessárias em lugar seguro. A exportação JSON V6 é parcial e restaura por adição: inclui notas, imagens, currículo, exercícios, avaliações, painel e flashcards, mas não substitui a cópia integral dos dados.
+Pare as gravações antes do backup. O comando copia SQLite, uploads e `.cathub`, validando integridade e hashes. Guarde também as configurações locais necessárias em lugar seguro. A exportação JSON V6 é parcial e restaura por adição: inclui notas, imagens, currículo, exercícios, avaliações, painel, flashcards, finanças, feeds de agenda e estados dos plugins, mas não substitui a cópia integral dos dados.
 
 ## Verificações
 

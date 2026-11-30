@@ -131,7 +131,7 @@ try {
   await page.goto(base)
   await page.locator('.home-content-grid').waitFor()
   assert.equal(await page.locator('.stat-grid').count(), 0)
-  assert.ok((await page.locator('#app-sidebar .brand-mascot').textContent()).includes('\u28ff'))
+  assert.equal(await page.locator('#app-sidebar .brand-logo').evaluate((image) => image.complete && image.naturalWidth > 0), true)
   await page.getByRole('button', { name: 'Nova pasta', exact: true }).click()
   const folderDialog = page.getByRole('dialog', { name: 'Nova pasta', exact: true })
   await folderDialog.getByLabel('Nome', { exact: true }).fill('Ciencia')
@@ -203,7 +203,8 @@ try {
   ])
   assert.equal(attachment.suggestedFilename(), 'Referencia.pdf')
   assert.equal(readFileSync(await attachment.path(), 'utf8'), '%PDF-1.4\nfixture-local')
-  await page.getByRole('button', { name: 'Painel de aprendizagem', exact: true }).click()
+  await page.getByRole('button', { name: 'Estudos', exact: true }).click()
+    await page.getByRole('tab', { name: 'Painel & Metas', exact: true }).click()
   await page.locator('[data-widget="summary"]').waitFor()
   assert.equal(await page.locator('[data-widget="timer"]').isVisible(), false)
   assert.equal(await page.locator('[data-widget="heatmap"]').isVisible(), false)
@@ -303,7 +304,8 @@ try {
       !!document.querySelector('.hybrid-main') || !!document.querySelector('.home-content-grid')
   )
   if (await page.locator('.home-content-grid').isVisible()) {
-    await page.getByRole('button', { name: 'Painel de aprendizagem', exact: true }).click()
+    await page.getByRole('button', { name: 'Estudos', exact: true }).click()
+    await page.getByRole('tab', { name: 'Painel & Metas', exact: true }).click()
   }
   await page.getByRole('tab', { name: 'Estudar', exact: true }).waitFor()
   assert.equal(
@@ -347,8 +349,8 @@ try {
     name: 'Configura\u00e7\u00f5es e dados',
     exact: true
   })
-  await preferences.getByRole('button', { name: 'Estudo & Timer', exact: true }).click()
-  await preferences.getByRole('checkbox', { name: /Registrar edi\u00e7\u00e3o ativa/ }).check()
+  await preferences.locator('.usm-nav').getByRole('button', { name: 'Estudo & Timer', exact: true }).click()
+  await preferences.getByRole('checkbox', { name: /Registrar tempo ao editar/ }).check()
   await preferences.getByRole('button', { name: 'Salvar prefer\u00eancias de estudo' }).click()
   await preferences.getByText('Prefer\u00eancias de estudo salvas com sucesso.').waitFor()
   await page.keyboard.press('Escape')

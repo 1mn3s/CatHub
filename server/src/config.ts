@@ -9,7 +9,7 @@ export const DATA_DIR = resolve(PROJECT_DIR, process.env.DATA_DIR || './data')
 export const UPLOAD_DIR = process.env.UPLOAD_DIR
   ? resolve(PROJECT_DIR, process.env.UPLOAD_DIR)
   : join(DATA_DIR, 'uploads')
-const mode = process.env.CATSTUDY_MODE || 'PERSONAL_PASSWORD'
+const mode = process.env.CATSTUDY_MODE || 'PERSONAL_LOCAL'
 if (!['AUTHENTICATED', 'PERSONAL_LOCAL', 'PERSONAL_PASSWORD'].includes(mode))
   throw Error('Invalid CATSTUDY_MODE')
 const host = process.env.HOST || '127.0.0.1'

@@ -4,20 +4,19 @@
 
 1. Sincronize a versão em todos os manifestos (`package.json`, servidor, Tauri e Android):
    ```bash
-   npm run version:sync -- 1.0.1
+   npm run version:sync -- 1.1.0
    ```
-2. Faça commit, crie a tag e envie para o GitHub:
+2. Faça commit e envie a main para o GitHub. O workflow cria a tag da versão ao publicar:
    ```bash
    git add -A
-   git commit -m "release: v1.0.1"
-   git tag v1.0.1
-   git push origin main v1.0.1
+   git commit -m "release: v1.1.0"
+   git push origin main
    ```
 3. O workflow `.github/workflows/release.yml` compila automaticamente:
-   - **Windows:** `CatHub-1.0.1-windows-x64-setup.exe` (instalador) + `CatHub-1.0.1-windows-x64-portable.exe`
-   - **Linux:** `CatHub-1.0.1-linux-amd64.AppImage` + `CatHub-1.0.1-linux-amd64.deb`
-   - **Android:** `CatHub-1.0.1-android.apk` (+ `.aab` se os secrets do Google Play estiverem configurados)
-   - **Arch Linux:** `CatHub-1.0.1-archlinux-x86_64.pkg.tar.zst`, verificado por instalação em contêiner Arch Linux
+   - **Windows:** `CatHub-1.1.0-windows-x64-setup.exe` (instalador) + `CatHub-1.1.0-windows-x64-portable.exe`
+   - **Linux:** `CatHub-1.1.0-linux-amd64.AppImage` + `CatHub-1.1.0-linux-amd64.deb`
+   - **Android:** `CatHub-1.1.0-android.apk` (+ `.aab` se os secrets do Google Play estiverem configurados)
+   - **Arch Linux:** `CatHub-1.1.0-archlinux-x86_64.pkg.tar.zst`, verificado por instalação em contêiner Arch Linux
    - `install-linux.sh`, `SHA256SUMS.txt` e `latest.json`
 
 Pushes na main publicam a versão do package.json após todos os builds. Uma nova release deve usar um novo número de versão.
@@ -45,21 +44,26 @@ Com o portal publicado na Vercel, as rotas abaixo redirecionam (`302`, sem cache
 
 > Se a GitHub REST API atingir limite de requisições, o portal usa automaticamente `releases/latest/download/latest.json` como fallback. Se o repositório for privado no futuro, adicione a variável `GITHUB_TOKEN` (PAT com permissão de leitura em Releases) nas Environment Variables da Vercel.
 
-## 3. Preparar assinatura oficial para o Google Play (`.aab`)
+## 3. Publicar no Google Play (`.aab` e upload automático)
 
-Quando quiser publicar na Play Store:
+O projeto Android possui dois *flavors* em `android/app/build.gradle.kts`:
+- `direct` (`./gradlew assembleDirectRelease`) — gera o `.apk` de distribuição direta.
+- `play` (`./gradlew bundlePlayRelease`) — gera o `.aab` sem links de download externo de `.apk`, em conformidade com as políticas do Google Play.
+
+Para o passo a passo completo, textos da ficha da loja, gráficos e formulários do Play Console, consulte [play-store/GOOGLE-PLAY-GUIDE.md](play-store/GOOGLE-PLAY-GUIDE.md).
 
 1. Gere sua keystore oficial (guarde-a em local seguro — nunca faça commit dela):
    ```bash
-   keytool -genkey -v -keystore android/release.keystore -alias cathub -keyalg RSA -keysize 2048 -validity 10000
+   keytool -genkey -v -keystore android/release.keystore -alias cathub -keyalg RSA -keysize 2048 -validity 10000 -storetype PKCS12
    ```
-2. Para builds automáticos no GitHub Actions, adicione estes 4 secrets no repositório (`Settings → Secrets and variables → Actions`):
+2. Para builds automáticos no GitHub Actions, adicione estes secrets no repositório (`Settings → Secrets and variables → Actions`):
    - `ANDROID_KEYSTORE_BASE64` (conteúdo da `release.keystore` em Base64)
    - `ANDROID_KEYSTORE_PASSWORD`
    - `ANDROID_KEY_ALIAS` (`cathub`)
    - `ANDROID_KEY_PASSWORD`
-3. A partir daí, toda tag `v*` gera automaticamente o `.apk` assinado **e** o `.aab` pronto para upload no Google Play Console.
+   - `GOOGLE_PLAY_SERVICE_ACCOUNT_JSON` *(opcional — envia o `.aab` automaticamente para a faixa **Teste interno** do Google Play após o primeiro upload manual)*
+3. A partir daí, toda release gera automaticamente o `.apk` (`direct`) e o `.aab` (`play`) pronto para o Google Play Console.
 
 ## Instalação Linux por terminal
 
-Consulte [Arch Linux, Debian/Ubuntu e AppImage](docs/RELEASE-v1.0.1.md). O portal expõe `/download/linux-arch` e `/download/install-linux`. O repositório privado requer acesso autenticado pelo GitHub CLI ou um portal configurado com credencial de leitura.
+Consulte [Arch Linux, Debian/Ubuntu e AppImage](docs/RELEASE-v1.1.0.md). O portal expõe `/download/linux-arch` e `/download/install-linux`. O repositório privado requer acesso autenticado pelo GitHub CLI ou um portal configurado com credencial de leitura.

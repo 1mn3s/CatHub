@@ -1082,12 +1082,33 @@ export function ChatWorkspace({
                               )}
                             </div>
                           )}
+                          {ai.useDeepResearch && ai.researchDetail && (
+                            <div className="ai-research-progress" role="status">
+                              <div className="ai-research-progress-head">
+                                <Sparkles size={14} aria-hidden="true" />
+                                <span>{ai.researchDetail}</span>
+                              </div>
+                              {ai.researchQueries.length > 0 && (
+                                <div className="ai-research-queries">
+                                  {ai.researchQueries.map((q) => (
+                                    <span key={q} className="ai-research-query-pill">
+                                      {q}
+                                    </span>
+                                  ))}
+                                </div>
+                              )}
+                            </div>
+                          )}
                           {ai.answer ? (
                             <MarkdownMessage content={ai.answer} />
                           ) : (
                             <p className="chat-thinking-placeholder">
                               <LoaderCircle size={15} className="spin" />{' '}
-                              {ai.useWebSearch ? 'Pesquisando na internet…' : 'Pensando localmente…'}
+                              {ai.useDeepResearch
+                                ? ai.researchDetail || 'Executando pesquisa profunda…'
+                                : ai.useWebSearch
+                                  ? 'Pesquisando na internet…'
+                                  : 'Pensando localmente…'}
                             </p>
                           )}
                         </div>
@@ -1214,6 +1235,19 @@ export function ChatWorkspace({
                   />
                   <Globe size={13} aria-hidden="true" />
                   <span>Web</span>
+                </label>
+                <label
+                  className={`ai-context-chip ${ai.useDeepResearch ? 'is-active' : ''}`}
+                  title="Pesquisa Profunda: planeja sub-consultas, busca notas locais e web, lê páginas completas e gera relatório estruturado com citações"
+                >
+                  <input
+                    type="checkbox"
+                    checked={ai.useDeepResearch}
+                    disabled={ai.busy}
+                    onChange={(e) => ai.setUseDeepResearch(e.target.checked)}
+                  />
+                  <Sparkles size={13} aria-hidden="true" />
+                  <span>Pesquisa Profunda</span>
                 </label>
                 {ai.attachedImages.map((img) => (
                   <span key={img.id} className="chat-attached-chip chat-image-chip">

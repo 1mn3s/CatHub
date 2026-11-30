@@ -15,6 +15,9 @@ import { insertBackup } from './repository.js'
 import { validateBackup } from './validation.js'
 import { exportCurriculum, prepareCurriculum, insertCurriculum } from '../curriculum/backup.js'
 import { exportFlashcards, importFlashcards } from '../flashcards/backup.js'
+import { exportFinance, importFinance } from '../finance/backup.js'
+import { exportCalendar, importCalendar } from '../calendar/backup.js'
+import { exportPlugins, importPlugins } from '../plugins/backup.js'
 
 export function exportBackupWithJson(uid: string) {
   const pages = listPages(uid).map((p) => ({
@@ -58,7 +61,10 @@ export function exportBackupWithJson(uid: string) {
     learning: exportLearning(uid),
     dashboard: exportDashboard(uid),
     curriculumImport: exportImportMetadata(uid),
-    flashcards: exportFlashcards(uid)
+    flashcards: exportFlashcards(uid),
+    finance: exportFinance(uid),
+    calendar: exportCalendar(uid),
+    plugins: exportPlugins(uid)
   }
   const json = JSON.stringify(payload, null, 2)
   if (Buffer.byteLength(json) > 60 * 1024 * 1024)
@@ -146,6 +152,8 @@ export function importBackup(uid: string, input: unknown) {
     const curriculum =
       input.version >= 2 ? prepareCurriculum(input.curriculum, pageIds, uploadIds) : []
     let importedFlashcards = 0
+    let importedFinance = { accounts: 0, transactions: 0, budgets: 0, goals: 0 }
+    let importedCalendarFeeds = 0
     insertBackup(uid, uploadRecords, pageRecords, () => {
       insertCurriculum(uid, curriculum)
       const contexts = new Map(curriculum.map((item) => [item.originalId, item.id]))
@@ -154,13 +162,21 @@ export function importBackup(uid: string, input: unknown) {
       importDashboard(uid, input.dashboard, contexts)
       importImportMetadata(uid, input.curriculumImport, contexts)
       importedFlashcards = importFlashcards(uid, input.flashcards, pageIds, contexts)
+      importedFinance = importFinance(uid, input.finance)
+      importedCalendarFeeds = importCalendar(uid, input.calendar)
+      importPlugins(uid, input.plugins)
     })
     return {
       ok: true,
       importedPages: pageRecords.length,
       importedImages: uploadRecords.length,
       importedCurriculum: curriculum.length,
-      importedFlashcards
+      importedFlashcards,
+      importedFinanceAccounts: importedFinance.accounts,
+      importedFinanceTransactions: importedFinance.transactions,
+      importedFinanceBudgets: importedFinance.budgets,
+      importedFinanceGoals: importedFinance.goals,
+      importedCalendarFeeds
     }
   } catch (error) {
     for (const f of staged) {

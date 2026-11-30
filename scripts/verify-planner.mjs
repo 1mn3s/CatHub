@@ -130,7 +130,8 @@ try {
   const page = await context.newPage()
   page.on('pageerror', (error) => errors.push(error.message))
   await page.goto(base)
-  await page.getByRole('button', { name: 'Planejamento de estudos', exact: true }).click()
+  await page.getByRole('button', { name: 'Estudos', exact: true }).click()
+  await page.getByRole('tab', { name: 'Planejamento & Trilhas', exact: true }).click()
   await page.getByRole('heading', { name: 'Meu planejamento' }).waitFor()
   const planner = page.getByRole('region', { name: 'Study Planner', exact: true })
   const card = page.locator(`[data-plan-id="${plan.id}"]`)
@@ -193,7 +194,8 @@ try {
   await settings.waitFor({ state: 'hidden' })
   await page.screenshot({ animations: 'disabled', path: 'artifacts/planner-list-1920-light.png' })
   await page.reload()
-  await page.getByRole('button', { name: 'Planejamento de estudos', exact: true }).click()
+  await page.getByRole('button', { name: 'Estudos', exact: true }).click()
+  await page.getByRole('tab', { name: 'Planejamento & Trilhas', exact: true }).click()
   await planner.getByLabel('Visualização do planejamento').waitFor()
   assert.equal(await planner.getByLabel('Visualização do planejamento').inputValue(), 'list')
   await planner.getByLabel(`Status de ${plan.title}`).waitFor()
@@ -242,7 +244,7 @@ try {
   await lessonEditor.fill('Aula salva antes de trocar de seção')
   await page.getByRole('tab', { name: 'Exercícios deste conteúdo', exact: true }).click()
   await page.locator('.curr-lesson-editor').waitFor({ state: 'hidden' })
-  assert.equal(await page.locator('[role="tabpanel"]:visible').count(), 1)
+  assert.equal(await page.locator('.curr-main [role="tabpanel"]:visible').count(), 1)
   assert.equal(
     (await request(`/curriculum/items/${lesson.id}`)).item.content.content[0].content[0].text,
     'Aula salva antes de trocar de seção'
@@ -268,7 +270,7 @@ try {
   await page.getByRole('button', { name: 'Excluir conteúdo', exact: true }).click()
   await page.waitForFunction(() => document.querySelector('[aria-label="Título do conteúdo"]')?.value === 'Protocolos')
   assert.equal(await page.getByRole('tab', { name: 'Visão geral', exact: true }).getAttribute('aria-selected'), 'true')
-  assert.equal(await page.locator('[role="tabpanel"]:visible').count(), 1)
+  assert.equal(await page.locator('.curr-main [role="tabpanel"]:visible').count(), 1)
   assert.equal((await request('/pages/existing-note')).page.title, 'Nota preservada')
   await page
     .getByRole('navigation', { name: 'Caminho do conteúdo' })

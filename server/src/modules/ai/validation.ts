@@ -209,6 +209,7 @@ export function chatInput(input: unknown): ChatInput {
           'sourcePageIds',
           'useLibraryRag',
           'useWebSearch',
+          'deepResearch',
           'attachments',
           'images',
           'promptModeOverride',
@@ -312,6 +313,7 @@ export function chatInput(input: unknown): ChatInput {
   }
   const useLibraryRag = data.useLibraryRag === true
   const useWebSearch = data.useWebSearch === true
+  const deepResearch = data.deepResearch === true
   const regenerate = data.regenerate === true
   return {
     requestId: requestId(data.requestId),
@@ -323,6 +325,7 @@ export function chatInput(input: unknown): ChatInput {
     sourcePageIds,
     useLibraryRag,
     useWebSearch,
+    deepResearch,
     attachments,
     images,
     promptModeOverride,

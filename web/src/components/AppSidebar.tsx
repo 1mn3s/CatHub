@@ -1,30 +1,50 @@
 import { useEffect, useRef, useState } from 'react'
 import type { CSSProperties, ReactNode } from 'react'
 import {
-  Layers,
+  Blocks,
+  BotMessageSquare,
+  CalendarDays,
+  FolderLock,
+  GraduationCap,
   Library,
-  LayoutDashboard,
-  ListTree,
-  MessageSquare,
-  Network,
   PanelLeftClose,
   PanelLeftOpen,
+  Wallet,
+  Waypoints,
   X
 } from 'lucide-react'
 import { Logo } from './Logo'
 import { useMobileDrawer } from './useMobileDrawer'
 import { PanelResize, usePanelWidth } from './PanelResize'
+import { usePlugins } from '../features/plugins/PluginsContext'
+import { prefetchSection } from '../navigation/prefetch'
 
-type SectionId = 'library' | 'curriculum' | 'dashboard' | 'chat' | 'flashcards' | 'graph'
+type SectionId =
+  | 'library'
+  | 'studies'
+  | 'curriculum'
+  | 'dashboard'
+  | 'chat'
+  | 'flashcards'
+  | 'graph'
+  | 'plugins'
+  | 'calendar'
+  | 'finance'
+  | 'drive-vault'
 
 type NavProps = {
   active: SectionId
   onLibrary: () => void
   onCurriculum: () => void
   onDashboard: () => void
+  onStudies?: () => void
   onChat?: () => void
   onFlashcards?: () => void
   onGraph?: () => void
+  onPlugins?: () => void
+  onCalendar?: () => void
+  onFinance?: () => void
+  onDriveVault?: () => void
 }
 
 type Props = NavProps & {
@@ -38,35 +58,29 @@ type Props = NavProps & {
 export function HeaderNav({
   active,
   onLibrary,
-  onCurriculum,
-  onDashboard,
+  onCurriculum: _onCurriculum,
+  onDashboard: _onDashboard,
+  onStudies,
   onChat,
-  onFlashcards,
-  onGraph
+  onFlashcards: _onFlashcards,
+  onGraph,
+  onPlugins,
+  onCalendar,
+  onFinance,
+  onDriveVault
 }: NavProps) {
-  const links = [
+  const { isEnabled, openHubSection } = usePlugins()
+  const normalizedActive =
+    active === 'curriculum' || active === 'dashboard' || active === 'flashcards' ? 'studies' : active
+
+  const coreLinks = [
     {
       id: 'library' as const,
       label: 'Biblioteca',
-      tooltip: 'Biblioteca (Alt+Shift+1)',
+      shortLabel: 'Notas',
+      tooltip: 'Notas e Biblioteca (Alt+Shift+1)',
       Icon: Library,
       onClick: onLibrary,
-      secondary: false
-    },
-    {
-      id: 'curriculum' as const,
-      label: 'Planejamento de estudos',
-      tooltip: 'Planejamento de estudos (Alt+Shift+2)',
-      Icon: ListTree,
-      onClick: onCurriculum,
-      secondary: false
-    },
-    {
-      id: 'dashboard' as const,
-      label: 'Painel de aprendizagem',
-      tooltip: 'Painel de aprendizagem (Alt+Shift+3)',
-      Icon: LayoutDashboard,
-      onClick: onDashboard,
       secondary: false
     },
     ...(onChat
@@ -74,22 +88,11 @@ export function HeaderNav({
           {
             id: 'chat' as const,
             label: 'Chat de IA',
+            shortLabel: 'IA',
             tooltip: 'Chat de IA (Alt+Shift+4)',
-            Icon: MessageSquare,
+            Icon: BotMessageSquare,
             onClick: onChat,
             secondary: false
-          }
-        ]
-      : []),
-    ...(onFlashcards
-      ? [
-          {
-            id: 'flashcards' as const,
-            label: 'Flashcards',
-            tooltip: 'Flashcards (Alt+Shift+5)',
-            Icon: Layers,
-            onClick: onFlashcards,
-            secondary: true
           }
         ]
       : []),
@@ -98,8 +101,9 @@ export function HeaderNav({
           {
             id: 'graph' as const,
             label: 'Grafo de conhecimento',
+            shortLabel: 'Grafo',
             tooltip: 'Grafo de conhecimento (Alt+Shift+6)',
-            Icon: Network,
+            Icon: Waypoints,
             onClick: onGraph,
             secondary: true
           }
@@ -107,22 +111,111 @@ export function HeaderNav({
       : [])
   ]
 
+  const pluginLinks = [
+    ...(isEnabled('studies')
+      ? [
+          {
+            id: 'studies' as const,
+            label: 'Estudos',
+            shortLabel: 'Estudos',
+            tooltip: 'Estudos · Painel, Planejamento e Flashcards (Alt+Shift+2)',
+            Icon: GraduationCap,
+            onClick: onStudies ?? (() => openHubSection('studies')),
+            isHub: false
+          }
+        ]
+      : []),
+    ...(isEnabled('calendar')
+      ? [
+          {
+            id: 'calendar' as const,
+            label: 'Agenda Conectada',
+            shortLabel: 'Agenda',
+            tooltip: 'Agenda Conectada · Somente leitura (Alt+Shift+7)',
+            Icon: CalendarDays,
+            onClick: onCalendar ?? (() => openHubSection('calendar')),
+            isHub: false
+          }
+        ]
+      : []),
+    ...(isEnabled('finance')
+      ? [
+          {
+            id: 'finance' as const,
+            label: 'Gestão Financeira',
+            shortLabel: 'Finanças',
+            tooltip: 'Gestão Financeira (Alt+Shift+8)',
+            Icon: Wallet,
+            onClick: onFinance ?? (() => openHubSection('finance')),
+            isHub: false
+          }
+        ]
+      : []),
+    ...(isEnabled('drive-vault')
+      ? [
+          {
+            id: 'drive-vault' as const,
+            label: 'Cofre Google Drive',
+            shortLabel: 'Drive',
+            tooltip: 'Cofre Google Drive · Criptografado AES-256-GCM',
+            Icon: FolderLock,
+            onClick: onDriveVault ?? (() => openHubSection('drive-vault')),
+            isHub: false
+          }
+        ]
+      : []),
+    {
+      id: 'plugins' as const,
+      label: 'Central de Plugins',
+      shortLabel: 'Hub',
+      tooltip: 'Central de Plugins do Hub (Alt+Shift+9)',
+      Icon: Blocks,
+      onClick: onPlugins ?? (() => openHubSection('plugins')),
+      isHub: true
+    }
+  ]
+
   return (
     <nav className="app-navigation header-nav" aria-label="Navegação principal">
-      {links.map(({ id, label, tooltip, Icon, onClick, secondary }) => (
-        <button
-          key={id}
-          type="button"
-          title={tooltip}
-          aria-label={label}
-          className={`header-nav-btn ${active === id ? 'active' : ''} ${secondary ? 'header-nav-secondary' : ''}`}
-          aria-current={active === id ? 'page' : undefined}
-          onClick={onClick}
-        >
-          <Icon size={22} strokeWidth={1.85} aria-hidden="true" />
-          <span className="sr-only">{label}</span>
-        </button>
-      ))}
+      <div className="header-nav-group">
+        {coreLinks.map(({ id, label, shortLabel, tooltip, Icon, onClick, secondary }) => (
+          <button
+            key={id}
+            type="button"
+            title={tooltip}
+            aria-label={label}
+            className={`header-nav-btn ${normalizedActive === id ? 'active' : ''} ${secondary ? 'header-nav-secondary' : ''}`}
+            aria-current={normalizedActive === id ? 'page' : undefined}
+            onMouseEnter={() => prefetchSection(id)}
+            onFocus={() => prefetchSection(id)}
+            onClick={onClick}
+          >
+            <Icon size={19} strokeWidth={1.9} aria-hidden="true" />
+            <span className="header-nav-label">{shortLabel}</span>
+            <span className="sr-only">{label}</span>
+          </button>
+        ))}
+      </div>
+      <span className="header-nav-divider" aria-hidden="true" />
+      <div className="header-nav-group header-nav-plugins">
+        {pluginLinks.map(({ id, label, shortLabel, tooltip, Icon, onClick, isHub }) => (
+          <button
+            key={id}
+            type="button"
+            title={tooltip}
+            aria-label={label}
+            className={`header-nav-btn header-nav-plugin ${isHub ? 'header-nav-hub' : ''} ${normalizedActive === id ? 'active' : ''}`}
+            aria-current={normalizedActive === id ? 'page' : undefined}
+            onMouseEnter={() => prefetchSection(id)}
+            onFocus={() => prefetchSection(id)}
+            onClick={onClick}
+          >
+            <Icon size={19} strokeWidth={1.9} aria-hidden="true" />
+            <span className="header-nav-label">{shortLabel}</span>
+            <span className="sr-only">{label}</span>
+          </button>
+        ))}
+      </div>
     </nav>
   )
 }
@@ -137,9 +230,13 @@ export function AppSidebar({
   onChat,
   onFlashcards,
   onGraph,
+  onPlugins,
+  onCalendar,
+  onFinance,
   children,
   footer
 }: Props) {
+  const { openHubSection } = usePlugins()
   const { ref, mobile } = useMobileDrawer(open, onClose)
   const [width, setWidth] = usePanelWidth('cathub.sidebar.width.v1', 274, 220, 420)
   const [collapsed, setCollapsed] = useState(() => {
@@ -156,11 +253,34 @@ export function AppSidebar({
       /* Optional visual preference. */
     }
   }, [collapsed])
-  const actions = useRef({ onLibrary, onCurriculum, onDashboard, onChat, onFlashcards, onGraph, onOpen })
-  actions.current = { onLibrary, onCurriculum, onDashboard, onChat, onFlashcards, onGraph, onOpen }
+  const actions = useRef({
+    onLibrary,
+    onCurriculum,
+    onDashboard,
+    onChat,
+    onFlashcards,
+    onGraph,
+    onPlugins: onPlugins ?? (() => openHubSection('plugins')),
+    onCalendar: onCalendar ?? (() => openHubSection('calendar')),
+    onFinance: onFinance ?? (() => openHubSection('finance')),
+    onOpen
+  })
+  actions.current = {
+    onLibrary,
+    onCurriculum,
+    onDashboard,
+    onChat,
+    onFlashcards,
+    onGraph,
+    onPlugins: onPlugins ?? (() => openHubSection('plugins')),
+    onCalendar: onCalendar ?? (() => openHubSection('calendar')),
+    onFinance: onFinance ?? (() => openHubSection('finance')),
+    onOpen
+  }
   useEffect(() => {
     let frame = 0
     const keyboard = (event: KeyboardEvent) => {
+      if (ref.current?.closest('[hidden]')) return
       if (event.repeat || document.querySelector('dialog[open], .right-panel[aria-modal="true"]'))
         return
       const callbacks = actions.current
@@ -171,7 +291,10 @@ export function AppSidebar({
           Digit3: callbacks.onDashboard,
           Digit4: callbacks.onChat,
           Digit5: callbacks.onFlashcards,
-          Digit6: callbacks.onGraph
+          Digit6: callbacks.onGraph,
+          Digit7: callbacks.onCalendar,
+          Digit8: callbacks.onFinance,
+          Digit9: callbacks.onPlugins
         }[event.code]
         if (callback) {
           event.preventDefault()

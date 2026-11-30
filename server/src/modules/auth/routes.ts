@@ -4,17 +4,27 @@ import type { AppEnv } from '../../http/types.js'
 import { config } from '../../config.js'
 import { getSession, hasLoginableAccount, deleteSession } from './repository.js'
 import { createLoginService, createLocalUnlockService, setupAccount } from './service.js'
+import {
+  configureLocalLock,
+  createDynamicLocalUnlockService,
+  getLocalLockStatus,
+  isDynamicLocalLockEnabled
+} from './local-lock.js'
 import { SESSION_COOKIE } from './session.js'
 
 export function authRoutes() {
   const routes = new Hono<AppEnv>()
   const login = createLoginService()
   const unlock = config.localPasswordOnly ? createLocalUnlockService() : null
+  const dynamicUnlock = createDynamicLocalUnlockService()
   routes.use('/auth/*', async (c, next) => {
+    const dynamicLock = config.personalLocal && isDynamicLocalLockEnabled(c.get('userId'))
+    const localPasswordActive = config.localPasswordOnly || dynamicLock
     if (
       config.personalLocal &&
       c.req.path !== '/api/auth/status' &&
-      !(config.localPasswordOnly && ['/api/auth/login', '/api/auth/logout'].includes(c.req.path))
+      c.req.path !== '/api/auth/lock' &&
+      !(localPasswordActive && ['/api/auth/login', '/api/auth/logout'].includes(c.req.path))
     )
       return c.json({ error: 'Autenticação por sessão desativada em PERSONAL_LOCAL.' }, 409)
     await next()
@@ -29,7 +39,8 @@ export function authRoutes() {
     })
   }
   routes.get('/auth/status', (c) => {
-    if (config.localPasswordOnly) {
+    const dynamicLock = config.personalLocal && isDynamicLocalLockEnabled(c.get('userId'))
+    if (config.localPasswordOnly || dynamicLock) {
       const token = getCookie(c, SESSION_COOKIE)
       const session = token ? getSession(token) : null
       return c.json({
@@ -52,6 +63,32 @@ export function authRoutes() {
       user: session ? { id: session.id, username: session.username } : null
     })
   })
+  routes.get('/auth/lock', (c) => {
+    if (!config.personalLocal) {
+      return c.json({ enabled: false, source: 'account', canConfigure: false, updatedAt: null })
+    }
+    return c.json(getLocalLockStatus(c.get('userId'), config.localPasswordOnly))
+  })
+  routes.put('/auth/lock', async (c) => {
+    if (!config.personalLocal || config.localPasswordOnly) {
+      return c.json(
+        { error: 'A trava local opcional só pode ser alterada no modo PERSONAL_LOCAL.' },
+        409
+      )
+    }
+    const result = await configureLocalLock(c.get('userId'), await c.req.json().catch(() => null))
+    if (result.token) {
+      authCookie(c, result.token)
+    } else {
+      deleteCookie(c, SESSION_COOKIE, { path: '/', secure: config.cookieSecure })
+    }
+    return c.json({
+      ok: true,
+      enabled: result.enabled,
+      mode: result.enabled ? 'PERSONAL_PASSWORD' : 'PERSONAL_LOCAL',
+      updatedAt: result.updatedAt
+    })
+  })
   routes.post('/auth/setup', async (c) => {
     const result = await setupAccount(await c.req.json().catch(() => null))
     authCookie(c, result.token)
@@ -59,9 +96,12 @@ export function authRoutes() {
   })
   routes.post('/auth/login', async (c) => {
     const input = await c.req.json().catch(() => null)
+    const userObj = { id: c.get('userId'), username: c.get('username') }
     const result = unlock
-      ? await unlock(input, { id: c.get('userId'), username: c.get('username') })
-      : await login(input)
+      ? await unlock(input, userObj)
+      : config.personalLocal
+        ? await dynamicUnlock(input, userObj)
+        : await login(input)
     authCookie(c, result.token)
     return c.json({ user: result.user })
   })

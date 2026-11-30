@@ -1,0 +1,169 @@
+<!doctype html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Política de Privacidade — CatHub</title>
+    <meta
+      name="description"
+      content="Política de Privacidade do aplicativo CatHub (Android, Windows e Linux)."
+    />
+    <link rel="stylesheet" href="./styles.css" />
+    <link rel="icon" href="./favicon.png" type="image/png" />
+    <link rel="apple-touch-icon" href="./apple-touch-icon.png" />
+    <style>
+      .policy-card {
+        max-width: 820px;
+        margin: 0 auto 24px;
+      }
+      .policy-card h1 {
+        margin: 0 0 8px;
+        font-size: 1.7rem;
+      }
+      .policy-card h2 {
+        margin: 24px 0 8px;
+        font-size: 1.12rem;
+        color: var(--text);
+      }
+      .policy-card p,
+      .policy-card li {
+        color: var(--muted);
+        font-size: 0.94rem;
+        line-height: 1.65;
+      }
+      .policy-card ul {
+        margin: 8px 0 12px;
+        padding-left: 20px;
+      }
+      .policy-card li {
+        margin-bottom: 6px;
+      }
+      .policy-meta {
+        font-size: 0.84rem;
+        color: var(--muted);
+        margin-bottom: 18px;
+      }
+    </style>
+  </head>
+  <body>
+    <div class="page">
+      <header class="topbar">
+        <div class="brand">
+          <span class="logo-frame" aria-hidden="true">
+            <img class="logo" src="./logo.png" width="46" height="46" alt="Logo CatHub" />
+          </span>
+          <div>
+            <strong>CatHub</strong>
+            <small>Política de Privacidade</small>
+          </div>
+        </div>
+        <div class="topbar-actions">
+          <a class="ghost-btn" href="/">← Voltar ao portal</a>
+        </div>
+      </header>
+
+      <main>
+        <article class="card policy-card">
+          <h1>Política de Privacidade do CatHub</h1>
+          <div class="policy-meta">
+            Aplicativo: <strong>CatHub</strong> (<code>com.cathub.mobile</code>) · Última atualização:
+            novembro de 2026
+          </div>
+
+          <p>
+            O <strong>CatHub</strong> é um aplicativo cliente para sua própria base pessoal de
+            estudos e conhecimento (<em>self-hosted</em>). Esta política explica como o aplicativo
+            Android trata informações e permissões no seu dispositivo.
+          </p>
+
+          <h2>1. Coleta de dados pelo desenvolvedor</h2>
+          <p>
+            O desenvolvedor do CatHub <strong>não coleta, não armazena em servidores próprios,
+            não analisa e não compartilha</strong> dados pessoais, notas, arquivos ou métricas de
+            uso dos usuários. O aplicativo não contém anúncios, rastreadores publicitários nem
+            SDKs de telemetria de terceiros.
+          </p>
+
+          <h2>2. Arquitetura self-hosted</h2>
+          <p>
+            O CatHub para Android conecta-se exclusivamente ao endereço do servidor CatHub que você
+            mesmo informar (por exemplo, seu computador na rede local, uma rede privada Tailscale ou
+            um servidor HTTPS próprio). Todo o conteúdo criado — notas, flashcards, planos de
+            estudo, exercícios, anexos e credenciais de acesso — trafega diretamente entre o seu
+            dispositivo e o servidor escolhido por você.
+          </p>
+
+          <h2>3. Dados armazenados localmente no dispositivo</h2>
+          <ul>
+            <li>
+              <strong>Endereços de servidor recentes:</strong> salvos localmente nas preferências do
+              aplicativo (<code>SharedPreferences</code>) apenas para facilitar a reconexão.
+            </li>
+            <li>
+              <strong>Cookies e cache do WebView:</strong> utilizados apenas para manter sua sessão
+              autenticada e o funcionamento da interface do seu servidor CatHub.
+            </li>
+            <li>
+              <strong>Anexos enviados por você:</strong> quando você escolhe um arquivo ou imagem
+              pelo seletor nativo do Android, o aplicativo acessa apenas o arquivo explicitamente
+              selecionado para enviá-lo ao seu servidor CatHub.
+            </li>
+          </ul>
+
+          <h2>4. Permissões utilizadas</h2>
+          <ul>
+            <li>
+              <code>INTERNET</code> e <code>ACCESS_NETWORK_STATE</code>: necessárias para conectar o
+              aplicativo ao seu servidor CatHub.
+            </li>
+          </ul>
+
+          <h2>5. Segurança e exclusão de dados</h2>
+          <p>
+            Recomendamos configurar seu servidor CatHub com HTTPS ao acessá-lo fora da rede local.
+            Você pode remover servidores salvos dentro do próprio aplicativo, limpar os dados do app
+            nas configurações do Android ou desinstalar o CatHub para apagar integralmente os dados
+            armazenados no dispositivo. Dados guardados no seu servidor pessoal permanecem sob seu
+            controle exclusivo.
+          </p>
+
+          <h2>6. Privacidade de crianças</h2>
+          <p>
+            O aplicativo não é direcionado a crianças menores de 13 anos e não coleta dados pessoais
+            de menores.
+          </p>
+
+          <h2>7. Contato</h2>
+          <p>
+            Em caso de dúvidas sobre esta Política de Privacidade, abra uma solicitação no
+            repositório oficial em
+            <a href="https://github.com/1mn3s/CatHub" target="_blank" rel="noopener noreferrer"
+              >github.com/1mn3s/CatHub</a
+            >
+            ou entre em contato pelo e-mail de suporte listado na página do aplicativo no Google
+            Play.
+          </p>
+
+          <hr style="border: 0; border-top: 1px solid var(--border); margin: 28px 0" />
+
+          <h2>Privacy Policy (English Summary)</h2>
+          <p>
+            <strong>CatHub</strong> (<code>com.cathub.mobile</code>) is a self-hosted personal study
+            and knowledge-base client. The developer does not collect, sell, track, or share any
+            personal data. The app contains no ads and no third-party analytics SDKs. All notes,
+            credentials, and user-selected file uploads are transmitted solely to the CatHub server
+            URL configured by the user. Server URLs and session cookies are stored locally on the
+            device and can be cleared at any time by removing them in-app or clearing app data.
+          </p>
+        </article>
+      </main>
+
+      <footer class="footer">
+        <span>CatHub · Política de Privacidade</span>
+        <div class="footer-links">
+          <a href="/">Portal de Downloads</a>
+        </div>
+      </footer>
+    </div>
+  </body>
+</html>

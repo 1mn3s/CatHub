@@ -231,13 +231,13 @@
         <div id="recent-list"></div>
       </section>
 
-      <div class="tips">
+      <div class="tips" id="tips-box">
         <strong>Dica:</strong> No PC/Notebook, rode o CatHub em modo servidor ou exponha via
         Tailscale/VPS. Depois de conectar, você pode trocar de servidor ou checar atualizações em
         <strong>Configurações → Atualizações</strong>.
       </div>
 
-      <div class="footer-links">
+      <div class="footer-links" id="releases-footer">
         <button type="button" class="link-btn" id="releases-btn">
           Verificar novas versões (.apk) no GitHub Releases ↗
         </button>
@@ -249,6 +249,17 @@
       const input = document.getElementById('server-url')
       const banner = document.getElementById('status-banner')
       const verEl = document.getElementById('ver')
+      const isPlayStore = Boolean(bridge && bridge.isPlayStore && bridge.isPlayStore())
+
+      if (isPlayStore) {
+        const releasesFooter = document.getElementById('releases-footer')
+        if (releasesFooter) releasesFooter.hidden = true
+        const tipsBox = document.getElementById('tips-box')
+        if (tipsBox) {
+          tipsBox.innerHTML =
+            '<strong>Dica:</strong> No PC/Notebook, rode o CatHub em modo servidor ou exponha via Tailscale/VPS com HTTPS. Depois de conectar, você pode trocar de servidor em <strong>Configurações</strong>.'
+        }
+      }
 
       if (bridge && bridge.getAppVersion) {
         verEl.textContent = 'Android · v' + bridge.getAppVersion()

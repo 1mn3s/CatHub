@@ -77,12 +77,22 @@ import { Dialog } from './components/Dialog'
 import { LoadingState } from './components/LoadingState'
 import { NoteDetailsToggle } from './components/DetailsPanel'
 import { NoteDocView } from './components/NoteDocView'
-import { CommandPalette } from './components/CommandPalette'
+import type { CommandPalette as CommandPaletteComponent } from './components/CommandPalette'
 import { AIProvider, useAI, useAIActions } from './features/ai/AIContext'
 import type { AIAdminTab } from './features/ai/AIContext'
 import { useAppearance } from './features/appearance/AppearanceContext'
-import { UnifiedSettingsModal } from './features/settings/UnifiedSettingsModal'
 import type { SettingsSectionId } from './features/settings/UnifiedSettingsModal'
+import { PluginsProvider } from './features/plugins/PluginsContext'
+import type { HubSectionId } from './features/plugins/PluginsContext'
+
+const CommandPalette = lazy(() =>
+  import('./components/CommandPalette').then((m) => ({ default: m.CommandPalette }))
+)
+const UnifiedSettingsModal = lazy(() =>
+  import('./features/settings/UnifiedSettingsModal').then((m) => ({
+    default: m.UnifiedSettingsModal
+  }))
+)
 
 const TemplatePickerDialog = lazy(() =>
   import('./features/library/TemplatePickerDialog').then((m) => ({ default: m.TemplatePickerDialog }))
@@ -135,6 +145,31 @@ const loadGraph = () =>
     default: module.KnowledgeGraphWorkspace
   }))
 
+const loadPlugins = () =>
+  import('./features/plugins/PluginsWorkspace').then((module) => ({
+    default: module.PluginsWorkspace
+  }))
+
+const loadCalendar = () =>
+  import('./features/calendar/CalendarWorkspace').then((module) => ({
+    default: module.CalendarWorkspace
+  }))
+
+const loadFinance = () =>
+  import('./features/finance/FinanceWorkspace').then((module) => ({
+    default: module.FinanceWorkspace
+  }))
+
+const loadDriveVault = () =>
+  import('./features/drive-vault/DriveVaultWorkspace').then((module) => ({
+    default: module.DriveVaultWorkspace
+  }))
+
+const loadStudies = () =>
+  import('./features/studies/StudiesWorkspace').then((module) => ({
+    default: module.StudiesWorkspace
+  }))
+
 const loadLogin = () =>
   import('./features/auth/Login').then((module) => ({ default: module.Login }))
 
@@ -175,22 +210,25 @@ function AIHeaderToggle() {
 
 function PaletteHost(
   props: Omit<
-    Parameters<typeof CommandPalette>[0],
+    Parameters<typeof CommandPaletteComponent>[0],
     'onToggleAI' | 'onStartPomodoro' | 'onOpenConversation'
   >
 ) {
   const ai = useAI()
   const learning = useLearning()
+  if (!props.open) return null
   return (
-    <CommandPalette
-      {...props}
-      onOpenConversation={(id) => {
-        props.onChat?.()
-        void ai.selectConversation(id).catch(() => {})
-      }}
-      onToggleAI={() => ai.setOpen(!ai.open)}
-      onStartPomodoro={() => void learning.startQuickSession({ source: 'pomodoro', minutes: 25 })}
-    />
+    <Suspense fallback={null}>
+      <CommandPalette
+        {...props}
+        onOpenConversation={(id) => {
+          props.onChat?.()
+          void ai.selectConversation(id).catch(() => {})
+        }}
+        onToggleAI={() => ai.setOpen(!ai.open)}
+        onStartPomodoro={() => void learning.startQuickSession({ source: 'pomodoro', minutes: 25 })}
+      />
+    </Suspense>
   )
 }
 
@@ -203,6 +241,8 @@ export default function App() {
   const [showChat, setShowChat] = useState(false)
   const [showFlashcards, setShowFlashcards] = useState(false)
   const [showGraph, setShowGraph] = useState(false)
+  const [hubSection, setHubSection] = useState<HubSectionId | null>(null)
+  const [studiesTab, setStudiesTab] = useState<'dashboard' | 'plan' | 'flashcards'>('dashboard')
   const [aiAdminTab, setAiAdminTab] = useState<AIAdminTab | null>(null)
   const [aiAdminReturn, setAiAdminReturn] = useState<'library' | 'chat' | 'curriculum' | 'dashboard'>('chat')
   const [splitEditMode, setSplitEditMode] = useState(false)
@@ -252,7 +292,6 @@ export default function App() {
   const [alert, setAlert] = useState(''),
     [toastAction, setToastAction] = useState<{ label: string; run: () => void } | null>(null),
     [scratchpadOpen, setScratchpadOpen] = useState(false),
-    [readProgress, setReadProgress] = useState(0),
     [syncMeta, setSyncMeta] = useState<{ role: 'off' | 'client' | 'server'; autoSyncMinutes: number }>({
       role: 'off',
       autoSyncMinutes: 0
@@ -322,9 +361,25 @@ export default function App() {
   const pageCache = useRef<Map<string, Page>>(new Map())
   const prefetching = useRef<Set<string>>(new Set())
   const tabsLoadedFor = useRef<string | null>(null)
+  const readProgressBarRef = useRef<HTMLDivElement>(null)
+  const readProgressRaf = useRef<number | null>(null)
 
   useEffect(() => {
-    setReadProgress(0)
+    if (readProgressRaf.current !== null) {
+      cancelAnimationFrame(readProgressRaf.current)
+      readProgressRaf.current = null
+    }
+    const bar = readProgressBarRef.current
+    if (bar) {
+      bar.style.transform = 'scaleX(0)'
+      bar.style.opacity = '0'
+    }
+    return () => {
+      if (readProgressRaf.current !== null) {
+        cancelAnimationFrame(readProgressRaf.current)
+        readProgressRaf.current = null
+      }
+    }
   }, [selected])
 
   useEffect(() => {
@@ -720,6 +775,7 @@ export default function App() {
     setShowChat(false)
     setShowFlashcards(false)
     setShowGraph(false)
+    setHubSection(null)
     setMobileSidebar(false)
     setMobileDetails(false)
   }, [])
@@ -1296,51 +1352,86 @@ export default function App() {
   // Hash routing: apply route on initial load (after auth + list) and browser Back/Forward
   const applyRoute = useCallback(
     async (route: AppRoute) => {
-      if (route.section === 'plan') {
+      if (route.section === 'studies') {
         if (activeId.current && !(await flush(activeId.current))) return
         setCurriculumInitialId(route.itemId)
-        setShowCurriculum(true)
+        setStudiesTab(route.itemId ? 'plan' : route.tab)
+        setShowCurriculum(false)
         setShowFullDashboard(false)
         setShowChat(false)
         setShowFlashcards(false)
         setShowGraph(false)
+        setAiAdminTab(null)
+        setHubSection('studies')
+      } else if (route.section === 'plan') {
+        if (activeId.current && !(await flush(activeId.current))) return
+        setCurriculumInitialId(route.itemId)
+        setStudiesTab('plan')
+        setShowCurriculum(false)
+        setShowFullDashboard(false)
+        setShowChat(false)
+        setShowFlashcards(false)
+        setShowGraph(false)
+        setHubSection('studies')
       } else if (route.section === 'dashboard') {
         if (activeId.current && !(await flush(activeId.current))) return
         activeId.current = null
         setSelected(null)
         setCurrent(null)
+        setStudiesTab('dashboard')
         setShowCurriculum(false)
-        setShowFullDashboard(true)
+        setShowFullDashboard(false)
         setShowChat(false)
         setShowFlashcards(false)
         setShowGraph(false)
+        setHubSection('studies')
       } else if (route.section === 'chat') {
         if (activeId.current && !(await flush(activeId.current))) return
         setShowCurriculum(false)
         setShowFullDashboard(false)
         setShowFlashcards(false)
         setShowGraph(false)
+        setHubSection(null)
         setShowChat(true)
       } else if (route.section === 'flashcards') {
         if (activeId.current && !(await flush(activeId.current))) return
+        setStudiesTab('flashcards')
         setShowCurriculum(false)
         setShowFullDashboard(false)
         setShowChat(false)
         setShowGraph(false)
-        setShowFlashcards(true)
+        setShowFlashcards(false)
+        setAiAdminTab(null)
+        setHubSection('studies')
       } else if (route.section === 'graph') {
         if (activeId.current && !(await flush(activeId.current))) return
         setShowCurriculum(false)
         setShowFullDashboard(false)
         setShowChat(false)
         setShowFlashcards(false)
+        setHubSection(null)
         setShowGraph(true)
+      } else if (
+        route.section === 'plugins' ||
+        route.section === 'calendar' ||
+        route.section === 'finance' ||
+        route.section === 'drive-vault'
+      ) {
+        if (activeId.current && !(await flush(activeId.current))) return
+        setShowCurriculum(false)
+        setShowFullDashboard(false)
+        setShowChat(false)
+        setShowFlashcards(false)
+        setShowGraph(false)
+        setAiAdminTab(null)
+        setHubSection(route.section)
       } else {
         setShowCurriculum(false)
         setShowFullDashboard(false)
         setShowChat(false)
         setShowFlashcards(false)
         setShowGraph(false)
+        setHubSection(null)
         if (route.pageId) {
           await openPage(route.pageId)
         } else {
@@ -1379,17 +1470,22 @@ export default function App() {
 
   useEffect(() => {
     if (!auth?.user || !initialHashApplied.current) return
-    const nextRoute: AppRoute = showFlashcards
-      ? { section: 'flashcards' }
-      : showGraph
-        ? { section: 'graph' }
-        : showChat
-          ? { section: 'chat' }
-          : showCurriculum
-            ? { section: 'plan', view: 'overview', itemId: curriculumInitialId }
-            : showFullDashboard && !selected
-              ? { section: 'dashboard' }
-              : { section: 'library', pageId: selected }
+    const nextRoute: AppRoute =
+      hubSection === 'studies'
+        ? { section: 'studies', tab: studiesTab, itemId: studiesTab === 'plan' ? curriculumInitialId : undefined }
+        : hubSection
+          ? { section: hubSection }
+          : showFlashcards
+            ? { section: 'flashcards' }
+            : showGraph
+              ? { section: 'graph' }
+              : showChat
+                ? { section: 'chat' }
+                : showCurriculum
+                  ? { section: 'plan', view: 'overview', itemId: curriculumInitialId }
+                  : showFullDashboard && !selected
+                    ? { section: 'dashboard' }
+                    : { section: 'library', pageId: selected }
     const targetHash = formatHash(nextRoute)
     if (window.location.hash !== targetHash && (window.location.hash || targetHash !== '#/library')) {
       suppressHashChange.current = true
@@ -1403,22 +1499,35 @@ export default function App() {
       }, 0)
     }
     const brand = appearanceSettings.brandName.trim() || 'CatHub'
-    document.title = showFlashcards
-      ? `Flashcards · ${brand}`
-      : showGraph
-        ? `Grafo de Conhecimento · ${brand}`
-        : showChat
-          ? `Chat de IA · ${brand}`
-          : showCurriculum
-            ? `Planejamento de estudos · ${brand}`
-            : showFullDashboard
-              ? `Painel · ${brand}`
+    document.title =
+      hubSection === 'studies'
+        ? `Estudos · ${brand}`
+        : hubSection === 'plugins'
+          ? `Central de Plugins · ${brand}`
+        : hubSection === 'calendar'
+          ? `Agenda · ${brand}`
+          : hubSection === 'finance'
+          ? `Gestão Financeira · ${brand}`
+          : hubSection === 'drive-vault'
+            ? `Cofre Google Drive · ${brand}`
+            : showFlashcards
+              ? `Flashcards · ${brand}`
+              : showGraph
+                ? `Grafo de Conhecimento · ${brand}`
+                : showChat
+                  ? `Chat de IA · ${brand}`
+                  : showCurriculum
+                    ? `Planejamento de estudos · ${brand}`
+                    : showFullDashboard
+                      ? `Painel · ${brand}`
               : current?.title
                 ? `${current.title} · ${brand}`
                 : brand
   }, [
     auth?.user,
     appearanceSettings.brandName,
+    hubSection,
+    studiesTab,
     showFlashcards,
     showGraph,
     showChat,
@@ -1519,6 +1628,24 @@ export default function App() {
     }
   }, [flush, pages, libraryMetadata, refreshList, openPage, message])
 
+  const openHubSection = useCallback(
+    (section: HubSectionId) => {
+      void (async () => {
+        if (activeId.current && !(await flush(activeId.current))) return
+        pageRequest.current++
+        setShowCurriculum(false)
+        setShowFullDashboard(false)
+        setShowChat(false)
+        setShowFlashcards(false)
+        setShowGraph(false)
+        setAiAdminTab(null)
+        setHubSection(section)
+        setMobileSidebar(false)
+      })()
+    },
+    [flush]
+  )
+
   if (authLoading)
     return (
       <div className="full-loading">
@@ -1553,11 +1680,14 @@ export default function App() {
       if (activeId.current && !(await flush(activeId.current))) return
       pageRequest.current++
       setCurriculumInitialId(id)
-      setShowCurriculum(true)
+      setStudiesTab('plan')
+      setShowCurriculum(false)
       setShowFullDashboard(false)
       setShowChat(false)
       setShowFlashcards(false)
       setShowGraph(false)
+      setAiAdminTab(null)
+      setHubSection('studies')
       setMobileSidebar(false)
     })()
 
@@ -1570,11 +1700,14 @@ export default function App() {
       setCurrent(null)
       setSplitId(null)
       setSplitAsset(null)
+      setStudiesTab('dashboard')
       setShowCurriculum(false)
-      setShowFullDashboard(true)
+      setShowFullDashboard(false)
       setShowChat(false)
       setShowFlashcards(false)
       setShowGraph(false)
+      setAiAdminTab(null)
+      setHubSection('studies')
       setMobileSidebar(false)
     })()
 
@@ -1586,6 +1719,7 @@ export default function App() {
       setShowFullDashboard(false)
       setShowFlashcards(false)
       setShowGraph(false)
+      setHubSection(null)
       setAiAdminTab(null)
       setShowChat(true)
       setMobileSidebar(false)
@@ -1595,12 +1729,14 @@ export default function App() {
     void (async () => {
       if (activeId.current && !(await flush(activeId.current))) return
       pageRequest.current++
+      setStudiesTab('flashcards')
       setShowCurriculum(false)
       setShowFullDashboard(false)
       setShowChat(false)
       setShowGraph(false)
+      setShowFlashcards(false)
       setAiAdminTab(null)
-      setShowFlashcards(true)
+      setHubSection('studies')
       setMobileSidebar(false)
     })()
 
@@ -1612,6 +1748,7 @@ export default function App() {
       setShowFullDashboard(false)
       setShowChat(false)
       setShowFlashcards(false)
+      setHubSection(null)
       setAiAdminTab(null)
       setShowGraph(true)
       setMobileSidebar(false)
@@ -1633,6 +1770,155 @@ export default function App() {
     })()
 
   const workspace = () => {
+    if (hubSection === 'studies')
+      return (
+        <AsyncFeature
+          loader={loadStudies}
+          label="Estudos"
+          onExit={() => {
+            setHubSection(null)
+            void goHome()
+          }}
+        >
+          {(StudiesWorkspace) => (
+            <StudiesWorkspace
+              initialTab={studiesTab}
+              initialItemId={curriculumInitialId}
+              username={user.username}
+              theme={theme}
+              pages={nonFolderPages}
+              onTheme={toggleLightDark}
+              onSettings={() => openSettings('general')}
+              onLibrary={() => void goHome()}
+              onChat={openChatView}
+              onGraph={openGraphView}
+              onTabChange={(nextTab) => {
+                setStudiesTab(nextTab)
+                if (nextTab !== 'plan') setCurriculumInitialId(undefined)
+              }}
+              onOpenNote={(id) => {
+                setHubSection(null)
+                void openPage(id)
+              }}
+            />
+          )}
+        </AsyncFeature>
+      )
+    if (hubSection === 'plugins')
+      return (
+        <AsyncFeature
+          loader={loadPlugins}
+          label="Central de Plugins"
+          onExit={() => {
+            setHubSection(null)
+            void goHome()
+          }}
+        >
+          {(PluginsWorkspace) => (
+            <PluginsWorkspace
+              theme={theme}
+              onTheme={toggleLightDark}
+              onSettings={() => openSettings('general')}
+              onLibrary={() => void goHome()}
+              onCurriculum={() => openCurriculumView()}
+              onDashboard={openDashboardView}
+              onChat={openChatView}
+              onFlashcards={openFlashcardsView}
+              onGraph={openGraphView}
+              onCalendar={() => openHubSection('calendar')}
+              onFinance={() => openHubSection('finance')}
+              onDriveVault={() => openHubSection('drive-vault')}
+              onStudies={() => openHubSection('studies')}
+            />
+          )}
+        </AsyncFeature>
+      )
+    if (hubSection === 'drive-vault')
+      return (
+        <AsyncFeature
+          loader={loadDriveVault}
+          label="Cofre Google Drive"
+          onExit={() => {
+            setHubSection(null)
+            void goHome()
+          }}
+        >
+          {(DriveVaultWorkspace) => (
+            <DriveVaultWorkspace
+              theme={theme}
+              onTheme={toggleLightDark}
+              onSettings={() => openSettings('general')}
+              onLibrary={() => void goHome()}
+              onCurriculum={() => openCurriculumView()}
+              onDashboard={openDashboardView}
+              onChat={openChatView}
+              onFlashcards={openFlashcardsView}
+              onGraph={openGraphView}
+              onPlugins={() => openHubSection('plugins')}
+              onCalendar={() => openHubSection('calendar')}
+              onFinance={() => openHubSection('finance')}
+              onRestored={() => {
+                pageCache.current.clear()
+                void refreshList()
+              }}
+            />
+          )}
+        </AsyncFeature>
+      )
+    if (hubSection === 'calendar')
+      return (
+        <AsyncFeature
+          loader={loadCalendar}
+          label="Agenda Conectada"
+          onExit={() => {
+            setHubSection(null)
+            void goHome()
+          }}
+        >
+          {(CalendarWorkspace) => (
+            <CalendarWorkspace
+              theme={theme}
+              onTheme={toggleLightDark}
+              onSettings={() => openSettings('general')}
+              onLibrary={() => void goHome()}
+              onCurriculum={() => openCurriculumView()}
+              onDashboard={openDashboardView}
+              onChat={openChatView}
+              onFlashcards={openFlashcardsView}
+              onGraph={openGraphView}
+              onPlugins={() => openHubSection('plugins')}
+              onFinance={() => openHubSection('finance')}
+            />
+          )}
+        </AsyncFeature>
+      )
+    if (hubSection === 'finance')
+      return (
+        <AsyncFeature
+          loader={loadFinance}
+          label="Gestão Financeira"
+          onExit={() => {
+            setHubSection(null)
+            void goHome()
+          }}
+        >
+          {(FinanceWorkspace) => (
+            <FinanceWorkspace
+              theme={theme}
+              onTheme={toggleLightDark}
+              onSettings={() => openSettings('general')}
+              onLibrary={() => void goHome()}
+              onCurriculum={() => openCurriculumView()}
+              onDashboard={openDashboardView}
+              onChat={openChatView}
+              onFlashcards={openFlashcardsView}
+              onGraph={openGraphView}
+              onPlugins={() => openHubSection('plugins')}
+              onCalendar={() => openHubSection('calendar')}
+            />
+          )}
+        </AsyncFeature>
+      )
     if (aiAdminTab)
       return (
         <AsyncFeature
@@ -2457,7 +2743,7 @@ export default function App() {
                   <RefreshCw size={20} className={syncBusy ? 'spin' : ''} />
                 </button>
               )}
-              <SidebarTools />
+              <SidebarTools showRightAside={false} />
               <button
                 className="icon-btn header-icon-btn"
                 title="Trocar tema"
@@ -2528,15 +2814,21 @@ export default function App() {
                 aria-busy={loadingPage}
                 onScroll={(e) => {
                   const el = e.currentTarget
-                  const max = el.scrollHeight - el.clientHeight
-                  setReadProgress(max > 40 ? Math.min(100, Math.round((el.scrollTop / max) * 100)) : 0)
+                  if (readProgressRaf.current !== null) return
+                  readProgressRaf.current = requestAnimationFrame(() => {
+                    readProgressRaf.current = null
+                    const bar = readProgressBarRef.current
+                    if (!bar) return
+                    const max = el.scrollHeight - el.clientHeight
+                    const ratio = max > 40 ? Math.min(1, Math.max(0, el.scrollTop / max)) : 0
+                    bar.style.transform = `scaleX(${ratio})`
+                    bar.style.opacity = ratio > 0.005 ? '1' : '0'
+                  })
                 }}
               >
-                {readProgress > 0 && (
-                  <div className="reading-progress-track" aria-hidden="true">
-                    <div className="reading-progress-bar" style={{ width: `${readProgress}%` }} />
-                  </div>
-                )}
+                <div className="reading-progress-track" aria-hidden="true">
+                  <div ref={readProgressBarRef} className="reading-progress-bar" />
+                </div>
                 {loadingPage || !current ? (
                   <LoadingState label="Abrindo nota…" />
                 ) : (
@@ -3228,19 +3520,21 @@ export default function App() {
       documentId={selected}
       documentTitle={current?.title || ''}
     >
-      <AIProvider
-        key={user.id}
-        hidePanel={focused}
-        workspaceActive={showChat || !!aiAdminTab}
-        activePage={current ? { id: current.id, title: current.title } : null}
-        onOpenFullChat={openChatView}
-        onOpenAIAdmin={openAIAdminView}
-        onOpenPage={(id) => {
-          setShowChat(false)
-          setShowCurriculum(false)
-          setShowFullDashboard(false)
-          void openPage(id)
-        }}
+      <PluginsProvider enabled={Boolean(user)} onOpenSection={openHubSection}>
+        <AIProvider
+          key={user.id}
+          hidePanel={focused}
+          workspaceActive={showChat || !!aiAdminTab}
+          activePage={current ? { id: current.id, title: current.title } : null}
+          onOpenFullChat={openChatView}
+          onOpenAIAdmin={openAIAdminView}
+          onOpenPage={(id) => {
+            setShowChat(false)
+            setShowCurriculum(false)
+            setShowFullDashboard(false)
+            setHubSection(null)
+            void openPage(id)
+          }}
         onCreateNote={async (title, markdown) => {
           const content = textToNoteDoc(markdown, true)
           const res = await api<{ page: Page }>('/pages', {
@@ -3490,42 +3784,45 @@ export default function App() {
           </Suspense>
         )}
         {settings && (
-          <UnifiedSettingsModal
-            initialSection={settingsSection}
-            autoCheckUpdates={autoCheckUpdates}
-            username={user.username}
-            authMode={auth.mode}
-            alert={alert}
-            backupBusy={backupBusy}
-            restoreBusy={restoreBusy}
-            orphanBusy={orphanBusy}
-            orphanReport={orphanReport}
-            autoPreviewBlocks={autoPreviewBlocks}
-            onToggleAutoPreview={(next) => {
-              setAutoPreviewBlocks(next)
-              try {
-                localStorage.setItem('cathub.editor.autopreview.v1', String(next))
-              } catch {
-                /* ignore */
-              }
-            }}
-            onBackup={() => void backup()}
-            onImportBackup={(file) => void importBackup(file)}
-            onCheckOrphans={() => void checkOrphans()}
-            onCleanOrphans={() => void cleanOrphans()}
-            onOpenTrash={() => setTrashOpen(true)}
-            onOpenTemplates={() => setTemplateOpen(true)}
-            onOpenAIAdmin={() => openAIAdminView()}
-            onSynced={(summary) => {
-              pageCache.current.clear()
-              void refreshList()
-              message(`Sincronizado: ${summary}`)
-            }}
-            onLogout={() => void logout()}
-            onClose={() => setSettings(false)}
-          />
+          <Suspense fallback={null}>
+            <UnifiedSettingsModal
+              initialSection={settingsSection}
+              autoCheckUpdates={autoCheckUpdates}
+              username={user.username}
+              authMode={auth.mode}
+              alert={alert}
+              backupBusy={backupBusy}
+              restoreBusy={restoreBusy}
+              orphanBusy={orphanBusy}
+              orphanReport={orphanReport}
+              autoPreviewBlocks={autoPreviewBlocks}
+              onToggleAutoPreview={(next) => {
+                setAutoPreviewBlocks(next)
+                try {
+                  localStorage.setItem('cathub.editor.autopreview.v1', String(next))
+                } catch {
+                  /* ignore */
+                }
+              }}
+              onBackup={() => void backup()}
+              onImportBackup={(file) => void importBackup(file)}
+              onCheckOrphans={() => void checkOrphans()}
+              onCleanOrphans={() => void cleanOrphans()}
+              onOpenTrash={() => setTrashOpen(true)}
+              onOpenTemplates={() => setTemplateOpen(true)}
+              onOpenAIAdmin={() => openAIAdminView()}
+              onSynced={(summary) => {
+                pageCache.current.clear()
+                void refreshList()
+                message(`Sincronizado: ${summary}`)
+              }}
+              onLogout={() => void logout()}
+              onClose={() => setSettings(false)}
+            />
+          </Suspense>
         )}
-      </AIProvider>
+        </AIProvider>
+      </PluginsProvider>
     </LearningProvider>
   )
 }

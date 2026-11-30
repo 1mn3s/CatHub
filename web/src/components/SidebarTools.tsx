@@ -1,12 +1,40 @@
 import { useId, useState } from 'react'
-import { Command, Keyboard, X } from 'lucide-react'
+import { Command, Keyboard, PanelRightClose, PanelRightOpen, X } from 'lucide-react'
 import { Dialog } from './Dialog'
+import { useOptionalAIActions } from '../features/ai/AIContext'
 
-export function SidebarTools({ showPalette = true }: { showPalette?: boolean } = {}) {
+export function SidebarTools({
+  showPalette = true,
+  showRightAside = true
+}: {
+  showPalette?: boolean
+  showRightAside?: boolean
+} = {}) {
   const [help, setHelp] = useState(false)
   const helpId = useId()
+  const ai = useOptionalAIActions()
   return (
     <>
+      {showRightAside && ai && (
+        <button
+          type="button"
+          className={`icon-btn header-icon-btn ${ai.open ? 'active-action' : ''}`}
+          title={
+            ai.open
+              ? 'Ocultar painel lateral direito · CatHub AI (Alt+Shift+A)'
+              : 'Abrir painel lateral direito · CatHub AI (Alt+Shift+A)'
+          }
+          aria-label="CatHub AI"
+          aria-pressed={ai.open}
+          onClick={() => ai.setOpen(!ai.open)}
+        >
+          {ai.open ? (
+            <PanelRightClose size={20} aria-hidden="true" />
+          ) : (
+            <PanelRightOpen size={20} aria-hidden="true" />
+          )}
+        </button>
+      )}
       {showPalette && (
         <button
           type="button"
@@ -15,7 +43,7 @@ export function SidebarTools({ showPalette = true }: { showPalette?: boolean } =
           aria-label="Paleta de comandos"
           onClick={() => window.dispatchEvent(new CustomEvent('cathub:open-palette'))}
         >
-          <Command size={21} aria-hidden="true" />
+          <Command size={20} aria-hidden="true" />
         </button>
       )}
       <button
@@ -26,7 +54,7 @@ export function SidebarTools({ showPalette = true }: { showPalette?: boolean } =
         onClick={() => setHelp(true)}
         aria-haspopup="dialog"
       >
-        <Keyboard size={21} aria-hidden="true" />
+        <Keyboard size={20} aria-hidden="true" />
       </button>
       {help && (
         <Dialog labelledBy={helpId} className="settings-modal" onClose={() => setHelp(false)}>
@@ -76,6 +104,30 @@ export function SidebarTools({ showPalette = true }: { showPalette?: boolean } =
               <dt>Grafo de conhecimento</dt>
               <dd>
                 <kbd>Alt</kbd> + <kbd>Shift</kbd> + <kbd>6</kbd>
+              </dd>
+            </div>
+            <div>
+              <dt>Agenda Conectada (plugin)</dt>
+              <dd>
+                <kbd>Alt</kbd> + <kbd>Shift</kbd> + <kbd>7</kbd>
+              </dd>
+            </div>
+            <div>
+              <dt>Gestão Financeira (plugin)</dt>
+              <dd>
+                <kbd>Alt</kbd> + <kbd>Shift</kbd> + <kbd>8</kbd>
+              </dd>
+            </div>
+            <div>
+              <dt>Central de Plugins (Hub)</dt>
+              <dd>
+                <kbd>Alt</kbd> + <kbd>Shift</kbd> + <kbd>9</kbd>
+              </dd>
+            </div>
+            <div>
+              <dt>Painel lateral direito (IA)</dt>
+              <dd>
+                <kbd>Alt</kbd> + <kbd>Shift</kbd> + <kbd>A</kbd>
               </dd>
             </div>
             <div>

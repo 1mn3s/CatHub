@@ -22,7 +22,15 @@ export function localPolicy(port: number, publicOrigin: string) {
   const origins = new Set(
     ['127.0.0.1', 'localhost', '[::1]'].map((host) => `http://${host}:${port}`)
   )
-  if (publicOrigin) origins.add(localOrigin(publicOrigin).origin)
+  if (publicOrigin) {
+    const parsed = localOrigin(publicOrigin)
+    origins.add(parsed.origin)
+    if (parsed.port) {
+      for (const host of ['127.0.0.1', 'localhost', '[::1]']) {
+        origins.add(`http://${host}:${parsed.port}`)
+      }
+    }
+  }
   const hosts = new Set([...origins].map((origin) => new URL(origin).host))
   return (input: {
     peer?: string
@@ -51,6 +59,8 @@ export function localSecurity(): MiddlewareHandler<AppEnv> {
     } catch {
       /* Missing socket: fail closed. */
     }
+    const isOAuthCallback =
+      c.req.method === 'GET' && c.req.path === '/api/drive-vault/oauth/callback'
     if (
       !allowed({
         peer,
@@ -58,7 +68,7 @@ export function localSecurity(): MiddlewareHandler<AppEnv> {
         host: c.req.header('host'),
         origin: c.req.header('origin'),
         method: c.req.method,
-        fetchSite: c.req.header('sec-fetch-site'),
+        fetchSite: isOAuthCallback ? undefined : c.req.header('sec-fetch-site'),
         forwarded: ['forwarded', 'x-forwarded-for', 'x-forwarded-host', 'x-forwarded-proto'].some(
           (header) => !!c.req.header(header)
         )

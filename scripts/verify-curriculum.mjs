@@ -142,15 +142,15 @@ try {
   await page.goto(base)
   await page.getByLabel('Nome de usuário').fill('preview')
   await page.getByLabel('Senha', { exact: true }).fill('preview-local-only-123')
-  await page.getByRole('button', { name: 'Entrar no LM Study' }).click()
+  await page.getByRole('button', { name: 'Entrar no CatHub' }).click()
   await page.getByRole('heading', { name: 'Sua biblioteca', exact: true }).waitFor()
   const brokenPage = await page.context().newPage()
   await brokenPage.goto(base)
   await brokenPage.getByRole('heading', { name: 'Sua biblioteca', exact: true }).waitFor()
   await brokenPage.route('**/Dashboard-*.js', (route) => route.abort())
-  await brokenPage.getByRole('button', { name: 'Painel de aprendizagem', exact: true }).click()
+  await brokenPage.getByRole('button', { name: 'Estudos', exact: true }).click()
   await brokenPage
-    .getByRole('heading', { name: 'Não foi possível abrir Painel', exact: true })
+    .getByRole('heading', { name: 'Não foi possível abrir Estudos · Painel', exact: true })
     .waitFor()
   await brokenPage.getByRole('button', { name: 'Voltar à Biblioteca', exact: true }).click()
   await brokenPage.getByRole('heading', { name: 'Sua biblioteca', exact: true }).waitFor()
@@ -187,7 +187,7 @@ try {
   )
   await page.getByLabel('Buscar páginas').fill('termo-inexistente-no-teste')
   await page
-    .getByText('Nenhuma página encontrada. Tente outro termo ou remova os filtros.', {
+    .getByText('Nenhum resultado.', {
       exact: true
     })
     .waitFor()
@@ -229,11 +229,10 @@ try {
     await page.getByText('Ollama no servidor próprio · fixture:tiny', { exact: true }).waitFor()
   }
   const readNavigation = () =>
-    page.locator('.app-navigation button').evaluateAll((buttons) =>
+    page.locator('.app-navigation:visible button').evaluateAll((buttons) =>
       buttons.map((button) => ({
-        label: button.textContent.trim(),
-        y: Math.round(button.getBoundingClientRect().y),
-        width: Math.round(button.getBoundingClientRect().width)
+        label: button.getAttribute('aria-label') || button.textContent.trim(),
+        y: Math.round(button.getBoundingClientRect().y)
       }))
     )
   const libraryNavigation = await readNavigation()
@@ -243,7 +242,7 @@ try {
   )
   assert.deepEqual(
     libraryNavigation.map(({ label }) => label),
-    ['Biblioteca', 'Planejamento de estudos', 'Painel de aprendizagem', 'Chat de IA']
+    ['Biblioteca', 'Chat de IA', 'Grafo de conhecimento', 'Estudos', 'Agenda Conectada', 'Gestão Financeira', 'Cofre Google Drive', 'Central de Plugins']
   )
   assert.equal(await page.evaluate(() => document.documentElement.dataset.theme), 'light')
   mkdirSync(join(root, 'artifacts'), { recursive: true })
@@ -576,7 +575,7 @@ try {
     true
   )
   assert.deepEqual(await readNavigation(), libraryNavigation)
-  assert.equal(await page.locator('aside').count(), 1)
+  assert.equal(await page.locator('aside:visible').count(), 1)
   await page.getByRole('button', { name: 'Consultar registros anteriores', exact: true }).click()
   await page.getByRole('button', { name: 'Registrar estudo', exact: true }).click()
   await page
@@ -619,10 +618,11 @@ try {
   await page.setViewportSize({ width: 1440, height: 1000 })
   await page.getByRole('button', { name: 'Biblioteca', exact: true }).click()
   await page.getByRole('heading', { name: 'Sua biblioteca', exact: true }).waitFor()
-  await page.getByRole('button', { name: 'Planejamento de estudos', exact: true }).click()
+  await page.getByRole('button', { name: 'Estudos', exact: true }).click()
+  await page.getByRole('tab', { name: 'Planejamento & Trilhas', exact: true }).click()
   await page.getByRole('heading', { name: 'Meu planejamento', exact: true }).waitFor()
   assert.deepEqual(await readNavigation(), libraryNavigation)
-  assert.equal(await page.locator('aside').count(), 1)
+  assert.equal(await page.locator('aside:visible').count(), 1)
   await page.screenshot({ path: join(root, 'artifacts/plan-overview-desktop.png'), fullPage: true })
   await page.setViewportSize({ width: 390, height: 844 })
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true)
@@ -961,13 +961,14 @@ try {
   await learning.getByRole('heading', { name: 'Explicação', exact: true }).waitFor()
   await page
     .getByRole('navigation', { name: 'Navegação principal' })
-    .getByRole('button', { name: 'Painel de aprendizagem', exact: true })
+    .getByRole('button', { name: 'Estudos', exact: true })
     .click()
+  await page.getByRole('tab', { name: 'Painel & Metas', exact: true }).click()
   await page.getByRole('heading', { name: 'Painel de aprendizagem', exact: true }).waitFor()
   assert.deepEqual(await readNavigation(), libraryNavigation)
   await page.getByRole('button', { name: 'Biblioteca', exact: true }).click()
   await page.getByRole('heading', { name: 'Sua biblioteca', exact: true }).waitFor()
-  await page.getByRole('button', { name: 'Planejamento de estudos', exact: true }).waitFor()
+  await page.getByRole('button', { name: 'Estudos', exact: true }).waitFor()
   const savedTheme = await page.evaluate(() => localStorage.getItem('lm-study-theme'))
   await page.reload()
   await page.getByRole('heading', { name: 'Sua biblioteca', exact: true }).waitFor()
@@ -988,7 +989,7 @@ try {
       path: join(root, 'artifacts/curriculum-failure.png'),
       fullPage: true
     })
-    console.error((await failedPage.locator('main').innerText()).slice(0, 1800))
+    console.error((await failedPage.locator('body').innerText()).slice(0, 1800))
   }
   throw error
 } finally {

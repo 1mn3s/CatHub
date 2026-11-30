@@ -24,6 +24,7 @@ declare global {
   interface Window {
     CatHubMobile?: {
       getAppVersion?: () => string
+      isPlayStore?: () => boolean
       openServerPicker?: () => void
       openExternalUrl?: (url: string) => void
     }
@@ -152,6 +153,8 @@ function openDownloadUrl(url: string) {
 
 export function UpdatesSettingsPanel({ autoCheck = false }: { autoCheck?: boolean }) {
   const isAndroidShell = typeof window !== 'undefined' && Boolean(window.CatHubMobile)
+  const isPlayStoreApp =
+    typeof window !== 'undefined' && Boolean(window.CatHubMobile?.isPlayStore?.())
   const clientPlatform = detectBrowserPlatform()
   const mobileVersion =
     typeof window !== 'undefined' ? window.CatHubMobile?.getAppVersion?.() || '' : ''
@@ -371,6 +374,56 @@ export function UpdatesSettingsPanel({ autoCheck = false }: { autoCheck?: boolea
   const linuxOneLiner = linuxInstallerAsset
     ? `curl -fsSL "${linuxInstallerAsset.downloadUrl}" | bash`
     : ''
+
+  if (isPlayStoreApp) {
+    return (
+      <div className="usm-stack">
+        <section className="usm-card updates-hero">
+          <div className="usm-row-between">
+            <div>
+              <h4>
+                <Sparkles size={16} /> Atualizações do CatHub
+              </h4>
+            </div>
+            <div className="updates-badges">
+              <span className="updates-badge">v{effectiveVersion}</span>
+              <span className="updates-badge muted">
+                <Smartphone size={13} /> Android · Google Play
+              </span>
+            </div>
+          </div>
+
+          <p className="usm-hint" style={{ marginTop: 10 }}>
+            As atualizações do aplicativo Android são gerenciadas diretamente pela Google Play Store.
+          </p>
+
+          <div className="theme-choices" style={{ marginTop: 10 }}>
+            <button
+              type="button"
+              className="btn primary"
+              onClick={() =>
+                openDownloadUrl(
+                  'https://play.google.com/store/apps/details?id=com.cathub.mobile'
+                )
+              }
+            >
+              <ExternalLink size={15} /> Abrir no Google Play
+            </button>
+
+            {window.CatHubMobile?.openServerPicker && (
+              <button
+                type="button"
+                className="btn secondary"
+                onClick={() => window.CatHubMobile?.openServerPicker?.()}
+              >
+                <Server size={15} /> Trocar servidor
+              </button>
+            )}
+          </div>
+        </section>
+      </div>
+    )
+  }
 
   return (
     <div className="usm-stack">

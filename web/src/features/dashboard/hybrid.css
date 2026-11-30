@@ -47,8 +47,12 @@
   min-width: 0;
   min-height: 0;
   overflow: auto;
-  padding: 22px;
+  padding: 28px 32px 48px;
   font-size: 15px;
+}
+.hybrid-main > * {
+  max-width: 1240px;
+  margin-inline: auto;
 }
 .hybrid-goal-edit > summary {
   cursor: pointer;
@@ -68,8 +72,9 @@
 .hybrid-widget {
   min-width: 0;
   border: 1px solid var(--border);
-  border-radius: 8px;
+  border-radius: var(--radius-lg);
   background: var(--surface);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.025);
 }
 .hybrid-widget.width-small {
   grid-column: span 4;
@@ -177,8 +182,8 @@
   background: var(--bg);
   color: var(--text);
   border: 1px solid var(--border);
-  padding: 9px;
-  border-radius: 5px;
+  padding: 8px 11px;
+  border-radius: var(--radius-md);
   font: inherit;
   max-width: 100%;
   min-width: 0;

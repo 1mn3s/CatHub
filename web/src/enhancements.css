@@ -511,14 +511,15 @@ mark.cathub-highlight[data-color='purple'] {
 .sidebar-quick-btn {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: 7px;
   min-width: 0;
-  padding: 6px 8px;
+  padding: 7px 9px;
   border-radius: 9px;
-  border: 1px solid var(--border);
-  background: var(--surface2);
-  color: inherit;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--muted);
   font-size: 12px;
+  font-weight: 500;
   cursor: pointer;
 }
 
@@ -529,7 +530,9 @@ mark.cathub-highlight[data-color='purple'] {
 }
 
 .sidebar-quick-btn:hover {
-  border-color: var(--accent);
+  background: var(--surface2);
+  border-color: var(--border-subtle, var(--border));
+  color: var(--text);
 }
 
 .explorer-collapsed .sidebar-quick-links {
@@ -552,9 +555,9 @@ mark.cathub-highlight[data-color='purple'] {
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
-  margin-top: 12px;
-  padding-top: 10px;
-  border-top: 1px solid var(--border);
+  margin-top: 0;
+  padding-top: 0;
+  border-top: 0;
   align-items: center;
 }
 
@@ -1081,9 +1084,13 @@ dialog[open] {
 
 .reading-progress-bar {
   height: 100%;
+  width: 100%;
   background: var(--accent);
-  width: 0%;
-  transition: width 90ms linear;
+  transform: scaleX(0);
+  transform-origin: left center;
+  opacity: 0;
+  will-change: transform;
+  transition: transform 80ms linear, opacity 140ms ease;
   border-radius: 0 2px 2px 0;
 }
 
@@ -1441,7 +1448,8 @@ a.ai-source-chip.is-web:hover {
 }
 
 .sidebar-quick-btn:hover {
-  border-color: color-mix(in srgb, var(--accent) 40%, var(--border));
+  background: var(--surface2);
+  border-color: var(--border-subtle, var(--border));
   color: var(--text);
 }
 

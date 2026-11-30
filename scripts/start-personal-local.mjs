@@ -12,7 +12,7 @@ const child = spawn(process.execPath, ['server/dist/index.js'], {
   env: {
     ...process.env,
     CATSTUDY_MODE:
-      process.env.CATSTUDY_MODE === 'PERSONAL_LOCAL' ? 'PERSONAL_LOCAL' : 'PERSONAL_PASSWORD',
+      process.env.CATSTUDY_MODE === 'PERSONAL_PASSWORD' ? 'PERSONAL_PASSWORD' : 'PERSONAL_LOCAL',
     HOST: '127.0.0.1',
     PUBLIC_ORIGIN: `http://127.0.0.1:${port}`
   },

@@ -17,6 +17,9 @@ import android.webkit.WebViewClient
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
 import org.json.JSONArray
 
 class MainActivity : AppCompatActivity() {
@@ -154,6 +157,19 @@ class MainActivity : AppCompatActivity() {
 
         setContentView(webView)
 
+        WindowCompat.getInsetsController(window, window.decorView).apply {
+            isAppearanceLightStatusBars = false
+            isAppearanceLightNavigationBars = false
+        }
+
+        ViewCompat.setOnApplyWindowInsetsListener(webView) { view, windowInsets ->
+            val insets = windowInsets.getInsets(
+                WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.ime()
+            )
+            view.setPadding(insets.left, insets.top, insets.right, insets.bottom)
+            windowInsets
+        }
+
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
                 if (webView.canGoBack()) {
@@ -227,6 +243,9 @@ class MainActivity : AppCompatActivity() {
     inner class CatHubJsBridge {
         @JavascriptInterface
         fun getAppVersion(): String = BuildConfig.CATHUB_VERSION
+
+        @JavascriptInterface
+        fun isPlayStore(): Boolean = BuildConfig.IS_PLAY_STORE
 
         @JavascriptInterface
         fun getSavedServerUrl(): String = this@MainActivity.getSavedServerUrl()

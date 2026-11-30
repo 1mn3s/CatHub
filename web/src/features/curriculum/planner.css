@@ -27,9 +27,9 @@
 }
 .curr-shell .curr-content {
   width: 100%;
-  max-width: none;
-  margin: 0;
-  padding: 24px 24px 40px;
+  max-width: 1240px;
+  margin: 0 auto;
+  padding: 28px 32px 48px;
 }
 .study-planner {
   min-width: 0;

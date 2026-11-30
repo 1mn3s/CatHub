@@ -9,6 +9,7 @@ import './tokens.css'
 import './styles.css'
 import './clean.css'
 import './enhancements.css'
+import './hub-plugins.css'
 
 installGlobalClientLogger()
 applyAppearanceToDom(loadAppearance())

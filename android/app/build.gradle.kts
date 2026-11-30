@@ -29,16 +29,28 @@ val hasReleaseSigning =
 
 android {
     namespace = "com.cathub.mobile"
-    compileSdk = 35
+    compileSdk = 36
 
     defaultConfig {
         applicationId = "com.cathub.mobile"
         minSdk = 26
-        targetSdk = 35
-        versionCode = 100079000
-        versionName = "1.0.7"
+        targetSdk = 36
+        versionCode = 101009000
+        versionName = "1.1.0"
 
         buildConfigField("String", "CATHUB_VERSION", "\"${versionName}\"")
+    }
+
+    flavorDimensions += "distribution"
+    productFlavors {
+        create("direct") {
+            dimension = "distribution"
+            buildConfigField("boolean", "IS_PLAY_STORE", "false")
+        }
+        create("play") {
+            dimension = "distribution"
+            buildConfigField("boolean", "IS_PLAY_STORE", "true")
+        }
     }
 
     signingConfigs {

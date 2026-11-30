@@ -68,6 +68,55 @@
   align-items: center;
 }
 
+.fc-mode-tabs {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 3px;
+  border-radius: 11px;
+  background: var(--surface2);
+  border: 1px solid var(--border);
+}
+
+.fc-mode-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 32px;
+  padding: 0 12px;
+  border-radius: 8px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--muted);
+  font-size: 0.84rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background-color 140ms ease, color 140ms ease, border-color 140ms ease;
+}
+
+.fc-mode-tab:hover {
+  color: var(--text);
+}
+
+.fc-mode-tab.active {
+  background: var(--surface);
+  color: var(--text);
+  border-color: var(--border);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.06);
+}
+
+.fc-ghost-btn {
+  background: transparent;
+  color: var(--muted);
+  border: 1px solid var(--border);
+}
+
+.fc-ghost-btn:hover {
+  background: var(--surface2);
+  color: var(--text);
+  border-color: color-mix(in srgb, var(--accent) 40%, var(--border));
+}
+
 .fc-notice {
   display: flex;
   align-items: center;
@@ -100,26 +149,44 @@
   flex-direction: column;
   align-items: center;
   text-align: center;
-  gap: 14px;
+  gap: 12px;
+  max-width: 580px;
   color: var(--muted);
 }
 
-.fc-empty-state svg {
+.fc-empty-icon {
+  width: 56px;
+  height: 56px;
+  border-radius: 16px;
+  background: var(--accent-dim);
   color: var(--accent);
+  display: grid;
+  place-items: center;
+  margin-bottom: 2px;
 }
 
 .fc-empty-state h2 {
   margin: 0;
   font-size: 20px;
+  letter-spacing: -0.015em;
   color: var(--text);
+}
+
+.fc-empty-subtitle {
+  margin: 0;
+  max-width: 440px;
+  font-size: 0.9rem;
+  line-height: 1.5;
+  color: var(--muted);
 }
 
 .fc-empty-actions {
   display: flex;
   flex-wrap: wrap;
   justify-content: center;
-  gap: 8px;
-  margin-top: 4px;
+  align-items: center;
+  gap: 10px;
+  margin-top: 6px;
 }
 
 .fc-review-meta {

@@ -1,4 +1,5 @@
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import type { ReactNode } from 'react'
 import {
   CheckCircle2,
   Download,
@@ -102,7 +103,8 @@ export function FlashcardsWorkspace({
   onDashboard,
   onChat,
   onGraph,
-  onOpenNote
+  onOpenNote,
+  studiesSubbar
 }: {
   theme: 'dark' | 'light'
   pages: PageMeta[]
@@ -114,6 +116,7 @@ export function FlashcardsWorkspace({
   onChat: () => void
   onGraph?: () => void
   onOpenNote: (id: string) => void
+  studiesSubbar?: ReactNode
 }) {
   const [sidebarOpen, setSidebarOpen] = useState(false)
   const [mode, setMode] = useState<'review' | 'manage'>('review')
@@ -424,9 +427,11 @@ export function FlashcardsWorkspace({
               onFlashcards={() => {}}
               onGraph={onGraph}
             />
-            <span className="breadcrumb">
-              <strong>Flashcards</strong>
-            </span>
+            {!studiesSubbar && (
+              <span className="breadcrumb">
+                <strong>Flashcards</strong>
+              </span>
+            )}
           </div>
           <div className="topbar-actions">
             <LearningIndicator allowQuickStart />
@@ -453,6 +458,7 @@ export function FlashcardsWorkspace({
             )}
           </div>
         </header>
+        {studiesSubbar}
         <main
           id="main-content"
           tabIndex={-1}
@@ -481,35 +487,41 @@ export function FlashcardsWorkspace({
                 <h1>Flashcards {deckFilter ? `· ${deckFilter}` : ''}</h1>
               </div>
               <div className="fc-toolbar">
-                <button
-                  type="button"
-                  className={`btn ${mode === 'review' ? 'primary' : 'secondary'}`}
-                  onClick={() => setMode('review')}
-                >
-                  <Play size={16} /> Revisar ({dueQueue.length})
-                </button>
-                <button
-                  type="button"
-                  className={`btn ${mode === 'manage' ? 'primary' : 'secondary'}`}
-                  onClick={() => setMode('manage')}
-                >
-                  <Layers size={16} /> Cartões ({allCards.length})
-                </button>
+                <div className="fc-mode-tabs" role="tablist" aria-label="Modo de flashcards">
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={mode === 'review'}
+                    className={`fc-mode-tab ${mode === 'review' ? 'active' : ''}`}
+                    onClick={() => setMode('review')}
+                  >
+                    <Play size={14} /> Revisar ({dueQueue.length})
+                  </button>
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={mode === 'manage'}
+                    className={`fc-mode-tab ${mode === 'manage' ? 'active' : ''}`}
+                    onClick={() => setMode('manage')}
+                  >
+                    <Layers size={14} /> Cartões ({allCards.length})
+                  </button>
+                </div>
                 <button
                   type="button"
                   className="btn secondary"
                   onClick={() => openImportDialog()}
                 >
-                  <Upload size={16} /> Importar .md
+                  <Upload size={15} /> Importar .md
                 </button>
                 {allCards.length > 0 && (
                   <button
                     type="button"
-                    className="btn quiet"
+                    className="btn fc-ghost-btn"
                     title="Exportar baralho em Markdown"
                     onClick={exportCurrentMarkdown}
                   >
-                    <Download size={16} /> .md
+                    <Download size={15} /> Exportar .md
                   </button>
                 )}
                 <button
@@ -622,15 +634,22 @@ export function FlashcardsWorkspace({
                   </>
                 ) : (
                   <div className="fc-empty-state">
-                    <CheckCircle2 size={34} />
-                    <h2>{allCards.length ? 'Fila concluída' : 'Nenhum flashcard'}</h2>
+                    <div className="fc-empty-icon" aria-hidden="true">
+                      <CheckCircle2 size={30} />
+                    </div>
+                    <h2>{allCards.length ? 'Fila concluída por hoje' : 'Nenhum flashcard ainda'}</h2>
+                    <p className="fc-empty-subtitle">
+                      {allCards.length
+                        ? 'Você revisou todos os cartões pendentes. Volte depois ou adicione novos cartões.'
+                        : 'Crie seu primeiro cartão ou importe um arquivo Markdown (.md) para iniciar a revisão espaçada.'}
+                    </p>
                     <div className="fc-empty-actions">
                       <button
                         type="button"
                         className="btn primary"
                         onClick={() => openImportDialog()}
                       >
-                        <Upload size={16} /> Importar .md
+                        <Upload size={15} /> Importar .md
                       </button>
                       <button
                         type="button"
@@ -645,16 +664,16 @@ export function FlashcardsWorkspace({
                           })
                         }
                       >
-                        <Plus size={16} /> Novo cartão
+                        <Plus size={15} /> Novo cartão
                       </button>
                       <button
                         type="button"
-                        className="btn quiet"
+                        className="btn fc-ghost-btn"
                         onClick={() =>
                           downloadTextFile('modelo-flashcards.md', STANDARD_FLASHCARDS_TEMPLATE)
                         }
                       >
-                        <Download size={16} /> Modelo .md
+                        <Download size={15} /> Baixar modelo .md
                       </button>
                     </div>
                   </div>

@@ -2,11 +2,16 @@ export type PlanView = 'overview' | 'learning' | 'exercises' | 'import'
 
 export type AppRoute =
   | { section: 'library'; pageId: string | null }
+  | { section: 'studies'; tab: 'dashboard' | 'plan' | 'flashcards'; itemId?: string }
   | { section: 'plan'; view: PlanView; itemId?: string }
   | { section: 'dashboard' }
   | { section: 'chat' }
   | { section: 'flashcards' }
   | { section: 'graph' }
+  | { section: 'plugins' }
+  | { section: 'calendar' }
+  | { section: 'finance' }
+  | { section: 'drive-vault' }
 
 const VALID_ID = /^[a-zA-Z0-9_-]{1,100}$/
 const PLAN_VIEWS = new Set<PlanView>(['overview', 'learning', 'exercises', 'import'])
@@ -54,10 +59,22 @@ export function parseHash(rawHash: string): AppRoute {
     return { section: 'plan', view }
   }
 
+  if (head === 'studies') {
+    const params = new URLSearchParams(rawQuery)
+    const rawTab = params.get('tab')
+    const tab = rawTab === 'plan' || rawTab === 'flashcards' ? rawTab : 'dashboard'
+    const itemId = params.get('item') ? safeDecode(params.get('item')!) ?? undefined : undefined
+    return { section: 'studies', tab, ...(itemId ? { itemId } : {}) }
+  }
+
   if (head === 'dashboard') return { section: 'dashboard' }
   if (head === 'chat') return { section: 'chat' }
   if (head === 'flashcards') return { section: 'flashcards' }
   if (head === 'graph') return { section: 'graph' }
+  if (head === 'plugins') return { section: 'plugins' }
+  if (head === 'calendar') return { section: 'calendar' }
+  if (head === 'finance') return { section: 'finance' }
+  if (head === 'drive-vault') return { section: 'drive-vault' }
 
   return { section: 'library', pageId: null }
 }
@@ -69,6 +86,11 @@ export function formatHash(route: AppRoute): string {
     case 'plan':
       if (route.itemId) return `#/plan/items/${encodeURIComponent(route.itemId)}`
       return route.view && route.view !== 'overview' ? `#/plan?view=${route.view}` : '#/plan'
+    case 'studies':
+      if (route.itemId) return `#/studies?tab=plan&item=${encodeURIComponent(route.itemId)}`
+      return route.tab === 'plan' || route.tab === 'flashcards'
+        ? `#/studies?tab=${route.tab}`
+        : '#/studies'
     case 'dashboard':
       return '#/dashboard'
     case 'chat':
@@ -77,5 +99,13 @@ export function formatHash(route: AppRoute): string {
       return '#/flashcards'
     case 'graph':
       return '#/graph'
+    case 'plugins':
+      return '#/plugins'
+    case 'calendar':
+      return '#/calendar'
+    case 'finance':
+      return '#/finance'
+    case 'drive-vault':
+      return '#/drive-vault'
   }
 }

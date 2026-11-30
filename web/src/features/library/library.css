@@ -1,6 +1,8 @@
 .library-home .library-workspace {
   width: 100%;
-  padding: 24px;
+  max-width: 1180px;
+  margin: 0 auto;
+  padding: 28px 32px 48px;
 }
 .library-home .library-heading {
   display: flex;
@@ -36,15 +38,21 @@
   max-width: 100%;
   background: var(--surface);
   border: 1px solid var(--border);
-  padding: 10px 12px;
-  border-radius: 6px;
+  padding: 9px 13px;
+  border-radius: var(--radius-md);
+  transition: border-color 140ms ease, box-shadow 140ms ease;
+}
+.library-search:focus-within {
+  border-color: color-mix(in srgb, var(--accent) 55%, var(--border));
+  box-shadow: 0 0 0 3px var(--accent-dim);
 }
 .library-search input {
   flex: 1;
   min-width: 0;
   background: transparent;
   border: 0;
-  font-size: 16px;
+  outline: 0;
+  font-size: 14.5px;
 }
 .library-toolbar select,
 .library-edit-form :is(input, select),
@@ -52,21 +60,23 @@
   background: var(--surface);
   color: var(--text);
   border: 1px solid var(--border);
-  padding: 10px;
-  border-radius: 6px;
+  padding: 9px 12px;
+  border-radius: var(--radius-md);
+  font-size: 13.5px;
   max-width: 100%;
 }
 .library-tool-icon {
-  width: 42px;
-  height: 42px;
+  width: 39px;
+  height: 39px;
   padding: 0;
   border: 1px solid var(--border);
-  border-radius: 8px;
+  border-radius: var(--radius-md);
   background: var(--surface);
-  color: var(--text);
+  color: var(--muted);
+  transition: border-color 140ms ease, color 140ms ease, background-color 140ms ease;
 }
 .library-tool-icon:hover {
-  border-color: var(--accent);
+  border-color: color-mix(in srgb, var(--accent) 45%, var(--border));
   color: var(--accent);
   background: var(--accent-dim);
 }
@@ -100,8 +110,9 @@
   min-width: 0;
   background: var(--surface);
   border: 1px solid var(--border);
-  border-radius: 12px;
-  padding: 16px;
+  border-radius: var(--radius-lg);
+  padding: 16px 18px;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.025);
   transition:
     border-color 140ms ease,
     background-color 140ms ease,
@@ -109,7 +120,7 @@
     transform 140ms ease;
 }
 .knowledge-entry:hover {
-  border-color: color-mix(in srgb, var(--accent) 45%, var(--border));
+  border-color: color-mix(in srgb, var(--accent) 42%, var(--border));
   box-shadow: var(--shadow);
   transform: translateY(-1px);
 }
@@ -118,21 +129,32 @@
   background: var(--accent-dim);
 }
 .knowledge-checkbox {
+  position: absolute;
+  top: 14px;
+  right: 14px;
   display: flex;
   align-items: center;
-  margin-bottom: 12px;
   width: fit-content;
   cursor: pointer;
+  opacity: 0;
+  transition: opacity 130ms ease;
+}
+.knowledge-entry:hover .knowledge-checkbox,
+.knowledge-entry:focus-within .knowledge-checkbox,
+.knowledge-entry.is-checked .knowledge-checkbox,
+.knowledge-entries.list .knowledge-checkbox {
+  opacity: 1;
 }
 .knowledge-checkbox input,
 .library-select-all input {
-  width: 17px;
-  height: 17px;
+  width: 15px;
+  height: 15px;
   accent-color: var(--accent);
   cursor: pointer;
   margin: 0;
 }
 .knowledge-entries.list .knowledge-checkbox {
+  position: static;
   margin: 0;
 }
 .library-selection-bar {
@@ -140,15 +162,21 @@
   align-items: center;
   flex-wrap: wrap;
   gap: 10px;
-  min-height: 52px;
-  padding: 8px 12px;
-  border: 1px solid var(--border);
-  border-radius: 10px;
-  background: var(--surface);
+  min-height: 36px;
+  padding: 4px 2px;
+  margin-bottom: 8px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-md);
+  background: transparent;
+  color: var(--muted);
+  transition: background-color 140ms ease, border-color 140ms ease, padding 140ms ease;
 }
 .library-selection-bar.has-selection {
+  min-height: 46px;
+  padding: 8px 14px;
   background: var(--accent-dim);
-  border-color: var(--accent);
+  border-color: color-mix(in srgb, var(--accent) 40%, var(--border));
+  color: var(--text);
 }
 .library-select-all {
   display: flex;

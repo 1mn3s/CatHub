@@ -1,4 +1,5 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import type { ReactNode } from 'react'
 import {
   ArrowDown,
   ArrowUp,
@@ -103,6 +104,7 @@ type Props = {
   onGraph?: () => void
   onOpenPage: (id: string) => void
   pages: PageMeta[]
+  studiesSubbar?: ReactNode
 }
 export function Dashboard({
   username,
@@ -115,7 +117,8 @@ export function Dashboard({
   onFlashcards,
   onGraph,
   onOpenPage,
-  pages
+  pages,
+  studiesSubbar
 }: Props) {
   const { data, error, busy, run, reload } = useLearning()
   const [academic, setAcademic] = useState<Academic | null>(null),
@@ -1132,6 +1135,7 @@ export function Dashboard({
             </button>
           </div>
         </header>
+        {studiesSubbar}
         <WorkspaceTabs
           id="learning-section"
           label="Seções do painel"

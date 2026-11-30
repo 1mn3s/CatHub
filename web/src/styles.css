@@ -57,8 +57,34 @@ button:focus-visible,
 input:focus-visible,
 textarea:focus-visible,
 select:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 3px;
+  outline: var(--focus-ring);
+  outline-offset: 1px;
+}
+* {
+  scrollbar-width: thin;
+  scrollbar-color: color-mix(in srgb, var(--border) 90%, transparent) transparent;
+}
+progress {
+  appearance: none;
+  -webkit-appearance: none;
+  height: 6px;
+  border-radius: 999px;
+  overflow: hidden;
+  border: 0;
+  background: var(--surface2);
+}
+progress::-webkit-progress-bar {
+  background: var(--surface2);
+  border-radius: 999px;
+}
+progress::-webkit-progress-value {
+  background: var(--accent);
+  border-radius: 999px;
+  transition: width 200ms ease;
+}
+progress::-moz-progress-bar {
+  background: var(--accent);
+  border-radius: 999px;
 }
 button {
   border: 0;
@@ -147,15 +173,20 @@ a {
 }
 .sidebar-search {
   margin: 18px 18px 25px;
-  height: 40px;
-  border: 1px solid var(--border);
-  border-radius: 10px;
+  height: 38px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-md);
   display: flex;
   align-items: center;
   gap: 8px;
   padding: 0 12px;
   color: var(--muted);
+  background: var(--surface2);
+  transition: border-color 140ms ease, background-color 140ms ease;
+}
+.sidebar-search:focus-within {
   background: var(--surface);
+  border-color: color-mix(in srgb, var(--accent) 55%, var(--border));
 }
 .sidebar-search input {
   width: 100%;
@@ -485,36 +516,37 @@ a {
   margin: 0;
 }
 .btn {
-  border-radius: 10px;
+  border-radius: var(--radius-md);
   font-size: 13px;
-  font-weight: 700;
-  padding: 11px 17px;
+  font-weight: 600;
+  padding: 9px 15px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 9px;
+  gap: 8px;
   white-space: nowrap;
   transition:
-    background 0.15s,
-    transform 0.15s;
-}
-.btn:hover {
-  transform: translateY(-1px);
+    background-color 140ms ease,
+    border-color 140ms ease,
+    color 140ms ease,
+    filter 140ms ease;
 }
 .btn.primary {
   background: var(--accent);
-  color: #fff;
+  color: var(--accent-fg, #fff);
+  border: 1px solid transparent;
 }
-.btn.primary:hover {
-  filter: brightness(1.08);
+.btn.primary:hover:not(:disabled) {
+  filter: brightness(1.06);
 }
 .btn.secondary {
-  background: var(--surface2);
+  background: var(--surface);
   color: var(--text);
   border: 1px solid var(--border);
 }
-.btn.secondary:hover {
-  background: var(--surface3);
+.btn.secondary:hover:not(:disabled) {
+  background: var(--surface2);
+  border-color: color-mix(in srgb, var(--muted) 30%, var(--border));
 }
 .btn.quiet {
   background: transparent;

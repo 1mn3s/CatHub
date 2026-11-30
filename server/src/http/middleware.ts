@@ -3,6 +3,7 @@ import { getCookie } from 'hono/cookie'
 import type { AppEnv } from './types.js'
 import { config, DATA_DIR } from '../config.js'
 import { getSession } from '../modules/auth/repository.js'
+import { isDynamicLocalLockEnabled } from '../modules/auth/local-lock.js'
 import { SESSION_COOKIE } from '../modules/auth/session.js'
 import { allowedOrigin } from './origin.js'
 import { collectTailscaleAllowedOrigins } from './tailscale.js'
@@ -16,9 +17,15 @@ export const apiMiddleware: MiddlewareHandler<AppEnv> = async (c, next) => {
   if (config.personalLocal) {
     if (Number(c.req.header('content-length') || 0) > 65 * 1024 * 1024)
       return c.json({ error: 'Requisição muito grande' }, 413)
+    const lockRequired = config.localPasswordOnly || isDynamicLocalLockEnabled(c.get('userId'))
     if (
-      config.localPasswordOnly &&
-      !['/api/health', '/api/auth/status', '/api/auth/login'].includes(c.req.path)
+      lockRequired &&
+      ![
+        '/api/health',
+        '/api/auth/status',
+        '/api/auth/login',
+        '/api/drive-vault/oauth/callback'
+      ].includes(c.req.path)
     ) {
       const token = getCookie(c, SESSION_COOKIE)
       const session = token ? getSession(token) : null
@@ -66,7 +73,8 @@ export const apiMiddleware: MiddlewareHandler<AppEnv> = async (c, next) => {
       '/api/auth/login',
       '/api/sync/handshake',
       '/api/sync/pull',
-      '/api/sync/push'
+      '/api/sync/push',
+      '/api/drive-vault/oauth/callback'
     ].includes(c.req.path)
   )
     return next()

@@ -16,15 +16,26 @@
 }
 .panel-resize {
   flex: 0 0 5px;
+  margin: 0 -2px;
+  position: relative;
+  z-index: 6;
   cursor: col-resize;
   touch-action: none;
-  background: var(--border);
-  opacity: 0.4;
+  background: transparent;
 }
-.panel-resize:hover,
-.panel-resize:focus-visible {
+.panel-resize::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 2px;
+  width: 2px;
+  background: transparent;
+  transition: background-color 140ms ease;
+}
+.panel-resize:hover::after,
+.panel-resize:focus-visible::after {
   background: var(--accent);
-  opacity: 1;
 }
 .app-sidebar .sidebar-top {
   gap: 8px;
@@ -70,44 +81,89 @@
 .header-nav {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  gap: 5px;
+  padding: 3px;
+  border-radius: 12px;
+  background: var(--surface2);
+  border: 1px solid var(--border-subtle, var(--border));
+  flex-shrink: 0;
+}
+.header-nav-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+}
+.header-nav-divider {
+  width: 1px;
+  height: 20px;
+  background: var(--border);
+  margin: 0 3px;
   flex-shrink: 0;
 }
 .header-nav-btn {
   position: relative;
-  display: grid;
-  place-items: center;
-  width: 42px;
-  height: 40px;
-  padding: 0;
-  border-radius: 10px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0;
+  min-width: 36px;
+  height: 34px;
+  padding: 0 9px;
+  border: 1px solid transparent;
+  border-radius: 9px;
   background: transparent;
   color: var(--muted);
-  transition: background-color 140ms ease, color 140ms ease;
+  font-size: 12.5px;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  transition: background-color 140ms ease, color 140ms ease, border-color 140ms ease,
+    box-shadow 140ms ease, padding 140ms ease;
+}
+.header-nav-btn .header-nav-label {
+  display: none;
+  white-space: nowrap;
 }
 .header-nav-btn:hover {
-  background: var(--surface2);
+  background: color-mix(in srgb, var(--surface) 75%, transparent);
   color: var(--text);
 }
 .header-nav-btn.active {
-  background: var(--accent-dim);
+  gap: 7px;
+  padding: 0 12px;
+  background: var(--surface);
+  color: var(--accent);
+  border-color: var(--border);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.06);
+}
+.header-nav-btn.active .header-nav-label {
+  display: inline;
+  color: var(--text);
+}
+.header-nav-btn.header-nav-hub {
+  color: var(--muted);
+}
+.header-nav-btn.header-nav-hub:hover {
   color: var(--accent);
 }
-.header-nav-btn.active::after {
-  content: '';
-  position: absolute;
-  bottom: 4px;
-  left: 11px;
-  right: 11px;
-  height: 2.5px;
-  border-radius: 99px;
-  background: var(--accent);
-}
 .header-icon-btn {
-  width: 40px;
-  height: 40px;
+  width: 38px;
+  height: 38px;
   padding: 0;
-  border-radius: 10px;
+  border-radius: 11px;
+  border: 1px solid transparent;
+  transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease;
+}
+.header-icon-btn:hover {
+  border-color: var(--border);
+}
+@media (max-width: 1040px) {
+  .header-nav-btn.active .header-nav-label {
+    display: none;
+  }
+  .header-nav-btn.active {
+    padding: 0 10px;
+    gap: 0;
+  }
 }
 .sidebar-search-row {
   display: flex;
@@ -127,12 +183,16 @@
   height: 38px;
   padding: 0;
   flex-shrink: 0;
-  border: 1px solid var(--border);
-  border-radius: 10px;
-  background: var(--surface);
+  border: 1px solid transparent;
+  border-radius: var(--radius-md);
+  background: var(--surface2);
+}
+.sidebar-fav-btn:hover {
+  background: var(--surface3);
 }
 .sidebar-fav-btn.active-action {
-  border-color: var(--accent);
+  border-color: color-mix(in srgb, var(--accent) 45%, var(--border));
+  background: var(--accent-dim);
 }
 .sidebar-context {
   display: flex;
@@ -220,7 +280,7 @@ body {
 }
 :root :is(button, a, summary, input, textarea, select, [tabindex]):focus-visible {
   outline: var(--focus-ring);
-  outline-offset: 3px;
+  outline-offset: 1px;
 }
 input.note-title:focus-visible {
   outline: var(--focus-ring) !important;
@@ -661,7 +721,9 @@ progress {
   overflow: hidden;
 }
 .ai-layout > .app-shell,
-.ai-layout > .dash-shell {
+.ai-layout > .dash-shell,
+.ai-layout > .hub-shell,
+.ai-layout > .studies-hub-shell {
   flex: 1;
   min-width: 0;
 }

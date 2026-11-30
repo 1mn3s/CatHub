@@ -5,6 +5,7 @@ import {
   Download,
   FileText,
   HardDrive,
+  LockKeyhole,
   LogOut,
   Moon,
   Palette,
@@ -43,9 +44,13 @@ const UpdatesSettingsPanel = lazy(() =>
 const FolderMirrorPanel = lazy(() =>
   import('./FolderMirrorPanel').then((m) => ({ default: m.FolderMirrorPanel }))
 )
+const LocalLockPanel = lazy(() =>
+  import('./LocalLockPanel').then((m) => ({ default: m.LocalLockPanel }))
+)
 
 export type SettingsSectionId =
   | 'general'
+  | 'security'
   | 'appearance'
   | 'colors'
   | 'brand'
@@ -95,6 +100,7 @@ const NAV_ITEMS: Array<{
   Icon: typeof Settings2
 }> = [
   { id: 'general', label: 'Geral', Icon: SlidersHorizontal },
+  { id: 'security', label: 'Segurança & Senha', Icon: LockKeyhole },
   { id: 'appearance', label: 'Aparência & Temas', Icon: Palette },
   { id: 'colors', label: 'Cores & Textos', Icon: Pipette },
   { id: 'brand', label: 'Marca & Ícones', Icon: Sparkles },
@@ -743,6 +749,12 @@ export function UnifiedSettingsModal({
                   )}
                 </section>
               </div>
+            )}
+
+            {section === 'security' && (
+              <Suspense fallback={<LoadingState label="Carregando segurança local…" />}>
+                <LocalLockPanel onLockNow={onLogout} />
+              </Suspense>
             )}
           </div>
         </div>

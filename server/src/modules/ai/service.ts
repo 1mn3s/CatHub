@@ -11,7 +11,8 @@ import {
 import { OllamaAdapter } from './ollama.js'
 import { OpenAICompatAdapter } from './openai-compat.js'
 import { searchWebForAi } from './web-search.js'
-import { AIError, MAX_RESPONSE } from './types.js'
+import { runDeepResearch } from './deep-research.js'
+import { AIError, MAX_DEEP_RESEARCH_RESPONSE, MAX_RESPONSE } from './types.js'
 import type { AISettings, ChatInput, ChatSource, Model, ProviderAdapter } from './types.js'
 import { cancelModels } from './model-manager.js'
 
@@ -246,6 +247,7 @@ export async function models(uid: string, signal: AbortSignal) {
 }
 
 export type StreamChunk =
+  | { type: 'status'; phase: string; detail: string; queries?: string[] }
   | { type: 'sources'; sources: ChatSource[] }
   | { type: 'token'; text: string }
 
@@ -302,11 +304,45 @@ export function start(uid: string, input: ChatInput) {
   async function* output(): AsyncGenerator<StreamChunk> {
     let response = ''
     try {
-      const webSources =
-        input.useWebSearch && lastUserMessage.trim()
-          ? await searchWebForAi(lastUserMessage, controller.signal)
-          : []
-      const sources = [...localSources, ...webSources]
+      let sources: ChatSource[]
+      let effectiveProfile = profile
+      if (input.deepResearch && lastUserMessage.trim()) {
+        yield {
+          type: 'status',
+          phase: 'planning',
+          detail: 'Iniciando pesquisa profunda (notas locais + múltiplas buscas na web + leitura de fontes)…'
+        }
+        const queuedStatuses: StreamChunk[] = []
+        const research = await runDeepResearch({
+          uid,
+          question: lastUserMessage,
+          attachedSources,
+          signal: controller.signal,
+          onProgress: (p) => {
+            resetTimer()
+            queuedStatuses.push({
+              type: 'status',
+              phase: p.phase,
+              detail: p.detail,
+              ...(p.queries ? { queries: p.queries } : {})
+            })
+          }
+        })
+        for (const st of queuedStatuses) yield st
+        sources = research.sources
+        effectiveProfile = {
+          ...profile,
+          numCtx: Math.max(profile.numCtx, 8192),
+          numPredict: Math.max(profile.numPredict, 4096),
+          temperature: Math.min(profile.temperature, 0.45)
+        }
+      } else {
+        const webSources =
+          input.useWebSearch && lastUserMessage.trim()
+            ? await searchWebForAi(lastUserMessage, controller.signal)
+            : []
+        sources = [...localSources, ...webSources]
+      }
       const cached = modelsCache.get(value.endpoint)
       let installed: Model[]
       let adapter: ProviderAdapter
@@ -327,15 +363,16 @@ export function start(uid: string, input: ChatInput) {
       if (sources.length) {
         yield { type: 'sources', sources }
       }
+      const responseLimit = input.deepResearch ? MAX_DEEP_RESEARCH_RESPONSE : MAX_RESPONSE
       for await (const token of adapter.generate(value, input, controller.signal, {
-        profile,
+        profile: effectiveProfile,
         sources
       })) {
         resetTimer()
-        const text = token.slice(0, MAX_RESPONSE - response.length)
+        const text = token.slice(0, responseLimit - response.length)
         response += text
         if (text) yield { type: 'token', text }
-        if (response.length >= MAX_RESPONSE)
+        if (response.length >= responseLimit)
           throw new AIError(
             'LIMIT',
             'Limite de resposta atingido. O texto parcial não pode ser aplicado.'

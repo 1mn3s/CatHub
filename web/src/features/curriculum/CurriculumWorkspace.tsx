@@ -1,4 +1,5 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import type { ReactNode } from 'react'
 import {
   ArrowDown,
   ArrowUp,
@@ -60,6 +61,7 @@ type Props = {
   onFlashcards?: () => void
   onGraph?: () => void
   onOpenNote: (id: string) => void
+  studiesSubbar?: ReactNode
 }
 function Progress({ item }: { item: Item }) {
   return (
@@ -85,7 +87,8 @@ export function CurriculumWorkspace({
   onChat,
   onFlashcards,
   onGraph,
-  onOpenNote
+  onOpenNote,
+  studiesSubbar
 }: Props) {
   const [section, setSection] = useState<'overview' | 'learning' | 'exercises' | 'import'>(
     'overview'
@@ -628,6 +631,7 @@ export function CurriculumWorkspace({
             )}
           </div>
         </header>
+        {studiesSubbar}
         <main id="main-content" tabIndex={-1} className="curr-main" aria-busy={busy || loading}>
           {!selected ? (
             <div className="curr-content">

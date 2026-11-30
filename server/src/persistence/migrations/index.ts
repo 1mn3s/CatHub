@@ -14,6 +14,8 @@ import { performanceIndexesFts } from './016-performance-indexes-fts.js'
 import { trashAndRevisions } from './017-trash-and-revisions.js'
 import { flashcards } from './018-flashcards.js'
 import { notesSync } from './019-notes-sync.js'
+import { pluginsHub } from './020-plugins-hub.js'
+import { driveVaultAndLock } from './021-drive-vault-and-lock.js'
 import { dashboard } from './005-dashboard.js'
 import { assessment } from './004-assessment.js'
 import type Database from 'better-sqlite3'
@@ -41,7 +43,9 @@ export const migrations: readonly Migration[] = [
   performanceIndexesFts,
   trashAndRevisions,
   flashcards,
-  notesSync
+  notesSync,
+  pluginsHub,
+  driveVaultAndLock
 ]
 
 export function migrate(db: Database.Database, steps: readonly Migration[] = migrations) {

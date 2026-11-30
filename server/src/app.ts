@@ -29,6 +29,10 @@ import { flashcardRoutes } from './modules/flashcards/routes.js'
 import { knowledgeRoutes } from './modules/knowledge/routes.js'
 import { syncRoutes } from './modules/sync/routes.js'
 import { updateRoutes } from './modules/updates/routes.js'
+import { pluginRoutes } from './modules/plugins/routes.js'
+import { calendarRoutes } from './modules/calendar/routes.js'
+import { financeRoutes } from './modules/finance/routes.js'
+import { driveVaultRoutes } from './modules/drive-vault/routes.js'
 import { diagnosticsRoutes } from './diagnostics/routes.js'
 import { logError, logWarn } from './diagnostics/logger.js'
 
@@ -122,6 +126,10 @@ export function createApp() {
   app.route('/api', knowledgeRoutes())
   app.route('/api', syncRoutes())
   app.route('/api', updateRoutes())
+  app.route('/api', pluginRoutes())
+  app.route('/api', calendarRoutes())
+  app.route('/api', financeRoutes())
+  app.route('/api', driveVaultRoutes())
   app.route('/api', diagnosticsRoutes())
   app.all('/api/*', (c) => c.json({ error: 'Rota não encontrada' }, 404))
   const webDist = join(PROJECT_DIR, 'web/dist')

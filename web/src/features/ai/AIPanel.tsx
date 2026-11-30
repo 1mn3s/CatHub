@@ -1065,6 +1065,19 @@ export function AIPanel() {
                   <Globe size={12} aria-hidden="true" />
                   <span>Web</span>
                 </label>
+                <label
+                  className={`ai-context-chip ${ai.useDeepResearch ? 'is-active' : ''}`}
+                  title="Pesquisa Profunda: múltiplas consultas (notas + web), leitura completa de artigos e resposta estruturada com citações"
+                >
+                  <input
+                    type="checkbox"
+                    checked={ai.useDeepResearch}
+                    disabled={ai.busy}
+                    onChange={(e) => ai.setUseDeepResearch(e.target.checked)}
+                  />
+                  <Sparkles size={12} aria-hidden="true" />
+                  <span>Pesquisa Profunda</span>
+                </label>
                 {ai.attachedFiles.map((file) => (
                   <span key={file.id} className="ai-mini-file-chip">
                     <FileCode2 size={11} aria-hidden="true" />

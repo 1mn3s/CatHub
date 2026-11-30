@@ -13,11 +13,11 @@ await once(socket, 'listening')
 const port = socket.address().port
 await new Promise((resolve) => socket.close(resolve))
 const base = `http://127.0.0.1:${port}`
-// No mode supplied: exercise the default password-only startup path.
+// Exercise the explicit password-only startup path; the default is PERSONAL_LOCAL.
 const server = spawn(process.execPath, ['server/dist/index.js'], {
   env: {
     ...process.env,
-    CATSTUDY_MODE: '',
+    CATSTUDY_MODE: 'PERSONAL_PASSWORD',
     CATSTUDY_LOCAL_PASSWORD: '',
     CATSTUDY_LOCAL_OWNER_ID: '',
     DATA_DIR: directory,

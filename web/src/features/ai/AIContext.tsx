@@ -126,6 +126,10 @@ type Context = AIActions & {
   setUseLibraryRag: (value: boolean) => void
   useWebSearch: boolean
   setUseWebSearch: (value: boolean) => void
+  useDeepResearch: boolean
+  setUseDeepResearch: (value: boolean) => void
+  researchDetail: string
+  researchQueries: string[]
   attachedPages: AttachedNote[]
   toggleAttachedPage: (note: AttachedNote) => void
   removeAttachedPage: (id: string) => void
@@ -186,6 +190,9 @@ export function useAIActions() {
   if (!value) throw new Error('AIProvider ausente')
   return value
 }
+export function useOptionalAIActions() {
+  return useContext(AIActionsCtx)
+}
 
 export function AIProvider({
   children,
@@ -226,6 +233,9 @@ export function AIProvider({
   const [useActiveNote, setUseActiveNote] = useState(false)
   const [useLibraryRag, setUseLibraryRag] = useState(false)
   const [useWebSearch, setUseWebSearch] = useState(false)
+  const [useDeepResearch, setUseDeepResearch] = useState(false)
+  const [researchDetail, setResearchDetail] = useState('')
+  const [researchQueries, setResearchQueries] = useState<string[]>([])
   const [attachedPages, setAttachedPages] = useState<AttachedNote[]>([])
   const [attachedFiles, setAttachedFiles] = useState<AttachedFile[]>([])
   const [attachedImages, setAttachedImages] = useState<AttachedImage[]>([])
@@ -248,6 +258,23 @@ export function AIProvider({
   const [status, setStatus] = useState('')
   const [prompt, setPrompt] = useState('')
 
+  useEffect(() => {
+    const onShortcut = (event: KeyboardEvent) => {
+      if (
+        event.altKey &&
+        event.shiftKey &&
+        !event.ctrlKey &&
+        !event.metaKey &&
+        event.code === 'KeyA'
+      ) {
+        event.preventDefault()
+        setOpenState((prev) => !prev)
+      }
+    }
+    window.addEventListener('keydown', onShortcut)
+    return () => window.removeEventListener('keydown', onShortcut)
+  }, [])
+
   const aiSurfaceActive = open || workspaceActive
   const settingsRevision = useRef(0)
   const operation = useRef<{ id: string; controller: AbortController } | null>(null)
@@ -267,6 +294,8 @@ export function AIProvider({
   useLibraryRagRef.current = useLibraryRag
   const useWebSearchRef = useRef(useWebSearch)
   useWebSearchRef.current = useWebSearch
+  const useDeepResearchRef = useRef(useDeepResearch)
+  useDeepResearchRef.current = useDeepResearch
   const attachedPagesRef = useRef(attachedPages)
   attachedPagesRef.current = attachedPages
   const attachedFilesRef = useRef(attachedFiles)
@@ -804,7 +833,18 @@ export function AIProvider({
       const sourcePageIds = [...explicitSourceIds].slice(0, 6)
       const ragEnabled = !selectionText && useLibraryRagRef.current
       const webSearchEnabled = !selectionText && useWebSearchRef.current
-      if (webSearchEnabled) setStatus('Pesquisando na internet e aguardando o modelo local…')
+      const deepResearchEnabled = !selectionText && useDeepResearchRef.current
+      setResearchDetail(
+        deepResearchEnabled
+          ? 'Planejando sub-consultas e coletando múltiplas fontes…'
+          : ''
+      )
+      setResearchQueries([])
+      if (deepResearchEnabled) {
+        setStatus('Executando pesquisa profunda (notas + web + leitura de páginas)…')
+      } else if (webSearchEnabled) {
+        setStatus('Pesquisando na internet e aguardando o modelo local…')
+      }
       const pendingFiles = !selectionText ? attachedFilesRef.current : []
       const pendingImages = !selectionText ? attachedImagesRef.current : []
       const attachments = pendingFiles.map((f) => ({ name: f.name, content: f.content }))
@@ -831,6 +871,7 @@ export function AIProvider({
             ...(sourcePageIds.length ? { sourcePageIds } : {}),
             ...(ragEnabled ? { useLibraryRag: true } : {}),
             ...(webSearchEnabled ? { useWebSearch: true } : {}),
+            ...(deepResearchEnabled ? { deepResearch: true } : {}),
             ...(attachments.length ? { attachments } : {}),
             ...(images.length ? { images } : {}),
             ...(regenerate ? { regenerate: true } : {})
@@ -861,15 +902,28 @@ export function AIProvider({
               const event = JSON.parse(line)
               if (operation.current?.id !== id) return false
               if (event.type === 'error') throw new Error(event.error || 'Geração interrompida.')
+              if (event.type === 'status') {
+                if (typeof event.detail === 'string') {
+                  setResearchDetail(event.detail)
+                  setStatus(event.detail)
+                }
+                if (Array.isArray(event.queries)) {
+                  setResearchQueries(event.queries.map(String))
+                }
+              }
               if (event.type === 'sources' && Array.isArray(event.sources)) {
                 responseSources = event.sources
                 setLastSources(event.sources)
               }
               if (event.type === 'token' && typeof event.text === 'string') {
                 result += event.text
-                if (result.length > 16000) throw new Error('Resposta excessiva.')
+                if (result.length > 32000) throw new Error('Resposta excessiva.')
                 setAnswer(result)
-                setStatus('Recebendo resposta do modelo local…')
+                setStatus(
+                  deepResearchEnabled
+                    ? 'Sintetizando relatório de pesquisa profunda…'
+                    : 'Recebendo resposta do modelo local…'
+                )
               }
               if (event.type === 'done') done = true
             }
@@ -1140,6 +1194,10 @@ export function AIProvider({
       setUseLibraryRag,
       useWebSearch,
       setUseWebSearch,
+      useDeepResearch,
+      setUseDeepResearch,
+      researchDetail,
+      researchQueries,
       attachedPages,
       toggleAttachedPage,
       removeAttachedPage,
@@ -1207,6 +1265,9 @@ export function AIProvider({
       useActiveNote,
       useLibraryRag,
       useWebSearch,
+      useDeepResearch,
+      researchDetail,
+      researchQueries,
       attachedPages,
       toggleAttachedPage,
       removeAttachedPage,
