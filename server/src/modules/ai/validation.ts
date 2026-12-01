@@ -1,3 +1,4 @@
+import { GEMINI_ENDPOINT } from './gemini.js'
 import { isIP } from 'node:net'
 import { AppError } from '../../http/errors.js'
 import { defaultModelProfile } from './types.js'
@@ -81,6 +82,15 @@ export function settingsInput(input: unknown): AISettings {
     throw new AppError('Campo de configuração desconhecido', 400)
   if (data.mode === 'OFF')
     return { mode: 'OFF', endpoint: '', model: '', consent: false, historyEnabled: false }
+  if (data.mode === 'GEMINI') {
+    if (data.consent !== true)
+      throw new AppError('Autorize o envio de mensagens e anexos ao Google Gemini.', 400)
+    if (typeof data.model !== 'string' || (data.model !== '' && !/^gemini-[a-zA-Z0-9._-]{1,150}$/.test(data.model)) || typeof data.historyEnabled !== 'boolean')
+      throw new AppError('Configuração Gemini inválida.', 400)
+    if (data.endpoint !== '' && data.endpoint !== GEMINI_ENDPOINT)
+      throw new AppError('Endpoint Gemini inválido.', 400)
+    return { mode: 'GEMINI', endpoint: GEMINI_ENDPOINT, model: data.model, consent: true, historyEnabled: data.historyEnabled }
+  }
   if (data.mode !== 'LOCAL_SERVER')
     throw new AppError('Esse modo ainda não está disponível. Não há fallback externo.', 400)
   if (data.consent !== true)

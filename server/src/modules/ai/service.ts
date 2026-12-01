@@ -1,3 +1,4 @@
+import { GeminiAdapter, GEMINI_ENDPOINT, geminiConfigured } from './gemini.js'
 import { AppError } from '../../http/errors.js'
 import * as repo from './repository.js'
 import {
@@ -24,6 +25,11 @@ export function invalidateModelsCache(endpoint?: string) {
 }
 
 export function providerFor(settings: AISettings): ProviderAdapter {
+  if (settings.mode === 'GEMINI' && settings.consent) {
+    if (settings.endpoint !== GEMINI_ENDPOINT) throw new AppError('Endpoint Gemini inválido.', 400)
+    if (!geminiConfigured()) throw new AppError('Configure GEMINI_API_KEY no servidor e reinicie o CatHub.', 409)
+    return new GeminiAdapter()
+  }
   if (settings.mode !== 'LOCAL_SERVER' || !settings.consent)
     throw new AppError('IA desligada ou modo indisponível. Nenhum modelo foi chamado.', 409)
   const endpoint = approvedEndpoint(settings.endpoint) // Revalidate if administrator revokes an endpoint.
@@ -72,8 +78,9 @@ export function settings(uid: string) {
     settings: current,
     profile,
     endpoints: approvedEndpoints(),
-    supportedModes: ['OFF', 'LOCAL_SERVER'],
-    provider: modelsCache.get(current.endpoint)?.adapterId || 'ollama'
+    supportedModes: ['OFF', 'LOCAL_SERVER', 'GEMINI'],
+    geminiConfigured: geminiConfigured(),
+    provider: current.mode === 'GEMINI' ? 'gemini' : modelsCache.get(current.endpoint)?.adapterId || 'ollama'
   }
 }
 export function configure(uid: string, input: unknown) {
@@ -205,8 +212,8 @@ export function getProfile(uid: string, modelParam?: string) {
 }
 export function saveProfile(uid: string, input: unknown) {
   const current = repo.readSettings(uid)
-  if (current.mode !== 'LOCAL_SERVER' || !current.consent || !current.endpoint)
-    throw new AppError('Ative o servidor local antes de salvar perfis de modelo.', 409)
+  if (!['LOCAL_SERVER', 'GEMINI'].includes(current.mode) || !current.consent || !current.endpoint)
+    throw new AppError('Ative um provedor de IA antes de salvar perfis de modelo.', 409)
   const { model, profile } = modelProfileInput(input)
   repo.writeModelProfile(uid, current.endpoint, model, profile)
   return { model, endpoint: current.endpoint, profile }
@@ -228,19 +235,20 @@ export function aiError(error: unknown, signal?: AbortSignal) {
     ? reason
     : new AIError(
         'UNAVAILABLE',
-        'Não foi possível conectar ao servidor local de IA. Verifique se o Ollama está em execução.'
+        'Não foi possível conectar ao provedor de IA. Verifique a conexão e a configuração do provedor.'
       )
 }
 export async function models(uid: string, signal: AbortSignal) {
   const value = repo.readSettings(uid)
-  providerFor(value)
+  const adapter = providerFor(value)
   const deadline = AbortSignal.timeout(Math.min(timeoutMs(), 10000))
   const combined = AbortSignal.any([signal, deadline])
   try {
+    if (value.mode === 'GEMINI') return await adapter.models(value.endpoint, combined)
     return (await detectModelsWithFallback(value.endpoint, combined)).models
   } catch (error) {
     throw new AppError(
-      deadline.aborted ? 'Tempo esgotado ao consultar Ollama.' : aiError(error, signal).message,
+      deadline.aborted ? 'Tempo esgotado ao consultar os modelos de IA.' : aiError(error, signal).message,
       409
     )
   }
@@ -346,7 +354,10 @@ export function start(uid: string, input: ChatInput) {
       const cached = modelsCache.get(value.endpoint)
       let installed: Model[]
       let adapter: ProviderAdapter
-      if (cached && Date.now() - cached.at < MODELS_CACHE_TTL_MS) {
+      if (value.mode === 'GEMINI') {
+        installed = [{ name: value.model, size: 0 }]
+        adapter = providerFor(value)
+      } else if (cached && Date.now() - cached.at < MODELS_CACHE_TTL_MS) {
         installed = cached.models
         adapter =
           cached.adapterId === 'openai-compat' ? new OpenAICompatAdapter() : new OllamaAdapter()
@@ -382,7 +393,7 @@ export function start(uid: string, input: ChatInput) {
       if (!response.trim()) throw new AIError('EMPTY', 'O modelo não retornou texto.')
       const current = repo.readSettings(uid)
       // Never store cancelled/partial answers, or data after consent was revoked.
-      if (current.mode === 'LOCAL_SERVER' && current.consent) {
+      if (current.mode === value.mode && current.endpoint === value.endpoint && current.consent) {
         if (input.conversationId) {
           if (input.regenerate) {
             repo.replaceLastAssistantReply(uid, input.conversationId, response, value.model, sources)

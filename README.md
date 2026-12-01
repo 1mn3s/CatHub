@@ -1,10 +1,10 @@
-# CatHub · versão 1.1.1
+# CatHub · versão 1.2.0
 
 Base pessoal de conhecimento e estudos: notas, planejamento, exercícios, revisão e IA local. React 19 + TypeScript + Vite + Tiptap no frontend; Hono + Node.js + SQLite no backend; Tauri no desktop.
 
-Esta versão consolida estudos, agenda, finanças e cofre criptografado. As 21 migrações são aditivas e preservam os dados anteriores.
+Esta versão consolida estudos, agenda, finanças e cofre criptografado. As 22 migrações preservam os dados anteriores. A versão 1.2.0 adiciona o Google Gemini ao chat.
 
-Consulte as [notas da versão 1.1.1](docs/RELEASE-v1.1.1.md), a [auditoria da versão 1](docs/AUDITORIA-V1.md) e o [guia de releases](RELEASING.md).
+Consulte as [notas da versão 1.2.0](docs/RELEASE-v1.2.0.md), as [notas da versão 1.1.1](docs/RELEASE-v1.1.1.md), a [auditoria da versão 1](docs/AUDITORIA-V1.md) e o [guia de releases](RELEASING.md).
 
 ## Funcionalidades
 
@@ -93,3 +93,14 @@ Os testes de navegador usam bancos e diretórios temporários. Cobrem acesso, ed
 - A API exige SQLite e disco persistente. `portal` é apenas o portal de downloads.
 
 Os documentos antigos em `docs/` preservam o histórico. Para o estado desta versão, use a auditoria e as notas da release.
+
+## Google Gemini no chat
+
+1. Crie uma chave de API no [Google AI Studio](https://aistudio.google.com/apikey). Ela é independente das credenciais OAuth usadas pelo Drive; você pode usar o mesmo projeto Google Cloud.
+2. No `.env` do servidor, defina `GEMINI_API_KEY=sua_chave` e reinicie o CatHub. Nunca coloque essa chave em variáveis `VITE_` ou no frontend.
+3. No Chat → Configurações, escolha **Google Gemini (nuvem)**, leia e marque a autorização de envio e clique em **Conectar e consultar modelos**.
+4. Selecione um modelo disponível e clique em **Salvar conexão**. A lista é consultada na API para evitar IDs de modelos descontinuados.
+
+A API autenticada existente (`/api/ai/settings`, `/api/ai/models`, `/api/ai/chat` e cancelamento) atende também ao Gemini. O backend usa a API REST oficial com streaming SSE, preservando histórico, fontes, texto e imagens do chat. A chave fica somente no ambiente do servidor, fora do SQLite e das exportações. Downloads e gerenciamento do Ollama continuam exclusivos do modo local.
+
+Mensagens e o contexto incluído (notas, trechos, arquivos e imagens) são enviados ao Google apenas quando Gemini está selecionado e autorizado. O acesso ao Drive não concede leitura automática de seus arquivos ao Gemini. Cotas, preços e tratamento de dados dependem do projeto e das condições do Google; consulte o AI Studio. Nenhuma chamada paga é repetida automaticamente após falha. Para desligar, selecione **Desligada**.

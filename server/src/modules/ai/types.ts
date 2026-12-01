@@ -1,4 +1,4 @@
-export type AIMode = 'OFF' | 'BROWSER' | 'LOCAL_SERVER' | 'EXTERNAL'
+export type AIMode = 'OFF' | 'GEMINI' | 'BROWSER' | 'LOCAL_SERVER' | 'EXTERNAL'
 export type AISettings = {
   mode: AIMode
   endpoint: string

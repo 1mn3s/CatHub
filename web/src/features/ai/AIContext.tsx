@@ -15,7 +15,7 @@ import { fileToCompressedJpegBase64, loadImageToCanvas, runLocalOcr } from '../o
 import { planContext } from './contextBudget'
 import type { ChatMessage as Message } from './contextBudget'
 
-export type Mode = 'OFF' | 'LOCAL_SERVER' | 'BROWSER' | 'EXTERNAL'
+export type Mode = 'OFF' | 'GEMINI' | 'LOCAL_SERVER' | 'BROWSER' | 'EXTERNAL'
 export type Settings = {
   mode: Mode
   endpoint: string
@@ -28,6 +28,7 @@ export type Info = {
   endpoints: string[]
   supportedModes: Mode[]
   provider: string
+  geminiConfigured: boolean
 }
 export type ChatSource = {
   id: string
@@ -371,7 +372,7 @@ export function AIProvider({
     }
   }, [aiSurfaceActive, archiveFilter, searchQuery, loadConversations])
 
-  const activeModel = info?.settings.mode === 'LOCAL_SERVER' ? info.settings.model : ''
+  const activeModel = info && ['LOCAL_SERVER', 'GEMINI'].includes(info.settings.mode) ? info.settings.model : ''
 
   useEffect(() => {
     if (!aiSurfaceActive || !activeModel) {
@@ -401,7 +402,7 @@ export function AIProvider({
       setConnectionState('connected')
       if (!names.length) {
         setError(
-          'Conectado, mas nenhum modelo local permitido está instalado. Abra IA · Modelos para escolher e baixar um modelo.'
+          'Conectado, mas nenhum modelo compatível está disponível neste provedor.'
         )
       }
       return names
@@ -659,7 +660,7 @@ export function AIProvider({
 
   const quickConnectLocal = useCallback(async () => {
     const current = infoRef.current
-    const endpoint = current?.settings.endpoint || current?.endpoints[0] || ''
+    const endpoint = (current?.settings.mode === 'LOCAL_SERVER' ? current.settings.endpoint : '') || current?.endpoints[0] || ''
     if (!endpoint) {
       setError('Nenhum endpoint local aprovado configurado.')
       return
@@ -669,7 +670,7 @@ export function AIProvider({
     const baseSettings: Settings = {
       mode: 'LOCAL_SERVER',
       endpoint,
-      model: current?.settings.model || '',
+      model: current?.settings.mode === 'LOCAL_SERVER' ? current.settings.model : '',
       consent: true,
       historyEnabled: current?.settings.historyEnabled ?? false
     }
@@ -696,7 +697,7 @@ export function AIProvider({
   const switchModel = useCallback(
     async (model: string) => {
       const current = infoRef.current
-      if (!current || current.settings.mode !== 'LOCAL_SERVER' || !model) return
+      if (!current || !['LOCAL_SERVER', 'GEMINI'].includes(current.settings.mode) || !model) return
       await save({ ...current.settings, model })
       setStatus(`Modelo ativo alterado para ${model}.`)
     },
@@ -821,7 +822,7 @@ export function AIProvider({
       setError('')
       setBusy(true)
       setComplete(false)
-      setStatus('Aguardando o modelo local…')
+      setStatus('Aguardando o modelo de IA…')
 
       const explicitSourceIds = new Set<string>()
       if (!selectionText) {
@@ -843,7 +844,7 @@ export function AIProvider({
       if (deepResearchEnabled) {
         setStatus('Executando pesquisa profunda (notas + web + leitura de páginas)…')
       } else if (webSearchEnabled) {
-        setStatus('Pesquisando na internet e aguardando o modelo local…')
+        setStatus('Pesquisando na internet e aguardando o modelo de IA…')
       }
       const pendingFiles = !selectionText ? attachedFilesRef.current : []
       const pendingImages = !selectionText ? attachedImagesRef.current : []
@@ -922,7 +923,7 @@ export function AIProvider({
                 setStatus(
                   deepResearchEnabled
                     ? 'Sintetizando relatório de pesquisa profunda…'
-                    : 'Recebendo resposta do modelo local…'
+                    : 'Recebendo resposta do modelo de IA…'
                 )
               }
               if (event.type === 'done') done = true
@@ -967,7 +968,7 @@ export function AIProvider({
             ? 'Conexão cancelada ou tempo esgotado.'
             : err instanceof Error
               ? err.message
-              : 'Falha de conexão com a IA local.'
+              : 'Falha de conexão com a IA.'
         )
         setStatus('Resposta incompleta. Não pode ser aplicada.')
         setMessages(baseMessages)
@@ -990,11 +991,11 @@ export function AIProvider({
       const currentSelection = selectionRef.current
       const currentMessages = messagesRef.current
       if (
-        currentInfo?.settings.mode !== 'LOCAL_SERVER' ||
+        !currentInfo || !['LOCAL_SERVER', 'GEMINI'].includes(currentInfo.settings.mode) ||
         !currentInfo.settings.consent ||
         !currentInfo.settings.model
       ) {
-        setError('Ative o modo local, autorize o envio e selecione um modelo instalado.')
+        setError('Ative um provedor de IA, autorize o envio e selecione um modelo.')
         return false
       }
       const pendingFileNames = !currentSelection
@@ -1070,11 +1071,11 @@ export function AIProvider({
     const currentInfo = infoRef.current
     const currentMessages = messagesRef.current
     if (
-      currentInfo?.settings.mode !== 'LOCAL_SERVER' ||
+      !currentInfo || !['LOCAL_SERVER', 'GEMINI'].includes(currentInfo.settings.mode) ||
       !currentInfo.settings.consent ||
       !currentInfo.settings.model
     ) {
-      setError('Ative o modo local e selecione um modelo instalado.')
+      setError('Ative um provedor de IA e selecione um modelo.')
       return false
     }
     if (!currentMessages.length) return false

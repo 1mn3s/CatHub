@@ -1,3 +1,4 @@
+import { GeminiSettings } from './GeminiSettings'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   ArrowLeft,
@@ -402,7 +403,7 @@ export function AIAdminWorkspace({ initialTab = 'models', theme, onTheme, onBack
             <span />
             {enabled
               ? `${runtime ? `Ollama ${runtime.version}` : 'Local ativo'} · ${activeModel || 'sem modelo'}`
-              : 'OFF · IA desligada'}
+              : ai.info?.settings.mode === 'GEMINI' ? 'Google Gemini ativo' : 'OFF · IA desligada'}
           </span>
           <button
             type="button"
@@ -992,18 +993,20 @@ export function AIAdminWorkspace({ initialTab = 'models', theme, onTheme, onBack
                           mode: e.target.value as Settings['mode'],
                           endpoint:
                             e.target.value === 'LOCAL_SERVER'
-                              ? settingsDraft.endpoint || ai.info?.endpoints[0] || ''
+                              ? ai.info?.endpoints[0] || ''
                               : '',
-                          consent: e.target.value === 'LOCAL_SERVER' ? settingsDraft.consent : false,
-                          model: e.target.value === 'LOCAL_SERVER' ? settingsDraft.model : ''
+                          consent: false,
+                          model: ''
                         })
                       }
                     >
                       <option value="OFF">Desligada</option>
+                  <option value="GEMINI">Google Gemini (nuvem)</option>
                       <option value="LOCAL_SERVER">Servidor local</option>
                     </select>
                   </label>
 
+                  {settingsDraft.mode === 'GEMINI' && <GeminiSettings value={settingsDraft} onChange={setSettingsDraft} />}
                   {settingsDraft.mode === 'LOCAL_SERVER' && (
                     <>
                       <label>
@@ -1060,7 +1063,8 @@ export function AIAdminWorkspace({ initialTab = 'models', theme, onTheme, onBack
                       disabled={
                         !!busy ||
                         (settingsDraft.mode === 'LOCAL_SERVER' &&
-                          (!settingsDraft.consent || !settingsDraft.endpoint))
+                          (!settingsDraft.consent || !settingsDraft.endpoint)) ||
+                        (settingsDraft.mode === 'GEMINI' && !settingsDraft.consent)
                       }
                     >
                       Salvar runtime

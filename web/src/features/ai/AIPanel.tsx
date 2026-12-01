@@ -1,3 +1,4 @@
+import { GeminiSettings } from './GeminiSettings'
 import { useEffect, useId, useRef, useState } from 'react'
 import {
   ArrowLeft,
@@ -251,7 +252,7 @@ export function AIPanel() {
     return names
   }
 
-  const enabled = ai.info?.settings.mode === 'LOCAL_SERVER'
+  const enabled = ['LOCAL_SERVER', 'GEMINI'].includes(ai.info?.settings.mode || '')
   const currentModel = ai.info?.settings.model || ''
   const readyToChat =
     enabled && !!ai.info?.settings.consent && !!currentModel && !ai.busy && !working
@@ -379,7 +380,7 @@ export function AIPanel() {
           {!ai.info
             ? 'Consultando configuração…'
             : enabled
-              ? `Ollama no servidor próprio · ${currentModel || 'modelo não selecionado'}`
+              ? `${ai.info.settings.mode === 'GEMINI' ? 'Google Gemini' : 'Servidor local'} · ${currentModel || 'modelo não selecionado'}`
               : 'OFF · IA desligada'}
         </span>
       </div>
@@ -628,16 +629,18 @@ export function AIPanel() {
                       ...draft,
                       mode: e.target.value as Settings['mode'],
                       consent: false,
-                      endpoint: ai.info?.endpoints[0] || '',
+                      endpoint: e.target.value === 'LOCAL_SERVER' ? ai.info?.endpoints[0] || '' : '',
                       model: ''
                     })
                     setModels([])
                   }}
                 >
                   <option value="OFF">Desligada</option>
+                  <option value="GEMINI">Google Gemini (nuvem)</option>
                   <option value="LOCAL_SERVER">Servidor local (Ollama)</option>
                 </select>
               </label>
+              {draft.mode === 'GEMINI' && <GeminiSettings value={draft} onChange={setDraft} />}
               {draft.mode === 'LOCAL_SERVER' && (
                 <>
                   <label>
@@ -694,7 +697,8 @@ export function AIPanel() {
                 disabled={
                   working ||
                   !ai.info ||
-                  (draft.mode !== 'OFF' && (!draft.consent || !draft.endpoint))
+                  (draft.mode === 'LOCAL_SERVER' && (!draft.consent || !draft.endpoint)) ||
+                  (draft.mode === 'GEMINI' && !draft.consent)
                 }
               >
                 Salvar configuração de IA

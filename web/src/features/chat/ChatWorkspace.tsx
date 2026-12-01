@@ -1,3 +1,4 @@
+import { GeminiSettings } from '../ai/GeminiSettings'
 import { useEffect, useRef, useState } from 'react'
 import {
   Archive,
@@ -184,7 +185,7 @@ export function ChatWorkspace({
   const imageInputRef = useRef<HTMLInputElement>(null)
 
   const active = ai.activeConversation
-  const enabled = ai.info?.settings.mode === 'LOCAL_SERVER' && !!ai.info?.settings.consent
+  const enabled = ['LOCAL_SERVER', 'GEMINI'].includes(ai.info?.settings.mode || '') && !!ai.info?.settings.consent
   const currentModel = ai.info?.settings.model || ''
   const readyToChat = enabled && !!currentModel && !ai.busy && !working
   const availableModels = [
@@ -269,10 +270,10 @@ export function ChatWorkspace({
       : ai.connectionState === 'checking'
         ? 'Verificando servidor…'
         : ai.connectionState === 'connected'
-          ? 'Conectado localmente'
+          ? (ai.info.settings.mode === 'GEMINI' ? 'Conectado ao Gemini' : 'Conectado localmente')
           : ai.connectionState === 'error'
             ? 'Servidor indisponível'
-            : 'Pronto (local)'
+            : (ai.info.settings.mode === 'GEMINI' ? 'Pronto (Gemini)' : 'Pronto (local)')
 
   return (
     <div className="app-shell chat-ws-shell">
@@ -372,7 +373,7 @@ export function ChatWorkspace({
                     ? 'Nenhuma conversa encontrada.'
                     : ai.archiveFilter === 'true'
                       ? 'Nenhuma conversa arquivada.'
-                      : 'Inicie sua primeira conversa local.'}
+                      : 'Inicie sua primeira conversa.'}
                 </p>
               ) : (
                 ai.conversations.map((conv) => {
@@ -572,18 +573,20 @@ export function ChatWorkspace({
                       mode: e.target.value as Settings['mode'],
                       endpoint:
                         e.target.value === 'LOCAL_SERVER'
-                          ? draft.endpoint || ai.info?.endpoints[0] || ''
+                          ? ai.info?.endpoints[0] || ''
                           : '',
-                      consent: e.target.value === 'LOCAL_SERVER' ? draft.consent : false,
-                      model: e.target.value === 'LOCAL_SERVER' ? draft.model : ''
+                      consent: false,
+                      model: ''
                     })
                   }
                 >
                   <option value="OFF">Desligada</option>
+                  <option value="GEMINI">Google Gemini (nuvem)</option>
                   <option value="LOCAL_SERVER">Servidor local (Ollama / LM Studio / llama.cpp)</option>
                 </select>
               </label>
 
+              {draft.mode === 'GEMINI' && <GeminiSettings value={draft} onChange={setDraft} />}
               {draft.mode === 'LOCAL_SERVER' && (
                 <>
                   <label>
@@ -626,7 +629,8 @@ export function ChatWorkspace({
                 disabled={
                   working ||
                   !ai.info ||
-                  (draft.mode === 'LOCAL_SERVER' && (!draft.consent || !draft.endpoint))
+                  (draft.mode === 'LOCAL_SERVER' && (!draft.consent || !draft.endpoint)) ||
+                  (draft.mode === 'GEMINI' && !draft.consent)
                 }
               >
                 Salvar conexão
@@ -874,7 +878,7 @@ export function ChatWorkspace({
                   <h2 aria-label="CatHub Chat · IA Local">CatHub Chat</h2>
                   {!enabled ? (
                     <>
-                      <p>Conecte um modelo local para começar.</p>
+                      <p>Conecte um modelo de IA para começar.</p>
                       <div className="chat-ws-welcome-cta">
                         <button
                           type="button"
@@ -1108,7 +1112,7 @@ export function ChatWorkspace({
                                 ? ai.researchDetail || 'Executando pesquisa profunda…'
                                 : ai.useWebSearch
                                   ? 'Pesquisando na internet…'
-                                  : 'Pensando localmente…'}
+                                  : 'Preparando resposta…'}
                             </p>
                           )}
                         </div>
@@ -1318,7 +1322,7 @@ export function ChatWorkspace({
                 value={ai.prompt}
                 disabled={!enabled || ai.busy}
                 placeholder={
-                  enabled ? 'Envie uma mensagem…' : 'Conecte um modelo local para começar…'
+                  enabled ? 'Envie uma mensagem…' : 'Conecte um modelo de IA para começar…'
                 }
                 onChange={(e) => ai.setPrompt(e.target.value)}
                 onPaste={(e) => {
