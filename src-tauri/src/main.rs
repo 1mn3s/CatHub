@@ -422,6 +422,22 @@ fn resolve_data_dir(paths_cfg: &PathsConfig) -> Result<PathBuf, String> {
     Ok(data_dir)
 }
 
+const PREFERRED_DESKTOP_PORTS: &[u16] = &[43187, 45187, 47187, 38187];
+
+fn pick_desktop_port() -> io::Result<u16> {
+    for &candidate in PREFERRED_DESKTOP_PORTS {
+        if let Ok(listener) = TcpListener::bind(("127.0.0.1", candidate)) {
+            let port = listener.local_addr()?.port();
+            drop(listener);
+            return Ok(port);
+        }
+    }
+    let listener = TcpListener::bind(("127.0.0.1", 0))?;
+    let port = listener.local_addr()?.port();
+    drop(listener);
+    Ok(port)
+}
+
 fn healthy(port: u16) -> bool {
     let addr = std::net::SocketAddr::from(([127, 0, 0, 1], port));
     let Ok(mut stream) = TcpStream::connect_timeout(&addr, Duration::from_millis(200)) else {
@@ -470,9 +486,7 @@ fn main() {
                     data_dir, runtime_dir
                 ),
             );
-            let listener = TcpListener::bind(("127.0.0.1", 0))?;
-            let port = listener.local_addr()?.port();
-            drop(listener);
+            let port = pick_desktop_port()?;
             let origin = format!("http://127.0.0.1:{}", port);
 
             let (stdout_cfg, stderr_cfg) = match log_file

@@ -56,6 +56,33 @@ export function workspaceRoutes() {
     ).all(user) as Array<{ id: string; position: number }>
 
   route.use(
+    '/workspace/appearance',
+    bodyLimit({ maxSize: 16000, onError: (c) => c.json({ error: 'Corpo muito grande' }, 413) })
+  )
+  route.get('/workspace/appearance', (c) => {
+    const settings = workspaceStoreFor(c.get('userId')).read<Record<string, unknown> | null>(
+      'appearance.json',
+      null
+    )
+    return c.json({ settings })
+  })
+  route.put('/workspace/appearance', async (c) => {
+    const raw = await c.req.json().catch(() => null)
+    const payload =
+      raw && typeof raw === 'object' && !Array.isArray(raw) && 'settings' in raw
+        ? (raw as Record<string, unknown>).settings
+        : raw
+    if (!payload || typeof payload !== 'object' || Array.isArray(payload)) {
+      throw new AppError('Configuração de aparência inválida', 400)
+    }
+    const store = workspaceStoreFor(c.get('userId'))
+    await store.transaction(() => {
+      store.write('appearance.json', payload)
+    })
+    return c.json({ ok: true, settings: payload })
+  })
+
+  route.use(
     '/workspace/planner',
     bodyLimit({ maxSize: 32000, onError: (c) => c.json({ error: 'Corpo muito grande' }, 413) })
   )

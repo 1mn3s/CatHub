@@ -307,7 +307,12 @@ export default function App() {
     [showRight, setShowRight] = useState(false),
     [mobileSidebar, setMobileSidebar] = useState(false),
     [mobileDetails, setMobileDetails] = useState(false)
-  const { theme, toggleLightDark, settings: appearanceSettings } = useAppearance()
+  const {
+    theme,
+    toggleLightDark,
+    settings: appearanceSettings,
+    syncFromServer: syncAppearanceFromServer
+  } = useAppearance()
   const [offline, setOffline] = useState(
     () => typeof navigator !== 'undefined' && navigator.onLine === false
   )
@@ -536,6 +541,10 @@ export default function App() {
       .catch((e) => message(e.message))
       .finally(() => setAuthLoading(false))
   }, [message])
+
+  useEffect(() => {
+    void syncAppearanceFromServer(auth?.user?.id ?? null)
+  }, [auth?.user?.id, syncAppearanceFromServer])
 
   useEffect(() => {
     const uid = auth?.user?.id

@@ -639,6 +639,14 @@ export function sanitizeAppearance(input: unknown, fallbackPolarity: ThemePolari
   }
 }
 
+export function hasStoredAppearance(): boolean {
+  try {
+    return typeof localStorage !== 'undefined' && Boolean(localStorage.getItem(APPEARANCE_STORAGE_KEY))
+  } catch {
+    return false
+  }
+}
+
 export function loadAppearance(): AppearanceSettings {
   try {
     const legacy = localStorage.getItem(LEGACY_THEME_KEY)

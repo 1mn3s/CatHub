@@ -290,6 +290,21 @@ test('contratos V1 após modularização, com SQLite e arquivos temporários', a
       assert.equal((await request('/pages')).status, 200)
       assert.equal((await request('/unknown')).status, 404)
     })
+    await t.test('aparência persiste no workspace do usuário', async () => {
+      const initial = await request('/workspace/appearance')
+      assert.equal(initial.status, 200)
+      assert.deepEqual(await initial.json(), { settings: null })
+      assert.equal((await request('/workspace/appearance', 'PUT', ['invalid'])).status, 400)
+      const saved = {
+        presetId: 'tokyo-night',
+        customColors: { accent: '#38bdf8', bg: '#10121c' }
+      }
+      const put = await request('/workspace/appearance', 'PUT', { settings: saved })
+      assert.equal(put.status, 200)
+      const loaded = await request('/workspace/appearance')
+      assert.equal(loaded.status, 200)
+      assert.deepEqual(await loaded.json(), { settings: saved })
+    })
   } finally {
     db.close()
     // Somente o diretório temporário criado acima pode ser removido.
