@@ -81,7 +81,9 @@ jobs:
 
   build-windows:
     needs: [prepare, validate]
-    runs-on: windows-latest
+    # node-gyp used by better-sqlite3 supports VS 2022; windows-latest
+    # can move to newer Visual Studio versions before that toolchain supports them.
+    runs-on: windows-2022
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
