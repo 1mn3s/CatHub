@@ -71,3 +71,40 @@ test('navegação aguarda as edições que chegaram durante a requisição', asy
     queue.dispose()
   }
 })
+
+test('enqueueLazy serializa conteúdo apenas no flush e notifica estado uma vez', async () => {
+  let serializeCalls = 0
+  let draftText = 'v1'
+  const states: string[] = []
+  const writes: Partial<Draft>[] = []
+  const queue = new SaveQueue<Draft, void>({
+    delay: 10000,
+    persist: async (_id, patch) => {
+      writes.push(patch)
+    },
+    saved: () => {},
+    state: (_id, state) => states.push(state),
+    error: () => {}
+  })
+  try {
+    const getter = () => {
+      serializeCalls++
+      return { content: draftText }
+    }
+    queue.enqueueLazy('a', getter)
+    draftText = 'v2'
+    queue.enqueueLazy('a', getter)
+    draftText = 'v3'
+    queue.enqueueLazy('a', getter)
+    assert.equal(serializeCalls, 0)
+    assert.equal(queue.hasUnsaved(), true)
+    assert.deepEqual(states, ['saving'])
+    assert.equal(await queue.flush('a'), true)
+    assert.equal(serializeCalls, 1)
+    assert.deepEqual(writes, [{ content: 'v3' }])
+    assert.deepEqual(states, ['saving', 'saved'])
+    assert.equal(queue.hasUnsaved(), false)
+  } finally {
+    queue.dispose()
+  }
+})

@@ -7,6 +7,8 @@ import { TableKit } from '@tiptap/extension-table'
 import { TaskList, TaskItem } from '@tiptap/extension-list'
 import { Details, DetailsSummary, DetailsContent } from '@tiptap/extension-details'
 import { BubbleMenu } from '@tiptap/react/menus'
+import { undoDepth, redoDepth } from '@tiptap/pm/history'
+import { TextSelection } from '@tiptap/pm/state'
 import type { ChainedCommands, Editor } from '@tiptap/core'
 import {
   HighlightedCode,
@@ -16,17 +18,27 @@ import {
   TextHighlight,
   InlineMath
 } from './features/library/AdvancedBlocks'
+import {
+  EditorKeyboardFlow,
+  looksLikeMarkdown,
+  normalizeSearchText
+} from './features/library/editorKeyboardFlow'
+import { SearchHighlight, searchHighlightKey } from './features/library/searchHighlight'
+import { EditorBlockHandle } from './features/library/EditorBlockHandle'
 import type { EditorHeading, EditorMetrics, EditorPaneProps } from './EditorPane'
 import {
   Bold,
   Italic,
   Underline,
   Strikethrough,
+  Code,
   Code2,
   Heading1,
   Heading2,
+  Heading3,
   List,
   ListOrdered,
+  ListTodo,
   Quote,
   ImagePlus,
   Link2,
@@ -38,10 +50,28 @@ import {
   Highlighter,
   Search,
   Layers,
+  RemoveFormatting,
+  Table,
+  Calculator,
+  GitBranch,
+  BarChart3,
+  ChevronDownSquare,
+  Columns2,
+  Sigma,
+  Info,
+  Lightbulb,
+  AlertTriangle,
+  BookOpen,
+  ExternalLink,
+  Copy,
+  Pencil,
+  Unlink,
+  Check,
+  ChevronDown,
   X
 } from 'lucide-react'
 import { download, uploadImage } from './api'
-import { uploadWorkspaceAsset } from './features/library/fileImport'
+import { textToNoteDoc, uploadWorkspaceAsset } from './features/library/fileImport'
 import type { NoteDoc } from './api'
 import { useAI, useAIActions } from './features/ai/AIContext'
 import type { Action } from './features/ai/AIContext'
@@ -112,12 +142,15 @@ function EditorAISelectionBar({
 export function EditorPane({
   content,
   onChange,
+  onChangeLazy,
   onError,
   documents = [],
   onOpenDocument,
   onMetrics,
   onCreateFlashcard,
-  onOpenAssetPreview
+  onOpenAssetPreview,
+  onFocusTitle,
+  onReady
 }: EditorPaneProps) {
   const ai = useAIActions()
   const hintId = useId()
@@ -142,23 +175,70 @@ export function EditorPane({
     open: false,
     value: ''
   })
+  const [linkCard, setLinkCard] = useState<{
+    href: string
+    top: number
+    left: number
+    copied?: boolean
+  } | null>(null)
+  const [highlightColor, setHighlightColor] = useState<'yellow' | 'green' | 'blue' | 'pink' | 'purple'>(
+    'yellow'
+  )
+  const [highlightPickerOpen, setHighlightPickerOpen] = useState(false)
+  const [turnIntoOpen, setTurnIntoOpen] = useState(false)
   const [menuPos, setMenuPos] = useState<{ top: number; left: number } | null>(null)
+  const slashMenuRef = useRef<HTMLDivElement>(null)
+  const wikiMenuRef = useRef<HTMLDivElement>(null)
+  const editorInstanceRef = useRef<Editor | null>(null)
   const menuKeys = useRef<((key: string) => boolean) | null>(null)
   const metricsTimer = useRef<number | undefined>(undefined)
+  const lastMetricsRef = useRef<EditorMetrics | null>(null)
+  const dirtyRef = useRef(false)
   const onMetricsRef = useRef(onMetrics)
   onMetricsRef.current = onMetrics
+  const onChangeRef = useRef(onChange)
+  onChangeRef.current = onChange
+  const onChangeLazyRef = useRef(onChangeLazy)
+  onChangeLazyRef.current = onChangeLazy
+  const onFocusTitleRef = useRef(onFocusTitle)
+  onFocusTitleRef.current = onFocusTitle
+  const onReadyRef = useRef(onReady)
+  onReadyRef.current = onReady
 
-  const scheduleMetrics = useCallback((ed: Editor, immediate = false) => {
-    if (!onMetricsRef.current) return
-    window.clearTimeout(metricsTimer.current)
-    if (immediate) {
-      onMetricsRef.current(computeMetrics(ed))
+  const emitMetrics = useCallback((ed: Editor) => {
+    if (!onMetricsRef.current || ed.isDestroyed) return
+    const next = computeMetrics(ed)
+    const prev = lastMetricsRef.current
+    if (
+      prev &&
+      prev.chars === next.chars &&
+      prev.words === next.words &&
+      prev.headings.length === next.headings.length &&
+      prev.headings.every(
+        (h, i) =>
+          h.level === next.headings[i].level &&
+          h.text === next.headings[i].text &&
+          h.index === next.headings[i].index
+      )
+    ) {
       return
     }
-    metricsTimer.current = window.setTimeout(() => {
-      if (!ed.isDestroyed) onMetricsRef.current?.(computeMetrics(ed))
-    }, 220)
+    lastMetricsRef.current = next
+    onMetricsRef.current(next)
   }, [])
+
+  const scheduleMetrics = useCallback(
+    (ed: Editor, immediate = false) => {
+      if (!onMetricsRef.current) return
+      window.clearTimeout(metricsTimer.current)
+      if (immediate) {
+        emitMetrics(ed)
+        return
+      }
+      metricsTimer.current = window.setTimeout(() => emitMetrics(ed), 650)
+    },
+    [emitMetrics]
+  )
 
   const editor = useEditor({
     extensions: [
@@ -197,8 +277,12 @@ export function EditorPane({
       TextHighlight,
       InlineMath,
       HighlightedCode,
+      SearchHighlight,
+      EditorKeyboardFlow.configure({
+        onFocusTitle: () => onFocusTitleRef.current?.()
+      }),
       Placeholder.configure({
-        placeholder: 'Escreva…'
+        placeholder: 'Escreva… (digite / para blocos ou [[ para vincular notas)'
       })
     ],
     content,
@@ -212,7 +296,14 @@ export function EditorPane({
         'aria-describedby': hintId
       },
       handleKeyDown(_view, event) {
-        return menuKeys.current?.(event.key) || false
+        if (event.key === 'Escape') {
+          setLinkCard(null)
+        }
+        if (menuKeys.current?.(event.key)) {
+          event.preventDefault()
+          return true
+        }
+        return false
       },
       handleClick(_view, _position, event) {
         const attachment = (event.target as HTMLElement).closest(
@@ -220,6 +311,7 @@ export function EditorPane({
         )
         if (attachment) {
           event.preventDefault()
+          setLinkCard(null)
           const href = attachment.getAttribute('href')!
           const name = attachment.textContent || 'anexo'
           const ext = name.toLowerCase().split('.').pop() || ''
@@ -234,28 +326,81 @@ export function EditorPane({
           void download(href.slice(4), name).catch((error) => onError(error.message))
           return true
         }
-        const link = (event.target as HTMLElement).closest('a[href^="#document="]')
-        if (link && onOpenDocument) {
+        const internalLink = (event.target as HTMLElement).closest('a[href^="#document="]')
+        if (internalLink && onOpenDocument) {
           event.preventDefault()
-          onOpenDocument(link.getAttribute('href')!.slice('#document='.length))
+          setLinkCard(null)
+          onOpenDocument(internalLink.getAttribute('href')!.slice('#document='.length))
           return true
         }
+        const externalLink = (event.target as HTMLElement).closest('a[href]')
+        const externalHref = externalLink?.getAttribute('href') || ''
+        if (externalLink && allowedLink(externalHref)) {
+          if (event.ctrlKey || event.metaKey) {
+            event.preventDefault()
+            setLinkCard(null)
+            window.open(externalHref, '_blank', 'noopener,noreferrer')
+            return true
+          }
+          const wrapBox = wrapRef.current?.getBoundingClientRect()
+          const linkBox = externalLink.getBoundingClientRect()
+          if (wrapBox) {
+            const left = Math.max(8, Math.min(linkBox.left - wrapBox.left, Math.max(8, wrapBox.width - 310)))
+            const top = Math.max(44, linkBox.bottom - wrapBox.top + 6)
+            setLinkCard({ href: externalHref, top, left })
+          }
+          return false
+        }
+        setLinkCard(null)
         return false
       },
       handlePaste(view, event) {
         const file = [...(event.clipboardData?.files || [])].find((f) =>
           f.type.startsWith('image/')
         )
-        if (!file) return false
-        void uploadImage(file)
-          .then((src) => {
-            if (!view.isDestroyed) {
-              const node = view.state.schema.nodes.image.create({ src })
-              view.dispatch(view.state.tr.replaceSelectionWith(node))
+        if (file) {
+          void uploadImage(file)
+            .then((src) => {
+              if (!view.isDestroyed) {
+                const node = view.state.schema.nodes.image.create({ src })
+                view.dispatch(view.state.tr.replaceSelectionWith(node))
+              }
+            })
+            .catch((e) => onError(e.message))
+          return true
+        }
+        const html = event.clipboardData?.getData('text/html')
+        const plain = event.clipboardData?.getData('text/plain') || ''
+        if (!html && plain && looksLikeMarkdown(plain)) {
+          const { $from } = view.state.selection
+          let inCode = false
+          for (let d = $from.depth; d >= 1; d--) {
+            if ($from.node(d).type.name === 'codeBlock') {
+              inCode = true
+              break
             }
-          })
-          .catch((e) => onError(e.message))
-        return true
+          }
+          if (!inCode) {
+            const parsed = textToNoteDoc(plain, true)
+            const blocks = Array.isArray(parsed.content) ? parsed.content : []
+            const ed = editorInstanceRef.current
+            if (blocks.length > 0 && ed && !ed.isDestroyed) {
+              event.preventDefault()
+              if (
+                blocks.length === 1 &&
+                blocks[0].type === 'paragraph' &&
+                Array.isArray(blocks[0].content) &&
+                blocks[0].content.length > 0
+              ) {
+                ed.chain().focus().insertContent(blocks[0].content).run()
+              } else {
+                ed.chain().focus().insertContent(blocks).run()
+              }
+              return true
+            }
+          }
+        }
+        return false
       },
       handleDrop(view, event, _slice, moved) {
         if (moved) return false
@@ -305,13 +450,70 @@ export function EditorPane({
       setSlashIndex(0)
       setWikiHidden(false)
       setWikiIndex(0)
-      onChange(e.getJSON() as NoteDoc)
+      setLinkCard(null)
+      if (onChangeLazyRef.current) {
+        dirtyRef.current = true
+        onChangeLazyRef.current(() => {
+          dirtyRef.current = false
+          return e.getJSON() as NoteDoc
+        })
+      } else {
+        onChangeRef.current(e.getJSON() as NoteDoc)
+      }
       scheduleMetrics(e)
     },
     immediatelyRender: false
   })
 
-  useEffect(() => () => window.clearTimeout(metricsTimer.current), [])
+  editorInstanceRef.current = editor
+
+  useEffect(() => {
+    if (!editor) return
+    onReadyRef.current?.({
+      focusStart: () => {
+        if (editor.isDestroyed) return
+        const { state, view } = editor
+        view.dispatch(state.tr.setSelection(TextSelection.atStart(state.doc)).scrollIntoView())
+        view.focus()
+      },
+      focusEnd: () => {
+        if (editor.isDestroyed) return
+        const { state, view } = editor
+        view.dispatch(state.tr.setSelection(TextSelection.atEnd(state.doc)).scrollIntoView())
+        view.focus()
+      }
+    })
+    return () => {
+      window.clearTimeout(metricsTimer.current)
+      if (dirtyRef.current && !editor.isDestroyed) {
+        dirtyRef.current = false
+        onChangeRef.current(editor.getJSON() as NoteDoc)
+      }
+      onReadyRef.current?.(null)
+    }
+  }, [editor])
+
+  useEffect(() => {
+    const onOutside = (event: MouseEvent) => {
+      const target = event.target as HTMLElement | null
+      if (!wrapRef.current?.contains(target)) {
+        setSlashHidden(true)
+        setWikiHidden(true)
+        setLinkCard(null)
+        setHighlightPickerOpen(false)
+        setTurnIntoOpen(false)
+        return
+      }
+      if (!target?.closest('.toolbar-hl-popover') && !target?.closest('.hl-picker-trigger')) {
+        setHighlightPickerOpen(false)
+      }
+      if (!target?.closest('.bubble-turn-wrap')) {
+        setTurnIntoOpen(false)
+      }
+    }
+    document.addEventListener('mousedown', onOutside)
+    return () => document.removeEventListener('mousedown', onOutside)
+  }, [])
 
   useEffect(() => {
     if (!editor) return
@@ -358,6 +560,15 @@ export function EditorPane({
     [findOpen, findQuery, matchCase, collectMatches, editor?.state.doc]
   )
 
+  useEffect(() => {
+    if (!editor || editor.isDestroyed) return
+    const matches = findOpen && findQuery ? findMatches : []
+    const activeIndex = matches.length
+      ? ((findIdx % matches.length) + matches.length) % matches.length
+      : -1
+    editor.view.dispatch(editor.state.tr.setMeta(searchHighlightKey, { matches, activeIndex }))
+  }, [editor, findOpen, findQuery, findMatches, findIdx])
+
   const jumpToMatch = (nextIndex: number) => {
     if (!editor || !findMatches.length) return
     const safeIdx = ((nextIndex % findMatches.length) + findMatches.length) % findMatches.length
@@ -402,10 +613,12 @@ export function EditorPane({
       const sel = current.state.selection
       const parent = sel.$from.parent
       const beforeText =
-        sel.empty && parent.type.name === 'paragraph'
+        sel.empty && parent.isTextblock && parent.type.name !== 'codeBlock'
           ? parent.textBetween(0, sel.$from.parentOffset)
           : ''
-      const slashSig = /^\/[^\s/]*$/.test(beforeText) ? beforeText : ''
+      const slashFound =
+        parent.type.name === 'paragraph' ? beforeText.match(/(?:^|\s)(\/[^\s/]*)$/) : null
+      const slashSig = slashFound ? slashFound[1] : ''
       const wikiMatch = beforeText.match(/\[\[([^\]]*)$/)
       const wikiSig = wikiMatch ? wikiMatch[1] : ''
       const selSig = sel.empty ? '' : `${sel.from}:${sel.to}`
@@ -415,23 +628,35 @@ export function EditorPane({
           current.isActive('italic'),
           current.isActive('underline'),
           current.isActive('strike'),
+          current.isActive('code'),
           current.isActive('highlight'),
           current.isActive('bulletList'),
           current.isActive('orderedList'),
+          current.isActive('taskList'),
           current.isActive('blockquote'),
           current.isActive('codeBlock'),
           current.isActive('link'),
           current.isActive('heading', { level: 1 }),
           current.isActive('heading', { level: 2 }),
+          current.isActive('heading', { level: 3 }),
           current.isActive('table'),
-          current.can().undo(),
-          current.can().redo()
+          undoDepth(current.state) > 0,
+          redoDepth(current.state) > 0
         ].join(',') + `|${slashSig}|${wikiSig}|${selSig}`
       )
     }
   })
 
-  const commands = useMemo(() => {
+  type SlashCommand = {
+    label: string
+    description: string
+    keywords: string[]
+    Icon: typeof Bold
+    inSelect?: boolean
+    run: (chain: ChainedCommands) => ChainedCommands
+  }
+
+  const commands = useMemo<SlashCommand[]>(() => {
     const code =
       (language: string, text = '') =>
       (chain: ChainedCommands) =>
@@ -442,21 +667,85 @@ export function EditorPane({
         })
     return [
       {
-        label: 'Tabela',
-        run: (chain: ChainedCommands) =>
-          chain.insertTable({ rows: 3, cols: 3, withHeaderRow: true })
+        label: 'Título H1',
+        description: 'Seção principal',
+        keywords: ['h1', 'titulo', 'cabecalho', 'heading', 'grande'],
+        Icon: Heading1,
+        run: (chain) => chain.toggleHeading({ level: 1 })
       },
-      { label: 'Checklist', run: (chain: ChainedCommands) => chain.toggleTaskList() },
-      { label: 'Código', run: code('javascript', '// Seu código') },
-      { label: 'LaTeX', run: code('latex', 'E = mc^2') },
       {
-        label: 'Fórmula inline',
-        run: (chain: ChainedCommands) =>
-          chain.insertContent({ type: 'inlineMath', attrs: { formula: 'E = mc^2' } })
+        label: 'Título H2',
+        description: 'Subseção média',
+        keywords: ['h2', 'titulo', 'subtitulo', 'heading'],
+        Icon: Heading2,
+        run: (chain) => chain.toggleHeading({ level: 2 })
+      },
+      {
+        label: 'Título H3',
+        description: 'Tópico menor',
+        keywords: ['h3', 'titulo', 'subtitulo', 'heading'],
+        Icon: Heading3,
+        run: (chain) => chain.toggleHeading({ level: 3 })
+      },
+      {
+        label: 'Lista',
+        description: 'Lista com marcadores',
+        keywords: ['lista', 'bullet', 'topicos', 'itens', 'ul'],
+        Icon: List,
+        run: (chain) => chain.toggleBulletList()
+      },
+      {
+        label: 'Lista numerada',
+        description: 'Lista em sequência',
+        keywords: ['numerada', 'ordem', 'passos', 'ol', '1'],
+        Icon: ListOrdered,
+        run: (chain) => chain.toggleOrderedList()
+      },
+      {
+        label: 'Checklist',
+        description: 'Lista de tarefas marcáveis',
+        keywords: ['checklist', 'tarefa', 'todo', 'check', 'caixa'],
+        Icon: ListTodo,
+        inSelect: true,
+        run: (chain) => chain.toggleTaskList()
+      },
+      {
+        label: 'Citação',
+        description: 'Destaque em bloco citado',
+        keywords: ['citacao', 'quote', 'blockquote', 'trecho'],
+        Icon: Quote,
+        run: (chain) => chain.toggleBlockquote()
+      },
+      {
+        label: 'Linha divisória',
+        description: 'Separador horizontal',
+        keywords: ['divisor', 'linha', 'hr', 'separador'],
+        Icon: Minus,
+        run: (chain) => chain.setHorizontalRule()
+      },
+      {
+        label: 'Tabela',
+        description: 'Grade 3×3 editável',
+        keywords: ['tabela', 'table', 'grade', 'matriz'],
+        Icon: Table,
+        inSelect: true,
+        run: (chain) => chain.insertTable({ rows: 3, cols: 3, withHeaderRow: true })
+      },
+      {
+        label: 'Código',
+        description: 'Bloco com destaque de sintaxe',
+        keywords: ['codigo', 'code', 'bloco', 'js', 'python', 'script'],
+        Icon: Code2,
+        inSelect: true,
+        run: code('javascript', '// Seu código')
       },
       {
         label: 'Callout / Nota',
-        run: (chain: ChainedCommands) =>
+        description: 'Caixa de observação importante',
+        keywords: ['callout', 'nota', 'destaque', 'info', 'aviso'],
+        Icon: Info,
+        inSelect: true,
+        run: (chain) =>
           chain.insertContent({
             type: 'callout',
             attrs: { variant: 'note' },
@@ -465,7 +754,11 @@ export function EditorPane({
       },
       {
         label: 'Dica',
-        run: (chain: ChainedCommands) =>
+        description: 'Bloco verde de dica de estudo',
+        keywords: ['dica', 'tip', 'callout', 'sugestao'],
+        Icon: Lightbulb,
+        inSelect: true,
+        run: (chain) =>
           chain.insertContent({
             type: 'callout',
             attrs: { variant: 'tip' },
@@ -474,28 +767,79 @@ export function EditorPane({
       },
       {
         label: 'Atenção',
-        run: (chain: ChainedCommands) =>
+        description: 'Bloco de alerta e cuidado',
+        keywords: ['atencao', 'aviso', 'warning', 'cuidado', 'callout'],
+        Icon: AlertTriangle,
+        inSelect: true,
+        run: (chain) =>
           chain.insertContent({
             type: 'callout',
             attrs: { variant: 'warning' },
-            content: [{ type: 'paragraph', content: [{ type: 'text', text: 'Cuidado com este detalhe…' }] }]
+            content: [
+              { type: 'paragraph', content: [{ type: 'text', text: 'Cuidado com este detalhe…' }] }
+            ]
           })
       },
       {
         label: 'Definição',
-        run: (chain: ChainedCommands) =>
+        description: 'Conceito ou termo formal',
+        keywords: ['definicao', 'conceito', 'glossario', 'termo', 'callout'],
+        Icon: BookOpen,
+        inSelect: true,
+        run: (chain) =>
           chain.insertContent({
             type: 'callout',
             attrs: { variant: 'definition' },
             content: [{ type: 'paragraph', content: [{ type: 'text', text: 'Definição formal…' }] }]
           })
       },
-      { label: 'Mermaid', run: code('mermaid', 'graph LR\n  A[Ideia] --> B[Estudo]') },
-      { label: 'Gráfico', run: code('chart', '[2, 5, 3, 8, 6]') },
-      { label: 'Calculadora', run: code('calculator') },
+      {
+        label: 'LaTeX',
+        description: 'Bloco matemático com prévia KaTeX',
+        keywords: ['latex', 'math', 'matematica', 'equacao', 'formula'],
+        Icon: Sigma,
+        inSelect: true,
+        run: code('latex', 'E = mc^2')
+      },
+      {
+        label: 'Fórmula inline',
+        description: 'Equação no meio da frase ($...$)',
+        keywords: ['formula', 'inline', 'math', 'latex', 'equacao'],
+        Icon: Sigma,
+        inSelect: true,
+        run: (chain) => chain.insertContent({ type: 'inlineMath', attrs: { formula: 'E = mc^2' } })
+      },
+      {
+        label: 'Mermaid',
+        description: 'Diagrama ou fluxograma',
+        keywords: ['mermaid', 'diagrama', 'fluxograma', 'grafo'],
+        Icon: GitBranch,
+        inSelect: true,
+        run: code('mermaid', 'graph LR\n  A[Ideia] --> B[Estudo]')
+      },
+      {
+        label: 'Gráfico',
+        description: 'Gráfico interativo de valores',
+        keywords: ['grafico', 'chart', 'dados', 'linha'],
+        Icon: BarChart3,
+        inSelect: true,
+        run: code('chart', '[2, 5, 3, 8, 6]')
+      },
+      {
+        label: 'Calculadora',
+        description: 'Calculadora embutida na nota',
+        keywords: ['calculadora', 'calc', 'conta', 'math'],
+        Icon: Calculator,
+        inSelect: true,
+        run: code('calculator')
+      },
       {
         label: 'Expansível',
-        run: (chain: ChainedCommands) =>
+        description: 'Bloco recolhível (toggle)',
+        keywords: ['expansivel', 'details', 'toggle', 'sanfona', 'ocultar'],
+        Icon: ChevronDownSquare,
+        inSelect: true,
+        run: (chain) =>
           chain.insertContent({
             type: 'details',
             attrs: { open: true },
@@ -507,7 +851,11 @@ export function EditorPane({
       },
       {
         label: 'Colunas',
-        run: (chain: ChainedCommands) =>
+        description: 'Layout em duas colunas lado a lado',
+        keywords: ['colunas', 'columns', 'layout', 'lado'],
+        Icon: Columns2,
+        inSelect: true,
+        run: (chain) =>
           chain.insertContent({
             type: 'columns',
             content: [
@@ -521,6 +869,16 @@ export function EditorPane({
               }
             ]
           })
+      },
+      {
+        label: 'Imagem',
+        description: 'Enviar imagem local',
+        keywords: ['imagem', 'foto', 'img', 'upload', 'figura'],
+        Icon: ImagePlus,
+        run: (chain) => {
+          requestAnimationFrame(() => uploadRef.current?.click())
+          return chain
+        }
       }
     ]
   }, [])
@@ -593,25 +951,47 @@ export function EditorPane({
   }
 
   // Compute floating caret coordinates whenever slash or wiki menu is open
+  const caretParent = editor?.state.selection.$from.parent
   const beforeCaretText =
     editor &&
     editor.state.selection.empty &&
-    editor.state.selection.$from.parent.type.name === 'paragraph'
-      ? editor.state.selection.$from.parent.textBetween(0, editor.state.selection.$from.parentOffset)
+    caretParent?.isTextblock &&
+    caretParent.type.name !== 'codeBlock'
+      ? caretParent.textBetween(0, editor.state.selection.$from.parentOffset)
       : ''
 
-  const slash = !slashHidden && /^\/[^\s/]*$/.test(beforeCaretText)
+  const slashMatch =
+    !slashHidden && caretParent?.type.name === 'paragraph'
+      ? beforeCaretText.match(/(?:^|\s)(\/[^\s/]*)$/)
+      : null
+  const slashToken = slashMatch ? slashMatch[1] : ''
+  const slash = !!slashMatch
+  const slashQuery = slash ? normalizeSearchText(slashToken.slice(1)) : ''
   const matches = slash
-    ? commands.filter((command) =>
-        command.label.toLocaleLowerCase().startsWith(beforeCaretText.slice(1).toLocaleLowerCase())
-      )
+    ? commands
+        .map((command) => {
+          if (!slashQuery) return { command, score: 1 }
+          const labelNorm = normalizeSearchText(command.label)
+          if (labelNorm.startsWith(slashQuery)) return { command, score: 3 }
+          if (command.keywords.some((kw) => kw.startsWith(slashQuery))) return { command, score: 2 }
+          if (
+            labelNorm.includes(slashQuery) ||
+            command.keywords.some((kw) => kw.includes(slashQuery)) ||
+            normalizeSearchText(command.description).includes(slashQuery)
+          )
+            return { command, score: 1 }
+          return { command, score: 0 }
+        })
+        .filter((entry) => entry.score > 0)
+        .sort((a, b) => b.score - a.score)
+        .map((entry) => entry.command)
     : []
 
   const wikiMatch = !wikiHidden && documents.length ? beforeCaretText.match(/\[\[([^\]]*)$/) : null
-  const wikiQuery = wikiMatch ? wikiMatch[1].trim().toLocaleLowerCase('pt-BR') : ''
+  const wikiQuery = wikiMatch ? normalizeSearchText(wikiMatch[1]) : ''
   const wikiMatches = wikiMatch
     ? documents
-        .filter((d) => !wikiQuery || d.title.toLocaleLowerCase('pt-BR').includes(wikiQuery))
+        .filter((d) => !wikiQuery || normalizeSearchText(d.title).includes(wikiQuery))
         .slice(0, 8)
     : []
 
@@ -626,13 +1006,27 @@ export function EditorPane({
     try {
       const coords = editor.view.coordsAtPos(caretFrom)
       const box = wrapRef.current.getBoundingClientRect()
-      const left = Math.max(8, Math.min(coords.left - box.left, Math.max(8, box.width - 240)))
+      const left = Math.max(8, Math.min(coords.left - box.left, Math.max(8, box.width - 280)))
       const top = Math.max(44, coords.bottom - box.top + 6)
       setMenuPos({ top, left })
     } catch {
       setMenuPos(null)
     }
   }, [editor, menuActive, caretFrom])
+
+  useEffect(() => {
+    const activeBtn = slashMenuRef.current?.querySelector('button.active')
+    if (activeBtn && 'scrollIntoView' in activeBtn) {
+      activeBtn.scrollIntoView({ block: 'nearest' })
+    }
+  }, [slashIndex, slash])
+
+  useEffect(() => {
+    const activeBtn = wikiMenuRef.current?.querySelector('button.active')
+    if (activeBtn && 'scrollIntoView' in activeBtn) {
+      activeBtn.scrollIntoView({ block: 'nearest' })
+    }
+  }, [wikiIndex, wikiMatch])
 
   if (!editor) return <div className="editor-loading">Preparando editor...</div>
 
@@ -641,13 +1035,13 @@ export function EditorPane({
 
   const runSlash = (index: number) => {
     const command = matches[index]
-    if (!command) return
+    if (!command || !slashToken) return
     command
       .run(
         editor
           .chain()
           .focus()
-          .deleteRange({ from: from - beforeCaretText.length, to: from })
+          .deleteRange({ from: from - slashToken.length, to: from })
       )
       .run()
     setSlashHidden(true)
@@ -682,7 +1076,7 @@ export function EditorPane({
         )
         return true
       }
-      if (key === 'Enter') {
+      if (key === 'Enter' || key === 'Tab') {
         runSlash(slashIndex % matches.length)
         return true
       }
@@ -699,7 +1093,7 @@ export function EditorPane({
         )
         return true
       }
-      if (key === 'Enter') {
+      if (key === 'Enter' || key === 'Tab') {
         runWiki(wikiIndex % wikiMatches.length)
         return true
       }
@@ -796,11 +1190,42 @@ export function EditorPane({
             editor.isActive('strike')
           )}
           {item(
-            'Marca-texto',
-            Highlighter,
-            () => editor.chain().focus().toggleMark('highlight', { color: 'yellow' }).run(),
-            editor.isActive('highlight')
+            'Código inline',
+            Code,
+            () => editor.chain().focus().toggleCode().run(),
+            editor.isActive('code')
           )}
+          <div className="toolbar-hl-split">
+            <button
+              type="button"
+              className={`edit-tool toolbar-hl-main ${editor.isActive('highlight') ? 'active' : ''}`}
+              data-hl-color={highlightColor}
+              title="Marca-texto"
+              aria-label="Marca-texto"
+              aria-pressed={editor.isActive('highlight')}
+              onMouseDown={(event) => event.preventDefault()}
+              onClick={() => {
+                if (editor.isActive('highlight', { color: highlightColor })) {
+                  editor.chain().focus().unsetMark('highlight').run()
+                } else {
+                  editor.chain().focus().setMark('highlight', { color: highlightColor }).run()
+                }
+              }}
+            >
+              <Highlighter size={17} />
+            </button>
+            <button
+              type="button"
+              className={`edit-tool toolbar-hl-caret hl-picker-trigger ${highlightPickerOpen ? 'active' : ''}`}
+              title="Escolher cor de marca-texto"
+              aria-label="Cores de marca-texto"
+              aria-expanded={highlightPickerOpen}
+              onMouseDown={(event) => event.preventDefault()}
+              onClick={() => setHighlightPickerOpen((v) => !v)}
+            >
+              <ChevronDown size={13} />
+            </button>
+          </div>
         </div>
         <div className="toolbar-group">
           {item(
@@ -816,6 +1241,12 @@ export function EditorPane({
             editor.isActive('heading', { level: 2 })
           )}
           {item(
+            'Título H3',
+            Heading3,
+            () => editor.chain().focus().toggleHeading({ level: 3 }).run(),
+            editor.isActive('heading', { level: 3 })
+          )}
+          {item(
             'Lista',
             List,
             () => editor.chain().focus().toggleBulletList().run(),
@@ -826,6 +1257,12 @@ export function EditorPane({
             ListOrdered,
             () => editor.chain().focus().toggleOrderedList().run(),
             editor.isActive('orderedList')
+          )}
+          {item(
+            'Checklist',
+            ListTodo,
+            () => editor.chain().focus().toggleTaskList().run(),
+            editor.isActive('taskList')
           )}
           {item(
             'Citação',
@@ -857,6 +1294,11 @@ export function EditorPane({
             undefined,
             uploading
           )}
+          {item(
+            'Limpar formatação',
+            RemoveFormatting,
+            () => editor.chain().focus().unsetAllMarks().clearNodes().run()
+          )}
         </div>
         <div className="toolbar-group secondary-tools">
           {item(
@@ -864,14 +1306,14 @@ export function EditorPane({
             Undo2,
             () => editor.chain().focus().undo().run(),
             undefined,
-            !editor.can().undo()
+            undoDepth(editor.state) === 0
           )}
           {item(
             'Refazer',
             Redo2,
             () => editor.chain().focus().redo().run(),
             undefined,
-            !editor.can().redo()
+            redoDepth(editor.state) === 0
           )}
           {item(
             'Localizar e substituir (Ctrl+F)',
@@ -898,9 +1340,11 @@ export function EditorPane({
             }}
           >
             <option value="">+ Inserir bloco</option>
-            {commands.map((command) => (
-              <option key={command.label}>{command.label}</option>
-            ))}
+            {commands
+              .filter((command) => command.inSelect)
+              .map((command) => (
+                <option key={command.label}>{command.label}</option>
+              ))}
           </select>
           {!!documents.length && (
             <select
@@ -983,6 +1427,39 @@ export function EditorPane({
           )}
         </div>
       </div>
+      {highlightPickerOpen && (
+        <div className="toolbar-hl-popover" role="group" aria-label="Paleta de marca-texto">
+          <span className="toolbar-hl-label">Cor do destaque:</span>
+          {(['yellow', 'green', 'blue', 'pink', 'purple'] as const).map((color) => (
+            <button
+              key={color}
+              type="button"
+              className={`bubble-hl-dot hl-${color} ${highlightColor === color ? 'is-current' : ''}`}
+              title={`Marca-texto ${color}`}
+              aria-label={`Selecionar marca-texto ${color}`}
+              onMouseDown={(event) => event.preventDefault()}
+              onClick={() => {
+                setHighlightColor(color)
+                setHighlightPickerOpen(false)
+                editor.chain().focus().setMark('highlight', { color }).run()
+              }}
+            />
+          ))}
+          {editor.isActive('highlight') && (
+            <button
+              type="button"
+              className="btn quiet sm"
+              onMouseDown={(event) => event.preventDefault()}
+              onClick={() => {
+                setHighlightPickerOpen(false)
+                editor.chain().focus().unsetMark('highlight').run()
+              }}
+            >
+              Remover
+            </button>
+          )}
+        </div>
+      )}
       {findOpen && (
         <div className="editor-find-bar" role="search" aria-label="Localizar e substituir na nota">
           <input
@@ -1135,29 +1612,109 @@ export function EditorPane({
           </button>
         </form>
       )}
+      {linkCard && !linkPopover.open && (
+        <div
+          className="link-action-popover"
+          style={{ top: linkCard.top, left: linkCard.left }}
+          role="toolbar"
+          aria-label="Ações do link"
+        >
+          <a
+            className="link-action-url"
+            href={linkCard.href}
+            target="_blank"
+            rel="noopener noreferrer"
+            title={linkCard.href}
+            onClick={() => setLinkCard(null)}
+          >
+            <ExternalLink size={13} />
+            <span>{linkCard.href.replace(/^https?:\/\//i, '')}</span>
+          </a>
+          <button
+            type="button"
+            className="link-action-btn"
+            title="Editar link"
+            aria-label="Editar link"
+            onMouseDown={(event) => event.preventDefault()}
+            onClick={() => {
+              const href = linkCard.href
+              setLinkCard(null)
+              setLinkPopover({ open: true, value: href })
+              requestAnimationFrame(() => {
+                linkInputRef.current?.focus()
+                linkInputRef.current?.select()
+              })
+            }}
+          >
+            <Pencil size={13} />
+          </button>
+          <button
+            type="button"
+            className="link-action-btn"
+            title={linkCard.copied ? 'Copiado!' : 'Copiar link'}
+            aria-label="Copiar link"
+            onMouseDown={(event) => event.preventDefault()}
+            onClick={() => {
+              void navigator.clipboard.writeText(linkCard.href).then(() => {
+                setLinkCard((prev) => (prev ? { ...prev, copied: true } : null))
+                window.setTimeout(
+                  () => setLinkCard((prev) => (prev ? { ...prev, copied: false } : null)),
+                  1500
+                )
+              })
+            }}
+          >
+            {linkCard.copied ? <Check size={13} /> : <Copy size={13} />}
+          </button>
+          <button
+            type="button"
+            className="link-action-btn danger"
+            title="Remover link"
+            aria-label="Remover link"
+            onMouseDown={(event) => event.preventDefault()}
+            onClick={() => {
+              editor.chain().focus().extendMarkRange('link').unsetLink().run()
+              setLinkCard(null)
+            }}
+          >
+            <Unlink size={13} />
+          </button>
+        </div>
+      )}
       {slash && !!matches.length && (
         <div
-          className="slash-menu floating-caret-menu"
+          ref={slashMenuRef}
+          className="slash-menu slash-menu-rich floating-caret-menu"
           style={menuPos ? { top: menuPos.top, left: menuPos.left } : undefined}
           role="menu"
           aria-label="Comandos do editor"
         >
-          {matches.map((command, index) => (
-            <button
-              type="button"
-              role="menuitem"
-              key={command.label}
-              className={index === slashIndex % matches.length ? 'active' : ''}
-              onMouseDown={(event) => event.preventDefault()}
-              onClick={() => runSlash(index)}
-            >
-              {command.label}
-            </button>
-          ))}
+          {matches.map((command, index) => {
+            const CmdIcon = command.Icon
+            return (
+              <button
+                type="button"
+                role="menuitem"
+                key={command.label}
+                className={index === slashIndex % matches.length ? 'active' : ''}
+                onMouseDown={(event) => event.preventDefault()}
+                onClick={() => runSlash(index)}
+              >
+                <span className="slash-item-icon" aria-hidden="true">
+                  <CmdIcon size={15} />
+                </span>
+                <span className="slash-item-copy">
+                  <strong>{command.label}</strong>
+                  <small>{command.description}</small>
+                </span>
+              </button>
+            )
+          })}
         </div>
       )}
       {wikiMatch && !!wikiMatches.length && (
         <div
+          ref={wikiMenuRef}
           className="slash-menu floating-caret-menu wiki-menu"
           style={menuPos ? { top: menuPos.top, left: menuPos.left } : undefined}
           role="menu"
@@ -1182,24 +1739,113 @@ export function EditorPane({
         className="context-formatting"
         shouldShow={({ state }) => !state.selection.empty && !editor.isActive('codeBlock')}
       >
+        <div className="bubble-turn-wrap">
+          <button
+            type="button"
+            className={`bubble-turn-btn ${turnIntoOpen ? 'active' : ''}`}
+            aria-label="Transformar bloco em"
+            aria-expanded={turnIntoOpen}
+            onMouseDown={(event) => event.preventDefault()}
+            onClick={() => setTurnIntoOpen((v) => !v)}
+          >
+            <span>
+              {editor.isActive('heading', { level: 1 })
+                ? 'H1'
+                : editor.isActive('heading', { level: 2 })
+                  ? 'H2'
+                  : editor.isActive('heading', { level: 3 })
+                    ? 'H3'
+                    : editor.isActive('bulletList')
+                      ? 'Lista'
+                      : editor.isActive('orderedList')
+                        ? '1. Lista'
+                        : editor.isActive('taskList')
+                          ? 'Check'
+                          : editor.isActive('blockquote')
+                            ? 'Citação'
+                            : 'Texto'}
+            </span>
+            <ChevronDown size={12} />
+          </button>
+          {turnIntoOpen && (
+            <div className="bubble-turn-menu" role="menu" aria-label="Transformar em">
+              {(
+                [
+                  ['Parágrafo', () => editor.chain().focus().setParagraph().run()],
+                  ['Título H1', () => editor.chain().focus().toggleHeading({ level: 1 }).run()],
+                  ['Título H2', () => editor.chain().focus().toggleHeading({ level: 2 }).run()],
+                  ['Título H3', () => editor.chain().focus().toggleHeading({ level: 3 }).run()],
+                  ['Lista', () => editor.chain().focus().toggleBulletList().run()],
+                  ['Lista numerada', () => editor.chain().focus().toggleOrderedList().run()],
+                  ['Checklist', () => editor.chain().focus().toggleTaskList().run()],
+                  ['Citação', () => editor.chain().focus().toggleBlockquote().run()]
+                ] as const
+              ).map(([label, action]) => (
+                <button
+                  key={label}
+                  type="button"
+                  role="menuitem"
+                  onMouseDown={(event) => event.preventDefault()}
+                  onClick={() => {
+                    action()
+                    setTurnIntoOpen(false)
+                  }}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
         <button
           type="button"
+          className={editor.isActive('bold') ? 'active' : ''}
           onMouseDown={(event) => event.preventDefault()}
           aria-label="Negrito na seleção"
           onClick={() => editor.chain().focus().toggleBold().run()}
         >
-          B
+          <strong>B</strong>
         </button>
         <button
           type="button"
+          className={editor.isActive('italic') ? 'active' : ''}
           onMouseDown={(event) => event.preventDefault()}
           aria-label="Itálico na seleção"
           onClick={() => editor.chain().focus().toggleItalic().run()}
         >
-          I
+          <em>I</em>
         </button>
         <button
           type="button"
+          className={editor.isActive('underline') ? 'active' : ''}
+          onMouseDown={(event) => event.preventDefault()}
+          aria-label="Sublinhado na seleção"
+          onClick={() => editor.chain().focus().toggleUnderline().run()}
+        >
+          <u>U</u>
+        </button>
+        <button
+          type="button"
+          className={editor.isActive('strike') ? 'active' : ''}
+          onMouseDown={(event) => event.preventDefault()}
+          aria-label="Riscado na seleção"
+          onClick={() => editor.chain().focus().toggleStrike().run()}
+        >
+          <s>S</s>
+        </button>
+        <button
+          type="button"
+          className={editor.isActive('code') ? 'active' : ''}
+          onMouseDown={(event) => event.preventDefault()}
+          aria-label="Código inline na seleção"
+          title="Código inline"
+          onClick={() => editor.chain().focus().toggleCode().run()}
+        >
+          <Code size={13} />
+        </button>
+        <button
+          type="button"
+          className={editor.isActive('link') ? 'active' : ''}
           aria-label="Link na seleção"
           onMouseDown={(event) => event.preventDefault()}
           onClick={openLinkPopover}
@@ -1225,6 +1871,15 @@ export function EditorPane({
             />
           ))}
         </span>
+        <button
+          type="button"
+          title="Limpar formatação"
+          aria-label="Limpar formatação da seleção"
+          onMouseDown={(event) => event.preventDefault()}
+          onClick={() => editor.chain().focus().unsetAllMarks().run()}
+        >
+          <RemoveFormatting size={13} />
+        </button>
         {onCreateFlashcard && selectedText.trim() && (
           <button
             type="button"
@@ -1238,7 +1893,32 @@ export function EditorPane({
         )}
       </BubbleMenu>
       <EditorAISelectionBar selectedText={selectedText} onOffer={offer} />
-      <EditorContent editor={editor} className="editor-content" />
+      <EditorBlockHandle editor={editor} wrapRef={wrapRef} />
+      <EditorContent
+        editor={editor}
+        className="editor-content"
+        onMouseDown={(event) => {
+          if (event.button !== 0 || editor.isDestroyed) return
+          const dom = editor.view.dom
+          if (event.target !== dom && event.target !== event.currentTarget) return
+          const lastEl = dom.lastElementChild
+          if (!lastEl) return
+          const rect = lastEl.getBoundingClientRect()
+          if (event.clientY <= rect.bottom + 4) return
+          event.preventDefault()
+          const { state, view } = editor
+          const lastNode = state.doc.lastChild
+          if (lastNode && lastNode.type.name !== 'paragraph' && state.schema.nodes.paragraph) {
+            const endPos = state.doc.content.size
+            const tr = state.tr.insert(endPos, state.schema.nodes.paragraph.create())
+            tr.setSelection(TextSelection.near(tr.doc.resolve(endPos + 1)))
+            view.dispatch(tr.scrollIntoView())
+            view.focus()
+          } else {
+            editor.chain().focus('end').run()
+          }
+        }}
+      />
       <input
         ref={uploadRef}
         type="file"
@@ -1262,7 +1942,7 @@ export function EditorPane({
         }}
       />
       <div className="sr-only" id={hintId}>
-        Ctrl+B negrito, Ctrl+I itálico, barra para blocos e colchetes duplos para vincular notas.
+        Ctrl+B negrito, Ctrl+I itálico, Tab para recuar, Ctrl+Enter para sair de blocos, barra para blocos e colchetes duplos para vincular notas.
       </div>
     </div>
   )

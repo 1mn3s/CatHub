@@ -275,16 +275,63 @@ try {
   assert.match(markdown, /\[x\]/)
   assert.match(markdown, /cathub-layout/)
   assert.match(markdown, /```mermaid/)
-  // A separate empty document exercises actual slash insertion and internal navigation.
+  // A separate empty document exercises title/tab keyboard flow, slash insertion and internal navigation.
   await page.locator('.tree-select').filter({ hasText: 'Segundo documento' }).click()
   await page.waitForFunction(
     () =>
       document.querySelector('[aria-label="T\u00edtulo da p\u00e1gina"]')?.value ===
       'Segundo documento'
   )
+  await editor.waitFor()
+  const titleInput = page.locator('[aria-label="T\u00edtulo da p\u00e1gina"]')
+  await titleInput.focus()
+  await page.keyboard.press('Enter')
+  assert.equal(
+    await page.evaluate(() => document.activeElement?.classList.contains('tiptap-body')),
+    true
+  )
+  await page.keyboard.press('Tab')
+  await page.keyboard.type('Recuado')
+  assert.equal(
+    await page.evaluate(() => document.activeElement?.classList.contains('tiptap-body')),
+    true
+  )
+  assert.equal(await editor.locator('p').first().textContent(), '\tRecuado')
+  await page.keyboard.press('Shift+Tab')
+  assert.equal(
+    await page.evaluate(() => document.activeElement?.classList.contains('tiptap-body')),
+    true
+  )
+  assert.equal(await editor.locator('p').first().textContent(), 'Recuado')
+  await page.keyboard.press('Home')
+  await page.keyboard.press('ArrowUp')
+  assert.equal(
+    await page.evaluate(() => document.activeElement?.getAttribute('aria-label')),
+    'T\u00edtulo da p\u00e1gina'
+  )
+  // Auto-wrap selection with quotes + Ctrl+F visual decoration highlight + Alt+Arrow block move
+  await editor.fill('Linha A')
+  await page.keyboard.press('Enter')
+  await page.keyboard.type('Linha B')
+  await page.keyboard.press('Alt+ArrowUp')
+  assert.equal(await editor.locator('p').first().textContent(), 'Linha B')
+  assert.equal(await editor.locator('p').nth(1).textContent(), 'Linha A')
+  await page.keyboard.press('Control+a')
+  await page.keyboard.press('Backspace')
+  await page.keyboard.type('Palavra')
+  await page.keyboard.press('Control+a')
+  await page.keyboard.type('"')
+  assert.equal(await editor.locator('p').first().textContent(), '"Palavra"')
+  await page.keyboard.press('Control+f')
+  await page.getByLabel('Localizar na nota').fill('Palavra')
+  await editor.locator('.editor-search-match.is-active').waitFor()
+  await page.keyboard.press('Escape')
+  // Accent-insensitive slash search (/codigo -> Código)
+  await editor.fill('/codigo')
+  await page.getByRole('menu', { name: 'Comandos do editor' }).getByText('C\u00f3digo', { exact: true }).waitFor()
   await editor.fill('/Tabela')
   await page.getByRole('menu', { name: 'Comandos do editor' }).waitFor()
-  await page.keyboard.press('Enter')
+  await page.keyboard.press('Tab')
   await editor.locator('table').waitFor()
   assert.equal(await editor.locator('tr').count(), 3)
   await page.getByRole('button', { name: 'Adicionar linha', exact: true }).click()

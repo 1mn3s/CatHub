@@ -797,12 +797,16 @@ a {
   box-shadow: none !important;
   background: transparent;
   color: var(--text);
+  font-family: inherit;
   font-size: clamp(34px, 3.4vw, 51px);
   font-weight: 780;
   letter-spacing: -1.7px;
   line-height: 1.2;
   margin: 22px 0 15px;
   padding: 0;
+  resize: none;
+  overflow: hidden;
+  min-height: 1.25em;
 }
 .note-title::placeholder {
   color: var(--subtle);
@@ -878,13 +882,15 @@ a {
 }
 .tiptap-body {
   min-height: 370px;
-  padding: 24px 0 45px;
+  padding: 24px 0 max(220px, 36vh);
   outline: 0;
   font-size: var(--editor-font-size);
   line-height: 1.9;
   letter-spacing: 0.08px;
   color: var(--text);
   word-break: break-word;
+  tab-size: 4;
+  -moz-tab-size: 4;
 }
 .tiptap-body > *:first-child {
   margin-top: 0;

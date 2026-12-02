@@ -16,15 +16,23 @@ export type EditorMetrics = {
   headings: EditorHeading[]
 }
 
+export type EditorControls = {
+  focusStart: () => void
+  focusEnd: () => void
+}
+
 export type EditorPaneProps = {
   content: NoteDoc
   onChange: (content: NoteDoc) => void
+  onChangeLazy?: (getContent: () => NoteDoc) => void
   onError: (message: string) => void
   documents?: PageMeta[]
   onOpenDocument?: (id: string) => void
   onMetrics?: (metrics: EditorMetrics) => void
   onCreateFlashcard?: (selectedText: string) => void
   onOpenAssetPreview?: (asset: { href: string; name: string }) => void
+  onFocusTitle?: () => void
+  onReady?: (controls: EditorControls | null) => void
 }
 
 export function EditorPane(props: EditorPaneProps) {

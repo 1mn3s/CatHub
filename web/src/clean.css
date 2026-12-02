@@ -282,7 +282,7 @@ body {
   outline: var(--focus-ring);
   outline-offset: 1px;
 }
-input.note-title:focus-visible {
+.note-title:focus-visible {
   outline: var(--focus-ring) !important;
   outline-offset: 6px;
   border-radius: var(--radius-sm);
@@ -854,6 +854,7 @@ progress {
   overflow: auto;
   min-height: 0;
   scroll-padding-top: 70px;
+  scroll-padding-bottom: 120px;
 }
 .note-workspace .note-inner {
   display: flex;
@@ -907,11 +908,24 @@ progress {
   flex: 1;
   min-width: 0;
   min-height: 240px;
-  padding: 18px 0 24px;
+  padding: 18px 0 max(220px, 36vh);
   font-size: var(--editor-font-size);
   line-height: 1.75;
   border: 0;
   box-shadow: none;
+  tab-size: 4;
+  -moz-tab-size: 4;
+  cursor: text;
+}
+.notedoc-view :is(p, li, blockquote, h1, h2, h3, h4, h5, h6) {
+  white-space: pre-wrap;
+  tab-size: 4;
+  -moz-tab-size: 4;
+}
+.tiptap-body pre,
+.notedoc-view pre {
+  tab-size: 2;
+  -moz-tab-size: 2;
 }
 .note-workspace .tiptap-body > * {
   max-width: 100%;

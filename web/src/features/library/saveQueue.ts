@@ -1,8 +1,10 @@
 type State = 'saved' | 'saving' | 'error'
 type Entry<T> = {
   pending?: Partial<T>
+  lazy?: () => Partial<T>
   timer?: ReturnType<typeof setTimeout>
   running?: Promise<boolean>
+  lastState?: State
 }
 
 /** One serialized queue per page. Failed batches merge underneath newer edits. */
@@ -17,15 +19,31 @@ export class SaveQueue<T extends object, R> {
       delay?: number
     }
   ) {}
+  private notifyState(id: string, entry: Entry<T>, state: State) {
+    if (entry.lastState === state) return
+    entry.lastState = state
+    this.options.state(id, state)
+  }
   enqueue(id: string, patch: Partial<T>) {
     const entry = this.entries.get(id) || {}
     clearTimeout(entry.timer)
+    if ('content' in patch) entry.lazy = undefined
     entry.pending = { ...entry.pending, ...patch }
     entry.timer = setTimeout(() => {
       void this.flush(id)
     }, this.options.delay ?? 750)
     this.entries.set(id, entry)
-    this.options.state(id, 'saving')
+    this.notifyState(id, entry, 'saving')
+  }
+  enqueueLazy(id: string, resolvePatch: () => Partial<T>) {
+    const entry = this.entries.get(id) || {}
+    clearTimeout(entry.timer)
+    entry.lazy = resolvePatch
+    entry.timer = setTimeout(() => {
+      void this.flush(id)
+    }, this.options.delay ?? 750)
+    this.entries.set(id, entry)
+    this.notifyState(id, entry, 'saving')
   }
   async flush(id: string): Promise<boolean> {
     const entry = this.entries.get(id)
@@ -34,22 +52,28 @@ export class SaveQueue<T extends object, R> {
       if (!(await entry.running)) return false
       return this.flush(id)
     }
-    if (!entry.pending) return true
+    const lazyPatch = entry.lazy ? entry.lazy() : undefined
+    entry.lazy = undefined
+    if (!entry.pending && !lazyPatch) return true
     clearTimeout(entry.timer)
-    const batch = entry.pending
+    const batch: Partial<T> = { ...(entry.pending || {}), ...(lazyPatch || {}) }
     entry.pending = undefined
-    this.options.state(id, 'saving')
+    this.notifyState(id, entry, 'saving')
     const work = (async () => {
       try {
         const result = await this.options.persist(id, batch)
-        this.options.saved(id, result, entry.pending)
-        this.options.state(id, entry.pending ? 'saving' : 'saved')
+        const newer =
+          entry.pending || entry.lazy
+            ? { ...(entry.pending || {}), ...(entry.lazy ? entry.lazy() : {}) }
+            : undefined
+        this.options.saved(id, result, newer)
+        this.notifyState(id, entry, entry.pending || entry.lazy ? 'saving' : 'saved')
         return true
       } catch (error) {
         // Keep unsaved fields from the failed batch and the most recent value of each field.
         entry.pending = { ...batch, ...entry.pending }
         clearTimeout(entry.timer)
-        this.options.state(id, 'error')
+        this.notifyState(id, entry, 'error')
         this.options.error(id, error)
         return false
       }
@@ -64,7 +88,7 @@ export class SaveQueue<T extends object, R> {
     return !this.hasUnsaved()
   }
   hasUnsaved() {
-    return [...this.entries.values()].some((entry) => entry.pending || entry.running)
+    return [...this.entries.values()].some((entry) => entry.pending || entry.lazy || entry.running)
   }
   forget(id: string) {
     const entry = this.entries.get(id)

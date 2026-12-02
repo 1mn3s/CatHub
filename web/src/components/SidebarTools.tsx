@@ -169,7 +169,19 @@ export function SidebarTools({
             <div>
               <dt>Editor: formatação e blocos</dt>
               <dd>
-                <kbd>Ctrl</kbd> + <kbd>B / I</kbd> · <kbd>$x^2$</kbd> · <kbd>/</kbd> · <kbd>[[</kbd>
+                <kbd>Ctrl</kbd> + <kbd>B / I</kbd> · <kbd>$x^2$</kbd> · <kbd>[] </kbd> · <kbd>$$ </kbd> · <kbd>/</kbd> · <kbd>[[</kbd>
+              </dd>
+            </div>
+            <div>
+              <dt>Editor: recuo, mover e duplicar</dt>
+              <dd>
+                <kbd>Tab</kbd> / <kbd>Shift</kbd>+<kbd>Tab</kbd> · <kbd>Alt</kbd>+<kbd>↑ / ↓</kbd> · <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>D</kbd>
+              </dd>
+            </div>
+            <div>
+              <dt>Editor: sair de bloco / título</dt>
+              <dd>
+                <kbd>Ctrl</kbd> + <kbd>Enter</kbd> · <kbd>Enter</kbd> no título
               </dd>
             </div>
             <div>

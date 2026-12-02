@@ -260,12 +260,25 @@ export const TextHighlight = Mark.create({
 
 let inlineKatexCssLoaded = false
 
-function InlineMathView({ node, updateAttributes, selected }: NodeViewProps) {
+function InlineMathView({ node, updateAttributes, selected, editor, getPos }: NodeViewProps) {
   const formula = String(node.attrs.formula || '')
   const [editing, setEditing] = useState(!formula)
   const [draft, setDraft] = useState(formula)
   const [html, setHtml] = useState('')
   const [err, setErr] = useState('')
+
+  const restoreEditorFocus = () => {
+    requestAnimationFrame(() => {
+      if (editor.isDestroyed) return
+      const pos = typeof getPos === 'function' ? getPos() : undefined
+      if (typeof pos === 'number') {
+        const target = Math.min(pos + node.nodeSize, editor.state.doc.content.size)
+        editor.chain().focus().setTextSelection(target).run()
+      } else {
+        editor.commands.focus()
+      }
+    })
+  }
 
   useEffect(() => {
     setDraft(formula)
@@ -305,9 +318,10 @@ function InlineMathView({ node, updateAttributes, selected }: NodeViewProps) {
     }
   }, [formula])
 
-  const commit = () => {
+  const commit = (refocus = false) => {
     updateAttributes({ formula: draft.trim() || 'x^2' })
     setEditing(false)
+    if (refocus) restoreEditorFocus()
   }
 
   return (
@@ -325,15 +339,16 @@ function InlineMathView({ node, updateAttributes, selected }: NodeViewProps) {
           autoFocus
           placeholder="E = mc^2"
           onChange={(e) => setDraft(e.target.value)}
-          onBlur={commit}
+          onBlur={() => commit(false)}
           onKeyDown={(e) => {
-            if (e.key === 'Enter') {
+            if (e.key === 'Enter' || e.key === 'Tab') {
               e.preventDefault()
-              commit()
+              commit(true)
             } else if (e.key === 'Escape') {
               e.preventDefault()
               setDraft(formula)
               setEditing(false)
+              restoreEditorFocus()
             }
           }}
         />

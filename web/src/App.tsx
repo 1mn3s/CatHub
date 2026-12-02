@@ -41,7 +41,7 @@ import { DocumentTabs } from './features/library/DocumentTabs'
 import { api, download } from './api'
 import type { NoteDoc, Page, PageMeta, User } from './api'
 import { EditorPane } from './EditorPane'
-import type { EditorMetrics } from './EditorPane'
+import type { EditorControls, EditorMetrics } from './EditorPane'
 import { AppSidebar, HeaderNav } from './components/AppSidebar'
 import { SidebarTools } from './components/SidebarTools'
 import { Logo } from './components/Logo'
@@ -368,6 +368,23 @@ export default function App() {
   const tabsLoadedFor = useRef<string | null>(null)
   const readProgressBarRef = useRef<HTMLDivElement>(null)
   const readProgressRaf = useRef<number | null>(null)
+  const noteTitleRef = useRef<HTMLTextAreaElement>(null)
+  const editorControlsRef = useRef<EditorControls | null>(null)
+
+  useEffect(() => {
+    const el = noteTitleRef.current
+    if (!el) return
+    el.style.height = 'auto'
+    el.style.height = `${el.scrollHeight}px`
+  }, [current?.id, current?.title])
+
+  const focusNoteTitle = useCallback(() => {
+    const el = noteTitleRef.current
+    if (!el) return
+    el.focus()
+    const len = el.value.length
+    el.setSelectionRange(len, len)
+  }, [])
 
   useEffect(() => {
     if (readProgressRaf.current !== null) {
@@ -679,6 +696,10 @@ export default function App() {
     (id: string, partial: Partial<Page>) => saves.current!.enqueue(id, partial),
     []
   )
+  const queueSaveLazy = useCallback(
+    (id: string, getPatch: () => Partial<Page>) => saves.current!.enqueueLazy(id, getPatch),
+    []
+  )
   useEffect(() => () => saves.current?.dispose(), [])
   useEffect(() => {
     const handle = (e: BeforeUnloadEvent) => {
@@ -878,6 +899,24 @@ export default function App() {
     },
     [queueSave]
   )
+
+  const handleContentChangeLazy = useCallback(
+    (getDoc: () => NoteDoc) => {
+      const id = activeId.current
+      if (!id) return
+      queueSaveLazy(id, () => {
+        const doc = getDoc()
+        const cached = pageCache.current.get(id)
+        if (cached) pageCache.current.set(id, { ...cached, content: doc })
+        return { content: doc }
+      })
+    },
+    [queueSaveLazy]
+  )
+
+  const handleEditorReady = useCallback((controls: EditorControls | null) => {
+    editorControlsRef.current = controls
+  }, [])
 
   const requestDeletePages = useCallback((ids: string[], title: string) => {
     setTreeMenu(null)
@@ -2842,12 +2881,42 @@ export default function App() {
                   <LoadingState label="Abrindo nota…" />
                 ) : (
                   <div className="note-inner">
-                    <input
+                    <textarea
+                      ref={noteTitleRef}
+                      rows={1}
                       className="note-title"
                       aria-label="Título da página"
                       value={current.title}
                       maxLength={160}
-                      onChange={(e) => updatePage({ title: e.target.value })}
+                      onChange={(e) => {
+                        const clean = e.target.value.replace(/[\r\n]+/g, ' ')
+                        e.currentTarget.style.height = 'auto'
+                        e.currentTarget.style.height = `${e.currentTarget.scrollHeight}px`
+                        updatePage({ title: clean })
+                      }}
+                      onKeyDown={(e) => {
+                        const jumpToBody = () => {
+                          if (editorControlsRef.current) {
+                            editorControlsRef.current.focusStart()
+                          } else {
+                            ;(document.querySelector('.tiptap-body') as HTMLElement | null)?.focus()
+                          }
+                        }
+                        if (e.key === 'Enter') {
+                          e.preventDefault()
+                          jumpToBody()
+                        } else if (e.key === 'Tab' && !e.shiftKey) {
+                          e.preventDefault()
+                          jumpToBody()
+                        } else if (
+                          e.key === 'ArrowDown' &&
+                          e.currentTarget.selectionStart === e.currentTarget.selectionEnd &&
+                          e.currentTarget.selectionEnd === e.currentTarget.value.length
+                        ) {
+                          e.preventDefault()
+                          jumpToBody()
+                        }
+                      }}
                       placeholder="Título da página"
                     />
                     <EditorPane
@@ -2857,7 +2926,10 @@ export default function App() {
                       documents={pages}
                       onOpenDocument={(id) => void openPage(id)}
                       onChange={handleContentChange}
+                      onChangeLazy={handleContentChangeLazy}
                       onMetrics={setDocMetrics}
+                      onFocusTitle={focusNoteTitle}
+                      onReady={handleEditorReady}
                       onCreateFlashcard={(text) => setQuickFlashcardText(text)}
                       onOpenAssetPreview={(asset) => {
                         setSplitId(null)
@@ -2981,6 +3053,15 @@ export default function App() {
                               const cached = pageCache.current.get(splitPage.id)
                               if (cached) pageCache.current.set(splitPage.id, { ...cached, content: doc })
                               queueSave(splitPage.id, { content: doc })
+                            }}
+                            onChangeLazy={(getDoc) => {
+                              const targetId = splitPage.id
+                              queueSaveLazy(targetId, () => {
+                                const doc = getDoc()
+                                const cached = pageCache.current.get(targetId)
+                                if (cached) pageCache.current.set(targetId, { ...cached, content: doc })
+                                return { content: doc }
+                              })
                             }}
                           />
                         </>
