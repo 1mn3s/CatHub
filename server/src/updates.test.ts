@@ -9,10 +9,12 @@ import {
   checkForUpdates,
   classifyReleaseAssets,
   installDesktopUpdate,
+  listRecentReleases,
   parseSha256Sums,
   pickRecommendedAsset,
   readUpdateConfig,
-  saveUpdateConfig
+  saveUpdateConfig,
+  toPublicUpdateConfig
 } from './modules/updates/service.js'
 
 test('semver compares stable and prerelease versions accurately', () => {
@@ -238,6 +240,150 @@ test('parseSha256Sums and installDesktopUpdate verify SHA-256 and reject tampere
         }),
       /SHA-256/
     )
+  } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('prerelease channel and recent releases use portal or private githubToken cleanly', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'cathub-updates-private-'))
+  try {
+    // 1. Beta channel uses portal when configured
+    saveUpdateConfig(
+      { repo: '1mn3s/CatHub', portalUrl: 'https://cathub-downloads.vercel.app', channel: 'prerelease' },
+      dir
+    )
+    const portalBeta = await checkForUpdates({
+      dataDir: dir,
+      platformHint: 'windows',
+      currentVersion: '1.2.1',
+      channel: 'prerelease',
+      fetcher: async (url) => {
+        assert.equal(String(url), 'https://cathub-downloads.vercel.app/api/latest?channel=prerelease')
+        return new Response(
+          JSON.stringify({
+            latest: {
+              version: '1.2.2-beta.1',
+              tag: 'v1.2.2-beta.1',
+              prerelease: true,
+              assets: [
+                {
+                  name: 'CatHub-1.2.2-beta.1-windows-x64-setup.exe',
+                  size: 50_000_000,
+                  downloadUrl: 'https://cathub-downloads.vercel.app/download/windows?tag=v1.2.2-beta.1'
+                }
+              ]
+            },
+            releases: [
+              {
+                version: '1.2.2-beta.1',
+                tag: 'v1.2.2-beta.1',
+                prerelease: true,
+                assets: [
+                  {
+                    name: 'CatHub-1.2.2-beta.1-windows-x64-setup.exe',
+                    size: 50_000_000,
+                    downloadUrl: 'https://cathub-downloads.vercel.app/download/windows?tag=v1.2.2-beta.1'
+                  }
+                ]
+              }
+            ]
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        )
+      }
+    })
+    assert.equal(portalBeta.ok, true)
+    assert.equal(portalBeta.source, 'portal')
+    assert.equal(portalBeta.updateAvailable, true)
+    assert.equal(portalBeta.tag, 'v1.2.2-beta.1')
+
+    // 2. Private repo with local githubToken authenticates API check, history & signed asset download
+    const saved = saveUpdateConfig(
+      { repo: '1mn3s/CatHub', portalUrl: '', githubToken: 'ghp_local_secret' },
+      dir
+    )
+    assert.equal(toPublicUpdateConfig(saved).hasGithubToken, true)
+    assert.equal('githubToken' in toPublicUpdateConfig(saved), false)
+
+    const authHeaders: string[] = []
+    const privateCheck = await checkForUpdates({
+      dataDir: dir,
+      platformHint: 'windows',
+      currentVersion: '1.2.1',
+      channel: 'prerelease',
+      fetcher: async (url, init) => {
+        const hdrs = (init?.headers || {}) as Record<string, string>
+        authHeaders.push(hdrs.Authorization || '')
+        assert.equal(String(url), 'https://api.github.com/repos/1mn3s/CatHub/releases?per_page=10')
+        return new Response(
+          JSON.stringify([
+            {
+              tag_name: 'v1.2.2',
+              name: 'CatHub v1.2.2',
+              draft: false,
+              prerelease: false,
+              assets: [
+                {
+                  name: 'CatHub-1.2.2-windows-x64-setup.exe',
+                  size: 55_000_000,
+                  url: 'https://api.github.com/repos/1mn3s/CatHub/releases/assets/12345',
+                  browser_download_url:
+                    'https://github.com/1mn3s/CatHub/releases/download/v1.2.2/CatHub-1.2.2-windows-x64-setup.exe'
+                }
+              ]
+            }
+          ]),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        )
+      }
+    })
+    assert.equal(privateCheck.ok, true)
+    assert.equal(authHeaders[0], 'Bearer ghp_local_secret')
+    assert.equal(
+      privateCheck.recommendedAsset?.downloadUrl,
+      'https://api.github.com/repos/1mn3s/CatHub/releases/assets/12345'
+    )
+
+    const fakeExe = Buffer.from('MZprivate-installer')
+    const dlCalls: Array<{ url: string; auth?: string }> = []
+    const installRes = await installDesktopUpdate({
+      dataDir: dir,
+      skipSpawn: true,
+      assetName: 'CatHub-1.2.2-windows-x64-setup.exe',
+      downloadUrl: privateCheck.recommendedAsset!.downloadUrl,
+      fetcher: async (url, init) => {
+        const hdrs = (init?.headers || {}) as Record<string, string>
+        dlCalls.push({ url: String(url), auth: hdrs.Authorization })
+        if (String(url).startsWith('https://api.github.com/')) {
+          return new Response(null, {
+            status: 302,
+            headers: { location: 'https://objects.githubusercontent.com/signed-private.exe' }
+          })
+        }
+        return new Response(fakeExe, { status: 200 })
+      }
+    })
+    assert.equal(installRes.ok, true)
+    assert.equal(dlCalls.length, 2)
+    assert.equal(dlCalls[0].auth, 'Bearer ghp_local_secret')
+    assert.equal(dlCalls[1].auth, undefined)
+    rmSync(installRes.filePath, { force: true })
+
+    const recent = await listRecentReleases({
+      dataDir: dir,
+      platformHint: 'windows',
+      fetcher: async (_url, init) => {
+        const hdrs = (init?.headers || {}) as Record<string, string>
+        assert.equal(hdrs.Authorization, 'Bearer ghp_local_secret')
+        return new Response(
+          JSON.stringify([{ tag_name: 'v1.2.2', draft: false, prerelease: false, assets: [] }]),
+          { status: 200 }
+        )
+      }
+    })
+    assert.equal(recent.length, 1)
+    assert.equal(recent[0].tag, 'v1.2.2')
   } finally {
     rmSync(dir, { recursive: true, force: true })
   }

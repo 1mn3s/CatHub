@@ -301,3 +301,91 @@ test('portal /api/download resolves signed GitHub asset URL for private repos wh
     else process.env.GITHUB_TOKEN = originalToken
   }
 })
+
+test('portal /api/latest supports prerelease channel and /api/download resolves explicit ?tag=', async () => {
+  const originalFetch = globalThis.fetch
+  globalThis.fetch = async () =>
+    new Response(
+      JSON.stringify([
+        {
+          tag_name: 'v1.3.0-beta.1',
+          name: 'CatHub Beta',
+          draft: false,
+          prerelease: true,
+          assets: [
+            {
+              name: 'CatHub-1.3.0-beta.1-windows-x64-setup.exe',
+              size: 50_000_000,
+              browser_download_url:
+                'https://github.com/1mn3s/CatHub/releases/download/v1.3.0-beta.1/CatHub-1.3.0-beta.1-windows-x64-setup.exe'
+            }
+          ]
+        },
+        {
+          tag_name: 'v1.2.2',
+          name: 'CatHub Stable',
+          draft: false,
+          prerelease: false,
+          assets: [
+            {
+              name: 'CatHub-1.2.2-windows-x64-setup.exe',
+              size: 50_000_000,
+              browser_download_url:
+                'https://github.com/1mn3s/CatHub/releases/download/v1.2.2/CatHub-1.2.2-windows-x64-setup.exe'
+            }
+          ]
+        }
+      ]),
+      { status: 200, headers: { 'content-type': 'application/json' } }
+    )
+
+  const makeRes = () => {
+    const out = { statusCode: 200, headers: {}, body: null }
+    return {
+      out,
+      setHeader(k, v) {
+        out.headers[k.toLowerCase()] = v
+      },
+      status(code) {
+        out.statusCode = code
+        return this
+      },
+      json(payload) {
+        out.body = payload
+        return this
+      },
+      end() {
+        return this
+      }
+    }
+  }
+
+  try {
+    const betaRes = makeRes()
+    await latestHandler(
+      {
+        method: 'GET',
+        query: { channel: 'prerelease' },
+        headers: { host: 'cathub-downloads.vercel.app', 'x-forwarded-proto': 'https' }
+      },
+      betaRes
+    )
+    assert.equal(betaRes.out.statusCode, 200)
+    assert.equal(betaRes.out.body.latest.tag, 'v1.3.0-beta.1')
+    assert.equal(
+      betaRes.out.body.latest.assets[0].downloadUrl,
+      'https://cathub-downloads.vercel.app/download/windows?tag=v1.3.0-beta.1'
+    )
+
+    const taggedDl = makeRes()
+    await downloadHandler(
+      { method: 'GET', query: { target: 'windows', tag: 'v1.3.0-beta.1' }, headers: {} },
+      taggedDl
+    )
+    assert.equal(taggedDl.out.statusCode, 302)
+    assert.equal(taggedDl.out.headers['x-cathub-version'], '1.3.0-beta.1')
+    assert.match(taggedDl.out.headers.location, /v1\.3\.0-beta\.1/)
+  } finally {
+    globalThis.fetch = originalFetch
+  }
+})

@@ -13,7 +13,8 @@ import {
   normalizeChannel,
   readUpdateConfig,
   saveUpdateConfig,
-  startDesktopUpdateInstall
+  startDesktopUpdateInstall,
+  toPublicUpdateConfig
 } from './service.js'
 
 export function updateRoutes() {
@@ -22,7 +23,7 @@ export function updateRoutes() {
   route.get('/updates/config', (c) => {
     const platformHint = c.req.query('platform')
     return c.json({
-      config: readUpdateConfig(),
+      config: toPublicUpdateConfig(readUpdateConfig()),
       currentVersion: APP_VERSION,
       platform: detectRuntimePlatform(platformHint),
       desktopRuntime: isDesktopRuntime()
@@ -36,7 +37,7 @@ export function updateRoutes() {
       const body = await c.req.json().catch(() => ({}))
       const saved = saveUpdateConfig(body || {})
       return c.json({
-        config: saved,
+        config: toPublicUpdateConfig(saved),
         currentVersion: APP_VERSION,
         platform: detectRuntimePlatform(),
         desktopRuntime: isDesktopRuntime()

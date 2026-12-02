@@ -48,6 +48,7 @@ type UpdateConfig = {
   portalUrl: string
   autoCheckOnStart: boolean
   channel: UpdateChannel
+  hasGithubToken?: boolean
 }
 
 type UpdateConfigResponse = {
@@ -162,6 +163,8 @@ export function UpdatesSettingsPanel({ autoCheck = false }: { autoCheck?: boolea
   const [meta, setMeta] = useState<UpdateConfigResponse | null>(null)
   const [repo, setRepo] = useState('1mn3s/CatHub')
   const [portalUrl, setPortalUrl] = useState('')
+  const [githubTokenInput, setGithubTokenInput] = useState('')
+  const [hasGithubToken, setHasGithubToken] = useState(false)
   const [channel, setChannel] = useState<UpdateChannel>('stable')
   const [autoCheckOnStart, setAutoCheckOnStart] = useState(false)
   const [saving, setSaving] = useState(false)
@@ -277,6 +280,7 @@ export function UpdatesSettingsPanel({ autoCheck = false }: { autoCheck?: boolea
         setMeta(res)
         setRepo(res.config.repo)
         setPortalUrl(res.config.portalUrl)
+        setHasGithubToken(Boolean(res.config.hasGithubToken))
         setChannel(res.config.channel || 'stable')
         setAutoCheckOnStart(res.config.autoCheckOnStart)
       })
@@ -303,27 +307,35 @@ export function UpdatesSettingsPanel({ autoCheck = false }: { autoCheck?: boolea
     void runCheck(meta.config.channel)
   }, [meta, autoCheck, runCheck])
 
-  const handleSaveConfig = async (e: React.FormEvent) => {
+  const handleSaveConfig = async (e: React.FormEvent, clearToken = false) => {
     e.preventDefault()
     setSaving(true)
     setSaveMessage('')
     setSaveError('')
     try {
+      const payload: Record<string, unknown> = {
+        repo: repo.trim(),
+        portalUrl: portalUrl.trim(),
+        channel,
+        autoCheckOnStart
+      }
+      if (clearToken) {
+        payload.githubToken = ''
+      } else if (githubTokenInput.trim()) {
+        payload.githubToken = githubTokenInput.trim()
+      }
       const res = await api<UpdateConfigResponse>('/updates/config', {
         method: 'PUT',
-        body: JSON.stringify({
-          repo: repo.trim(),
-          portalUrl: portalUrl.trim(),
-          channel,
-          autoCheckOnStart
-        })
+        body: JSON.stringify(payload)
       })
       setMeta(res)
       setRepo(res.config.repo)
       setPortalUrl(res.config.portalUrl)
+      setHasGithubToken(Boolean(res.config.hasGithubToken))
+      setGithubTokenInput('')
       setChannel(res.config.channel || 'stable')
       setAutoCheckOnStart(res.config.autoCheckOnStart)
-      setSaveMessage('Preferências salvas.')
+      setSaveMessage(clearToken ? 'Token removido e preferências salvas.' : 'Preferências salvas.')
     } catch (err) {
       setSaveError(err instanceof Error ? err.message : 'Não foi possível salvar.')
     } finally {
@@ -843,6 +855,25 @@ export function UpdatesSettingsPanel({ autoCheck = false }: { autoCheck?: boolea
             </label>
           </div>
 
+          <label style={{ marginTop: 6 }}>
+            Token GitHub (opcional — para repositório privado)
+            <input
+              type="password"
+              autoComplete="off"
+              value={githubTokenInput}
+              placeholder={
+                hasGithubToken
+                  ? 'Token salvo localmente (deixe vazio para manter)'
+                  : 'ghp_... ou github_pat_...'
+              }
+              onChange={(e) => setGithubTokenInput(e.target.value)}
+            />
+            <small className="usm-hint">
+              Se o repositório for privado, configure <code>GITHUB_TOKEN</code> na Vercel ou salve um
+              token pessoal aqui (permissão <code>Contents: Read</code>).
+            </small>
+          </label>
+
           <label className="usm-check">
             <input
               type="checkbox"
@@ -859,10 +890,20 @@ export function UpdatesSettingsPanel({ autoCheck = false }: { autoCheck?: boolea
             </p>
           )}
 
-          <div>
+          <div className="theme-choices" style={{ marginTop: 4 }}>
             <button type="submit" className="btn secondary" disabled={saving}>
               {saving ? 'Salvando…' : 'Salvar'}
             </button>
+            {hasGithubToken && (
+              <button
+                type="button"
+                className="btn quiet"
+                disabled={saving}
+                onClick={(e) => void handleSaveConfig(e, true)}
+              >
+                Remover token
+              </button>
+            )}
           </div>
         </form>
       </section>

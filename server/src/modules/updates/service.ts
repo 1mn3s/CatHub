@@ -49,6 +49,11 @@ export type UpdateConfig = {
   portalUrl: string
   autoCheckOnStart: boolean
   channel: UpdateChannel
+  githubToken?: string
+}
+
+export type PublicUpdateConfig = Omit<UpdateConfig, 'githubToken'> & {
+  hasGithubToken: boolean
 }
 
 export type RecentReleaseSummary = {
@@ -135,11 +140,38 @@ export function normalizeChannel(raw: unknown): UpdateChannel {
   return raw === 'prerelease' ? 'prerelease' : 'stable'
 }
 
+export function normalizeGithubToken(raw: unknown): string {
+  const value = String(raw || '').trim()
+  if (!value) return ''
+  if (value.length > 300 || /\s/.test(value)) {
+    throw new AppError('Token GitHub inválido.', 400)
+  }
+  return value
+}
+
+function resolveGithubToken(cfg: UpdateConfig): string {
+  return (cfg.githubToken || process.env.CATHUB_GITHUB_TOKEN || process.env.GITHUB_TOKEN || '').trim()
+}
+
+export function toPublicUpdateConfig(cfg: UpdateConfig): PublicUpdateConfig {
+  return {
+    repo: cfg.repo,
+    portalUrl: cfg.portalUrl,
+    autoCheckOnStart: cfg.autoCheckOnStart,
+    channel: cfg.channel,
+    hasGithubToken: Boolean(resolveGithubToken(cfg))
+  }
+}
+
 export function readUpdateConfig(dataDir = DATA_DIR): UpdateConfig {
   const path = configFilePath(dataDir)
   if (existsSync(path)) {
     try {
       const parsed = JSON.parse(readFileSync(path, 'utf8'))
+      const token =
+        typeof parsed?.githubToken === 'string' && parsed.githubToken.trim()
+          ? parsed.githubToken.trim()
+          : ''
       return {
         repo: REPO_PATTERN.test(parsed?.repo || '') ? parsed.repo : DEFAULT_REPO,
         portalUrl:
@@ -147,7 +179,8 @@ export function readUpdateConfig(dataDir = DATA_DIR): UpdateConfig {
             ? parsed.portalUrl.replace(/\/$/, '')
             : DEFAULT_PORTAL_URL,
         autoCheckOnStart: Boolean(parsed?.autoCheckOnStart),
-        channel: normalizeChannel(parsed?.channel)
+        channel: normalizeChannel(parsed?.channel),
+        ...(token ? { githubToken: token } : {})
       }
     } catch {
       // Fall back to defaults on corrupted JSON
@@ -166,6 +199,8 @@ export function saveUpdateConfig(
   dataDir = DATA_DIR
 ): UpdateConfig {
   const current = readUpdateConfig(dataDir)
+  const nextToken =
+    patch.githubToken !== undefined ? normalizeGithubToken(patch.githubToken) : current.githubToken || ''
   const next: UpdateConfig = {
     repo: patch.repo !== undefined ? normalizeRepo(patch.repo) : current.repo,
     portalUrl: patch.portalUrl !== undefined ? normalizePortalUrl(patch.portalUrl) : current.portalUrl,
@@ -173,7 +208,8 @@ export function saveUpdateConfig(
       patch.autoCheckOnStart !== undefined
         ? Boolean(patch.autoCheckOnStart)
         : current.autoCheckOnStart,
-    channel: patch.channel !== undefined ? normalizeChannel(patch.channel) : current.channel
+    channel: patch.channel !== undefined ? normalizeChannel(patch.channel) : current.channel,
+    ...(nextToken ? { githubToken: nextToken } : {})
   }
   mkdirSync(dataDir, { recursive: true })
   writeFileSync(configFilePath(dataDir), JSON.stringify(next, null, 2) + '\n', 'utf8')
@@ -208,15 +244,25 @@ export function isDesktopRuntime(): boolean {
 type RawAsset = {
   name?: string
   size?: number
+  url?: string
   browser_download_url?: string
   downloadUrl?: string
 }
 
-export function classifyReleaseAssets(rawAssets: RawAsset[]): ReleaseAsset[] {
+export function classifyReleaseAssets(
+  rawAssets: RawAsset[],
+  options?: { preferApiUrl?: boolean }
+): ReleaseAsset[] {
   const result: ReleaseAsset[] = []
   for (const item of rawAssets || []) {
     const name = String(item.name || '').trim()
-    const downloadUrl = String(item.downloadUrl || item.browser_download_url || '').trim()
+    const apiAssetUrl =
+      options?.preferApiUrl &&
+      typeof item.url === 'string' &&
+      item.url.startsWith('https://api.github.com/repos/')
+        ? item.url.trim()
+        : ''
+    const downloadUrl = String(apiAssetUrl || item.downloadUrl || item.browser_download_url || '').trim()
     if (!name || !downloadUrl) continue
     const lower = name.toLowerCase()
     const size = Number(item.size || 0)
@@ -358,15 +404,24 @@ export function parseSha256Sums(raw: string): Map<string, string> {
 
 type FetchLike = typeof fetch
 
-async function fetchJsonWithTimeout(url: string, fetcher: FetchLike, timeoutMs = 8000) {
+async function fetchJsonWithTimeout(
+  url: string,
+  fetcher: FetchLike,
+  timeoutMs = 8000,
+  githubToken = ''
+) {
   const controller = new AbortController()
   const timer = setTimeout(() => controller.abort(), timeoutMs)
+  const headers: Record<string, string> = {
+    Accept: 'application/vnd.github+json, application/json',
+    'User-Agent': `CatHub/${APP_VERSION}`
+  }
+  if (githubToken && url.startsWith('https://api.github.com/')) {
+    headers.Authorization = `Bearer ${githubToken}`
+  }
   try {
     const res = await fetcher(url, {
-      headers: {
-        Accept: 'application/vnd.github+json, application/json',
-        'User-Agent': `CatHub/${APP_VERSION}`
-      },
+      headers,
       signal: controller.signal
     })
     return res
@@ -386,6 +441,17 @@ type GitHubRelease = {
   assets?: RawAsset[]
 }
 
+type PortalReleasePayload = {
+  version?: string
+  tag?: string
+  name?: string
+  prerelease?: boolean
+  publishedAt?: string
+  notes?: string
+  releaseUrl?: string
+  assets?: RawAsset[]
+}
+
 export async function listRecentReleases(options?: {
   platformHint?: string
   limit?: number
@@ -393,14 +459,60 @@ export async function listRecentReleases(options?: {
   fetcher?: FetchLike
 }): Promise<RecentReleaseSummary[]> {
   const cfg = readUpdateConfig(options?.dataDir)
+  const token = resolveGithubToken(cfg)
   const platform = detectRuntimePlatform(options?.platformHint)
   const limit = Math.max(1, Math.min(10, Number(options?.limit || 6)))
   const fetcher = options?.fetcher || fetch
 
+  if (cfg.portalUrl) {
+    try {
+      const portalEndpoint = cfg.portalUrl.endsWith('/api/latest')
+        ? cfg.portalUrl
+        : `${cfg.portalUrl}/api/latest`
+      const portalRes = await fetchJsonWithTimeout(portalEndpoint, fetcher)
+      if (portalRes.ok) {
+        const data = (await portalRes.json()) as {
+          latest?: PortalReleasePayload
+          releases?: PortalReleasePayload[]
+        }
+        const list =
+          Array.isArray(data?.releases) && data.releases.length > 0
+            ? data.releases
+            : data?.latest
+              ? [data.latest]
+              : []
+        if (list.length > 0) {
+          return list
+            .filter((rel) => rel && (rel.tag || rel.version))
+            .slice(0, limit)
+            .map((rel) => {
+              const version = String(rel.version || rel.tag || '').replace(/^v/i, '')
+              const tag = String(rel.tag || `v${version}`)
+              const assets = classifyReleaseAssets(rel.assets || [])
+              return {
+                tag,
+                version,
+                name: rel.name || tag,
+                prerelease: Boolean(rel.prerelease),
+                publishedAt: rel.publishedAt || null,
+                releaseUrl: rel.releaseUrl || `https://github.com/${cfg.repo}/releases/tag/${tag}`,
+                recommendedAsset: pickRecommendedAsset(assets, platform),
+                checksumAsset: pickChecksumAsset(assets)
+              }
+            })
+        }
+      }
+    } catch {
+      // Fall back to GitHub Releases directly
+    }
+  }
+
   try {
     const res = await fetchJsonWithTimeout(
       `https://api.github.com/repos/${cfg.repo}/releases?per_page=${limit}`,
-      fetcher
+      fetcher,
+      8000,
+      token
     )
     if (!res.ok) return []
     const list = (await res.json()) as GitHubRelease[]
@@ -411,7 +523,7 @@ export async function listRecentReleases(options?: {
       .map((rel) => {
         const tag = String(rel.tag_name)
         const version = tag.replace(/^v/i, '')
-        const assets = classifyReleaseAssets(rel.assets || [])
+        const assets = classifyReleaseAssets(rel.assets || [], { preferApiUrl: Boolean(token) })
         return {
           tag,
           version,
@@ -436,6 +548,7 @@ export async function checkForUpdates(options?: {
   fetcher?: FetchLike
 }): Promise<UpdateCheckResult> {
   const cfg = readUpdateConfig(options?.dataDir)
+  const token = resolveGithubToken(cfg)
   const channel = options?.channel ? normalizeChannel(options.channel) : cfg.channel
   const platform = detectRuntimePlatform(options?.platformHint)
   const currentVersion = String(options?.currentVersion || APP_VERSION).trim().replace(/^v/i, '')
@@ -468,27 +581,27 @@ export async function checkForUpdates(options?: {
     checksumAsset: null
   })
 
-  // 1. Try custom Vercel Portal API first if configured (for stable channel)
-  if (cfg.portalUrl && channel === 'stable') {
+  // 1. Try custom Vercel Portal API first if configured (for both stable and prerelease channels)
+  let portalError = ''
+  if (cfg.portalUrl) {
     try {
-      const portalEndpoint = cfg.portalUrl.endsWith('/api/latest')
+      const baseEndpoint = cfg.portalUrl.endsWith('/api/latest')
         ? cfg.portalUrl
         : `${cfg.portalUrl}/api/latest`
+      const portalEndpoint =
+        channel === 'prerelease'
+          ? `${baseEndpoint}${baseEndpoint.includes('?') ? '&' : '?'}channel=prerelease`
+          : baseEndpoint
       const res = await fetchJsonWithTimeout(portalEndpoint, fetcher)
       if (res.ok) {
         const data = (await res.json()) as {
-          latest?: {
-            version?: string
-            tag?: string
-            name?: string
-            prerelease?: boolean
-            publishedAt?: string
-            notes?: string
-            releaseUrl?: string
-            assets?: RawAsset[]
-          }
+          latest?: PortalReleasePayload
+          releases?: PortalReleasePayload[]
         }
-        const rel = data?.latest
+        const rel =
+          channel === 'prerelease' && Array.isArray(data?.releases) && data.releases.length > 0
+            ? data.releases[0]
+            : data?.latest
         if (rel?.version || rel?.tag) {
           const latestVersion = String(rel.version || rel.tag || '').replace(/^v/i, '')
           const assets = classifyReleaseAssets(rel.assets || [])
@@ -515,41 +628,70 @@ export async function checkForUpdates(options?: {
             checksumAsset: pickChecksumAsset(assets)
           }
         }
+      } else {
+        const errBody = (await res.json().catch(() => null)) as { error?: string } | null
+        if (errBody?.error) portalError = String(errBody.error)
       }
     } catch {
       // Fall back to GitHub Releases directly
     }
   }
 
-  // 2. Query GitHub Releases API directly (with fallback to latest.json manifest on rate limits)
+  // 2. Query GitHub Releases API directly (with optional token or latest.json manifest fallback)
   try {
     let releaseObj: GitHubRelease | null = null
+    let githubStatus = 200
 
     if (channel === 'prerelease') {
       const res = await fetchJsonWithTimeout(
         `https://api.github.com/repos/${cfg.repo}/releases?per_page=10`,
-        fetcher
+        fetcher,
+        8000,
+        token
       )
+      githubStatus = res.status
       if (res.ok) {
         const list = (await res.json()) as GitHubRelease[]
         releaseObj = Array.isArray(list) ? list.find((r) => r && !r.draft && r.tag_name) || null : null
+      } else if (res.status === 404 || res.status === 401 || res.status === 403) {
+        const hint = !token
+          ? `Se o repositório ${cfg.repo} for privado, configure GITHUB_TOKEN no Portal Vercel ou informe um Token GitHub nas configurações abaixo.`
+          : `Verifique se o Token GitHub informado tem permissão de leitura (Contents: Read) em ${cfg.repo}.`
+        return buildError(
+          portalError
+            ? `Portal indisponível (${portalError}). ${hint}`
+            : `GitHub retornou HTTP ${res.status}. ${hint}`
+        )
       } else {
         return buildError(`GitHub retornou HTTP ${res.status} ao verificar atualizações.`)
       }
     } else {
       const latestUrl = `https://api.github.com/repos/${cfg.repo}/releases/latest`
-      let res = await fetchJsonWithTimeout(latestUrl, fetcher)
+      let res = await fetchJsonWithTimeout(latestUrl, fetcher, 8000, token)
+      githubStatus = res.status
 
       if (res.ok) {
         releaseObj = (await res.json()) as GitHubRelease
       } else if (res.status === 404) {
         res = await fetchJsonWithTimeout(
           `https://api.github.com/repos/${cfg.repo}/releases?per_page=1`,
-          fetcher
+          fetcher,
+          8000,
+          token
         )
+        githubStatus = res.status
         if (res.ok) {
           const list = (await res.json()) as GitHubRelease[]
           releaseObj = Array.isArray(list) && list.length > 0 ? list[0] : null
+        } else if (res.status === 404 || res.status === 401 || res.status === 403) {
+          const hint = !token
+            ? `Se o repositório ${cfg.repo} for privado, configure GITHUB_TOKEN no Portal Vercel ou informe um Token GitHub nas configurações abaixo.`
+            : `Verifique se o Token GitHub informado tem permissão de leitura (Contents: Read) em ${cfg.repo}.`
+          return buildError(
+            portalError
+              ? `Portal indisponível (${portalError}). ${hint}`
+              : `GitHub retornou HTTP ${res.status}. ${hint}`
+          )
         }
       } else {
         // Rate limit (403/429) or transient GitHub API error: try direct latest.json artifact fallback
@@ -559,16 +701,7 @@ export async function checkForUpdates(options?: {
             fetcher
           )
           if (manifestRes.ok) {
-            const manifest = (await manifestRes.json()) as {
-              version?: string
-              tag?: string
-              name?: string
-              prerelease?: boolean
-              publishedAt?: string
-              notes?: string
-              releaseUrl?: string
-              assets?: RawAsset[]
-            }
+            const manifest = (await manifestRes.json()) as PortalReleasePayload
             if (manifest?.version || manifest?.tag) {
               const latestVersion = String(manifest.version || manifest.tag || '').replace(/^v/i, '')
               const assets = classifyReleaseAssets(manifest.assets || [])
@@ -599,13 +732,17 @@ export async function checkForUpdates(options?: {
         } catch {
           // Fall back to reporting the original GitHub API status error
         }
-        return buildError(`GitHub retornou HTTP ${res.status} ao verificar atualizações.`)
+        return buildError(
+          portalError
+            ? `Portal indisponível (${portalError}) e GitHub retornou HTTP ${githubStatus}.`
+            : `GitHub retornou HTTP ${githubStatus} ao verificar atualizações.`
+        )
       }
     }
 
     if (!releaseObj || !releaseObj.tag_name) {
-      const privateHint = !cfg.portalUrl
-        ? `Nenhuma release pública encontrada em ${cfg.repo}. Se o repositório for privado, configure a URL do seu Portal na Vercel abaixo.`
+      const privateHint = !cfg.portalUrl && !token
+        ? `Nenhuma release pública encontrada em ${cfg.repo}. Se o repositório for privado, configure o Portal na Vercel (com GITHUB_TOKEN) ou informe um Token GitHub abaixo.`
         : 'Nenhuma release publicada ainda no repositório GitHub.'
       return {
         ok: true,
@@ -632,7 +769,7 @@ export async function checkForUpdates(options?: {
     }
 
     const latestVersion = String(releaseObj.tag_name).replace(/^v/i, '')
-    const assets = classifyReleaseAssets(releaseObj.assets || [])
+    const assets = classifyReleaseAssets(releaseObj.assets || [], { preferApiUrl: Boolean(token) })
     return {
       ok: true,
       checkedAt,
@@ -689,10 +826,50 @@ export function isAllowedUpdateDownloadUrl(rawUrl: string, cfg: UpdateConfig): b
   ) {
     return true
   }
+  if (
+    host === 'api.github.com' &&
+    parsed.pathname.toLowerCase().startsWith(`/repos/${cfg.repo.toLowerCase()}/releases/assets/`)
+  ) {
+    return true
+  }
   if (host === 'objects.githubusercontent.com' || host === 'release-assets.githubusercontent.com') {
     return true
   }
   return false
+}
+
+async function fetchUpdateAsset(
+  url: string,
+  cfg: UpdateConfig,
+  fetcher: FetchLike,
+  signal: AbortSignal
+): Promise<Response> {
+  const token = resolveGithubToken(cfg)
+  if (token && url.startsWith('https://api.github.com/')) {
+    const initial = await fetcher(url, {
+      redirect: 'manual',
+      signal,
+      headers: {
+        Accept: 'application/octet-stream',
+        Authorization: `Bearer ${token}`,
+        'User-Agent': `CatHub/${APP_VERSION}`
+      }
+    })
+    const location = initial.headers.get('location')
+    if (initial.status >= 300 && initial.status < 400 && location) {
+      return fetcher(location, {
+        redirect: 'follow',
+        signal,
+        headers: { 'User-Agent': `CatHub/${APP_VERSION}` }
+      })
+    }
+    return initial
+  }
+  return fetcher(url, {
+    redirect: 'follow',
+    signal,
+    headers: { 'User-Agent': `CatHub/${APP_VERSION}` }
+  })
 }
 
 // Live in-memory desktop update job state (supports progress bar + cancel)
@@ -737,11 +914,7 @@ async function resolveExpectedSha256(
 ): Promise<string | null> {
   if (!checksumUrl || !assetName || !isAllowedUpdateDownloadUrl(checksumUrl, cfg)) return null
   try {
-    const res = await fetcher(checksumUrl, {
-      redirect: 'follow',
-      signal,
-      headers: { 'User-Agent': `CatHub/${APP_VERSION}` }
-    })
+    const res = await fetchUpdateAsset(checksumUrl, cfg, fetcher, signal)
     if (!res.ok) return null
     const text = await res.text()
     const map = parseSha256Sums(text)
@@ -837,11 +1010,7 @@ export async function installDesktopUpdate(options: {
       controller.signal
     )
 
-    const res = await fetcher(targetUrl, {
-      redirect: 'follow',
-      signal: controller.signal,
-      headers: { 'User-Agent': `CatHub/${APP_VERSION}` }
-    })
+    const res = await fetchUpdateAsset(targetUrl, cfg, fetcher, controller.signal)
     if (!res.ok || !res.body) {
       logError('updates.install', `Falha HTTP ${res.status} ao baixar instalador`, undefined, {
         targetUrl

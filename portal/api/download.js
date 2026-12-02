@@ -11,12 +11,16 @@ export default async function handler(req, res) {
   }
 
   const target = Array.isArray(req.query?.target) ? req.query.target[0] : req.query?.target || 'auto'
+  const requestedTag = Array.isArray(req.query?.tag) ? req.query.tag[0] : req.query?.tag || ''
   const userAgent = req.headers?.['user-agent'] || ''
   const repo = DEFAULT_REPO
 
   const token = process.env.GITHUB_TOKEN || ''
   const result = await fetchGitHubReleases({ repo, token, includeApiUrl: Boolean(token) })
-  if (!result.ok || !result.latest) {
+  const release = requestedTag
+    ? (result.releases || []).find((r) => r.tag === requestedTag) || null
+    : result.latest
+  if (!result.ok || !release) {
     res.setHeader('Cache-Control', 'no-store')
     res.status(503).json({
       ok: false,
@@ -25,15 +29,15 @@ export default async function handler(req, res) {
     return
   }
 
-  const asset = resolveDownloadAsset(result.latest, target, userAgent)
+  const asset = resolveDownloadAsset(release, target, userAgent)
   if (!asset || !asset.downloadUrl) {
     res.setHeader('Cache-Control', 'no-store')
     res.status(404).json({
       ok: false,
-      version: result.latest.version,
-      tag: result.latest.tag,
-      error: `Instalador "${target}" não disponível na versão ${result.latest.tag}.`,
-      available: (result.latest.assets || []).map((a) => ({
+      version: release.version,
+      tag: release.tag,
+      error: `Instalador "${target}" não disponível na versão ${release.tag}.`,
+      available: (release.assets || []).map((a) => ({
         slug: a.slug,
         name: a.name,
         label: a.label
@@ -67,7 +71,7 @@ export default async function handler(req, res) {
 
   // Never cache the redirect in the browser so the permanent link always resolves to the latest binary.
   res.setHeader('Cache-Control', 'no-store, max-age=0')
-  res.setHeader('X-CatHub-Version', result.latest.version || '')
+  res.setHeader('X-CatHub-Version', release.version || '')
   res.setHeader('X-CatHub-Asset', asset.name || '')
   res.setHeader('Location', redirectUrl)
   res.status(302).end()
