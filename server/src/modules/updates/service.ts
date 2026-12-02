@@ -48,6 +48,7 @@ export type UpdateConfig = {
   repo: string
   portalUrl: string
   autoCheckOnStart: boolean
+  autoInstallOnStart: boolean
   channel: UpdateChannel
   githubToken?: string
 }
@@ -158,6 +159,7 @@ export function toPublicUpdateConfig(cfg: UpdateConfig): PublicUpdateConfig {
     repo: cfg.repo,
     portalUrl: cfg.portalUrl,
     autoCheckOnStart: cfg.autoCheckOnStart,
+    autoInstallOnStart: cfg.autoInstallOnStart,
     channel: cfg.channel,
     hasGithubToken: Boolean(resolveGithubToken(cfg))
   }
@@ -172,13 +174,16 @@ export function readUpdateConfig(dataDir = DATA_DIR): UpdateConfig {
         typeof parsed?.githubToken === 'string' && parsed.githubToken.trim()
           ? parsed.githubToken.trim()
           : ''
+      const autoInstallOnStart = Boolean(parsed?.autoInstallOnStart)
       return {
         repo: REPO_PATTERN.test(parsed?.repo || '') ? parsed.repo : DEFAULT_REPO,
         portalUrl:
           typeof parsed?.portalUrl === 'string'
             ? parsed.portalUrl.replace(/\/$/, '')
             : DEFAULT_PORTAL_URL,
-        autoCheckOnStart: Boolean(parsed?.autoCheckOnStart),
+        autoCheckOnStart:
+          parsed?.autoCheckOnStart !== undefined ? Boolean(parsed.autoCheckOnStart) : true,
+        autoInstallOnStart,
         channel: normalizeChannel(parsed?.channel),
         ...(token ? { githubToken: token } : {})
       }
@@ -189,7 +194,8 @@ export function readUpdateConfig(dataDir = DATA_DIR): UpdateConfig {
   return {
     repo: DEFAULT_REPO,
     portalUrl: DEFAULT_PORTAL_URL,
-    autoCheckOnStart: false,
+    autoCheckOnStart: true,
+    autoInstallOnStart: false,
     channel: 'stable'
   }
 }
@@ -201,13 +207,20 @@ export function saveUpdateConfig(
   const current = readUpdateConfig(dataDir)
   const nextToken =
     patch.githubToken !== undefined ? normalizeGithubToken(patch.githubToken) : current.githubToken || ''
+  const nextAutoInstall =
+    patch.autoInstallOnStart !== undefined
+      ? Boolean(patch.autoInstallOnStart)
+      : current.autoInstallOnStart
+  const nextAutoCheck = nextAutoInstall
+    ? true
+    : patch.autoCheckOnStart !== undefined
+      ? Boolean(patch.autoCheckOnStart)
+      : current.autoCheckOnStart
   const next: UpdateConfig = {
     repo: patch.repo !== undefined ? normalizeRepo(patch.repo) : current.repo,
     portalUrl: patch.portalUrl !== undefined ? normalizePortalUrl(patch.portalUrl) : current.portalUrl,
-    autoCheckOnStart:
-      patch.autoCheckOnStart !== undefined
-        ? Boolean(patch.autoCheckOnStart)
-        : current.autoCheckOnStart,
+    autoCheckOnStart: nextAutoCheck,
+    autoInstallOnStart: nextAutoInstall,
     channel: patch.channel !== undefined ? normalizeChannel(patch.channel) : current.channel,
     ...(nextToken ? { githubToken: nextToken } : {})
   }

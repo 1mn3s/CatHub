@@ -83,18 +83,21 @@ test('update config persists safely and rejects invalid inputs', () => {
   const dir = mkdtempSync(join(tmpdir(), 'cathub-updates-'))
   try {
     const initial = readUpdateConfig(dir)
-    assert.equal(initial.autoCheckOnStart, false)
+    assert.equal(initial.autoCheckOnStart, true)
+    assert.equal(initial.autoInstallOnStart, false)
 
     const saved = saveUpdateConfig(
       {
         repo: '1mn3s/CatHub',
         portalUrl: 'https://catstudy.vercel.app/',
-        autoCheckOnStart: true
+        autoCheckOnStart: true,
+        autoInstallOnStart: true
       },
       dir
     )
     assert.equal(saved.portalUrl, 'https://catstudy.vercel.app')
     assert.equal(saved.autoCheckOnStart, true)
+    assert.equal(saved.autoInstallOnStart, true)
     assert.deepEqual(readUpdateConfig(dir), saved)
 
     assert.throws(() => saveUpdateConfig({ repo: 'invalid repo!' }, dir))

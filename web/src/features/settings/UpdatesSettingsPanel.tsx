@@ -47,6 +47,7 @@ type UpdateConfig = {
   repo: string
   portalUrl: string
   autoCheckOnStart: boolean
+  autoInstallOnStart: boolean
   channel: UpdateChannel
   hasGithubToken?: boolean
 }
@@ -166,7 +167,8 @@ export function UpdatesSettingsPanel({ autoCheck = false }: { autoCheck?: boolea
   const [githubTokenInput, setGithubTokenInput] = useState('')
   const [hasGithubToken, setHasGithubToken] = useState(false)
   const [channel, setChannel] = useState<UpdateChannel>('stable')
-  const [autoCheckOnStart, setAutoCheckOnStart] = useState(false)
+  const [autoCheckOnStart, setAutoCheckOnStart] = useState(true)
+  const [autoInstallOnStart, setAutoInstallOnStart] = useState(false)
   const [saving, setSaving] = useState(false)
   const [saveMessage, setSaveMessage] = useState('')
   const [saveError, setSaveError] = useState('')
@@ -283,6 +285,7 @@ export function UpdatesSettingsPanel({ autoCheck = false }: { autoCheck?: boolea
         setHasGithubToken(Boolean(res.config.hasGithubToken))
         setChannel(res.config.channel || 'stable')
         setAutoCheckOnStart(res.config.autoCheckOnStart)
+        setAutoInstallOnStart(Boolean(res.config.autoInstallOnStart))
       })
       .catch(() => {})
     void api<UpdateInstallState>('/updates/install/status')
@@ -317,7 +320,8 @@ export function UpdatesSettingsPanel({ autoCheck = false }: { autoCheck?: boolea
         repo: repo.trim(),
         portalUrl: portalUrl.trim(),
         channel,
-        autoCheckOnStart
+        autoCheckOnStart,
+        autoInstallOnStart
       }
       if (clearToken) {
         payload.githubToken = ''
@@ -335,6 +339,7 @@ export function UpdatesSettingsPanel({ autoCheck = false }: { autoCheck?: boolea
       setGithubTokenInput('')
       setChannel(res.config.channel || 'stable')
       setAutoCheckOnStart(res.config.autoCheckOnStart)
+      setAutoInstallOnStart(Boolean(res.config.autoInstallOnStart))
       setSaveMessage(clearToken ? 'Token removido e preferências salvas.' : 'Preferências salvas.')
     } catch (err) {
       setSaveError(err instanceof Error ? err.message : 'Não foi possível salvar.')
@@ -878,10 +883,27 @@ export function UpdatesSettingsPanel({ autoCheck = false }: { autoCheck?: boolea
             <input
               type="checkbox"
               checked={autoCheckOnStart}
-              onChange={(e) => setAutoCheckOnStart(e.target.checked)}
+              onChange={(e) => {
+                setAutoCheckOnStart(e.target.checked)
+                if (!e.target.checked) setAutoInstallOnStart(false)
+              }}
             />
-            <span>Verificar atualizações ao abrir o app</span>
+            <span>Verificar atualizações ao abrir o app (aviso no canto da tela)</span>
           </label>
+
+          {canInAppInstall && (
+            <label className="usm-check">
+              <input
+                type="checkbox"
+                checked={autoInstallOnStart}
+                onChange={(e) => {
+                  setAutoInstallOnStart(e.target.checked)
+                  if (e.target.checked) setAutoCheckOnStart(true)
+                }}
+              />
+              <span>Baixar e instalar automaticamente ao abrir (Windows Desktop)</span>
+            </label>
+          )}
 
           {saveError && <p role="alert">{saveError}</p>}
           {saveMessage && (

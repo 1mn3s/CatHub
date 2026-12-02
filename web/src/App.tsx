@@ -77,6 +77,7 @@ import { Dialog } from './components/Dialog'
 import { LoadingState } from './components/LoadingState'
 import { NoteDetailsToggle } from './components/DetailsPanel'
 import { NoteDocView } from './components/NoteDocView'
+import { UpdateNotificationBanner } from './components/UpdateNotificationBanner'
 import type { CommandPalette as CommandPaletteComponent } from './components/CommandPalette'
 import { AIProvider, useAI, useAIActions } from './features/ai/AIContext'
 import type { AIAdminTab } from './features/ai/AIContext'
@@ -456,40 +457,6 @@ export default function App() {
       action ? 7500 : 6500
     )
   }, [])
-
-  const updateCheckedFor = useRef<string | null>(null)
-  useEffect(() => {
-    const uid = auth?.user?.id
-    if (!uid || updateCheckedFor.current === uid) return
-    updateCheckedFor.current = uid
-    let alive = true
-    void api<{ config?: { autoCheckOnStart?: boolean } }>('/updates/config')
-      .then((res) => {
-        if (!alive || !res?.config?.autoCheckOnStart) return null
-        const qs = new URLSearchParams()
-        const mobileVer = (window as { CatHubMobile?: { getAppVersion?: () => string } })
-          .CatHubMobile?.getAppVersion?.()
-        if (mobileVer) {
-          qs.set('platform', 'android')
-          qs.set('currentVersion', mobileVer)
-        }
-        return api<{ ok: boolean; updateAvailable?: boolean; tag?: string; latestVersion?: string }>(
-          `/updates/check${qs.toString() ? `?${qs.toString()}` : ''}`
-        )
-      })
-      .then((check) => {
-        if (!alive || !check?.ok || !check.updateAvailable) return
-        const label = check.tag || (check.latestVersion ? `v${check.latestVersion}` : 'nova versão')
-        message(`Nova versão disponível: ${label}`, {
-          label: 'Atualizar',
-          run: () => openSettings('updates', true)
-        })
-      })
-      .catch(() => {})
-    return () => {
-      alive = false
-    }
-  }, [auth?.user?.id, message, openSettings])
 
   const refreshList = useCallback(async () => {
     setLibraryLoading(true)
@@ -3911,6 +3878,10 @@ export default function App() {
             />
           </Suspense>
         )}
+        <UpdateNotificationBanner
+          userId={auth?.user?.id}
+          onOpenDetails={() => openSettings('updates', true)}
+        />
         </AIProvider>
       </PluginsProvider>
     </LearningProvider>
