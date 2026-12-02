@@ -67,7 +67,7 @@ test('contratos V1 após modularização, com SQLite e arquivos temporários', a
         ).status,
         409
       )
-      assert.equal((await request('/pages').then((r) => r.json())).pages.length, 11)
+      assert.equal((await request('/pages').then((r) => r.json())).pages.length, 0)
     })
     await t.test('páginas, editor JSON, tags, busca, hierarquia e Markdown', async () => {
       const parent = await request('/pages', 'POST', { title: 'Curso fixture' }).then((r) =>
@@ -234,9 +234,9 @@ test('contratos V1 após modularização, com SQLite e arquivos temporários', a
       assert.equal(backup.uploads.length, 1)
       const imported = await request('/backup/import', 'POST', backup)
       assert.equal(imported.status, 200)
-      assert.equal((await imported.json()).importedPages, 13)
+      assert.equal((await imported.json()).importedPages, 2)
       const pages = (await request('/pages').then((r) => r.json())).pages
-      assert.equal(pages.length, 26)
+      assert.equal(pages.length, 4)
       const copy = pages.find(
         (page: { title: string; id: string }) =>
           page.title === 'Aula fixture' && page.id !== childId
@@ -252,7 +252,7 @@ test('contratos V1 após modularização, com SQLite e arquivos temporários', a
       backup.pages[0].parentId = backup.pages[0].id
       assert.equal((await request('/backup/import', 'POST', backup)).status, 400)
       assert.deepEqual(readdirSync(join(directory, 'uploads')).sort(), filesBefore)
-      assert.equal((await request('/pages').then((r) => r.json())).pages.length, 26)
+      assert.equal((await request('/pages').then((r) => r.json())).pages.length, 4)
     })
     await t.test('isolamento por usuário e exclusão preserva filhas', async () => {
       db.prepare('INSERT INTO users VALUES(?,?,?,?)').run('other', 'other', 'fixture', '2026-01-01')

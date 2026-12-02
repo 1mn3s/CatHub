@@ -1,8 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import { config } from '../../config.js'
 import { AppError } from '../../http/errors.js'
-import { seedPages } from '../library/service.js'
-import { seedAreas } from '../curriculum/default-areas.js'
 import { db } from '../../persistence/connection.js'
 import { credentials } from './validation.js'
 import { passwordHash, passwordHashAsync, verifyPasswordAsync } from './passwords.js'
@@ -27,8 +25,8 @@ export async function setupAccount(input: unknown) {
   }
   const id = randomUUID()
   insertAccount(id, username, hash, () => {
-    seedPages(id)
-    seedAreas(db, id)
+    // Fresh accounts start completely empty (0 notes, 0 curriculum areas).
+    db.prepare('INSERT OR IGNORE INTO curriculum_initialization(user_id) VALUES(?)').run(id)
   })
   return { user: { id, username }, token: createSession(id) }
 }

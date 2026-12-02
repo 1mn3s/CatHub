@@ -11,8 +11,6 @@ import { PROJECT_DIR, config } from './config.js'
 import { localSecurity } from './http/local-security.js'
 import { resolveLocalProfile } from './modules/auth/local-profile.js'
 import { db } from './persistence/connection.js'
-import { seedPages } from './modules/library/service.js'
-import { seedAreas } from './modules/curriculum/default-areas.js'
 import { AppError } from './http/errors.js'
 import { APP_VERSION } from './version.js'
 import type { AppEnv } from './http/types.js'
@@ -55,8 +53,8 @@ export function createApp() {
   if (config.personalLocal) {
     app.use('*', localSecurity())
     const profile = resolveLocalProfile(db, config.localOwnerId, (id) => {
-      seedPages(id)
-      seedAreas(db, id)
+      // Fresh installations start completely empty (0 notes, 0 curriculum areas).
+      db.prepare('INSERT OR IGNORE INTO curriculum_initialization(user_id) VALUES(?)').run(id)
     })
     ensureMirrorSchedule(profile.id)
     app.use('/api/*', async (c, next) => {

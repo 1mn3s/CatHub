@@ -58,11 +58,15 @@ test('currículo completo: contratos, segurança, movimentos, progresso e recupe
     cookie = setup.headers.get('set-cookie')!.split(';')[0]
     db.prepare('INSERT INTO users VALUES(?,?,?,?)').run('other', 'other', 'fixture', '2026-01-01')
     otherCookie = `lmsh_session=${createSession('other')}`
-    await t.test('18 áreas iniciais, autenticação em todos os endpoints e validação', async () => {
+    await t.test('instalação limpa sem áreas iniciais, autenticação em todos os endpoints e validação', async () => {
       const initial = await list()
-      assert.equal(initial.length, 18)
-      assert.equal(new Set(initial.map((item) => item.title)).size, 18)
-      area = initial[0].id
+      assert.equal(initial.length, 0)
+      const createdArea = await request('/curriculum/items', 'POST', {
+        kind: 'area',
+        title: 'Área inicial de teste'
+      })
+      assert.equal(createdArea.status, 201)
+      area = (await createdArea.json()).item.id
       for (const [path, method, body] of [
         ['/curriculum/items', 'GET', undefined],
         ['/curriculum/items', 'POST', {}],

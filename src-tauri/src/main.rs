@@ -363,27 +363,6 @@ fn ensure_embedded_runtime(paths_cfg: &PathsConfig) -> Result<PathBuf, String> {
     Ok(target)
 }
 
-fn copy_dir_recursive(src: &Path, dst: &Path) -> io::Result<()> {
-    fs::create_dir_all(dst)?;
-    for entry in fs::read_dir(src)? {
-        let entry = entry?;
-        let name = entry.file_name();
-        let name_str = name.to_string_lossy();
-        if name_str == ".gitkeep" || name_str.ends_with(".lock") {
-            continue;
-        }
-        let from = entry.path();
-        let to = dst.join(&name);
-        let ft = entry.file_type()?;
-        if ft.is_dir() {
-            copy_dir_recursive(&from, &to)?;
-        } else if ft.is_file() && !to.exists() {
-            let _ = fs::copy(&from, &to);
-        }
-    }
-    Ok(())
-}
-
 fn resolve_data_dir(paths_cfg: &PathsConfig) -> Result<PathBuf, String> {
     if let Ok(custom) = std::env::var("CATHUB_DATA_DIR") {
         if !custom.trim().is_empty() {
@@ -406,19 +385,9 @@ fn resolve_data_dir(paths_cfg: &PathsConfig) -> Result<PathBuf, String> {
             }
         }
     }
-    // Standard desktop data directory: %LOCALAPPDATA%\CatHub\data
+    // Standard desktop data directory: %LOCALAPPDATA%\CatHub\data (always starts clean on fresh install).
     let data_dir = app_base_dir().join("data");
     fs::create_dir_all(&data_dir).map_err(|e| format!("Falha ao criar pasta de dados: {}", e))?;
-
-    // One-time import of existing local study-hub.sqlite from this workspace if present.
-    if !data_dir.join("study-hub.sqlite").exists() {
-        if let Some(dev_root) = PathBuf::from(env!("CARGO_MANIFEST_DIR")).parent() {
-            let dev_data = dev_root.join("data");
-            if dev_data.join("study-hub.sqlite").is_file() {
-                let _ = copy_dir_recursive(&dev_data, &data_dir);
-            }
-        }
-    }
     Ok(data_dir)
 }
 
