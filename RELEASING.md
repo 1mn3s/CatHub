@@ -13,10 +13,10 @@
    git push origin main
    ```
 3. O workflow `.github/workflows/release.yml` compila automaticamente:
-   - **Windows:** `CatHub-1.1.0-windows-x64-setup.exe` (instalador) + `CatHub-1.1.0-windows-x64-portable.exe`
-   - **Linux:** `CatHub-1.1.0-linux-amd64.AppImage` + `CatHub-1.1.0-linux-amd64.deb`
-   - **Android:** `CatHub-1.1.0-android.apk` (+ `.aab` se os secrets do Google Play estiverem configurados)
-   - **Arch Linux:** `CatHub-1.1.0-archlinux-x86_64.pkg.tar.zst`, verificado por instalação em contêiner Arch Linux
+   - **Windows:** `CatHub-1.2.1-windows-x64-setup.exe` (instalador) + `CatHub-1.2.1-windows-x64-portable.exe`
+   - **Linux:** `CatHub-1.2.1-linux-amd64.AppImage` + `CatHub-1.2.1-linux-amd64.deb` + `CatHub-1.2.1-linux-x86_64.rpm`
+   - **Arch Linux / EndeavourOS:** `CatHub-1.2.1-archlinux-x86_64.pkg.tar.zst`, verificado por instalação em contêiner Arch Linux
+   - **Android:** `CatHub-1.2.1-android.apk` (+ `.aab` se os secrets do Google Play estiverem configurados)
    - `install-linux.sh`, `SHA256SUMS.txt` e `latest.json`
 
 Pushes na main publicam a versão do package.json após todos os builds. Uma nova release deve usar um novo número de versão.
@@ -38,7 +38,10 @@ Com o portal publicado na Vercel, as rotas abaixo redirecionam (`302`, sem cache
 - `/download/windows` — Windows Instalador (`.exe`)
 - `/download/windows-portable` — Windows Portátil (`.exe`)
 - `/download/linux` — Linux AppImage (`.AppImage`)
+- `/download/linux-arch` — Arch Linux / EndeavourOS (`.pkg.tar.zst`)
 - `/download/linux-deb` — Linux Debian/Ubuntu (`.deb`)
+- `/download/linux-rpm` — Linux Fedora/openSUSE (`.rpm`)
+- `/download/install-linux` — Instalador Linux por terminal (`install-linux.sh`)
 - `/download/android` — Android (`.apk`)
 - `/download/checksums` — `SHA256SUMS.txt`
 

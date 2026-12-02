@@ -151,20 +151,21 @@ jobs:
           node scripts/sync-version.mjs "${{ needs.prepare.outputs.version }}"
           npm run build
           node scripts/bundle-desktop-runtime.mjs
-      - name: Build Linux AppImage and .deb
-        run: npx --yes @tauri-apps/cli@2 build --bundles appimage,deb
+      - name: Build Linux AppImage, .deb and .rpm
+        run: npx --yes @tauri-apps/cli@2 build --bundles appimage,deb,rpm
       - name: Collect Linux artifacts
         run: |
           VER="${{ needs.prepare.outputs.version }}"
           mkdir -p release-artifacts
           APPIMAGE="$(ls src-tauri/target/release/bundle/appimage/*.AppImage | head -n 1 || true)"
           DEB="$(ls src-tauri/target/release/bundle/deb/*.deb | head -n 1 || true)"
-          if [ -n "$APPIMAGE" ]; then
-            cp "$APPIMAGE" "release-artifacts/CatHub-${VER}-linux-amd64.AppImage"
-          fi
-          if [ -n "$DEB" ]; then
-            cp "$DEB" "release-artifacts/CatHub-${VER}-linux-amd64.deb"
-          fi
+          RPM="$(ls src-tauri/target/release/bundle/rpm/*.rpm | head -n 1 || true)"
+          test -n "$APPIMAGE"
+          test -n "$DEB"
+          test -n "$RPM"
+          cp "$APPIMAGE" "release-artifacts/CatHub-${VER}-linux-amd64.AppImage"
+          cp "$DEB" "release-artifacts/CatHub-${VER}-linux-amd64.deb"
+          cp "$RPM" "release-artifacts/CatHub-${VER}-linux-x86_64.rpm"
       - uses: actions/upload-artifact@v4
         with:
           name: linux-artifacts
@@ -195,6 +196,8 @@ jobs:
             su builder -c "cd /work && makepkg --nodeps --noconfirm"
             pacman -U --noconfirm /work/cathub-*.pkg.tar.zst
             test -x /usr/bin/cathub
+            test -x /usr/bin/CatHub
+            test -f /usr/share/applications/CatHub.desktop
             ldd /usr/bin/CatHub > /work/ldd.txt
             cat /work/ldd.txt
             if grep -q "not found" /work/ldd.txt; then exit 1; fi

@@ -372,7 +372,7 @@ export function UpdatesSettingsPanel({ autoCheck = false }: { autoCheck?: boolea
 
   const linuxInstallerAsset = result?.assets.find((a) => a.kind === 'linux-installer')
   const linuxOneLiner = linuxInstallerAsset
-    ? `curl -fsSL "${linuxInstallerAsset.downloadUrl}" | bash`
+    ? `gh release download --repo ${result?.repo || repo} --pattern install-linux.sh --dir /tmp/cathub-install --clobber && bash /tmp/cathub-install/install-linux.sh`
     : ''
 
   if (isPlayStoreApp) {
@@ -677,7 +677,7 @@ export function UpdatesSettingsPanel({ autoCheck = false }: { autoCheck?: boolea
             <div className="updates-linux-cmd">
               <div className="usm-row-between">
                 <span>
-                  <Terminal size={13} /> Atualizar pelo terminal (Linux / Arch)
+                  <Terminal size={13} /> Atualizar pelo terminal (Linux / Arch / EndeavourOS)
                 </span>
                 <button
                   type="button"

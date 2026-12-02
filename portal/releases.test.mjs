@@ -80,18 +80,24 @@ test('portal classifies assets, prefers stable release, and resolves direct down
   assert.equal(links.auto, 'https://cathub.vercel.app/download/auto')
 })
 
-test('Arch packages and terminal installer have distinct permanent downloads', () => {
+test('Arch packages, RPM and terminal installer have distinct permanent downloads', () => {
   const assets = [
-    { name: 'CatHub-1.0.1-archlinux-x86_64.pkg.tar.zst', downloadUrl: 'https://example.com/arch' },
+    { name: 'CatHub-1.2.1-archlinux-x86_64.pkg.tar.zst', downloadUrl: 'https://example.com/arch' },
+    { name: 'CatHub-1.2.1-linux-x86_64.rpm', downloadUrl: 'https://example.com/rpm' },
     { name: 'install-linux.sh', downloadUrl: 'https://example.com/install' }
   ].map(classifyAsset)
   assert.equal(resolveDownloadAsset({ assets }, 'arch')?.downloadUrl, 'https://example.com/arch')
+  assert.equal(resolveDownloadAsset({ assets }, 'endeavouros')?.slug, 'linux-arch')
   assert.equal(resolveDownloadAsset({ assets }, 'archlinux')?.slug, 'linux-arch')
   assert.equal(resolveDownloadAsset({ assets }, 'linux-arch')?.kind, 'linux-arch')
+  assert.equal(resolveDownloadAsset({ assets }, 'rpm')?.downloadUrl, 'https://example.com/rpm')
+  assert.equal(resolveDownloadAsset({ assets }, 'fedora')?.slug, 'linux-rpm')
+  assert.equal(resolveDownloadAsset({ assets }, 'linux-rpm')?.kind, 'linux-rpm')
   assert.equal(resolveDownloadAsset({ assets }, 'install-linux')?.kind, 'linux-installer')
   assert.equal(resolveDownloadAsset({ assets: [] }, 'arch'), null)
   assert.equal(resolveDownloadAsset(sampleRelease, 'arch'), null)
   assert.equal(buildDirectLinks('https://example.com', { assets })['linux-arch'], 'https://example.com/download/linux-arch')
+  assert.equal(buildDirectLinks('https://example.com', { assets })['linux-rpm'], 'https://example.com/download/linux-rpm')
 })
 
 test('portal falls back to releases/latest/download/latest.json when GitHub API is rate-limited', async () => {

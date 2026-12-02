@@ -1,10 +1,10 @@
-# CatHub · versão 1.2.0
+# CatHub · versão 1.2.1
 
 Base pessoal de conhecimento e estudos: notas, planejamento, exercícios, revisão e IA local. React 19 + TypeScript + Vite + Tiptap no frontend; Hono + Node.js + SQLite no backend; Tauri no desktop.
 
-Esta versão consolida estudos, agenda, finanças e cofre criptografado. As 22 migrações preservam os dados anteriores. A versão 1.2.0 adiciona o Google Gemini ao chat.
+Esta versão consolida estudos, agenda, finanças, cofre criptografado, Google Gemini no chat e melhorias para uso diário no Linux (incluindo EndeavourOS/Arch Linux) com persistência de aparência entre reinicializações e empacotamento completo em todos os formatos. As 22 migrações preservam os dados anteriores.
 
-Consulte as [notas da versão 1.2.0](docs/RELEASE-v1.2.0.md), as [notas da versão 1.1.1](docs/RELEASE-v1.1.1.md), a [auditoria da versão 1](docs/AUDITORIA-V1.md) e o [guia de releases](RELEASING.md).
+Consulte as [notas da versão 1.2.1](docs/RELEASE-v1.2.1.md), as [notas da versão 1.2.0](docs/RELEASE-v1.2.0.md), as [notas da versão 1.1.1](docs/RELEASE-v1.1.1.md), a [auditoria da versão 1](docs/AUDITORIA-V1.md) e o [guia de releases](RELEASING.md).
 
 ## Funcionalidades
 
@@ -50,17 +50,17 @@ O desktop inclui Node.js, backend, frontend e dependências nativas. A compilaç
 
 O Android oferece um **sincronizador de notas com armazenamento SQLite local**: o celular pode ser a central pela rede Tailscale, ou trocar notas manualmente com outro servidor escolhido. Os computadores usam o botão **Sincronizar agora**. Veja a [configuração e troca de servidor](docs/ANDROID-SYNC.md). O cliente WebView continua disponível para editar em um servidor CatHub completo no modo `AUTHENTICATED`; a biblioteca do sincronizador ainda não tem editor offline. O workflow prepara Windows, Linux e Android. Consulte o estado real dos builds em [Actions](https://github.com/1mn3s/CatHub/actions).
 
-## Instalar no Arch Linux e baixar pelo terminal
+## Instalar no EndeavourOS / Arch Linux e baixar pelo terminal
 
 ```bash
 sudo pacman -Syu github-cli
 gh auth login
-gh release download --repo 1mn3s/CatHub --pattern install-linux.sh --dir cathub-install
-bash cathub-install/install-linux.sh --arch
+gh release download --repo 1mn3s/CatHub --pattern install-linux.sh --dir cathub-install --clobber
+bash cathub-install/install-linux.sh
 cathub
 ```
 
-Pacote nativo `.pkg.tar.zst`, instalado com `pacman`. O script verifica SHA-256 e também aceita `--deb` ou `--appimage`; sem argumento, detecta a distribuição. O GitHub CLI precisa estar autenticado com acesso ao repositório privado. Veja as [notas da versão 1.0.1](docs/RELEASE-v1.0.1.md).
+Pacote nativo `.pkg.tar.zst`, instalado com `pacman`. O script verifica SHA-256, detecta automaticamente EndeavourOS/Arch (`--arch`), Debian/Ubuntu (`--deb`), Fedora/openSUSE (`--rpm`) ou AppImage (`--appimage`). O GitHub CLI precisa estar autenticado com acesso ao repositório privado. Em sessões Wayland com GPU NVIDIA, caso a janela fique em branco, inicie com `WEBKIT_DISABLE_DMABUF_RENDERER=1 cathub`. Veja as [notas da versão 1.2.1](docs/RELEASE-v1.2.1.md).
 
 ## Dados e backup
 

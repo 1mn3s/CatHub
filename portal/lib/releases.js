@@ -5,6 +5,7 @@ export const DOWNLOAD_SLUGS = {
   'windows-portable': 'windows-portable',
   'linux-appimage': 'linux',
   'linux-deb': 'linux-deb',
+  'linux-rpm': 'linux-rpm',
   'linux-arch': 'linux-arch',
   'linux-installer': 'install-linux',
   'android-apk': 'android',
@@ -70,8 +71,17 @@ export function classifyAsset(asset) {
       label: 'Linux Debian/Ubuntu (.deb)'
     }
   }
+  if (lower.endsWith('.rpm')) {
+    return {
+      ...base,
+      platform: 'linux',
+      kind: 'linux-rpm',
+      slug: DOWNLOAD_SLUGS['linux-rpm'],
+      label: 'Linux Fedora/openSUSE (.rpm)'
+    }
+  }
   if (lower.endsWith('.pkg.tar.zst')) {
-    return { ...base, platform: 'linux', kind: 'linux-arch', slug: DOWNLOAD_SLUGS['linux-arch'], label: 'Arch Linux (.pkg.tar.zst)' }
+    return { ...base, platform: 'linux', kind: 'linux-arch', slug: DOWNLOAD_SLUGS['linux-arch'], label: 'Arch Linux / EndeavourOS (.pkg.tar.zst)' }
   }
   if (lower === 'install-linux.sh') {
     return { ...base, platform: 'linux', kind: 'linux-installer', slug: DOWNLOAD_SLUGS['linux-installer'], label: 'Instalador Linux (terminal)' }
@@ -149,8 +159,14 @@ export function resolveDownloadAsset(release, rawTarget, userAgent = '') {
       return byKind('linux-appimage') || byKind('linux-deb')
     case 'arch':
     case 'archlinux':
+    case 'endeavouros':
     case 'linux-arch':
       return byKind('linux-arch')
+    case 'linux-rpm':
+    case 'rpm':
+    case 'fedora':
+    case 'opensuse':
+      return byKind('linux-rpm') || byKind('linux-appimage')
     case 'install-linux':
     case 'linux-installer':
       return byKind('linux-installer')

@@ -3,11 +3,13 @@ set -euo pipefail
 
 # GitHub CLI supports authenticated downloads from the private CatHub repository.
 repo='1mn3s/CatHub'
+os_release_file="${CATHUB_OS_RELEASE:-/etc/os-release}"
 mode=${1:-auto}
 case "$mode" in
-  auto|--arch|--deb|--appimage) ;;
+  auto|--arch|--deb|--rpm|--appimage) ;;
   --help|-h)
-    echo 'Usage: bash install-linux.sh [--arch|--deb|--appimage]'
+    echo 'Usage: bash install-linux.sh [--arch|--deb|--rpm|--appimage]'
+    echo 'Supports Arch Linux / EndeavourOS (--arch), Debian/Ubuntu (--deb), Fedora/openSUSE (--rpm) and AppImage (--appimage).'
     echo 'Requires GitHub CLI (gh), access to 1mn3s/CatHub and sha256sum.'
     exit 0 ;;
   *) echo "Unknown option: $mode" >&2; exit 1 ;;
@@ -20,22 +22,29 @@ for tool in gh sha256sum awk mktemp; do
 done
 if [[ $mode == auto ]]; then
   distro_id='' distro_like=''
-  if [[ -r /etc/os-release ]]; then
-    . /etc/os-release
+  if [[ -r $os_release_file ]]; then
+    # shellcheck disable=SC1090
+    . "$os_release_file"
     distro_id=${ID:-} distro_like=${ID_LIKE:-}
   fi
-  case " $distro_id $distro_like " in
-    *' arch '*) mode=--arch ;;
-    *' debian '*|*' ubuntu '*) mode=--deb ;;
+  distro_tokens=" ${distro_id,,} ${distro_like,,} "
+  case "$distro_tokens" in
+    *' arch '*|*' endeavouros '*|*' manjaro '*|*' cachyos '*|*' garuda '*) mode=--arch ;;
+    *' debian '*|*' ubuntu '*|*' pop '*|*' linuxmint '*) mode=--deb ;;
+    *' fedora '*|*' rhel '*|*' centos '*|*' rocky '*|*' almalinux '*|*' opensuse'*|*' suse '*) mode=--rpm ;;
     *) mode=--appimage ;;
   esac
 fi
-tag=$(gh release view --repo "$repo" --json tagName --jq .tagName)
+if ! tag=$(gh release view --repo "$repo" --json tagName --jq .tagName); then
+  echo "Failed to read latest release from $repo. Authenticate with: gh auth login" >&2
+  exit 1
+fi
 [[ $tag =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "Invalid stable release: $tag" >&2; exit 1; }
 version=${tag#v}
 case "$mode" in
   --arch) asset="CatHub-${version}-archlinux-x86_64.pkg.tar.zst" ;;
   --deb) asset="CatHub-${version}-linux-amd64.deb" ;;
+  --rpm) asset="CatHub-${version}-linux-x86_64.rpm" ;;
   --appimage) asset="CatHub-${version}-linux-amd64.AppImage" ;;
 esac
 work_dir=$(mktemp -d)
@@ -47,6 +56,15 @@ sha256sum --check --strict selected.sha256
 case "$mode" in
   --arch) sudo pacman -U -- "$work_dir/$asset" ;;
   --deb) sudo apt install -- "$work_dir/$asset" ;;
+  --rpm)
+    if command -v dnf >/dev/null; then
+      sudo dnf install -y -- "$work_dir/$asset"
+    elif command -v zypper >/dev/null; then
+      sudo zypper install -y --allow-unsigned-rpm -- "$work_dir/$asset"
+    else
+      sudo rpm -Uvh -- "$work_dir/$asset"
+    fi
+    ;;
   --appimage)
     install_dir="${XDG_DATA_HOME:-$HOME/.local/share}/CatHub/application"
     bin_dir="$HOME/.local/bin"
@@ -58,7 +76,7 @@ case "$mode" in
     echo "Installed: $bin_dir/cathub (add $bin_dir to PATH if needed)."
     ;;
 esac
-if [[ $mode == --deb ]]; then
+if [[ $mode == --deb || $mode == --rpm ]]; then
   echo "CatHub $version installed. Start with: CatHub"
 else
   echo "CatHub $version installed. Start with: cathub"

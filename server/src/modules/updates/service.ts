@@ -27,6 +27,7 @@ export type ReleaseAssetKind =
   | 'windows-portable'
   | 'linux-appimage'
   | 'linux-deb'
+  | 'linux-rpm'
   | 'linux-arch'
   | 'linux-installer'
   | 'android-apk'
@@ -266,12 +267,21 @@ export function classifyReleaseAssets(rawAssets: RawAsset[]): ReleaseAsset[] {
         size,
         downloadUrl
       })
+    } else if (lower.endsWith('.rpm')) {
+      result.push({
+        name,
+        kind: 'linux-rpm',
+        platform: 'linux',
+        label: 'Linux Fedora/openSUSE (.rpm)',
+        size,
+        downloadUrl
+      })
     } else if (lower.endsWith('.pkg.tar.zst')) {
       result.push({
         name,
         kind: 'linux-arch',
         platform: 'linux',
-        label: 'Arch Linux (.pkg.tar.zst)',
+        label: 'Arch Linux / EndeavourOS (.pkg.tar.zst)',
         size,
         downloadUrl
       })
@@ -316,7 +326,12 @@ export function pickRecommendedAsset(
     return byKind('windows-setup') || byKind('windows-portable')
   }
   if (platform === 'linux') {
-    return byKind('linux-appimage') || byKind('linux-deb') || byKind('linux-arch')
+    return (
+      byKind('linux-appimage') ||
+      byKind('linux-arch') ||
+      byKind('linux-deb') ||
+      byKind('linux-rpm')
+    )
   }
   if (platform === 'android') {
     return byKind('android-apk')

@@ -66,13 +66,14 @@ test('classifyReleaseAssets categorizes Windows, Linux, Android and checksums', 
   assert.equal(pickRecommendedAsset(assets, 'android')?.kind, 'android-apk')
 })
 
-test('updates list native Arch package and terminal installer as Linux assets', () => {
+test('updates list native Arch package, RPM and terminal installer as Linux assets', () => {
   const assets = classifyReleaseAssets([
-    { name: 'CatHub-1.0.1-archlinux-x86_64.pkg.tar.zst', browser_download_url: 'https://example.com/arch' },
+    { name: 'CatHub-1.2.1-archlinux-x86_64.pkg.tar.zst', browser_download_url: 'https://example.com/arch' },
+    { name: 'CatHub-1.2.1-linux-x86_64.rpm', browser_download_url: 'https://example.com/rpm' },
     { name: 'install-linux.sh', browser_download_url: 'https://example.com/install' }
   ])
   assert.deepEqual(assets.map(asset => [asset.platform, asset.kind]), [
-    ['linux', 'linux-arch'], ['linux', 'linux-installer']
+    ['linux', 'linux-arch'], ['linux', 'linux-rpm'], ['linux', 'linux-installer']
   ])
 })
 

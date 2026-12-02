@@ -74,3 +74,48 @@ sudo() { printf '%s\\n' "$*" > "$FIXTURES/install.log"; }
     assert.equal(existsSync(join(dir, 'install.log')), false, 'must not install a corrupted download')
   } finally { rmSync(dir, { recursive: true, force: true }) }
 })
+
+test('Linux installer auto-detects EndeavourOS as Arch and supports --rpm', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'cathub-eos-'))
+  try {
+    const archAsset = 'CatHub-1.2.1-archlinux-x86_64.pkg.tar.zst'
+    const rpmAsset = 'CatHub-1.2.1-linux-x86_64.rpm'
+    writeFileSync(join(dir, archAsset), 'arch-package')
+    writeFileSync(join(dir, rpmAsset), 'rpm-package')
+    const archHash = createHash('sha256').update('arch-package').digest('hex')
+    const rpmHash = createHash('sha256').update('rpm-package').digest('hex')
+    writeFileSync(join(dir, 'SHA256SUMS.txt'), `${archHash}  ${archAsset}\n${rpmHash}  ${rpmAsset}\n`)
+    const osRelease = join(dir, 'os-release')
+    writeFileSync(osRelease, 'NAME="EndeavourOS"\nID="endeavouros"\nID_LIKE="arch"\n')
+    const envFile = join(dir, 'env.sh')
+    writeFileSync(envFile, `
+uname() { if [[ $1 == -s ]]; then echo Linux; else echo x86_64; fi; }
+dnf() { return 0; }
+gh() {
+  if [[ $1 == release && $2 == view ]]; then echo v1.2.1; return; fi
+  if [[ $1 == release && $2 == download ]]; then
+    local destination=''
+    while (($#)); do if [[ $1 == --dir ]]; then destination=$2; break; fi; shift; done
+    cp "$FIXTURES/${archAsset}" "$FIXTURES/${rpmAsset}" "$FIXTURES/SHA256SUMS.txt" "$destination/"
+    return
+  fi
+  return 1
+}
+sudo() { printf '%s\\n' "$*" > "$FIXTURES/install.log"; }
+`)
+    let result = spawnSync(bash, [posix(join(root, 'scripts/install-linux.sh'))], {
+      encoding: 'utf8',
+      env: { ...process.env, BASH_ENV: posix(envFile), FIXTURES: posix(dir), CATHUB_OS_RELEASE: posix(osRelease) }
+    })
+    assert.equal(result.status, 0, result.stderr)
+    assert.match(readFileSync(join(dir, 'install.log'), 'utf8'), /^pacman -U -- .*CatHub-1\.2\.1-archlinux-x86_64\.pkg\.tar\.zst/)
+
+    rmSync(join(dir, 'install.log'))
+    result = spawnSync(bash, [posix(join(root, 'scripts/install-linux.sh')), '--rpm'], {
+      encoding: 'utf8',
+      env: { ...process.env, BASH_ENV: posix(envFile), FIXTURES: posix(dir) }
+    })
+    assert.equal(result.status, 0, result.stderr)
+    assert.match(readFileSync(join(dir, 'install.log'), 'utf8'), /^(dnf install -y|zypper install -y --allow-unsigned-rpm|rpm -Uvh) -- .*CatHub-1\.2\.1-linux-x86_64\.rpm/)
+  } finally { rmSync(dir, { recursive: true, force: true }) }
+})
