@@ -1,4 +1,4 @@
-import { GeminiSettings } from '../ai/GeminiSettings'
+import { CloudProviderInlineSettings, GeminiSettings } from '../ai/GeminiSettings'
 import { useEffect, useRef, useState } from 'react'
 import {
   Archive,
@@ -45,7 +45,7 @@ import { AppSidebar, HeaderNav } from '../../components/AppSidebar'
 import { SidebarTools } from '../../components/SidebarTools'
 import { LearningIndicator } from '../learning/LearningContext'
 import { Dialog } from '../../components/Dialog'
-import { useAI } from '../ai/AIContext'
+import { describeActiveProvider, isActiveAIMode, useAI } from '../ai/AIContext'
 import type { ArchiveFilter, ModelProfile, Settings } from '../ai/AIContext'
 import { MarkdownMessage } from '../ai/MarkdownMessage'
 import { ModelManagerLauncher } from '../ai/ModelManagerLauncher'
@@ -185,7 +185,8 @@ export function ChatWorkspace({
   const imageInputRef = useRef<HTMLInputElement>(null)
 
   const active = ai.activeConversation
-  const enabled = ['LOCAL_SERVER', 'GEMINI'].includes(ai.info?.settings.mode || '') && !!ai.info?.settings.consent
+  const enabled = isActiveAIMode(ai.info?.settings.mode) && !!ai.info?.settings.consent
+  const activeProvider = describeActiveProvider(ai.info)
   const currentModel = ai.info?.settings.model || ''
   const readyToChat = enabled && !!currentModel && !ai.busy && !working
   const availableModels = [
@@ -270,10 +271,14 @@ export function ChatWorkspace({
       : ai.connectionState === 'checking'
         ? 'Verificando servidor…'
         : ai.connectionState === 'connected'
-          ? (ai.info.settings.mode === 'GEMINI' ? 'Conectado ao Gemini' : 'Conectado localmente')
+          ? activeProvider.isCloud
+            ? `Conectado · ${activeProvider.label}`
+            : 'Conectado localmente'
           : ai.connectionState === 'error'
-            ? 'Servidor indisponível'
-            : (ai.info.settings.mode === 'GEMINI' ? 'Pronto (Gemini)' : 'Pronto (local)')
+            ? 'Provedor indisponível'
+            : activeProvider.isCloud
+              ? `Pronto · ${activeProvider.label}`
+              : 'Pronto (local)'
 
   return (
     <div className="app-shell chat-ws-shell">
@@ -567,26 +572,34 @@ export function ChatWorkspace({
                   aria-label="Modo de IA"
                   value={draft.mode}
                   disabled={working || !ai.info}
-                  onChange={(e) =>
+                  onChange={(e) => {
+                    const nextMode = e.target.value as Settings['mode']
+                    const firstCloud = ai.info?.cloudProviders?.find((p) => p.mode === 'CLOUD')
                     setDraft({
                       ...draft,
-                      mode: e.target.value as Settings['mode'],
+                      mode: nextMode,
                       endpoint:
-                        e.target.value === 'LOCAL_SERVER'
+                        nextMode === 'LOCAL_SERVER'
                           ? ai.info?.endpoints[0] || ''
-                          : '',
+                          : nextMode === 'CLOUD'
+                            ? firstCloud?.endpoint || ''
+                            : '',
                       consent: false,
-                      model: ''
+                      model: nextMode === 'CLOUD' ? firstCloud?.defaultModel || '' : ''
                     })
-                  }
+                  }}
                 >
                   <option value="OFF">Desligada</option>
                   <option value="GEMINI">Google Gemini (nuvem)</option>
+                  <option value="CLOUD">Outras IAs em nuvem (OpenAI, Groq, OpenRouter, DeepSeek)</option>
                   <option value="LOCAL_SERVER">Servidor local (Ollama / LM Studio / llama.cpp)</option>
                 </select>
               </label>
 
               {draft.mode === 'GEMINI' && <GeminiSettings value={draft} onChange={setDraft} />}
+              {draft.mode === 'CLOUD' && (
+                <CloudProviderInlineSettings value={draft} onChange={setDraft} />
+              )}
               {draft.mode === 'LOCAL_SERVER' && (
                 <>
                   <label>
@@ -630,7 +643,8 @@ export function ChatWorkspace({
                   working ||
                   !ai.info ||
                   (draft.mode === 'LOCAL_SERVER' && (!draft.consent || !draft.endpoint)) ||
-                  (draft.mode === 'GEMINI' && !draft.consent)
+                  (draft.mode === 'GEMINI' && !draft.consent) ||
+                  (draft.mode === 'CLOUD' && (!draft.consent || !draft.endpoint))
                 }
               >
                 Salvar conexão

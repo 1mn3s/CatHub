@@ -20,6 +20,7 @@ import {
 } from './features/library/AdvancedBlocks'
 import {
   EditorKeyboardFlow,
+  handleEditorTab,
   looksLikeMarkdown,
   normalizeSearchText
 } from './features/library/editorKeyboardFlow'
@@ -108,9 +109,10 @@ function EditorAISelectionBar({
   onOffer: (action: Action) => void
 }) {
   const ai = useAI()
+  const mode = ai.info?.settings.mode
   if (
-    ai.info?.settings.mode !== 'LOCAL_SERVER' ||
-    !ai.info.settings.consent ||
+    (mode !== 'LOCAL_SERVER' && mode !== 'GEMINI' && mode !== 'CLOUD') ||
+    !ai.info?.settings.consent ||
     !selectedText.trim()
   )
     return null
@@ -301,6 +303,15 @@ export function EditorPane({
         }
         if (menuKeys.current?.(event.key)) {
           event.preventDefault()
+          return true
+        }
+        if (event.key === 'Tab' && !event.ctrlKey && !event.metaKey && !event.altKey) {
+          event.preventDefault()
+          event.stopPropagation()
+          const ed = editorInstanceRef.current
+          if (ed && !ed.isDestroyed) {
+            handleEditorTab(ed, event.shiftKey)
+          }
           return true
         }
         return false

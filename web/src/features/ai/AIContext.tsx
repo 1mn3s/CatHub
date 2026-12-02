@@ -15,7 +15,24 @@ import { fileToCompressedJpegBase64, loadImageToCanvas, runLocalOcr } from '../o
 import { planContext } from './contextBudget'
 import type { ChatMessage as Message } from './contextBudget'
 
-export type Mode = 'OFF' | 'GEMINI' | 'LOCAL_SERVER' | 'BROWSER' | 'EXTERNAL'
+export type Mode = 'OFF' | 'GEMINI' | 'CLOUD' | 'LOCAL_SERVER' | 'BROWSER' | 'EXTERNAL'
+export type CloudProviderId = 'gemini' | 'openai' | 'groq' | 'openrouter' | 'deepseek'
+export type CloudProviderStatus = {
+  id: CloudProviderId
+  mode: 'GEMINI' | 'CLOUD'
+  name: string
+  shortName: string
+  description: string
+  endpoint: string
+  docsUrl: string
+  keyPlaceholder: string
+  defaultModel: string
+  suggestedModels: string[]
+  configured: boolean
+  localConfigured: boolean
+  envConfigured: boolean
+  active: boolean
+}
 export type Settings = {
   mode: Mode
   endpoint: string
@@ -29,6 +46,35 @@ export type Info = {
   supportedModes: Mode[]
   provider: string
   geminiConfigured: boolean
+  cloudProviders?: CloudProviderStatus[]
+}
+
+export function isActiveAIMode(mode?: Mode | string): boolean {
+  return mode === 'LOCAL_SERVER' || mode === 'GEMINI' || mode === 'CLOUD'
+}
+
+export function describeActiveProvider(info: Info | null): {
+  active: boolean
+  isCloud: boolean
+  label: string
+  model: string
+} {
+  if (!info || !info.settings.consent || !isActiveAIMode(info.settings.mode)) {
+    return { active: false, isCloud: false, label: 'Desligada', model: '' }
+  }
+  if (info.settings.mode === 'GEMINI') {
+    return { active: true, isCloud: true, label: 'Google Gemini', model: info.settings.model }
+  }
+  if (info.settings.mode === 'CLOUD') {
+    const match = info.cloudProviders?.find((p) => p.endpoint === info.settings.endpoint)
+    return {
+      active: true,
+      isCloud: true,
+      label: match?.name || 'IA em Nuvem',
+      model: info.settings.model
+    }
+  }
+  return { active: true, isCloud: false, label: 'Servidor local', model: info.settings.model }
 }
 export type ChatSource = {
   id: string
@@ -155,6 +201,8 @@ type Context = AIActions & {
   selection: Selection | null
   status: string
   save: (settings: Settings) => Promise<void>
+  saveCloudKey: (provider: CloudProviderId, apiKey: string) => Promise<Info>
+  testCloudProvider: (provider: CloudProviderId) => Promise<{ ok: boolean; provider: string; models: Array<{ name: string; size: number }> }>
   quickConnectLocal: () => Promise<void>
   switchModel: (model: string) => Promise<void>
   saveProfile: (profile: ModelProfile) => Promise<void>
@@ -372,7 +420,7 @@ export function AIProvider({
     }
   }, [aiSurfaceActive, archiveFilter, searchQuery, loadConversations])
 
-  const activeModel = info && ['LOCAL_SERVER', 'GEMINI'].includes(info.settings.mode) ? info.settings.model : ''
+  const activeModel = info && isActiveAIMode(info.settings.mode) ? info.settings.model : ''
 
   useEffect(() => {
     if (!aiSurfaceActive || !activeModel) {
@@ -658,6 +706,31 @@ export function AIProvider({
     [cancel]
   )
 
+  const saveCloudKey = useCallback(async (provider: CloudProviderId, apiKey: string) => {
+    const data = await api<Info>('/ai/cloud/key', {
+      method: 'PUT',
+      body: JSON.stringify({ provider, apiKey })
+    })
+    settingsRevision.current++
+    setInfo(data)
+    setError('')
+    return data
+  }, [])
+
+  const testCloudProvider = useCallback(async (provider: CloudProviderId) => {
+    const res = await api<{ ok: boolean; provider: string; models: Array<{ name: string; size: number }> }>(
+      '/ai/cloud/test',
+      {
+        method: 'POST',
+        body: JSON.stringify({ provider })
+      }
+    )
+    if (res.models?.length) {
+      setInstalledModels(res.models.map((m) => m.name))
+    }
+    return res
+  }, [])
+
   const quickConnectLocal = useCallback(async () => {
     const current = infoRef.current
     const endpoint = (current?.settings.mode === 'LOCAL_SERVER' ? current.settings.endpoint : '') || current?.endpoints[0] || ''
@@ -697,7 +770,7 @@ export function AIProvider({
   const switchModel = useCallback(
     async (model: string) => {
       const current = infoRef.current
-      if (!current || !['LOCAL_SERVER', 'GEMINI'].includes(current.settings.mode) || !model) return
+      if (!current || !isActiveAIMode(current.settings.mode) || !model) return
       await save({ ...current.settings, model })
       setStatus(`Modelo ativo alterado para ${model}.`)
     },
@@ -991,7 +1064,7 @@ export function AIProvider({
       const currentSelection = selectionRef.current
       const currentMessages = messagesRef.current
       if (
-        !currentInfo || !['LOCAL_SERVER', 'GEMINI'].includes(currentInfo.settings.mode) ||
+        !currentInfo || !isActiveAIMode(currentInfo.settings.mode) ||
         !currentInfo.settings.consent ||
         !currentInfo.settings.model
       ) {
@@ -1071,7 +1144,7 @@ export function AIProvider({
     const currentInfo = infoRef.current
     const currentMessages = messagesRef.current
     if (
-      !currentInfo || !['LOCAL_SERVER', 'GEMINI'].includes(currentInfo.settings.mode) ||
+      !currentInfo || !isActiveAIMode(currentInfo.settings.mode) ||
       !currentInfo.settings.consent ||
       !currentInfo.settings.model
     ) {
@@ -1225,6 +1298,8 @@ export function AIProvider({
       select,
       applied,
       save,
+      saveCloudKey,
+      testCloudProvider,
       quickConnectLocal,
       switchModel,
       saveProfile,
@@ -1295,6 +1370,8 @@ export function AIProvider({
       select,
       applied,
       save,
+      saveCloudKey,
+      testCloudProvider,
       quickConnectLocal,
       switchModel,
       saveProfile,

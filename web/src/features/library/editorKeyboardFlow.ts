@@ -292,6 +292,10 @@ function handleTextblockTab(editor: Editor, outdent: boolean): boolean {
   const { selection } = state
   const { $from, $to } = selection
 
+  if (!$from.parent.isTextblock) {
+    return true
+  }
+
   const multiBlock = $from.parent !== $to.parent
   const wholeSingleBlock =
     !selection.empty &&
@@ -351,6 +355,30 @@ function handleTextblockTab(editor: Editor, outdent: boolean): boolean {
     }
   }
   return true
+}
+
+const LIST_OR_CELL = new Set(['taskItem', 'listItem', 'tableCell', 'tableHeader'])
+
+export function handleEditorTab(editor: Editor, outdent: boolean): boolean {
+  if (!editor || editor.isDestroyed) return false
+  const nearest = findNearestAncestor(editor, LIST_OR_CELL)
+  if (nearest && (nearest.name === 'taskItem' || nearest.name === 'listItem')) {
+    const ok = outdent
+      ? editor.commands.liftListItem(nearest.name)
+      : editor.commands.sinkListItem(nearest.name)
+    if (ok) return true
+    // On the first item of a list, sinkListItem cannot nest; indent text inline instead of doing nothing.
+    return handleTextblockTab(editor, outdent)
+  }
+  if (editor.isActive('table')) {
+    if (outdent) editor.commands.goToPreviousCell()
+    else editor.commands.goToNextCell()
+    return true
+  }
+  if (editor.isActive('codeBlock')) {
+    return handleCodeBlockIndent(editor, outdent)
+  }
+  return handleTextblockTab(editor, outdent)
 }
 
 function exitEnclosingBlock(editor: Editor): boolean {
@@ -489,41 +517,10 @@ export const EditorKeyboardFlow = Extension.create<EditorKeyboardFlowOptions>({
   },
 
   addKeyboardShortcuts() {
-    const LIST_OR_CELL = new Set(['taskItem', 'listItem', 'tableCell', 'tableHeader'])
     return {
-      Tab: () => {
-        const { editor } = this
-        const nearest = findNearestAncestor(editor, LIST_OR_CELL)
-        if (nearest && (nearest.name === 'taskItem' || nearest.name === 'listItem')) {
-          editor.commands.sinkListItem(nearest.name)
-          return true
-        }
-        if (editor.isActive('table')) {
-          editor.commands.goToNextCell()
-          return true
-        }
-        if (editor.isActive('codeBlock')) {
-          return handleCodeBlockIndent(editor, false)
-        }
-        return handleTextblockTab(editor, false)
-      },
+      Tab: () => handleEditorTab(this.editor, false),
 
-      'Shift-Tab': () => {
-        const { editor } = this
-        const nearest = findNearestAncestor(editor, LIST_OR_CELL)
-        if (nearest && (nearest.name === 'taskItem' || nearest.name === 'listItem')) {
-          editor.commands.liftListItem(nearest.name)
-          return true
-        }
-        if (editor.isActive('table')) {
-          editor.commands.goToPreviousCell()
-          return true
-        }
-        if (editor.isActive('codeBlock')) {
-          return handleCodeBlockIndent(editor, true)
-        }
-        return handleTextblockTab(editor, true)
-      },
+      'Shift-Tab': () => handleEditorTab(this.editor, true),
 
       'Alt-ArrowUp': () => moveCurrentBlock(this.editor, -1),
       'Alt-ArrowDown': () => moveCurrentBlock(this.editor, 1),

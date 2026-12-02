@@ -123,6 +123,46 @@ test('folder mirror exports nested .md notes, flashcards .md, rotates JSON backu
       f.startsWith('cathub-backup-')
     )
     assert.equal(remainingSnapshots.length, 2)
+
+    // Verify machine info, 3-copy version history, path traversal rejection and 1-click restore
+    const infoRes = await req('/backup/mirror')
+    assert.equal(infoRes.status, 200)
+    const infoBody = await infoRes.json()
+    assert.ok(infoBody.machine?.hostname)
+    assert.ok(infoBody.machine?.defaultSyncDir)
+    assert.equal(infoBody.versions.length, 2)
+
+    // Increase retention to 3 copies and run another snapshot -> 3 distinct versioned copies kept
+    await req('/backup/mirror', 'PUT', {
+      enabled: true,
+      targetDir: dest,
+      includeNotesMd: true,
+      includeFlashcardsMd: true,
+      includeJsonBackup: true,
+      keepBackups: 3,
+      autoMinutes: 0
+    })
+    const run3 = await req('/backup/mirror/run', 'POST')
+    assert.equal(run3.status, 200)
+    const run3Body = await run3.json()
+    assert.equal(run3Body.versions.length, 3)
+
+    // Path traversal must be rejected
+    assert.equal(
+      (await req('/backup/mirror/restore', 'POST', { filename: '../evil.json' })).status,
+      400
+    )
+
+    // Restore run1's snapshot (before note1 was deleted) -> note1 returns!
+    const restoreRes = await req('/backup/mirror/restore', 'POST', {
+      filename: run1Body.stats.backupFile
+    })
+    assert.equal(restoreRes.status, 200)
+    const restoreBody = await restoreRes.json()
+    assert.equal(restoreBody.ok, true)
+    assert.ok(restoreBody.safetyBackupFile)
+    const pagesAfterRestore = (await (await req('/pages')).json()).pages as Array<{ title: string }>
+    assert.ok(pagesAfterRestore.some((p) => p.title === 'Protocolo TCP'))
   } finally {
     db.close()
     assert.ok(resolve(dataDir).startsWith(resolve(tmpdir()) + sep))

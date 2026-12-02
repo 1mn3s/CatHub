@@ -5,7 +5,10 @@ import { exportBackupWithJson, importBackup } from './service.js'
 import {
   detectCloudFolders,
   ensureMirrorSchedule,
+  getMachineSyncInfo,
   getMirrorConfig,
+  listMirrorVersions,
+  restoreMirrorVersion,
   runMirror,
   updateMirrorConfig
 } from './mirror.js'
@@ -17,15 +20,34 @@ export function backupRoutes() {
     ensureMirrorSchedule(uid)
     return c.json({
       config: getMirrorConfig(uid),
-      suggestions: detectCloudFolders()
+      suggestions: detectCloudFolders(),
+      machine: getMachineSyncInfo(),
+      versions: listMirrorVersions(uid)
     })
   })
-  routes.put('/backup/mirror', async (c) =>
-    c.json({
-      config: await updateMirrorConfig(c.get('userId'), await c.req.json().catch(() => null))
+  routes.put('/backup/mirror', async (c) => {
+    const uid = c.get('userId')
+    const config = await updateMirrorConfig(uid, await c.req.json().catch(() => null))
+    return c.json({
+      config,
+      versions: listMirrorVersions(uid)
     })
+  })
+  routes.post('/backup/mirror/run', async (c) => {
+    const uid = c.get('userId')
+    const result = await runMirror(uid)
+    return c.json({
+      ...result,
+      versions: listMirrorVersions(uid)
+    })
+  })
+  routes.get('/backup/mirror/versions', (c) =>
+    c.json({ versions: listMirrorVersions(c.get('userId')) })
   )
-  routes.post('/backup/mirror/run', async (c) => c.json(await runMirror(c.get('userId'))))
+  routes.post('/backup/mirror/restore', async (c) => {
+    const body = (await c.req.json().catch(() => null)) as { filename?: unknown } | null
+    return c.json(await restoreMirrorVersion(c.get('userId'), body?.filename))
+  })
   routes.get('/backup', (c) => {
     const { json } = exportBackupWithJson(c.get('userId'))
     c.header('Content-Type', 'application/json; charset=utf-8')

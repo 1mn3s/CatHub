@@ -3,9 +3,9 @@
 }
 
 .usm-dialog.settings-modal {
-  width: min(940px, calc(100vw - 20px));
+  width: min(980px, calc(100vw - 20px));
   max-width: calc(100vw - 20px);
-  height: min(690px, calc(100dvh - 24px));
+  height: min(720px, calc(100dvh - 24px));
   max-height: calc(100dvh - 24px);
   padding: 0;
   overflow: hidden;
@@ -1056,4 +1056,427 @@
   background: var(--surface);
   color: var(--muted);
   border: 1px solid var(--border);
+}
+
+/* Grouped Settings Navigation & Header Subtitles */
+.usm-nav {
+  gap: 12px;
+  padding-right: 2px;
+}
+
+.usm-nav-group {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.usm-nav-group-label {
+  font-size: 10.5px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--muted);
+  opacity: 0.8;
+  padding: 2px 10px 4px;
+}
+
+.usm-nav-item-label {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.usm-nav-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--border);
+  flex-shrink: 0;
+}
+
+.usm-nav-dot.is-live {
+  background: #22c55e;
+  box-shadow: 0 0 0 3px color-mix(in srgb, #22c55e 22%, transparent);
+}
+
+.usm-main-head-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.usm-main-head-text p {
+  margin: 0;
+  font-size: 12.5px;
+  color: var(--muted);
+}
+
+/* Overview Status Grid (Geral) */
+.usm-overview-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.usm-overview-card {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 5px;
+  padding: 13px 14px;
+  border-radius: var(--radius-lg, 12px);
+  border: 1px solid var(--border);
+  background: var(--bg);
+  color: var(--text);
+  text-align: left;
+  transition: border-color 0.14s ease, transform 0.14s ease, background-color 0.14s ease;
+}
+
+.usm-overview-card:hover {
+  border-color: var(--accent);
+  transform: translateY(-1px);
+}
+
+.usm-overview-card.is-highlight {
+  border-color: color-mix(in srgb, var(--accent) 45%, var(--border));
+  background: color-mix(in srgb, var(--accent) 6%, var(--bg));
+}
+
+.usm-overview-top {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 2px;
+}
+
+.usm-overview-icon {
+  width: 30px;
+  height: 30px;
+  border-radius: 9px;
+  display: grid;
+  place-items: center;
+  background: var(--surface2);
+  color: var(--accent);
+}
+
+.usm-overview-card strong {
+  font-size: 13.5px;
+}
+
+.usm-overview-card small {
+  font-size: 12px;
+  color: var(--muted);
+  line-height: 1.35;
+}
+
+.usm-overview-link {
+  margin-top: 4px;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--accent);
+}
+
+.usm-pill {
+  font-size: 10.5px;
+  font-weight: 650;
+  padding: 2px 8px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--surface2);
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+.usm-pill.is-live {
+  background: color-mix(in srgb, #22c55e 16%, transparent);
+  border-color: color-mix(in srgb, #22c55e 40%, transparent);
+  color: #16a34a;
+}
+
+[data-theme='dark'] .usm-pill.is-live {
+  color: #4ade80;
+}
+
+.usm-pill.is-ready {
+  background: var(--accent-dim);
+  border-color: color-mix(in srgb, var(--accent) 35%, transparent);
+  color: var(--accent);
+}
+
+/* Cloud AI Settings Panel */
+.usm-ai-hero {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 14px 16px;
+  border-radius: var(--radius-lg, 12px);
+  border: 1px solid var(--border);
+  background: var(--bg);
+}
+
+.usm-ai-hero.is-active {
+  border-color: color-mix(in srgb, #22c55e 42%, var(--border));
+  background: color-mix(in srgb, #22c55e 6%, var(--bg));
+}
+
+.usm-ai-hero-info {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  min-width: 0;
+  flex: 1;
+}
+
+.usm-ai-hero-info strong {
+  display: block;
+  font-size: 14px;
+}
+
+.usm-ai-hero-info small {
+  display: block;
+  font-size: 12px;
+  color: var(--muted);
+  margin-top: 2px;
+}
+
+.usm-ai-status-dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--muted);
+  opacity: 0.5;
+  flex-shrink: 0;
+}
+
+.usm-ai-hero.is-active .usm-ai-status-dot {
+  background: #22c55e;
+  opacity: 1;
+  box-shadow: 0 0 0 4px color-mix(in srgb, #22c55e 22%, transparent);
+}
+
+.usm-ai-hero-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.usm-subtabs {
+  display: flex;
+  gap: 6px;
+  padding: 4px;
+  border-radius: 11px;
+  background: var(--bg);
+  border: 1px solid var(--border);
+}
+
+.usm-subtab {
+  flex: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  padding: 8px 12px;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--muted);
+  font-size: 12.5px;
+  font-weight: 600;
+  transition: background-color 0.14s ease, color 0.14s ease;
+}
+
+.usm-subtab:hover {
+  color: var(--text);
+  background: var(--surface2);
+}
+
+.usm-subtab.active {
+  background: var(--accent-dim);
+  color: var(--accent);
+}
+
+.usm-cloud-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 155px), 1fr));
+  gap: 8px;
+}
+
+.usm-cloud-tile {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 10px 11px;
+  border-radius: var(--radius-md, 10px);
+  border: 1.5px solid var(--border);
+  background: var(--surface);
+  color: var(--text);
+  text-align: left;
+  transition: border-color 0.14s ease, box-shadow 0.14s ease;
+}
+
+.usm-cloud-tile:hover {
+  border-color: var(--accent);
+}
+
+.usm-cloud-tile.selected {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 2px var(--accent-dim);
+}
+
+.usm-cloud-tile.active {
+  background: color-mix(in srgb, var(--accent) 7%, var(--surface));
+}
+
+.usm-cloud-tile-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  width: 100%;
+}
+
+.usm-cloud-tile strong {
+  font-size: 13px;
+}
+
+.usm-cloud-tile small {
+  font-size: 11px;
+  color: var(--muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.usm-external-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  text-decoration: none;
+  font-size: 12px;
+  flex-shrink: 0;
+}
+
+.usm-key-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--accent);
+}
+
+.usm-key-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.usm-key-input-wrap {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+}
+
+.usm-key-input-wrap input {
+  padding-right: 34px !important;
+}
+
+.usm-key-eye {
+  position: absolute;
+  right: 4px;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 28px;
+  height: 28px;
+  border-radius: 6px;
+  display: grid;
+  place-items: center;
+  background: transparent;
+  color: var(--muted);
+}
+
+.usm-key-eye:hover {
+  color: var(--text);
+  background: var(--surface2);
+}
+
+.usm-ai-actions-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding-top: 4px;
+}
+
+.usm-mode-cards {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.usm-mode-card {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 11px 12px;
+  border-radius: var(--radius-md, 10px);
+  border: 1.5px solid var(--border);
+  background: var(--surface);
+  color: var(--text);
+  text-align: left;
+}
+
+.usm-mode-card:hover {
+  border-color: var(--accent);
+}
+
+.usm-mode-card.active {
+  border-color: var(--accent);
+  background: var(--accent-dim);
+}
+
+.usm-mode-card strong {
+  font-size: 13px;
+}
+
+.usm-mode-card small {
+  font-size: 11.5px;
+  color: var(--muted);
+  line-height: 1.4;
+}
+
+.usm-version-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+@media (max-width: 780px) {
+  .usm-nav-group {
+    flex-direction: row;
+    align-items: center;
+    gap: 4px;
+  }
+  .usm-nav-group-label {
+    display: none;
+  }
+  .usm-overview-grid,
+  .usm-mode-cards {
+    grid-template-columns: 1fr;
+  }
+  .usm-subtabs {
+    flex-wrap: wrap;
+  }
+  .usm-key-row {
+    flex-wrap: wrap;
+  }
 }

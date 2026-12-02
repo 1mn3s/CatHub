@@ -1,4 +1,5 @@
 import { gemini } from './022-gemini.js'
+import { cloudAi } from './023-cloud-ai.js'
 import { curriculumImport } from './006-curriculum-import.js'
 import { ai } from './007-ai.js'
 // These migrations already shipped on the chat/knowledge development branches.
@@ -47,7 +48,8 @@ export const migrations: readonly Migration[] = [
   notesSync,
   pluginsHub,
   driveVaultAndLock,
-  gemini
+  gemini,
+  cloudAi
 ]
 
 export function migrate(db: Database.Database, steps: readonly Migration[] = migrations) {

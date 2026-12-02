@@ -1,4 +1,5 @@
 import { GEMINI_ENDPOINT } from './gemini.js'
+import { findCloudProviderByEndpoint } from './cloud-providers.js'
 import { isIP } from 'node:net'
 import { AppError } from '../../http/errors.js'
 import { defaultModelProfile } from './types.js'
@@ -91,6 +92,28 @@ export function settingsInput(input: unknown): AISettings {
       throw new AppError('Endpoint Gemini inválido.', 400)
     return { mode: 'GEMINI', endpoint: GEMINI_ENDPOINT, model: data.model, consent: true, historyEnabled: data.historyEnabled }
   }
+  if (data.mode === 'CLOUD') {
+    if (data.consent !== true)
+      throw new AppError('Autorize o envio de mensagens e anexos ao provedor de IA em nuvem.', 400)
+    if (typeof data.endpoint !== 'string')
+      throw new AppError('Endpoint de IA em nuvem inválido.', 400)
+    const spec = findCloudProviderByEndpoint(data.endpoint)
+    if (!spec || spec.mode !== 'CLOUD')
+      throw new AppError('Provedor de IA em nuvem não aprovado.', 400)
+    if (
+      typeof data.model !== 'string' ||
+      (data.model !== '' && !/^[a-zA-Z0-9][a-zA-Z0-9_.:/-]{0,159}$/.test(data.model)) ||
+      typeof data.historyEnabled !== 'boolean'
+    )
+      throw new AppError(`Configuração inválida para ${spec.name}.`, 400)
+    return {
+      mode: 'CLOUD',
+      endpoint: spec.endpoint,
+      model: data.model,
+      consent: true,
+      historyEnabled: data.historyEnabled
+    }
+  }
   if (data.mode !== 'LOCAL_SERVER')
     throw new AppError('Esse modo ainda não está disponível. Não há fallback externo.', 400)
   if (data.consent !== true)
@@ -143,14 +166,17 @@ export function conversationPatchInput(input: unknown): { title?: string; archiv
     throw new AppError('Informe título ou arquivamento', 400)
   return result
 }
-export function modelProfileInput(input: unknown): { model: string; profile: ModelProfile } {
+export function modelProfileInput(
+  input: unknown,
+  allowCloud = false
+): { model: string; profile: ModelProfile } {
   const data = object(input)
   if (
     typeof data.model !== 'string' ||
     !data.model.trim() ||
     data.model.length > 160 ||
     !/^[a-zA-Z0-9][a-zA-Z0-9_.:/-]*$/.test(data.model) ||
-    /cloud/i.test(data.model)
+    (!allowCloud && /cloud/i.test(data.model))
   )
     throw new AppError('Modelo inválido para perfil', 400)
   const base = defaultModelProfile()

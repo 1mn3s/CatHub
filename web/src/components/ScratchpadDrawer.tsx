@@ -124,6 +124,38 @@ export function ScratchpadDrawer({
         placeholder="Anotações rápidas…"
         value={text}
         onChange={(e) => setText(e.target.value)}
+        onKeyDown={(e) => {
+          if (e.key !== 'Tab' || e.ctrlKey || e.metaKey || e.altKey) return
+          e.preventDefault()
+          const el = e.currentTarget
+          const start = el.selectionStart
+          const end = el.selectionEnd
+          if (!e.shiftKey) {
+            const next = text.slice(0, start) + '\t' + text.slice(end)
+            setText(next)
+            requestAnimationFrame(() => {
+              el.selectionStart = el.selectionEnd = start + 1
+            })
+          } else {
+            const lineStart = text.lastIndexOf('\n', start - 1) + 1
+            const linePrefix = text.slice(lineStart, start)
+            const remove = linePrefix.startsWith('\t')
+              ? 1
+              : linePrefix.startsWith('  ')
+                ? 2
+                : linePrefix.startsWith(' ')
+                  ? 1
+                  : 0
+            if (remove > 0) {
+              const next = text.slice(0, lineStart) + text.slice(lineStart + remove)
+              setText(next)
+              requestAnimationFrame(() => {
+                el.selectionStart = Math.max(lineStart, start - remove)
+                el.selectionEnd = Math.max(lineStart, end - remove)
+              })
+            }
+          }
+        }}
       />
       {error && (
         <p role="alert" className="scratchpad-alert">

@@ -29,6 +29,21 @@ export function aiRoutes() {
     await next()
   })
   r.get('/ai/settings', (c) => c.json(service.settings(c.get('userId'))))
+  r.get('/ai/cloud/providers', (c) =>
+    c.json({ providers: service.settings(c.get('userId')).cloudProviders })
+  )
+  r.put('/ai/cloud/key', async (c) =>
+    c.json(service.saveCloudKey(c.get('userId'), await c.req.json().catch(() => null)))
+  )
+  r.post('/ai/cloud/test', async (c) =>
+    c.json(
+      await service.testCloudProvider(
+        c.get('userId'),
+        await c.req.json().catch(() => null),
+        c.req.raw.signal
+      )
+    )
+  )
   const managed = async <T>(work: () => Promise<T>, label = 'ai.managed') => {
     try {
       return await work()

@@ -3,6 +3,7 @@ import {
   CheckCircle2,
   Cloud,
   Copy,
+  FolderSync,
   Globe,
   KeyRound,
   Laptop,
@@ -14,6 +15,7 @@ import {
   Wifi
 } from 'lucide-react'
 import { api } from '../../api'
+import { FolderMirrorPanel } from './FolderMirrorPanel'
 
 export type SyncRole = 'off' | 'client' | 'server'
 
@@ -71,6 +73,7 @@ export function SyncSettingsPanel({
 }: {
   onSynced?: (summary: string) => void
 }) {
+  const [syncTab, setSyncTab] = useState<'local' | 'remote'>('local')
   const [status, setStatus] = useState<SyncStatusPayload | null>(null)
   const [role, setRole] = useState<SyncRole>('off')
   const [serverUrl, setServerUrl] = useState('')
@@ -229,12 +232,37 @@ export function SyncSettingsPanel({
     }
   }
 
-  const currentOrigin = typeof window !== 'undefined' ? window.location.origin : 'http://SEU-IP:8787'
+  const currentOrigin = typeof window !== 'undefined' ? window.location.origin : 'http://127.0.0.1:8787'
   const net = status?.network
 
   return (
     <div className="usm-stack">
-      <section className="usm-card">
+      <div className="usm-subtabs" role="tablist" aria-label="Tipo de sincronização">
+        <button
+          type="button"
+          role="tab"
+          aria-selected={syncTab === 'local'}
+          className={`usm-subtab ${syncTab === 'local' ? 'active' : ''}`}
+          onClick={() => setSyncTab('local')}
+        >
+          <FolderSync size={15} /> Esta Máquina &amp; Versões
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={syncTab === 'remote'}
+          className={`usm-subtab ${syncTab === 'remote' ? 'active' : ''}`}
+          onClick={() => setSyncTab('remote')}
+        >
+          <Globe size={15} /> Outro Dispositivo (Rede / Tailscale)
+        </button>
+      </div>
+
+      {syncTab === 'local' && <FolderMirrorPanel onRestored={onSynced} />}
+
+      {syncTab === 'remote' && (
+        <>
+          <section className="usm-card">
         <div className="usm-row-between">
           <h4>
             <Globe size={16} /> Acesso Remoto &amp; Tailscale
@@ -536,6 +564,8 @@ export function SyncSettingsPanel({
             ))}
           </div>
         </section>
+      )}
+        </>
       )}
     </div>
   )

@@ -19,8 +19,6 @@ import {
   FolderPlus,
   Bot,
   CalendarDays,
-  Layers,
-  Network,
   NotebookPen,
   RefreshCw,
   ScanText,
@@ -2172,24 +2170,6 @@ export default function App() {
               <button
                 type="button"
                 className="sidebar-quick-btn"
-                title="Flashcards"
-                aria-label="Flashcards"
-                onClick={openFlashcardsView}
-              >
-                <Layers size={14} /> <span>Flashcards</span>
-              </button>
-              <button
-                type="button"
-                className="sidebar-quick-btn"
-                title="Grafo de conhecimento"
-                aria-label="Grafo de conhecimento"
-                onClick={openGraphView}
-              >
-                <Network size={14} /> <span>Grafo</span>
-              </button>
-              <button
-                type="button"
-                className="sidebar-quick-btn"
                 title="OCR e PDFs"
                 aria-label="OCR e PDFs"
                 onClick={() => setOcrStudio({ open: true, asset: null })}
@@ -2207,7 +2187,7 @@ export default function App() {
               </button>
               <button
                 type="button"
-                className="sidebar-quick-btn"
+                className="sidebar-quick-btn sidebar-quick-trash"
                 title="Abrir Lixeira"
                 aria-label="Lixeira"
                 onClick={() => setTrashOpen(true)}

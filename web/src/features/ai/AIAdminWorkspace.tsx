@@ -1,4 +1,4 @@
-import { GeminiSettings } from './GeminiSettings'
+import { CloudProviderInlineSettings, GeminiSettings } from './GeminiSettings'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   ArrowLeft,
@@ -28,7 +28,7 @@ import {
 } from 'lucide-react'
 import { api, download } from '../../api'
 import { Dialog } from '../../components/Dialog'
-import { useAI } from './AIContext'
+import { describeActiveProvider, useAI } from './AIContext'
 import type { AIAdminTab, KeepAliveOption, ModelProfile, PromptMode, Settings } from './AIContext'
 import './ai-admin.css'
 
@@ -399,11 +399,15 @@ export function AIAdminWorkspace({ initialTab = 'models', theme, onTheme, onBack
           </div>
         </div>
         <div className="topbar-actions">
-          <span className={`ai-admin-pill ${enabled ? 'is-local' : ''}`}>
+          <span
+            className={`ai-admin-pill ${enabled || describeActiveProvider(ai.info).active ? 'is-local' : ''}`}
+          >
             <span />
             {enabled
               ? `${runtime ? `Ollama ${runtime.version}` : 'Local ativo'} · ${activeModel || 'sem modelo'}`
-              : ai.info?.settings.mode === 'GEMINI' ? 'Google Gemini ativo' : 'OFF · IA desligada'}
+              : describeActiveProvider(ai.info).active
+                ? `${describeActiveProvider(ai.info).label} · ${activeModel || 'sem modelo'}`
+                : 'OFF · IA desligada'}
           </span>
           <button
             type="button"
@@ -987,26 +991,36 @@ export function AIAdminWorkspace({ initialTab = 'models', theme, onTheme, onBack
                     <select
                       aria-label="Modo do runtime"
                       value={settingsDraft.mode}
-                      onChange={(e) =>
+                      onChange={(e) => {
+                        const nextMode = e.target.value as Settings['mode']
+                        const firstCloud = ai.info?.cloudProviders?.find((p) => p.mode === 'CLOUD')
                         setSettingsDraft({
                           ...settingsDraft,
-                          mode: e.target.value as Settings['mode'],
+                          mode: nextMode,
                           endpoint:
-                            e.target.value === 'LOCAL_SERVER'
+                            nextMode === 'LOCAL_SERVER'
                               ? ai.info?.endpoints[0] || ''
-                              : '',
+                              : nextMode === 'CLOUD'
+                                ? firstCloud?.endpoint || ''
+                                : '',
                           consent: false,
-                          model: ''
+                          model: nextMode === 'CLOUD' ? firstCloud?.defaultModel || '' : ''
                         })
-                      }
+                      }}
                     >
                       <option value="OFF">Desligada</option>
-                  <option value="GEMINI">Google Gemini (nuvem)</option>
+                      <option value="GEMINI">Google Gemini (nuvem)</option>
+                      <option value="CLOUD">Outras IAs em nuvem (OpenAI, Groq, OpenRouter, DeepSeek)</option>
                       <option value="LOCAL_SERVER">Servidor local</option>
                     </select>
                   </label>
 
-                  {settingsDraft.mode === 'GEMINI' && <GeminiSettings value={settingsDraft} onChange={setSettingsDraft} />}
+                  {settingsDraft.mode === 'GEMINI' && (
+                    <GeminiSettings value={settingsDraft} onChange={setSettingsDraft} />
+                  )}
+                  {settingsDraft.mode === 'CLOUD' && (
+                    <CloudProviderInlineSettings value={settingsDraft} onChange={setSettingsDraft} />
+                  )}
                   {settingsDraft.mode === 'LOCAL_SERVER' && (
                     <>
                       <label>
@@ -1064,7 +1078,9 @@ export function AIAdminWorkspace({ initialTab = 'models', theme, onTheme, onBack
                         !!busy ||
                         (settingsDraft.mode === 'LOCAL_SERVER' &&
                           (!settingsDraft.consent || !settingsDraft.endpoint)) ||
-                        (settingsDraft.mode === 'GEMINI' && !settingsDraft.consent)
+                        (settingsDraft.mode === 'GEMINI' && !settingsDraft.consent) ||
+                        (settingsDraft.mode === 'CLOUD' &&
+                          (!settingsDraft.consent || !settingsDraft.endpoint))
                       }
                     >
                       Salvar runtime

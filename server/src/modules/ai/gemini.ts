@@ -1,14 +1,15 @@
 import { AIError, defaultModelProfile } from './types.js'
 import type { AISettings, ChatInput, GenerateContext, Model, ProviderAdapter } from './types.js'
 import { buildProviderMessages } from './openai-compat.js'
+import { resolveCloudApiKey } from './cloud-providers.js'
 
 // Fixed origin: user-supplied endpoints must never receive the server's API key.
 export const GEMINI_ENDPOINT = 'https://generativelanguage.googleapis.com'
-export const geminiConfigured = () => Boolean(process.env.GEMINI_API_KEY?.trim())
+export const geminiConfigured = (uid?: string) => Boolean(resolveCloudApiKey(uid, 'gemini'))
 
-function headers() {
-  const key = process.env.GEMINI_API_KEY?.trim()
-  if (!key) throw new AIError('CONFIG', 'Configure GEMINI_API_KEY no servidor e reinicie o CatHub.')
+function headers(uid?: string) {
+  const key = resolveCloudApiKey(uid, 'gemini')
+  if (!key) throw new AIError('CONFIG', 'Configure a chave da API do Google Gemini em Configurações → IA & Nuvem (ou defina GEMINI_API_KEY).')
   return { 'content-type': 'application/json', 'x-goog-api-key': key }
 }
 
@@ -28,6 +29,8 @@ async function checked(response: Response) {
 export class GeminiAdapter implements ProviderAdapter {
   readonly id = 'gemini'
 
+  constructor(private readonly uid?: string) {}
+
   async models(_endpoint: string, signal: AbortSignal): Promise<Model[]> {
     const models: Model[] = []
     let pageToken = ''
@@ -35,7 +38,7 @@ export class GeminiAdapter implements ProviderAdapter {
       const url = new URL(`${GEMINI_ENDPOINT}/v1beta/models`)
       url.searchParams.set('pageSize', '100')
       if (pageToken) url.searchParams.set('pageToken', pageToken)
-      const response = await checked(await fetch(url, { headers: headers(), signal, redirect: 'error' }))
+      const response = await checked(await fetch(url, { headers: headers(this.uid), signal, redirect: 'error' }))
       const data = await response.json() as {
         models?: { name?: string; supportedGenerationMethods?: string[] }[]
         nextPageToken?: string
@@ -70,7 +73,7 @@ export class GeminiAdapter implements ProviderAdapter {
       lastUser?.parts.push({ inlineData: { mimeType, data } })
     }
     const response = await checked(await fetch(`${GEMINI_ENDPOINT}/v1beta/models/${settings.model}:streamGenerateContent?alt=sse`, {
-      method: 'POST', headers: headers(), signal, redirect: 'error',
+      method: 'POST', headers: headers(this.uid), signal, redirect: 'error',
       body: JSON.stringify({
         contents,
         ...(system ? { systemInstruction: { parts: [{ text: system }] } } : {}),

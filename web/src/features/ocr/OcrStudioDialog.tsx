@@ -86,7 +86,11 @@ export function OcrStudioDialog({
   onMessage: (text: string) => void
 }) {
   const ai = useAI()
-  const aiReady = ai.info?.settings.mode === 'LOCAL_SERVER' && !!ai.info?.settings.consent && !!ai.info?.settings.model
+  const aiMode = ai.info?.settings.mode
+  const aiReady =
+    (aiMode === 'LOCAL_SERVER' || aiMode === 'GEMINI' || aiMode === 'CLOUD') &&
+    !!ai.info?.settings.consent &&
+    !!ai.info?.settings.model
 
   const [tab, setTab] = useState<'extract' | 'search'>('extract')
   const [sourceKind, setSourceKind] = useState<'pdf' | 'image' | null>(null)

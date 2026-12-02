@@ -1437,20 +1437,52 @@ a.ai-source-chip.is-web:hover {
   gap: 8px;
 }
 
-/* Eliminate half-width orphan button on odd-count sidebar quick grids */
+/* Sidebar library utilities grid: 2x2 tools + full-width subtle Trash row */
+.sidebar-quick-links {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 5px;
+  padding: 10px 10px 12px;
+  border-top: 1px solid var(--border);
+}
+
 .sidebar-quick-links > :last-child:nth-child(odd) {
   grid-column: 1 / -1;
   justify-content: center;
 }
 
 .sidebar-quick-btn {
-  transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease, transform 120ms ease;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 7px 9px;
+  border-radius: 8px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 550;
+  transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease;
 }
 
 .sidebar-quick-btn:hover {
   background: var(--surface2);
   border-color: var(--border-subtle, var(--border));
   color: var(--text);
+}
+
+.sidebar-quick-btn.sidebar-quick-trash {
+  margin-top: 2px;
+  padding-top: 7px;
+  border-top: 1px dashed var(--border-subtle, var(--border));
+  border-radius: 8px;
+  color: var(--subtle);
+}
+
+.sidebar-quick-btn.sidebar-quick-trash:hover {
+  color: var(--danger);
+  background: color-mix(in srgb, var(--danger) 8%, var(--surface2));
+  border-color: color-mix(in srgb, var(--danger) 28%, var(--border));
 }
 
 /* Dashboard & Chat sidebar breathing room */

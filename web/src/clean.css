@@ -913,6 +913,8 @@ progress {
   line-height: 1.75;
   border: 0;
   box-shadow: none;
+  white-space: pre-wrap;
+  white-space: break-spaces;
   tab-size: 4;
   -moz-tab-size: 4;
   cursor: text;

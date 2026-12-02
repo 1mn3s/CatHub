@@ -1,4 +1,4 @@
-import { GeminiSettings } from './GeminiSettings'
+import { CloudProviderInlineSettings, GeminiSettings } from './GeminiSettings'
 import { useEffect, useId, useRef, useState } from 'react'
 import {
   ArrowLeft,
@@ -30,7 +30,7 @@ import {
 } from 'lucide-react'
 import { api, download } from '../../api'
 import { Dialog } from '../../components/Dialog'
-import { useAI } from './AIContext'
+import { describeActiveProvider, isActiveAIMode, useAI } from './AIContext'
 import type { ChatSource, ModelProfile, Settings } from './AIContext'
 import { MarkdownMessage } from './MarkdownMessage'
 import './ai.css'
@@ -252,7 +252,8 @@ export function AIPanel() {
     return names
   }
 
-  const enabled = ['LOCAL_SERVER', 'GEMINI'].includes(ai.info?.settings.mode || '')
+  const enabled = isActiveAIMode(ai.info?.settings.mode)
+  const activeProvider = describeActiveProvider(ai.info)
   const currentModel = ai.info?.settings.model || ''
   const readyToChat =
     enabled && !!ai.info?.settings.consent && !!currentModel && !ai.busy && !working
@@ -380,7 +381,7 @@ export function AIPanel() {
           {!ai.info
             ? 'Consultando configuração…'
             : enabled
-              ? `${ai.info.settings.mode === 'GEMINI' ? 'Google Gemini' : 'Servidor local'} · ${currentModel || 'modelo não selecionado'}`
+              ? `${activeProvider.label} · ${currentModel || 'modelo não selecionado'}`
               : 'OFF · IA desligada'}
         </span>
       </div>
@@ -625,22 +626,33 @@ export function AIPanel() {
                   value={draft.mode}
                   disabled={working || !ai.info}
                   onChange={(e) => {
+                    const nextMode = e.target.value as Settings['mode']
+                    const firstCloud = ai.info?.cloudProviders?.find((p) => p.mode === 'CLOUD')
                     setDraft({
                       ...draft,
-                      mode: e.target.value as Settings['mode'],
+                      mode: nextMode,
                       consent: false,
-                      endpoint: e.target.value === 'LOCAL_SERVER' ? ai.info?.endpoints[0] || '' : '',
-                      model: ''
+                      endpoint:
+                        nextMode === 'LOCAL_SERVER'
+                          ? ai.info?.endpoints[0] || ''
+                          : nextMode === 'CLOUD'
+                            ? firstCloud?.endpoint || ''
+                            : '',
+                      model: nextMode === 'CLOUD' ? firstCloud?.defaultModel || '' : ''
                     })
                     setModels([])
                   }}
                 >
                   <option value="OFF">Desligada</option>
                   <option value="GEMINI">Google Gemini (nuvem)</option>
+                  <option value="CLOUD">Outras IAs em nuvem (OpenAI, Groq, OpenRouter, DeepSeek)</option>
                   <option value="LOCAL_SERVER">Servidor local (Ollama)</option>
                 </select>
               </label>
               {draft.mode === 'GEMINI' && <GeminiSettings value={draft} onChange={setDraft} />}
+              {draft.mode === 'CLOUD' && (
+                <CloudProviderInlineSettings value={draft} onChange={setDraft} />
+              )}
               {draft.mode === 'LOCAL_SERVER' && (
                 <>
                   <label>
@@ -698,7 +710,8 @@ export function AIPanel() {
                   working ||
                   !ai.info ||
                   (draft.mode === 'LOCAL_SERVER' && (!draft.consent || !draft.endpoint)) ||
-                  (draft.mode === 'GEMINI' && !draft.consent)
+                  (draft.mode === 'GEMINI' && !draft.consent) ||
+                  (draft.mode === 'CLOUD' && (!draft.consent || !draft.endpoint))
                 }
               >
                 Salvar configuração de IA

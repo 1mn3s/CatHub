@@ -1,4 +1,13 @@
 import { GeminiAdapter, GEMINI_ENDPOINT, geminiConfigured } from './gemini.js'
+import {
+  CloudOpenAIAdapter,
+  deleteUserCloudKeys,
+  findCloudProviderByEndpoint,
+  getCloudProvider,
+  listCloudProviderStatuses,
+  resolveCloudApiKey,
+  writeCloudApiKey
+} from './cloud-providers.js'
 import { AppError } from '../../http/errors.js'
 import * as repo from './repository.js'
 import {
@@ -24,11 +33,26 @@ export function invalidateModelsCache(endpoint?: string) {
   else modelsCache.clear()
 }
 
-export function providerFor(settings: AISettings): ProviderAdapter {
+export function providerFor(settings: AISettings, uid?: string): ProviderAdapter {
   if (settings.mode === 'GEMINI' && settings.consent) {
     if (settings.endpoint !== GEMINI_ENDPOINT) throw new AppError('Endpoint Gemini inválido.', 400)
-    if (!geminiConfigured()) throw new AppError('Configure GEMINI_API_KEY no servidor e reinicie o CatHub.', 409)
-    return new GeminiAdapter()
+    if (!geminiConfigured(uid))
+      throw new AppError(
+        'Configure a chave da API do Google Gemini em Configurações → IA & Nuvem (ou defina GEMINI_API_KEY).',
+        409
+      )
+    return new GeminiAdapter(uid)
+  }
+  if (settings.mode === 'CLOUD' && settings.consent) {
+    const spec = findCloudProviderByEndpoint(settings.endpoint)
+    if (!spec || spec.mode !== 'CLOUD')
+      throw new AppError('Provedor de IA em nuvem não aprovado.', 400)
+    if (!resolveCloudApiKey(uid, spec.id))
+      throw new AppError(
+        `Configure a chave de API do ${spec.name} em Configurações → IA & Nuvem.`,
+        409
+      )
+    return new CloudOpenAIAdapter(uid || '')
   }
   if (settings.mode !== 'LOCAL_SERVER' || !settings.consent)
     throw new AppError('IA desligada ou modo indisponível. Nenhum modelo foi chamado.', 409)
@@ -74,13 +98,21 @@ export function stop(uid: string, id?: string) {
 export function settings(uid: string) {
   const current = repo.readSettings(uid)
   const profile = repo.readModelProfile(uid, current.endpoint, current.model)
+  const cloudProvider =
+    current.mode === 'CLOUD' ? findCloudProviderByEndpoint(current.endpoint) : null
   return {
     settings: current,
     profile,
     endpoints: approvedEndpoints(),
-    supportedModes: ['OFF', 'LOCAL_SERVER', 'GEMINI'],
-    geminiConfigured: geminiConfigured(),
-    provider: current.mode === 'GEMINI' ? 'gemini' : modelsCache.get(current.endpoint)?.adapterId || 'ollama'
+    supportedModes: ['OFF', 'LOCAL_SERVER', 'GEMINI', 'CLOUD'],
+    geminiConfigured: geminiConfigured(uid),
+    cloudProviders: listCloudProviderStatuses(uid, current),
+    provider:
+      current.mode === 'GEMINI'
+        ? 'gemini'
+        : current.mode === 'CLOUD'
+          ? cloudProvider?.id || 'cloud'
+          : modelsCache.get(current.endpoint)?.adapterId || 'ollama'
   }
 }
 export function configure(uid: string, input: unknown) {
@@ -95,6 +127,44 @@ export function remove(uid: string) {
   stop(uid)
   cancelModels(uid)
   repo.deleteData(uid)
+  deleteUserCloudKeys(uid)
+}
+export function saveCloudKey(uid: string, input: unknown) {
+  if (!input || typeof input !== 'object' || Array.isArray(input)) {
+    throw new AppError('Entrada de chave de API inválida.', 400)
+  }
+  const data = input as Record<string, unknown>
+  if (typeof data.provider !== 'string') {
+    throw new AppError('Informe o provedor de IA em nuvem.', 400)
+  }
+  writeCloudApiKey(uid, data.provider, data.apiKey)
+  return settings(uid)
+}
+export async function testCloudProvider(uid: string, input: unknown, signal: AbortSignal) {
+  if (!input || typeof input !== 'object' || Array.isArray(input)) {
+    throw new AppError('Informe o provedor para testar.', 400)
+  }
+  const providerId = String((input as Record<string, unknown>).provider || '')
+  const spec = getCloudProvider(providerId)
+  if (!spec) throw new AppError('Provedor de IA em nuvem inválido.', 400)
+  if (!resolveCloudApiKey(uid, spec.id)) {
+    throw new AppError(`Salve primeiro a chave de API do ${spec.name}.`, 409)
+  }
+  const adapter: ProviderAdapter =
+    spec.mode === 'GEMINI' ? new GeminiAdapter(uid) : new CloudOpenAIAdapter(uid)
+  const deadline = AbortSignal.timeout(Math.min(timeoutMs(), 12000))
+  const combined = AbortSignal.any([signal, deadline])
+  try {
+    const list = await adapter.models(spec.endpoint, combined)
+    return { ok: true, provider: spec.id, models: list }
+  } catch (error) {
+    throw new AppError(
+      deadline.aborted
+        ? `Tempo esgotado ao conectar em ${spec.name}.`
+        : aiError(error, signal).message,
+      409
+    )
+  }
 }
 export function exportData(uid: string) {
   return {
@@ -212,9 +282,13 @@ export function getProfile(uid: string, modelParam?: string) {
 }
 export function saveProfile(uid: string, input: unknown) {
   const current = repo.readSettings(uid)
-  if (!['LOCAL_SERVER', 'GEMINI'].includes(current.mode) || !current.consent || !current.endpoint)
+  if (
+    !['LOCAL_SERVER', 'GEMINI', 'CLOUD'].includes(current.mode) ||
+    !current.consent ||
+    !current.endpoint
+  )
     throw new AppError('Ative um provedor de IA antes de salvar perfis de modelo.', 409)
-  const { model, profile } = modelProfileInput(input)
+  const { model, profile } = modelProfileInput(input, current.mode !== 'LOCAL_SERVER')
   repo.writeModelProfile(uid, current.endpoint, model, profile)
   return { model, endpoint: current.endpoint, profile }
 }
@@ -240,11 +314,12 @@ export function aiError(error: unknown, signal?: AbortSignal) {
 }
 export async function models(uid: string, signal: AbortSignal) {
   const value = repo.readSettings(uid)
-  const adapter = providerFor(value)
+  const adapter = providerFor(value, uid)
   const deadline = AbortSignal.timeout(Math.min(timeoutMs(), 10000))
   const combined = AbortSignal.any([signal, deadline])
   try {
-    if (value.mode === 'GEMINI') return await adapter.models(value.endpoint, combined)
+    if (value.mode === 'GEMINI' || value.mode === 'CLOUD')
+      return await adapter.models(value.endpoint, combined)
     return (await detectModelsWithFallback(value.endpoint, combined)).models
   } catch (error) {
     throw new AppError(
@@ -261,7 +336,7 @@ export type StreamChunk =
 
 export function start(uid: string, input: ChatInput) {
   const value = repo.readSettings(uid)
-  providerFor(value)
+  providerFor(value, uid)
   if (!value.model) throw new AppError('Selecione um modelo instalado e salve a configuração', 400)
   if (input.conversationId && !repo.getConversation(uid, input.conversationId))
     throw new AppError('Conversa não encontrada', 404)
@@ -354,9 +429,9 @@ export function start(uid: string, input: ChatInput) {
       const cached = modelsCache.get(value.endpoint)
       let installed: Model[]
       let adapter: ProviderAdapter
-      if (value.mode === 'GEMINI') {
+      if (value.mode === 'GEMINI' || value.mode === 'CLOUD') {
         installed = [{ name: value.model, size: 0 }]
-        adapter = providerFor(value)
+        adapter = providerFor(value, uid)
       } else if (cached && Date.now() - cached.at < MODELS_CACHE_TTL_MS) {
         installed = cached.models
         adapter =

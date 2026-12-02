@@ -1,6 +1,7 @@
 import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import {
   Bot,
+  ChevronRight,
   Cloud,
   Download,
   FileText,
@@ -22,9 +23,7 @@ import {
 } from 'lucide-react'
 import { Dialog } from '../../components/Dialog'
 import { LoadingState } from '../../components/LoadingState'
-import { ModelManagerLauncher } from '../ai/ModelManagerLauncher'
-import { useAI } from '../ai/AIContext'
-import type { PromptMode } from '../ai/AIContext'
+import { describeActiveProvider, useAI } from '../ai/AIContext'
 import { useLearning } from '../learning/LearningContext'
 import { useAppearance } from '../appearance/AppearanceContext'
 import { THEME_PRESETS } from '../appearance/appearance'
@@ -34,6 +33,9 @@ import './settings.css'
 
 const SettingsAppearancePanels = lazy(() =>
   import('./SettingsAppearancePanels').then((m) => ({ default: m.SettingsAppearancePanels }))
+)
+const CloudAISettingsPanel = lazy(() =>
+  import('./CloudAISettingsPanel').then((m) => ({ default: m.CloudAISettingsPanel }))
 )
 const SyncSettingsPanel = lazy(() =>
   import('./SyncSettingsPanel').then((m) => ({ default: m.SyncSettingsPanel }))
@@ -94,23 +96,103 @@ export type UnifiedSettingsModalProps = {
   onClose: () => void
 }
 
-const NAV_ITEMS: Array<{
+type NavItem = {
   id: SettingsSectionId
   label: string
+  subtitle: string
   Icon: typeof Settings2
-}> = [
-  { id: 'general', label: 'Geral', Icon: SlidersHorizontal },
-  { id: 'security', label: 'Segurança & Senha', Icon: LockKeyhole },
-  { id: 'appearance', label: 'Aparência & Temas', Icon: Palette },
-  { id: 'colors', label: 'Cores & Textos', Icon: Pipette },
-  { id: 'brand', label: 'Marca & Ícones', Icon: Sparkles },
-  { id: 'editor', label: 'Editor & Biblioteca', Icon: FileText },
-  { id: 'study', label: 'Estudo & Timer', Icon: Timer },
-  { id: 'ai', label: 'Inteligência Artificial', Icon: Bot },
-  { id: 'sync', label: 'Sincronização', Icon: Cloud },
-  { id: 'updates', label: 'Atualizações', Icon: RefreshCw },
-  { id: 'data', label: 'Dados & Backup', Icon: HardDrive }
+}
+
+const NAV_GROUPS: Array<{ title: string; items: NavItem[] }> = [
+  {
+    title: 'Workspace',
+    items: [
+      {
+        id: 'general',
+        label: 'Geral',
+        subtitle: 'Resumo rápido do seu CatHub, tema, IA e atalhos essenciais.',
+        Icon: SlidersHorizontal
+      },
+      {
+        id: 'editor',
+        label: 'Editor & Notas',
+        subtitle: 'Modo de visualização, tamanho de fonte, prévias LaTeX/Mermaid e lixeira.',
+        Icon: FileText
+      },
+      {
+        id: 'study',
+        label: 'Estudo & Timer',
+        subtitle: 'Ciclos Pomodoro, mapa de calor, fuso horário e registro de tempo.',
+        Icon: Timer
+      }
+    ]
+  },
+  {
+    title: 'Personalização',
+    items: [
+      {
+        id: 'appearance',
+        label: 'Aparência & Temas',
+        subtitle: 'Escolha temas prontos, densidade visual e estilo da interface.',
+        Icon: Palette
+      },
+      {
+        id: 'colors',
+        label: 'Cores & Textos',
+        subtitle: 'Ajuste cores de destaque, superfícies, tipografia e contraste.',
+        Icon: Pipette
+      },
+      {
+        id: 'brand',
+        label: 'Marca & Ícones',
+        subtitle: 'Personalize o nome e o ícone exibidos na sua biblioteca.',
+        Icon: Sparkles
+      }
+    ]
+  },
+  {
+    title: 'Inteligência Artificial',
+    items: [
+      {
+        id: 'ai',
+        label: 'IA & Nuvem',
+        subtitle: 'Conecte Google Gemini, OpenAI, Groq, OpenRouter, DeepSeek ou Ollama local.',
+        Icon: Bot
+      }
+    ]
+  },
+  {
+    title: 'Sistema & Dados',
+    items: [
+      {
+        id: 'sync',
+        label: 'Sincronização',
+        subtitle: 'Sincronize nesta máquina com histórico de versões (mín. 3 cópias) ou entre dispositivos.',
+        Icon: Cloud
+      },
+      {
+        id: 'security',
+        label: 'Segurança & Senha',
+        subtitle: 'Proteja o acesso local à sua biblioteca com senha opcional.',
+        Icon: LockKeyhole
+      },
+      {
+        id: 'data',
+        label: 'Dados & Backup',
+        subtitle: 'Espelho de pasta, backup completo em JSON e limpeza de arquivos órfãos.',
+        Icon: HardDrive
+      },
+      {
+        id: 'updates',
+        label: 'Atualizações',
+        subtitle: 'Verifique novas versões, canal de atualização e instalação direta.',
+        Icon: RefreshCw
+      }
+    ]
+  }
 ]
+
+const ALL_NAV_ITEMS: NavItem[] = NAV_GROUPS.flatMap((g) => g.items)
 
 function readEditorPrefs(): { mode: 'full' | 'reading' | 'focus'; fontSize: number } {
   try {
@@ -166,6 +248,12 @@ export function UnifiedSettingsModal({
   }, [initialSection])
 
   useEffect(() => {
+    if (!ai.info) {
+      void ai.refresh().catch(() => {})
+    }
+  }, [ai])
+
+  useEffect(() => {
     if (learning.data?.preferences && !studyDraft) {
       setStudyDraft(learning.data.preferences)
     }
@@ -187,6 +275,10 @@ export function UnifiedSettingsModal({
     )
   )
 
+  const currentNav = ALL_NAV_ITEMS.find((n) => n.id === section) || ALL_NAV_ITEMS[0]
+  const activeAI = describeActiveProvider(ai.info)
+  const activePreset = THEME_PRESETS.find((p) => p.id === appearance.settings.presetId)
+
   return (
     <Dialog
       className="settings-modal usm-dialog"
@@ -198,25 +290,38 @@ export function UnifiedSettingsModal({
         <aside className="usm-aside" aria-label="Categorias de configurações">
           <div className="usm-aside-head">
             <span className="modal-icon">
-              <Settings2 size={19} />
+              <Settings2 size={18} />
             </span>
             <div>
-              <h2 id="settings-title">Configurações e dados</h2>
+              <h2 id="settings-title">Configurações</h2>
+              <small>CatHub Workspace</small>
             </div>
           </div>
 
           <nav className="usm-nav" aria-label="Seções de configuração">
-            {NAV_ITEMS.map(({ id, label, Icon }) => (
-              <button
-                key={id}
-                type="button"
-                className={`usm-nav-item ${section === id ? 'active' : ''}`}
-                aria-current={section === id ? 'page' : undefined}
-                onClick={() => setSection(id)}
-              >
-                <Icon size={16} aria-hidden="true" />
-                <span>{label}</span>
-              </button>
+            {NAV_GROUPS.map((group) => (
+              <div key={group.title} className="usm-nav-group">
+                <span className="usm-nav-group-label">{group.title}</span>
+                {group.items.map(({ id, label, Icon }) => (
+                  <button
+                    key={id}
+                    type="button"
+                    className={`usm-nav-item ${section === id ? 'active' : ''}`}
+                    aria-current={section === id ? 'page' : undefined}
+                    onClick={() => setSection(id)}
+                  >
+                    <Icon size={15} aria-hidden="true" />
+                    <span className="usm-nav-item-label">{label}</span>
+                    {id === 'ai' && (
+                      <span
+                        className={`usm-nav-dot ${activeAI.active ? 'is-live' : ''}`}
+                        title={activeAI.active ? `${activeAI.label} ativo` : 'IA desligada'}
+                        aria-hidden="true"
+                      />
+                    )}
+                  </button>
+                ))}
+              </div>
             ))}
           </nav>
 
@@ -238,7 +343,10 @@ export function UnifiedSettingsModal({
 
         <div className="usm-main">
           <header className="usm-main-head">
-            <h3>{NAV_ITEMS.find((n) => n.id === section)?.label}</h3>
+            <div className="usm-main-head-text">
+              <h3>{currentNav.label}</h3>
+              <p>{currentNav.subtitle}</p>
+            </div>
             <button
               type="button"
               className="icon-btn"
@@ -259,10 +367,107 @@ export function UnifiedSettingsModal({
 
             {section === 'general' && (
               <div className="usm-stack">
+                <div className="usm-overview-grid">
+                  <button
+                    type="button"
+                    className={`usm-overview-card ${activeAI.active ? 'is-highlight' : ''}`}
+                    onClick={() => setSection('ai')}
+                  >
+                    <div className="usm-overview-top">
+                      <span className="usm-overview-icon">
+                        <Bot size={16} />
+                      </span>
+                      <span className={`usm-pill ${activeAI.active ? 'is-live' : ''}`}>
+                        {activeAI.active ? 'Ativa' : 'Desligada'}
+                      </span>
+                    </div>
+                    <strong>IA &amp; Nuvem</strong>
+                    <small>
+                      {activeAI.active
+                        ? `${activeAI.label} · ${activeAI.model || 'pronto'}`
+                        : 'Configure Google Gemini, OpenAI, Groq ou Ollama'}
+                    </small>
+                    <span className="usm-overview-link">
+                      Gerenciar <ChevronRight size={13} />
+                    </span>
+                  </button>
+
+                  <button
+                    type="button"
+                    className="usm-overview-card"
+                    onClick={() => setSection('appearance')}
+                  >
+                    <div className="usm-overview-top">
+                      <span className="usm-overview-icon">
+                        <Palette size={16} />
+                      </span>
+                      <span className="usm-pill">
+                        {appearance.theme === 'dark' ? 'Escuro' : 'Claro'}
+                      </span>
+                    </div>
+                    <strong>Aparência</strong>
+                    <small>{activePreset?.name || 'Tema personalizado'}</small>
+                    <span className="usm-overview-link">
+                      Personalizar <ChevronRight size={13} />
+                    </span>
+                  </button>
+
+                  <button
+                    type="button"
+                    className="usm-overview-card"
+                    onClick={() => setSection('security')}
+                  >
+                    <div className="usm-overview-top">
+                      <span className="usm-overview-icon">
+                        <LockKeyhole size={16} />
+                      </span>
+                      <span className="usm-pill">
+                        {authMode === 'PERSONAL_PASSWORD' ? 'Protegida' : 'Local'}
+                      </span>
+                    </div>
+                    <strong>Segurança</strong>
+                    <small>
+                      {authMode === 'PERSONAL_PASSWORD'
+                        ? 'Biblioteca protegida por senha local'
+                        : 'Acesso direto sem bloqueio local'}
+                    </small>
+                    <span className="usm-overview-link">
+                      Configurar <ChevronRight size={13} />
+                    </span>
+                  </button>
+
+                  <button
+                    type="button"
+                    className="usm-overview-card"
+                    onClick={() => setSection('updates')}
+                  >
+                    <div className="usm-overview-top">
+                      <span className="usm-overview-icon">
+                        <RefreshCw size={16} />
+                      </span>
+                      <span className="usm-pill">CatHub</span>
+                    </div>
+                    <strong>Atualizações</strong>
+                    <small>Verificação automática e instalação direta</small>
+                    <span className="usm-overview-link">
+                      Verificar <ChevronRight size={13} />
+                    </span>
+                  </button>
+                </div>
+
                 <section className="usm-card">
-                  <h4>
-                    <Sun size={16} /> Aparência rápida
-                  </h4>
+                  <div className="usm-row-between">
+                    <h4>
+                      <Sun size={16} /> Aparência rápida
+                    </h4>
+                    <button
+                      type="button"
+                      className="btn quiet"
+                      onClick={() => setSection('appearance')}
+                    >
+                      <Palette size={14} /> Todos os temas
+                    </button>
+                  </div>
                   <div className="theme-choices">
                     <button
                       type="button"
@@ -279,13 +484,6 @@ export function UnifiedSettingsModal({
                       onClick={() => appearance.setLightDark('light')}
                     >
                       <Sun size={16} /> Claro
-                    </button>
-                    <button
-                      type="button"
-                      className="btn secondary"
-                      onClick={() => setSection('appearance')}
-                    >
-                      <Palette size={15} /> Todos os temas e cores
                     </button>
                   </div>
                   <div className="usm-quick-presets">
@@ -314,15 +512,8 @@ export function UnifiedSettingsModal({
                 </section>
 
                 <section className="usm-card">
-                  <h4>
-                    <Bot size={16} /> Inteligência artificial
-                  </h4>
-                  <ModelManagerLauncher onAssistantOpen={onClose} />
-                </section>
-
-                <section className="usm-card">
                   <div className="usm-row-between">
-                    <h4>Atalhos</h4>
+                    <h4>Atalhos e backup</h4>
                     <button
                       type="button"
                       className="btn secondary"
@@ -336,18 +527,13 @@ export function UnifiedSettingsModal({
                     <button
                       type="button"
                       className="usm-shortcut-tile"
-                      onClick={() => setSection('colors')}
+                      onClick={() => setSection('editor')}
                     >
-                      <Pipette size={16} />
-                      <strong>Cores &amp; Textos</strong>
-                    </button>
-                    <button
-                      type="button"
-                      className="usm-shortcut-tile"
-                      onClick={() => setSection('brand')}
-                    >
-                      <Sparkles size={16} />
-                      <strong>Marca &amp; Ícones</strong>
+                      <FileText size={16} />
+                      <div>
+                        <strong>Editor &amp; Notas</strong>
+                        <small>Fonte, modo foco e prévias</small>
+                      </div>
                     </button>
                     <button
                       type="button"
@@ -355,7 +541,10 @@ export function UnifiedSettingsModal({
                       onClick={() => setSection('study')}
                     >
                       <Timer size={16} />
-                      <strong>Estudo &amp; Timer</strong>
+                      <div>
+                        <strong>Estudo &amp; Timer</strong>
+                        <small>Pomodoro e mapa de calor</small>
+                      </div>
                     </button>
                     <button
                       type="button"
@@ -363,7 +552,10 @@ export function UnifiedSettingsModal({
                       onClick={() => setSection('sync')}
                     >
                       <Cloud size={16} />
-                      <strong>Sincronização</strong>
+                      <div>
+                        <strong>Sincronização</strong>
+                        <small>Histórico e nuvem</small>
+                      </div>
                     </button>
                     <button
                       type="button"
@@ -371,7 +563,10 @@ export function UnifiedSettingsModal({
                       onClick={() => setSection('data')}
                     >
                       <HardDrive size={16} />
-                      <strong>Dados &amp; Backup</strong>
+                      <div>
+                        <strong>Dados &amp; Backup</strong>
+                        <small>Importar, espelhar e limpar</small>
+                      </div>
                     </button>
                   </div>
                 </section>
@@ -467,7 +662,7 @@ export function UnifiedSettingsModal({
             {section === 'study' && (
               <div className="usm-stack">
                 <section className="usm-card">
-                  <h4>Preferências de aprendizagem & Pomodoro</h4>
+                  <h4>Preferências de aprendizagem &amp; Pomodoro</h4>
                   {!studyDraft ? (
                     <p className="empty-mini">Carregando preferências locais de estudo…</p>
                   ) : (
@@ -612,47 +807,9 @@ export function UnifiedSettingsModal({
             )}
 
             {section === 'ai' && (
-              <div className="usm-stack">
-                <section className="usm-card">
-                  <h4>Modo padrão do Chat</h4>
-                  <div className="usm-segmented">
-                    {(
-                      [
-                        ['unrestricted', 'Livre'],
-                        ['standard', 'Padrão'],
-                        ['coding', 'Código'],
-                        ['tutor', 'Tutor']
-                      ] as Array<[PromptMode, string]>
-                    ).map(([mode, label]) => (
-                      <button
-                        key={mode}
-                        type="button"
-                        className={ai.chatMode === mode ? 'active' : ''}
-                        onClick={() => ai.setChatMode(mode)}
-                      >
-                        {label}
-                      </button>
-                    ))}
-                  </div>
-                </section>
-
-                <section className="usm-card">
-                  <h4>Runtime local, modelos e privacidade</h4>
-                  <ModelManagerLauncher onAssistantOpen={onClose} />
-                  <div style={{ marginTop: 12 }}>
-                    <button
-                      type="button"
-                      className="btn secondary"
-                      onClick={() => {
-                        onClose()
-                        onOpenAIAdmin()
-                      }}
-                    >
-                      <Bot size={15} /> Central de IA Local
-                    </button>
-                  </div>
-                </section>
-              </div>
+              <Suspense fallback={<LoadingState label="Carregando configurações de IA…" />}>
+                <CloudAISettingsPanel onOpenAIAdmin={onOpenAIAdmin} onClose={onClose} />
+              </Suspense>
             )}
 
             {section === 'sync' && (
@@ -670,7 +827,7 @@ export function UnifiedSettingsModal({
             {section === 'data' && (
               <div className="usm-stack">
                 <Suspense fallback={<LoadingState label="Carregando pasta de backup…" />}>
-                  <FolderMirrorPanel />
+                  <FolderMirrorPanel onRestored={onSynced} />
                 </Suspense>
 
                 <section className="usm-card">

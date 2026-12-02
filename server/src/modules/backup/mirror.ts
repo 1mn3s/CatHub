@@ -6,10 +6,12 @@ import {
   readFileSync,
   renameSync,
   rmSync,
+  statSync,
   unlinkSync,
   writeFileSync
 } from 'node:fs'
-import { homedir } from 'node:os'
+import { randomUUID } from 'node:crypto'
+import { homedir, hostname, networkInterfaces, platform } from 'node:os'
 import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
 import { DATA_DIR } from '../../config.js'
 import { toMarkdown } from '../../content.js'
@@ -19,7 +21,31 @@ import { logError, logInfo } from '../../diagnostics/logger.js'
 import { listPages, now } from '../library/repository.js'
 import { listCards } from '../flashcards/repository.js'
 import { workspaceServiceFor, workspaceStoreFor } from '../local-workspace/routes.js'
-import { exportBackupWithJson } from './service.js'
+import { exportBackupWithJson, importBackup } from './service.js'
+
+export type MirrorHistoryEntry = {
+  id: string
+  at: string
+  status: 'ok' | 'error'
+  summary: string
+  backupFile: string | null
+}
+
+export type MirrorVersionEntry = {
+  filename: string
+  createdAt: string
+  sizeBytes: number
+  isLatest: boolean
+  versionNumber: number
+}
+
+export type MachineSyncInfo = {
+  hostname: string
+  platform: string
+  platformLabel: string
+  defaultSyncDir: string
+  localIps: string[]
+}
 
 export type MirrorConfig = {
   enabled: boolean
@@ -33,6 +59,7 @@ export type MirrorConfig = {
   lastStatus: 'idle' | 'ok' | 'error'
   lastSummary: string
   lastError: string
+  history?: MirrorHistoryEntry[]
 }
 
 export type CloudFolderSuggestion = {
@@ -168,17 +195,20 @@ export function detectCloudFolders(): CloudFolderSuggestion[] {
     provider: CloudFolderSuggestion['provider']
     base: string | undefined
   }> = [
+    { label: 'OneDrive', provider: 'onedrive', base: process.env.OneDrive },
+    { label: 'OneDrive', provider: 'onedrive', base: process.env.OneDriveConsumer },
+    { label: 'OneDrive Trabalho', provider: 'onedrive', base: process.env.OneDriveCommercial },
+    { label: 'OneDrive', provider: 'onedrive', base: join(home, 'OneDrive') },
     { label: 'Google Drive (G:)', provider: 'google-drive', base: 'G:\\Meu Drive' },
     { label: 'Google Drive (G:)', provider: 'google-drive', base: 'G:\\My Drive' },
     { label: 'Google Drive (H:)', provider: 'google-drive', base: 'H:\\Meu Drive' },
     { label: 'Google Drive (H:)', provider: 'google-drive', base: 'H:\\My Drive' },
     { label: 'Google Drive', provider: 'google-drive', base: join(home, 'Google Drive') },
     { label: 'Google Drive', provider: 'google-drive', base: join(home, 'GoogleDrive') },
-    { label: 'OneDrive', provider: 'onedrive', base: process.env.OneDrive },
-    { label: 'OneDrive', provider: 'onedrive', base: process.env.OneDriveConsumer },
-    { label: 'OneDrive', provider: 'onedrive', base: join(home, 'OneDrive') },
     { label: 'Dropbox', provider: 'dropbox', base: join(home, 'Dropbox') },
-    { label: 'Documentos', provider: 'local', base: join(home, 'Documents') }
+    { label: 'Documentos (Este PC)', provider: 'local', base: join(home, 'Documents') },
+    { label: 'Documentos (Este PC)', provider: 'local', base: join(home, 'Documentos') },
+    { label: 'Área de Trabalho (Este PC)', provider: 'local', base: join(home, 'Desktop') }
   ]
 
   const seen = new Set<string>()
@@ -203,9 +233,47 @@ export function detectCloudFolders(): CloudFolderSuggestion[] {
   return suggestions.slice(0, 6)
 }
 
+export function getMachineSyncInfo(): MachineSyncInfo {
+  const suggestions = detectCloudFolders()
+  const localPref = suggestions.find((s) => s.provider === 'local')
+  const defaultSyncDir =
+    suggestions[0]?.path || localPref?.path || join(homedir(), 'CatHub-Sync')
+
+  const localIps: string[] = []
+  try {
+    const nets = networkInterfaces()
+    for (const entries of Object.values(nets)) {
+      for (const info of entries || []) {
+        if (info.family === 'IPv4' && !info.internal && info.address) {
+          if (!localIps.includes(info.address)) localIps.push(info.address)
+        }
+      }
+    }
+  } catch {
+    /* ignore */
+  }
+
+  const osPlatform = platform()
+  const platformLabel =
+    osPlatform === 'win32' ? 'Windows' : osPlatform === 'darwin' ? 'macOS' : 'Linux'
+
+  return {
+    hostname: hostname() || 'Este computador',
+    platform: osPlatform,
+    platformLabel,
+    defaultSyncDir,
+    localIps: localIps.slice(0, 4)
+  }
+}
+
 export function getMirrorConfig(userId: string): MirrorConfig {
   const store = workspaceStoreFor(userId)
   const raw = store.read<Partial<MirrorConfig>>(CONFIG_FILE, {})
+  const history = Array.isArray(raw.history)
+    ? raw.history
+        .filter((h): h is MirrorHistoryEntry => Boolean(h && typeof h.at === 'string'))
+        .slice(0, 12)
+    : []
   return {
     ...DEFAULT_CONFIG,
     ...raw,
@@ -221,7 +289,8 @@ export function getMirrorConfig(userId: string): MirrorConfig {
     autoMinutes:
       typeof raw.autoMinutes === 'number' && VALID_INTERVALS.has(raw.autoMinutes)
         ? raw.autoMinutes
-        : 0
+        : 0,
+    history
   }
 }
 
@@ -563,8 +632,12 @@ export async function runMirror(userId: string): Promise<{
       mkdirSync(backupsRoot, { recursive: true })
       try {
         const { json } = exportBackupWithJson(userId)
-        const stamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19)
-        const filename = `cathub-backup-${stamp}.json`
+        const stamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 23)
+        let filename = `cathub-backup-${stamp}.json`
+        let seq = 2
+        while (existsSync(join(backupsRoot, filename))) {
+          filename = `cathub-backup-${stamp}-${seq++}.json`
+        }
         writeFileAtomic(join(backupsRoot, filename), json)
         backupFile = filename
 
@@ -598,16 +671,30 @@ export async function runMirror(userId: string): Promise<{
     const parts: string[] = []
     if (cfg.includeNotesMd) parts.push(`${notesExported} nota(s) .md`)
     if (cfg.includeFlashcardsMd) parts.push(`${flashcardsExported} flashcard(s)`)
-    if (backupFile) parts.push('backup JSON salvo')
+    if (backupFile) parts.push('cópia versionada salva')
     else if (backupSkippedReason) parts.push('JSON ignorado')
+
+    const runAt = now()
+    const summaryText = parts.join(' · ') || 'Concluído'
+    const nextHistory: MirrorHistoryEntry[] = [
+      {
+        id: randomUUID(),
+        at: runAt,
+        status: 'ok' as const,
+        summary: summaryText,
+        backupFile
+      },
+      ...(cfg.history || [])
+    ].slice(0, 12)
 
     const updated = await saveMirrorConfigState(userId, {
       ...cfg,
       targetDir,
-      lastRunAt: now(),
+      lastRunAt: runAt,
       lastStatus: 'ok',
-      lastSummary: parts.join(' · ') || 'Concluído',
-      lastError: backupSkippedReason || ''
+      lastSummary: summaryText,
+      lastError: backupSkippedReason || '',
+      history: nextHistory
     })
     logInfo('backup.mirror', `Mirror completed for ${userId}: ${updated.lastSummary}`)
 
@@ -625,12 +712,140 @@ export async function runMirror(userId: string): Promise<{
     }
   } catch (err) {
     const message = err instanceof Error ? err.message : 'Falha ao gravar na pasta de backup.'
+    const failAt = now()
+    const nextHistory: MirrorHistoryEntry[] = [
+      {
+        id: randomUUID(),
+        at: failAt,
+        status: 'error' as const,
+        summary: message,
+        backupFile: null
+      },
+      ...(cfg.history || [])
+    ].slice(0, 12)
     await saveMirrorConfigState(userId, {
       ...cfg,
-      lastRunAt: now(),
+      lastRunAt: failAt,
       lastStatus: 'error',
-      lastError: message
+      lastError: message,
+      history: nextHistory
     }).catch(() => {})
     throw err instanceof AppError ? err : new AppError(message, 409)
+  }
+}
+
+const BACKUP_SNAPSHOT_RE = /^cathub-backup-[\dT-]+\.json$/i
+
+export function listMirrorVersions(userId: string): MirrorVersionEntry[] {
+  const cfg = getMirrorConfig(userId)
+  if (!cfg.targetDir) return []
+  let targetDir: string
+  try {
+    targetDir = validateTargetDir(cfg.targetDir)
+  } catch {
+    return []
+  }
+  const backupsRoot = join(targetDir, 'backups')
+  if (!existsSync(backupsRoot)) return []
+  try {
+    const names = readdirSync(backupsRoot)
+      .filter((name) => BACKUP_SNAPSHOT_RE.test(name))
+      .sort()
+      .reverse()
+    return names.map((filename, index) => {
+      const fullPath = join(backupsRoot, filename)
+      let sizeBytes = 0
+      let createdAt = ''
+      try {
+        const st = statSync(fullPath)
+        sizeBytes = st.size
+        createdAt = st.mtime.toISOString()
+      } catch {
+        /* ignore */
+      }
+      return {
+        filename,
+        createdAt,
+        sizeBytes,
+        isLatest: index === 0,
+        versionNumber: names.length - index
+      }
+    })
+  } catch {
+    return []
+  }
+}
+
+export async function restoreMirrorVersion(
+  userId: string,
+  rawFilename: unknown
+): Promise<{
+  ok: true
+  restoredFrom: string
+  safetyBackupFile: string | null
+  versions: MirrorVersionEntry[]
+  config: MirrorConfig
+}> {
+  const filename = typeof rawFilename === 'string' ? rawFilename.trim() : ''
+  if (!BACKUP_SNAPSHOT_RE.test(filename)) {
+    throw new AppError('Nome de versão de backup inválido.', 400)
+  }
+  const cfg = getMirrorConfig(userId)
+  const targetDir = validateTargetDir(cfg.targetDir)
+  if (!targetDir) {
+    throw new AppError('Configure primeiro a pasta de sincronização local.', 400)
+  }
+  const backupsRoot = join(targetDir, 'backups')
+  const filePath = resolve(backupsRoot, filename)
+  if (!isInsideDir(filePath, backupsRoot) || !existsSync(filePath)) {
+    throw new AppError('Versão de backup não encontrada nesta pasta.', 404)
+  }
+
+  let parsed: unknown
+  try {
+    parsed = JSON.parse(readFileSync(filePath, 'utf8'))
+  } catch {
+    throw new AppError('Arquivo de versão corrompido ou JSON inválido.', 400)
+  }
+
+  // Create an automatic safety snapshot before restoring so current state is never lost.
+  let safetyBackupFile: string | null = null
+  try {
+    const { json } = exportBackupWithJson(userId)
+    const stamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 23)
+    safetyBackupFile = `cathub-backup-${stamp}.json`
+    writeFileAtomic(join(backupsRoot, safetyBackupFile), json)
+  } catch {
+    safetyBackupFile = null
+  }
+
+  importBackup(userId, parsed)
+
+  const restoreAt = now()
+  const summaryText = `Restaurado de ${filename}`
+  const updated = await saveMirrorConfigState(userId, {
+    ...cfg,
+    lastRunAt: restoreAt,
+    lastStatus: 'ok',
+    lastSummary: summaryText,
+    lastError: '',
+    history: [
+      {
+        id: randomUUID(),
+        at: restoreAt,
+        status: 'ok' as const,
+        summary: summaryText,
+        backupFile: filename
+      },
+      ...(cfg.history || [])
+    ].slice(0, 12)
+  })
+
+  return {
+    ok: true,
+    restoredFrom: filename,
+    safetyBackupFile,
+    versions: listMirrorVersions(userId),
+    config: updated
   }
 }
