@@ -1,7 +1,7 @@
 {
   "name": "lm-study-hub",
   "private": true,
-  "version": "1.2.4",
+  "version": "1.2.5",
   "description": "Base pessoal de conhecimento e estudos, self-hosted.",
   "workspaces": [
     "server",
@@ -10,8 +10,8 @@
   "scripts": {
     "dev": "concurrently -n API,WEB -c cyan,green \"npm run dev -w server\" \"npm run dev -w web\"",
     "build": "npm run build -w web && npm run build -w server",
-    "build:desktop": "npm run build && node scripts/generate-desktop-icon.mjs && node scripts/bundle-desktop-runtime.mjs && cargo build --release --manifest-path src-tauri/Cargo.toml",
-    "build:desktop:installer": "npm run build && node scripts/generate-desktop-icon.mjs && node scripts/bundle-desktop-runtime.mjs && npx --yes @tauri-apps/cli@2 build",
+    "build:desktop": "npm run build && node scripts/generate-desktop-icon.mjs && node scripts/bundle-desktop-runtime.mjs && node scripts/verify-desktop-runtime.mjs && cargo build --release --manifest-path src-tauri/Cargo.toml",
+    "build:desktop:installer": "npm run build && node scripts/generate-desktop-icon.mjs && node scripts/bundle-desktop-runtime.mjs && node scripts/verify-desktop-runtime.mjs && npx --yes @tauri-apps/cli@2 build",
     "build:installer": "node scripts/build-windows-installer.mjs",
     "build:icons": "node scripts/generate-brand-icons.mjs && node scripts/generate-desktop-icon.mjs && node scripts/generate-android-icons.mjs",
     "build:android:icons": "node scripts/generate-android-icons.mjs",

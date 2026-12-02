@@ -1,0 +1,55 @@
+import assert from 'node:assert/strict'
+import { chmodSync, mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { dirname, join, resolve, sep } from 'node:path'
+import { gunzipSync } from 'node:zlib'
+import { spawnSync } from 'node:child_process'
+
+const root = resolve(import.meta.dirname, '..')
+const temporary = mkdtempSync(join(tmpdir(), 'cathub-runtime-'))
+try {
+  const archive = gunzipSync(readFileSync(join(root, 'src-tauri/bundle/runtime.bin.gz')))
+  assert.equal(archive.subarray(0, 8).toString(), 'CATHUB1\0')
+  let offset = 8
+  while (true) {
+    const length = archive.readUInt32LE(offset)
+    offset += 4
+    if (!length) break
+    const name = archive.subarray(offset, offset + length).toString()
+    offset += length
+    const size = Number(archive.readBigUInt64LE(offset))
+    offset += 8
+    assert.ok(/^(?:node(?:\.exe)?|server\/(?:package\.json|dist\/.+)|web\/dist\/.+|node_modules\/.+)$/.test(name), name)
+    assert.ok(!/(^|\/)(?:\.env[^/]*|ai-cloud-keys\.json)(\/|$)|\.(?:sqlite(?:-wal|-shm)?|db)$|\.test\.js$/i.test(name), name)
+    const target = resolve(temporary, name)
+    assert.ok(target.startsWith(temporary + sep), name)
+    mkdirSync(dirname(target), { recursive: true })
+    writeFileSync(target, archive.subarray(offset, offset + size))
+    offset += size
+  }
+  assert.equal(offset, archive.length)
+  if (process.platform !== 'win32') chmodSync(join(temporary, 'node'), 0o755)
+  const check = `
+    import assert from 'node:assert/strict';
+    const { createApp } = await import('./server/dist/app.js');
+    const { db, closeDb } = await import('./server/dist/persistence/connection.js');
+    createApp();
+    for (const table of ['pages', 'page_trash', 'curriculum_items', 'exercise_attempts', 'assessment_runs', 'ai_history', 'chat_conversations', 'chat_messages']) {
+      assert.equal(db.prepare('SELECT count(*) AS count FROM ' + table).get().count, 0, table);
+    }
+    assert.equal(db.prepare('SELECT count(*) AS count FROM users').get().count, 1);
+    createApp();
+    assert.equal(db.prepare('SELECT count(*) AS count FROM pages').get().count, 0);
+    closeDb();
+    console.log('Packaged application starts with zero notes, grades and history.');
+  `
+  const result = spawnSync(join(temporary, process.platform === 'win32' ? 'node.exe' : 'node'), ['--input-type=module', '-e', check], {
+    cwd: temporary,
+    env: { ...process.env, DATA_DIR: join(temporary, 'fresh-profile'), UPLOAD_DIR: join(temporary, 'fresh-profile/uploads'), CATSTUDY_MODE: 'PERSONAL_LOCAL', CATSTUDY_LOCAL_OWNER_ID: '', HOST: '127.0.0.1' },
+    encoding: 'utf8', windowsHide: true, timeout: 30000
+  })
+  assert.equal(result.status, 0, result.stderr || result.error?.message)
+  console.log(result.stdout.trim())
+} finally {
+  rmSync(temporary, { recursive: true, force: true })
+}

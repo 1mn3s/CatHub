@@ -14,6 +14,9 @@ function addFile(archivePath, diskPath) {
   if (normalized.startsWith('/') || normalized.includes('..')) {
     throw new Error(`Invalid archive path: ${normalized}`)
   }
+  if (/^(?:server\/)?(?:data(?:-backup-[^/]*)?|uploads|backups)(\/|$)|(^|\/)(?:\.env(?:\.[^/]*)?|ai-cloud-keys\.json)(\/|$)|\.(?:sqlite(?:-wal|-shm)?|db)$/i.test(normalized)) {
+    throw new Error(`Personal data must never be bundled: ${normalized}`)
+  }
   files.push({ path: normalized, data: readFileSync(diskPath) })
 }
 
@@ -48,7 +51,7 @@ addBuffer(
   'server/package.json',
   Buffer.from(JSON.stringify({ name: '@lm-study-hub/server', type: 'module', private: true }) + '\n')
 )
-addDir('server/dist', serverDist, (rel) => !rel.endsWith('.map'))
+addDir('server/dist', serverDist, (rel) => !rel.endsWith('.map') && !rel.endsWith('.test.js'))
 
 // 3. Compiled React frontend
 const webDist = resolve(root, 'web/dist')

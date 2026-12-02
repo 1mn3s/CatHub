@@ -176,7 +176,8 @@ export function writeCloudApiKey(
 ) {
   const spec = getCloudProvider(providerId)
   if (!spec) throw new AppError('Provedor de IA em nuvem inválido.', 400)
-  const clean = typeof rawKey === 'string' ? rawKey.trim() : ''
+  if (typeof rawKey !== 'string') throw new AppError('Informe uma chave de API válida.', 400)
+  const clean = rawKey.trim()
   if (clean && (clean.length > 400 || /\s/.test(clean))) {
     throw new AppError('Formato de chave de API inválido.', 400)
   }
@@ -249,11 +250,14 @@ export function listCloudProviderStatuses(
 async function checkedCloud(providerName: string, response: Response) {
   if (response.ok) return response
   await response.body?.cancel()
-  if ([400, 401, 403].includes(response.status)) {
+  if ([401, 403].includes(response.status)) {
     throw new AIError(
       'AUTH',
       `${providerName} recusou a solicitação. Confira sua chave de API, saldo e permissões.`
     )
+  }
+  if (response.status === 400 || response.status === 422) {
+    throw new AIError('CONFIG', `${providerName} recusou o modelo, os parâmetros ou os anexos. Atualize a lista de modelos e confira a compatibilidade do modelo selecionado.`)
   }
   if (response.status === 429) {
     throw new AIError(
@@ -305,7 +309,7 @@ export class CloudOpenAIAdapter implements ProviderAdapter {
     )
     const raw = (await response.json().catch(() => null)) as { data?: unknown } | null
     if (!Array.isArray(raw?.data)) {
-      return spec.suggestedModels.map((name) => ({ name, size: 0 }))
+      throw new AIError('PROTOCOL', `Lista de modelos do ${spec.name} inválida.`)
     }
     const found: Model[] = []
     for (const entry of raw.data) {
@@ -317,7 +321,7 @@ export class CloudOpenAIAdapter implements ProviderAdapter {
       if (found.length >= 160) break
     }
     if (!found.length) {
-      return spec.suggestedModels.map((name) => ({ name, size: 0 }))
+      throw new AIError('MODEL', `Nenhum modelo disponível no ${spec.name} para esta chave de API.`)
     }
     // Put suggested models first so the most useful models are easy to find
     const suggestedSet = new Set(spec.suggestedModels)
@@ -364,6 +368,12 @@ export class CloudOpenAIAdapter implements ProviderAdapter {
       }
     }
 
+    // Reasoning models reject sampling controls; OpenAI uses a different
+    // output-token parameter from the other compatible providers.
+    const reasoning = /^(?:o[1-9](?:[.-]|$)|gpt-5(?:[.-]|$))/.test(settings.model)
+    const generation = spec.id === 'openai'
+      ? { max_completion_tokens: profile.numPredict, ...(!reasoning ? { temperature: profile.temperature, top_p: profile.topP } : {}) }
+      : { max_tokens: profile.numPredict, ...(settings.model !== 'deepseek-reasoner' ? { temperature: profile.temperature, top_p: profile.topP } : {}) }
     const response = await checkedCloud(
       spec.name,
       await fetch(`${spec.endpoint}/chat/completions`, {
@@ -376,9 +386,7 @@ export class CloudOpenAIAdapter implements ProviderAdapter {
           model: settings.model,
           messages: providerMessages,
           stream: true,
-          temperature: profile.temperature,
-          top_p: profile.topP,
-          max_tokens: profile.numPredict
+          ...generation
         })
       })
     )

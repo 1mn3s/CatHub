@@ -8,6 +8,7 @@ import Database from 'better-sqlite3'
 import { migrate, migrations } from './persistence/migrations/index.js'
 import { settingsInput } from './modules/ai/validation.js'
 import {
+  CLOUD_PROVIDERS,
   CloudOpenAIAdapter,
   deleteUserCloudKeys,
   listCloudProviderStatuses,
@@ -15,6 +16,62 @@ import {
   resolveCloudApiKey,
   writeCloudApiKey
 } from './modules/ai/cloud-providers.js'
+
+test('Cloud APIs use compatible token and sampling parameters for each provider', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'cathub-cloud-params-'))
+  const previousDir = process.env.DATA_DIR
+  const previousFetch = globalThis.fetch
+  process.env.DATA_DIR = dir
+  try {
+    for (const spec of CLOUD_PROVIDERS.filter(p => p.mode === 'CLOUD')) {
+      writeCloudApiKey('tester', spec.id, 'test-key')
+      for (const model of spec.id === 'openai' ? ['gpt-4o-mini', 'o3', 'gpt-5'] : [spec.defaultModel]) {
+        let body: Record<string, unknown> = {}
+        globalThis.fetch = (async (_url, init) => {
+          body = JSON.parse(String(init?.body))
+          return new Response('data: {"choices":[{"delta":{"content":"OK"},"finish_reason":"stop"}]}\n\n')
+        }) as typeof fetch
+        let answer = ''
+        for await (const token of new CloudOpenAIAdapter('tester').generate(
+          { mode: 'CLOUD', endpoint: spec.endpoint, model, consent: true, historyEnabled: false },
+          { requestId: randomUUID(), messages: [{ role: 'user', content: 'Oi' }], action: 'chat', selection: '', language: 'pt' },
+          new AbortController().signal
+        )) answer += token
+        assert.equal(answer, 'OK')
+        assert.equal(body[spec.id === 'openai' ? 'max_completion_tokens' : 'max_tokens'], 2048)
+        assert.equal(spec.id === 'openai' ? 'max_tokens' in body : 'max_completion_tokens' in body, false)
+        if (model === 'o3' || model === 'gpt-5') {
+          assert.equal('temperature' in body, false)
+          assert.equal('top_p' in body, false)
+        }
+      }
+    }
+  } finally {
+    globalThis.fetch = previousFetch
+    if (previousDir === undefined) delete process.env.DATA_DIR
+    else process.env.DATA_DIR = previousDir
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('Cloud model discovery does not report fabricated models on invalid or empty responses', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'cathub-cloud-models-'))
+  const previousDir = process.env.DATA_DIR
+  const previousFetch = globalThis.fetch
+  process.env.DATA_DIR = dir
+  try {
+    writeCloudApiKey('tester', 'openai', 'test-key')
+    for (const payload of [{}, { data: [] }]) {
+      globalThis.fetch = (async () => Response.json(payload)) as typeof fetch
+      await assert.rejects(new CloudOpenAIAdapter('tester').models('https://api.openai.com/v1', new AbortController().signal), /modelo/i)
+    }
+  } finally {
+    globalThis.fetch = previousFetch
+    if (previousDir === undefined) delete process.env.DATA_DIR
+    else process.env.DATA_DIR = previousDir
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
 
 test('023 aditiva: permite modo CLOUD em ai_settings preservando dados existentes', () => {
   const db = new Database(':memory:')
@@ -112,6 +169,8 @@ test('Armazenamento local de chaves em nuvem: isolamento por usuário, mascarame
     assert.equal(readStoredCloudKey('user-a', 'gemini', dir), 'AIza-secret-test-key-123')
     assert.equal(readStoredCloudKey('user-b', 'gemini', dir), '')
     assert.equal(resolveCloudApiKey('user-a', 'openai', dir), 'sk-test-openai-456')
+    assert.throws(() => writeCloudApiKey('user-a', 'openai', undefined, dir), /chave de API/)
+    assert.equal(readStoredCloudKey('user-a', 'openai', dir), 'sk-test-openai-456')
 
     const statuses = listCloudProviderStatuses(
       'user-a',

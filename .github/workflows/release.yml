@@ -101,6 +101,7 @@ jobs:
           node scripts/sync-version.mjs "${{ needs.prepare.outputs.version }}"
           npm run build
           node scripts/bundle-desktop-runtime.mjs
+          node scripts/verify-desktop-runtime.mjs
       - name: Build Windows portable .exe and standardized folder-choosing setup .exe
         run: |
           cargo build --release --manifest-path src-tauri/Cargo.toml
@@ -151,6 +152,7 @@ jobs:
           node scripts/sync-version.mjs "${{ needs.prepare.outputs.version }}"
           npm run build
           node scripts/bundle-desktop-runtime.mjs
+          node scripts/verify-desktop-runtime.mjs
       - name: Build Linux AppImage, .deb and .rpm
         run: npx --yes @tauri-apps/cli@2 build --bundles appimage,deb,rpm
       - name: Collect Linux artifacts

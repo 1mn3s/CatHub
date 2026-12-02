@@ -376,15 +376,8 @@ fn resolve_data_dir(paths_cfg: &PathsConfig) -> Result<PathBuf, String> {
             .map_err(|e| format!("Falha ao criar pasta de dados configurada: {}", e))?;
         return Ok(configured.clone());
     }
-    // Portable mode: if a 'data' folder already sits next to CatHub.exe, use it directly.
-    if let Ok(exe) = std::env::current_exe() {
-        if let Some(exe_dir) = exe.parent() {
-            let portable = exe_dir.join("data");
-            if portable.is_dir() {
-                return Ok(portable);
-            }
-        }
-    }
+    // Portable data must be selected explicitly through cathub-paths.ini or
+    // CATHUB_DATA_DIR. An unrelated folder beside a download is never imported.
     // Standard desktop data directory: %LOCALAPPDATA%\CatHub\data (always starts clean on fresh install).
     let data_dir = app_base_dir().join("data");
     fs::create_dir_all(&data_dir).map_err(|e| format!("Falha ao criar pasta de dados: {}", e))?;

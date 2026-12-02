@@ -95,8 +95,7 @@ export function CloudAISettingsPanel({
     ? [
         ...new Set([
           ...(modelDraft ? [modelDraft] : []),
-          ...(fetchedModels[selected.id] || []),
-          ...selected.suggestedModels
+          ...(fetchedModels[selected.id] ?? selected.suggestedModels)
         ])
       ]
     : []
@@ -157,7 +156,7 @@ export function CloudAISettingsPanel({
       const res = await ai.testCloudProvider(selected.id)
       const names = res.models.map((m) => m.name)
       setFetchedModels((prev) => ({ ...prev, [selected.id]: names }))
-      if (!modelDraft && names[0]) setModelDraft(names[0])
+      if (!names.includes(modelDraft) && names[0]) setModelDraft(names[0])
       setFeedback(`Conexão verificada com ${selected.name} · ${names.length} modelo(s) disponível(is).`)
     } catch (err) {
       setError(err instanceof Error ? err.message : `Falha ao conectar em ${selected.name}.`)
