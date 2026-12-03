@@ -1,7 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
-import { mkdtempSync, rmSync } from 'node:fs'
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { compareSemver, isNewerVersion } from './modules/updates/semver.js'
@@ -16,6 +16,43 @@ import {
   saveUpdateConfig,
   toPublicUpdateConfig
 } from './modules/updates/service.js'
+import { desktopInstallerArguments, readUpdateInstallResult, validateInstallerVersion } from './modules/updates/service.js'
+
+test('a stale executable cannot masquerade as a newer update by its download filename', () => {
+  assert.doesNotThrow(() => validateInstallerVersion('1.2.6.0', 'v1.2.6'))
+  assert.throws(() => validateInstallerVersion('1.2.5.0', 'v1.2.6'), /1\.2\.5/)
+  assert.throws(() => validateInstallerVersion('', 'v1.2.6'), /desconhecida/)
+})
+
+test('desktop update preserves the actual installation and storage directories without shell quoting', () => {
+  const args = desktopInstallerArguments({
+    mode: 'silent', desktopExe: 'C:\\Users\\Test User\\CatHub\\CatHub.exe',
+    dataDir: 'D:\\Meu estudo\\dados', uploadDir: 'D:\\Meu estudo\\anexos', runtimeBase: 'D:\\Meu estudo\\runtime'
+  })
+  // dirname uses the current platform's path semantics; the real launcher runs on Windows.
+  if (process.platform === 'win32') assert.ok(args.includes('--install-dir=C:\\Users\\Test User\\CatHub'))
+  assert.ok(args.includes('--data-dir=D:\\Meu estudo\\dados'))
+  assert.ok(args.includes('--upload-dir=D:\\Meu estudo\\anexos'))
+  assert.ok(args.includes('--runtime-dir=D:\\Meu estudo\\runtime'))
+  assert.ok(args.includes('--update'))
+})
+
+test('update success is confirmed by the running version, never by download or launcher alone', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'cathub-update-confirmation-'))
+  try {
+    const record = (status: string, version: string, error = '') => writeFileSync(
+      join(dir, 'updates-install-result.json'), JSON.stringify({ status, version, error })
+    )
+    assert.equal(readUpdateInstallResult(dir, '1.2.6'), null)
+    record('launching', '1.2.6')
+    assert.equal(readUpdateInstallResult(dir, '1.2.5')?.status, 'error')
+    record('installed', '1.2.6')
+    assert.equal(readUpdateInstallResult(dir, '1.2.5')?.status, 'error')
+    assert.equal(readUpdateInstallResult(dir, '1.2.6')?.status, 'done')
+    record('error', '1.2.6', 'Arquivo em uso')
+    assert.equal(readUpdateInstallResult(dir, '1.2.6')?.error, 'Arquivo em uso')
+  } finally { rmSync(dir, { recursive: true, force: true }) }
+})
 
 test('semver compares stable and prerelease versions accurately', () => {
   assert.equal(compareSemver('2.0.0-alpha.6', '2.0.0-alpha.7'), -1)

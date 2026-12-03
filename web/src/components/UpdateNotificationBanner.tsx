@@ -138,7 +138,7 @@ export function UpdateNotificationBanner({
           Boolean(check.desktopRuntime) &&
           check.platform === 'windows' &&
           Boolean(check.recommendedAsset) &&
-          ['windows-setup', 'windows-portable'].includes(check.recommendedAsset?.kind || '')
+          ['windows-setup'].includes(check.recommendedAsset?.kind || '')
 
         if (canAutoInstall) {
           await triggerDirectInstall(check)
@@ -161,7 +161,7 @@ export function UpdateNotificationBanner({
     Boolean(update.desktopRuntime) &&
     update.platform === 'windows' &&
     Boolean(asset) &&
-    ['windows-setup', 'windows-portable'].includes(asset?.kind || '')
+    ['windows-setup'].includes(asset?.kind || '')
 
   const isWorking =
     job?.status === 'downloading' || job?.status === 'verifying' || job?.status === 'launching'

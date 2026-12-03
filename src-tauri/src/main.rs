@@ -59,12 +59,13 @@ fn attach_kill_on_close_job(child: &Child) -> Option<JobGuard> {
     use windows::Win32::System::JobObjects::{
         AssignProcessToJobObject, CreateJobObjectW, JobObjectExtendedLimitInformation,
         SetInformationJobObject, JOBOBJECT_EXTENDED_LIMIT_INFORMATION,
-        JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
+        JOB_OBJECT_LIMIT_BREAKAWAY_OK, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
     };
     unsafe {
         let job = CreateJobObjectW(None, windows::core::PCWSTR::null()).ok()?;
         let mut info = JOBOBJECT_EXTENDED_LIMIT_INFORMATION::default();
-        info.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+        info.BasicLimitInformation.LimitFlags =
+            JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE | JOB_OBJECT_LIMIT_BREAKAWAY_OK;
         if SetInformationJobObject(
             job,
             JobObjectExtendedLimitInformation,
@@ -175,7 +176,11 @@ fn append_desktop_log(log_file: &Path, level: &str, message: &str) {
             .duration_since(std::time::UNIX_EPOCH)
             .map(|d| d.as_secs())
             .unwrap_or(0);
-        let _ = writeln!(file, "[epoch:{}] [{}] [desktop.tauri] {}", secs, level, message);
+        let _ = writeln!(
+            file,
+            "[epoch:{}] [{}] [desktop.tauri] {}",
+            secs, level, message
+        );
     }
 }
 
@@ -248,8 +253,12 @@ fn unpack_bundle(dest: &Path) -> Result<(), String> {
         #[cfg(unix)]
         if raw_path == NODE_BIN {
             let perms = fs::Permissions::from_mode(0o755);
-            fs::set_permissions(&full_path, perms)
-                .map_err(|e| format!("Falha ao definir permissão de execução em {:?}: {}", full_path, e))?;
+            fs::set_permissions(&full_path, perms).map_err(|e| {
+                format!(
+                    "Falha ao definir permissão de execução em {:?}: {}",
+                    full_path, e
+                )
+            })?;
         }
     }
     Ok(())
@@ -423,7 +432,36 @@ fn healthy(port: u16) -> bool {
     response.starts_with("HTTP/1.1 200 ") && response.contains("LM Study Hub")
 }
 
+#[cfg(windows)]
+fn launch_update_if_requested() {
+    let mut args = std::env::args_os().skip(1);
+    if args.next().as_deref() != Some(std::ffi::OsStr::new("--launch-update")) {
+        return;
+    }
+    let Some(installer) = args.next() else {
+        std::process::exit(2)
+    };
+    // A detached Node child still inherits the desktop Job Object. Explicitly
+    // escape it so closing CatHub cannot kill its own installer halfway through.
+    let result = Command::new(installer)
+        .args(args)
+        .creation_flags(0x0100_0000 | CREATE_NO_WINDOW) // CREATE_BREAKAWAY_FROM_JOB
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn();
+    match result {
+        Ok(_) => std::process::exit(0),
+        Err(error) => {
+            eprintln!("Falha ao iniciar instalador fora do processo do CatHub: {error}");
+            std::process::exit(1);
+        }
+    }
+}
+
 fn main() {
+    #[cfg(windows)]
+    launch_update_if_requested();
     std::panic::set_hook(Box::new(|info| {
         log_error(&format!("RUST PANIC: {}", info));
     }));
@@ -457,8 +495,13 @@ fn main() {
                 .transpose()
                 .ok()
                 .flatten()
-                .and_then(|_| OpenOptions::new().create(true).append(true).open(&log_file).ok())
-            {
+                .and_then(|_| {
+                    OpenOptions::new()
+                        .create(true)
+                        .append(true)
+                        .open(&log_file)
+                        .ok()
+                }) {
                 Some(file) => match file.try_clone() {
                     Ok(cloned) => (Stdio::from(file), Stdio::from(cloned)),
                     Err(_) => (Stdio::null(), Stdio::from(file)),
@@ -472,6 +515,11 @@ fn main() {
                 .env("CATSTUDY_MODE", "PERSONAL_LOCAL")
                 .env("CATHUB_DESKTOP_RUNTIME", "1")
                 .env("CATHUB_PLATFORM", PLATFORM_NAME)
+                .env("CATHUB_DESKTOP_EXE", std::env::current_exe()?)
+                .env(
+                    "CATHUB_RUNTIME_BASE",
+                    runtime_dir.parent().unwrap_or(&runtime_dir),
+                )
                 .env("CATHUB_LOG_FILE", &log_file)
                 .env("HOST", "127.0.0.1")
                 .env("PORT", port.to_string())
@@ -541,7 +589,10 @@ fn main() {
                     .build()?;
             let handle = app.handle().clone();
             window.on_window_event(move |event| {
-                if matches!(event, WindowEvent::CloseRequested { .. } | WindowEvent::Destroyed) {
+                if matches!(
+                    event,
+                    WindowEvent::CloseRequested { .. } | WindowEvent::Destroyed
+                ) {
                     if let Some(state) = handle.try_state::<Backend>() {
                         state.stop();
                     }

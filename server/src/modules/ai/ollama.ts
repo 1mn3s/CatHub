@@ -12,7 +12,7 @@ function resolveKeepAlive(profileKeepAlive?: string): string | number {
 
 export async function* ndjson(
   response: Response,
-  maxBytes = 512000
+  maxBytes = 4_000_000
 ): AsyncGenerator<Record<string, unknown>> {
   if (!response.body)
     throw new AIError('DISCONNECTED', 'O servidor encerrou a conexão sem resposta.')

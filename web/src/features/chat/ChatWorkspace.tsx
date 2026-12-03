@@ -1,5 +1,6 @@
 import { CloudProviderInlineSettings, GeminiSettings } from '../ai/GeminiSettings'
 import { useEffect, useRef, useState } from 'react'
+import { useChatAutoScroll } from '../ai/useChatAutoScroll'
 import {
   Archive,
   ArchiveRestore,
@@ -213,12 +214,7 @@ export function ChatWorkspace({
     }
   }, [active?.id, active?.title])
 
-  // Auto-scroll smoothly as messages arrive or stream
-  useEffect(() => {
-    const el = viewportRef.current
-    if (!el) return
-    el.scrollTop = el.scrollHeight
-  }, [ai.messages.length, ai.answer, ai.busy])
+  useChatAutoScroll(viewportRef, ai.messages.length, ai.answer, ai.busy)
 
   // Auto-resize composer textarea
   useEffect(() => {
@@ -250,9 +246,7 @@ export function ChatWorkspace({
       (!ai.prompt.trim() && !ai.attachedFiles.length && !ai.attachedImages.length)
     )
       return
-    void (async () => {
-      if (await ai.generate(ai.prompt, 'português')) ai.setPrompt('')
-    })()
+    void ai.generate(ai.prompt, 'português')
   }
 
   const handleCopy = (content: string, index: number) => {
@@ -1243,7 +1237,7 @@ export function ChatWorkspace({
                 </label>
                 <label
                   className={`ai-context-chip ${ai.useWebSearch ? 'is-active' : ''}`}
-                  title="Pesquisar na web"
+                  title="Busca rápida na web (substituída automaticamente se Pesquisa Profunda estiver ativa)"
                 >
                   <input
                     type="checkbox"
@@ -1256,7 +1250,7 @@ export function ChatWorkspace({
                 </label>
                 <label
                   className={`ai-context-chip ${ai.useDeepResearch ? 'is-active' : ''}`}
-                  title="Pesquisa Profunda: planeja sub-consultas, busca notas locais e web, lê páginas completas e gera relatório estruturado com citações"
+                  title="Pesquisa Profunda: já inclui busca na Web + notas locais, leitura completa de artigos e relatório estruturado com citações"
                 >
                   <input
                     type="checkbox"
@@ -1334,7 +1328,7 @@ export function ChatWorkspace({
                 rows={2}
                 maxLength={4000}
                 value={ai.prompt}
-                disabled={!enabled || ai.busy}
+                disabled={!enabled}
                 placeholder={
                   enabled ? 'Envie uma mensagem…' : 'Conecte um modelo de IA para começar…'
                 }
@@ -1360,7 +1354,7 @@ export function ChatWorkspace({
                   }
                 }}
                 onKeyDown={(e) => {
-                  if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
+                  if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing && !ai.busy) {
                     e.preventDefault()
                     submitPrompt()
                   }
@@ -1390,15 +1384,20 @@ export function ChatWorkspace({
                 <div className="chat-composer-actions">
                   {ai.busy ? (
                     <button
+                      key="stop-generation"
                       type="button"
                       className="btn secondary chat-send-btn"
                       aria-label="Parar geração"
-                      onClick={ai.cancel}
+                      onClick={(event) => {
+                        event.preventDefault()
+                        ai.cancel()
+                      }}
                     >
                       <Square size={15} /> Parar
                     </button>
                   ) : (
                     <button
+                      key="send-message"
                       type="submit"
                       className="btn primary chat-send-btn"
                       aria-label="Enviar mensagem"

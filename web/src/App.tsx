@@ -54,7 +54,7 @@ import { computeDocMetrics, estimateReadingMinutes, formatBytes } from './featur
 import { NoteDetailsContent } from './features/library/NoteDetailsContent'
 import type { BacklinksData } from './features/library/NoteDetailsContent'
 import { formatHash, parseHash } from './navigation/router'
-import type { AppRoute } from './navigation/router'
+import type { AppRoute, PlanView } from './navigation/router'
 import {
   canMoveTo,
   countDescendants,
@@ -236,6 +236,7 @@ export default function App() {
   const [openTabs, setOpenTabs] = useState<string[]>([])
   const [showFullDashboard, setShowFullDashboard] = useState(false)
   const [curriculumInitialId, setCurriculumInitialId] = useState<string | undefined>()
+  const [curriculumView, setCurriculumView] = useState<PlanView>('overview')
   const [showCurriculum, setShowCurriculum] = useState(false)
   const [showChat, setShowChat] = useState(false)
   const [showFlashcards, setShowFlashcards] = useState(false)
@@ -243,7 +244,6 @@ export default function App() {
   const [hubSection, setHubSection] = useState<HubSectionId | null>(null)
   const [studiesTab, setStudiesTab] = useState<'dashboard' | 'plan' | 'flashcards'>('dashboard')
   const [aiAdminTab, setAiAdminTab] = useState<AIAdminTab | null>(null)
-  const [aiAdminReturn, setAiAdminReturn] = useState<'library' | 'chat' | 'curriculum' | 'dashboard'>('chat')
   const [splitEditMode, setSplitEditMode] = useState(false)
   const [splitAsset, setSplitAsset] = useState<{ href: string; name: string } | null>(null)
   const [templateOpen, setTemplateOpen] = useState(false)
@@ -706,11 +706,22 @@ export default function App() {
     [libraryMetadata]
   )
 
+  const showLibrary = useCallback(() => {
+    setHubSection(null)
+    setAiAdminTab(null)
+    setShowCurriculum(false)
+    setShowFullDashboard(false)
+    setShowChat(false)
+    setShowFlashcards(false)
+    setShowGraph(false)
+  }, [])
+
   const openPage = useCallback(
     async (id: string) => {
       const request = ++pageRequest.current
       if (activeId.current && !(await flush(activeId.current))) return
       if (request !== pageRequest.current) return
+      showLibrary()
       activeId.current = id
       setSelected(id)
       setMobileSidebar(false)
@@ -753,11 +764,12 @@ export default function App() {
         if (request === pageRequest.current) setLoadingPage(false)
       }
     },
-    [flush, message]
+    [flush, message, showLibrary]
   )
 
   const goHome = useCallback(async () => {
     if (!(await saves.current!.flushAll())) return
+    showLibrary()
     pageRequest.current++
     activeId.current = null
     setSelected(null)
@@ -765,15 +777,9 @@ export default function App() {
     setSplitId(null)
     setSplitAsset(null)
     setSplitEditMode(false)
-    setShowFullDashboard(false)
-    setShowCurriculum(false)
-    setShowChat(false)
-    setShowFlashcards(false)
-    setShowGraph(false)
-    setHubSection(null)
     setMobileSidebar(false)
     setMobileDetails(false)
-  }, [])
+  }, [showLibrary])
 
   const closeTab = useCallback(
     async (id: string) => {
@@ -801,6 +807,7 @@ export default function App() {
         })
         pageCache.current.set(r.page.id, r.page)
         await refreshList()
+        showLibrary()
         pageRequest.current++
         activeId.current = r.page.id
         setSelected(r.page.id)
@@ -821,7 +828,7 @@ export default function App() {
         message(e instanceof Error ? e.message : 'Não foi possível criar a página')
       }
     },
-    [flush, refreshList, message]
+    [flush, refreshList, message, showLibrary]
   )
 
   // Metadata edits (title, parentId, pinned, tags) update React state immediately.
@@ -1365,9 +1372,12 @@ export default function App() {
   // Hash routing: apply route on initial load (after auth + list) and browser Back/Forward
   const applyRoute = useCallback(
     async (route: AppRoute) => {
+      if (activeId.current && !(await flush(activeId.current))) return
+      pageRequest.current++
+      setAiAdminTab(null)
       if (route.section === 'studies') {
-        if (activeId.current && !(await flush(activeId.current))) return
         setCurriculumInitialId(route.itemId)
+        setCurriculumView(route.view ?? 'overview')
         setStudiesTab(route.itemId ? 'plan' : route.tab)
         setShowCurriculum(false)
         setShowFullDashboard(false)
@@ -1377,8 +1387,8 @@ export default function App() {
         setAiAdminTab(null)
         setHubSection('studies')
       } else if (route.section === 'plan') {
-        if (activeId.current && !(await flush(activeId.current))) return
         setCurriculumInitialId(route.itemId)
+        setCurriculumView(route.view)
         setStudiesTab('plan')
         setShowCurriculum(false)
         setShowFullDashboard(false)
@@ -1387,7 +1397,6 @@ export default function App() {
         setShowGraph(false)
         setHubSection('studies')
       } else if (route.section === 'dashboard') {
-        if (activeId.current && !(await flush(activeId.current))) return
         activeId.current = null
         setSelected(null)
         setCurrent(null)
@@ -1399,7 +1408,6 @@ export default function App() {
         setShowGraph(false)
         setHubSection('studies')
       } else if (route.section === 'chat') {
-        if (activeId.current && !(await flush(activeId.current))) return
         setShowCurriculum(false)
         setShowFullDashboard(false)
         setShowFlashcards(false)
@@ -1407,7 +1415,6 @@ export default function App() {
         setHubSection(null)
         setShowChat(true)
       } else if (route.section === 'flashcards') {
-        if (activeId.current && !(await flush(activeId.current))) return
         setStudiesTab('flashcards')
         setShowCurriculum(false)
         setShowFullDashboard(false)
@@ -1417,7 +1424,6 @@ export default function App() {
         setAiAdminTab(null)
         setHubSection('studies')
       } else if (route.section === 'graph') {
-        if (activeId.current && !(await flush(activeId.current))) return
         setShowCurriculum(false)
         setShowFullDashboard(false)
         setShowChat(false)
@@ -1430,7 +1436,6 @@ export default function App() {
         route.section === 'finance' ||
         route.section === 'drive-vault'
       ) {
-        if (activeId.current && !(await flush(activeId.current))) return
         setShowCurriculum(false)
         setShowFullDashboard(false)
         setShowChat(false)
@@ -1485,7 +1490,12 @@ export default function App() {
     if (!auth?.user || !initialHashApplied.current) return
     const nextRoute: AppRoute =
       hubSection === 'studies'
-        ? { section: 'studies', tab: studiesTab, itemId: studiesTab === 'plan' ? curriculumInitialId : undefined }
+        ? {
+            section: 'studies',
+            tab: studiesTab,
+            itemId: studiesTab === 'plan' ? curriculumInitialId : undefined,
+            ...(studiesTab === 'plan' && curriculumView !== 'overview' ? { view: curriculumView } : {})
+          }
         : hubSection
           ? { section: hubSection }
           : showFlashcards
@@ -1495,7 +1505,7 @@ export default function App() {
               : showChat
                 ? { section: 'chat' }
                 : showCurriculum
-                  ? { section: 'plan', view: 'overview', itemId: curriculumInitialId }
+                  ? { section: 'plan', view: curriculumView, itemId: curriculumInitialId }
                   : showFullDashboard && !selected
                     ? { section: 'dashboard' }
                     : { section: 'library', pageId: selected }
@@ -1546,6 +1556,7 @@ export default function App() {
     showChat,
     showCurriculum,
     curriculumInitialId,
+    curriculumView,
     showFullDashboard,
     selected,
     current?.title
@@ -1693,6 +1704,7 @@ export default function App() {
       if (activeId.current && !(await flush(activeId.current))) return
       pageRequest.current++
       setCurriculumInitialId(id)
+      setCurriculumView('overview')
       setStudiesTab('plan')
       setShowCurriculum(false)
       setShowFullDashboard(false)
@@ -1770,19 +1782,28 @@ export default function App() {
   const openAIAdminView = (tab: AIAdminTab = 'models') =>
     void (async () => {
       if (activeId.current && !(await flush(activeId.current))) return
-      const origin = showChat
-        ? 'chat'
-        : showCurriculum
-          ? 'curriculum'
-          : showFullDashboard
-            ? 'dashboard'
-            : 'library'
-      setAiAdminReturn(origin)
       setAiAdminTab(tab)
       setMobileSidebar(false)
     })()
 
   const workspace = () => {
+    if (aiAdminTab)
+      return (
+        <AsyncFeature
+          loader={loadAIAdmin}
+          label="Central de IA Local"
+          onExit={() => setAiAdminTab(null)}
+        >
+          {(AIAdminWorkspace) => (
+            <AIAdminWorkspace
+              initialTab={aiAdminTab}
+              theme={theme}
+              onTheme={toggleLightDark}
+              onBack={() => setAiAdminTab(null)}
+            />
+          )}
+        </AsyncFeature>
+      )
     if (hubSection === 'studies')
       return (
         <AsyncFeature
@@ -1797,6 +1818,8 @@ export default function App() {
             <StudiesWorkspace
               initialTab={studiesTab}
               initialItemId={curriculumInitialId}
+              initialView={curriculumView}
+              onViewChange={setCurriculumView}
               username={user.username}
               theme={theme}
               pages={nonFolderPages}
@@ -1932,28 +1955,6 @@ export default function App() {
           )}
         </AsyncFeature>
       )
-    if (aiAdminTab)
-      return (
-        <AsyncFeature
-          loader={loadAIAdmin}
-          label="Central de IA Local"
-          onExit={() => setAiAdminTab(null)}
-        >
-          {(AIAdminWorkspace) => (
-            <AIAdminWorkspace
-              initialTab={aiAdminTab}
-              theme={theme}
-              onTheme={toggleLightDark}
-              onBack={() => {
-                setAiAdminTab(null)
-                if (aiAdminReturn === 'chat') setShowChat(true)
-                else if (aiAdminReturn === 'curriculum') setShowCurriculum(true)
-                else if (aiAdminReturn === 'dashboard') setShowFullDashboard(true)
-              }}
-            />
-          )}
-        </AsyncFeature>
-      )
     if (showFlashcards)
       return (
         <AsyncFeature
@@ -2063,6 +2064,8 @@ export default function App() {
           {(CurriculumWorkspace) => (
             <CurriculumWorkspace
               initialItemId={curriculumInitialId}
+              initialView={curriculumView}
+              onViewChange={setCurriculumView}
               username={user.username}
               theme={theme}
               onTheme={toggleLightDark}
@@ -2117,6 +2120,7 @@ export default function App() {
               }}
               onCurriculum={(id) => {
                 setCurriculumInitialId(id)
+                setCurriculumView('overview')
                 setShowCurriculum(true)
                 setShowChat(false)
               }}
@@ -3651,6 +3655,7 @@ export default function App() {
             handleTreeSelect(id)
           }}
           onOpenSplit={(id) => {
+            showLibrary()
             setShowCurriculum(false)
             setShowFullDashboard(false)
             setShowChat(false)

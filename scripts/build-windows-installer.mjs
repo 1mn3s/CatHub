@@ -26,6 +26,13 @@ if (!existsSync(catHubExe)) {
 }
 
 const iconPath = resolve(root, 'src-tauri/icons/icon.ico')
+const payloadVersion = execFileSync('powershell.exe', [
+  '-NoProfile', '-NonInteractive', '-Command',
+  `(Get-Item -LiteralPath '${catHubExe.replaceAll("'", "''")}').VersionInfo.ProductVersion`
+], { encoding: 'utf8', windowsHide: true }).trim().split('+')[0]
+if (payloadVersion !== version) {
+  throw new Error(`CatHub.exe é v${payloadVersion}, mas o instalador seria v${version}. Recompile o desktop antes de empacotar.`)
+}
 if (!existsSync(iconPath)) {
   throw new Error(`Ícone não encontrado em ${iconPath}.`)
 }

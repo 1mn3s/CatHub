@@ -26,6 +26,11 @@ test('router parses and formats all application routes safely', () => {
   assert.deepEqual(parseHash('#/studies'), { section: 'studies', tab: 'dashboard' })
   assert.deepEqual(parseHash('#/studies?tab=plan'), { section: 'studies', tab: 'plan' })
   assert.deepEqual(parseHash('#/studies?tab=flashcards'), { section: 'studies', tab: 'flashcards' })
+  for (const view of ['learning', 'exercises', 'import'] as const) {
+    const route = { section: 'studies', tab: 'plan', view } as const
+    assert.deepEqual(parseHash(formatHash(route)), route)
+  }
+  assert.deepEqual(parseHash('#/studies?tab=plan&view=unknown'), { section: 'studies', tab: 'plan' })
   assert.deepEqual(parseHash('#/unknown/route'), { section: 'library', pageId: null })
 
   assert.equal(formatHash({ section: 'library', pageId: 'p1' }), '#/library/p1')

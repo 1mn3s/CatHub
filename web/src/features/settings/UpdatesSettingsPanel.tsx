@@ -538,7 +538,7 @@ export function UpdatesSettingsPanel({ autoCheck = false }: { autoCheck?: boolea
                   : installJob.status === 'launching'
                     ? 'Iniciando instalador…'
                     : installJob.status === 'done'
-                      ? 'Atualização pronta'
+                      ? 'Atualização concluída'
                       : installJob.status === 'cancelled'
                         ? 'Download cancelado'
                         : 'Falha na atualização'}
@@ -549,7 +549,7 @@ export function UpdatesSettingsPanel({ autoCheck = false }: { autoCheck?: boolea
                   <ShieldCheck size={13} /> SHA-256 OK
                 </span>
               )}
-              {isInstallActive && (
+              {(installJob.status === 'downloading' || installJob.status === 'verifying') && (
                 <button
                   type="button"
                   className="btn quiet sm"
@@ -647,7 +647,7 @@ export function UpdatesSettingsPanel({ autoCheck = false }: { autoCheck?: boolea
                       disabled={isInstallActive}
                       onClick={() =>
                         canInAppInstall &&
-                        ['windows-setup', 'windows-portable'].includes(result.recommendedAsset!.kind)
+                        ['windows-setup'].includes(result.recommendedAsset!.kind)
                           ? void startInstall({
                               downloadUrl: result.recommendedAsset!.downloadUrl,
                               assetName: result.recommendedAsset!.name,
@@ -804,7 +804,7 @@ export function UpdatesSettingsPanel({ autoCheck = false }: { autoCheck?: boolea
                           disabled={isInstallActive}
                           onClick={() =>
                             canInAppInstall &&
-                            ['windows-setup', 'windows-portable'].includes(
+                            ['windows-setup'].includes(
                               rel.recommendedAsset!.kind
                             )
                               ? void startInstall({

@@ -395,28 +395,57 @@ export function start(uid: string, input: ChatInput) {
           phase: 'planning',
           detail: 'Iniciando pesquisa profunda (notas locais + múltiplas buscas na web + leitura de fontes)…'
         }
-        const queuedStatuses: StreamChunk[] = []
-        const research = await runDeepResearch({
+        const statusQueue: StreamChunk[] = []
+        let notifyStatus: (() => void) | null = null
+        let researchDone = false
+        let researchError: unknown = null
+        const isLocal = value.mode === 'LOCAL_SERVER'
+
+        const researchPromise = runDeepResearch({
           uid,
           question: lastUserMessage,
           attachedSources,
           signal: controller.signal,
+          localModelBudget: isLocal,
           onProgress: (p) => {
             resetTimer()
-            queuedStatuses.push({
+            statusQueue.push({
               type: 'status',
               phase: p.phase,
               detail: p.detail,
               ...(p.queries ? { queries: p.queries } : {})
             })
+            notifyStatus?.()
+            notifyStatus = null
           }
         })
-        for (const st of queuedStatuses) yield st
-        sources = research.sources
+          .catch((err) => {
+            researchError = err
+            return null
+          })
+          .finally(() => {
+            researchDone = true
+            notifyStatus?.()
+            notifyStatus = null
+          })
+
+        while (!researchDone || statusQueue.length > 0) {
+          if (statusQueue.length > 0) {
+            yield statusQueue.shift()!
+          } else if (!researchDone) {
+            await new Promise<void>((resolve) => {
+              notifyStatus = resolve
+            })
+          }
+        }
+        const researchResult = await researchPromise
+        if (researchError) throw researchError
+
+        sources = researchResult?.sources || attachedSources
         effectiveProfile = {
           ...profile,
-          numCtx: Math.max(profile.numCtx, 8192),
-          numPredict: Math.max(profile.numPredict, 4096),
+          numCtx: Math.max(profile.numCtx, isLocal ? 6144 : 8192),
+          numPredict: Math.max(profile.numPredict, isLocal ? 3072 : 4096),
           temperature: Math.min(profile.temperature, 0.45)
         }
       } else {

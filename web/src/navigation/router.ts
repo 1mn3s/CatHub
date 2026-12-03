@@ -2,7 +2,7 @@ export type PlanView = 'overview' | 'learning' | 'exercises' | 'import'
 
 export type AppRoute =
   | { section: 'library'; pageId: string | null }
-  | { section: 'studies'; tab: 'dashboard' | 'plan' | 'flashcards'; itemId?: string }
+  | { section: 'studies'; tab: 'dashboard' | 'plan' | 'flashcards'; itemId?: string; view?: PlanView }
   | { section: 'plan'; view: PlanView; itemId?: string }
   | { section: 'dashboard' }
   | { section: 'chat' }
@@ -64,7 +64,11 @@ export function parseHash(rawHash: string): AppRoute {
     const rawTab = params.get('tab')
     const tab = rawTab === 'plan' || rawTab === 'flashcards' ? rawTab : 'dashboard'
     const itemId = params.get('item') ? safeDecode(params.get('item')!) ?? undefined : undefined
-    return { section: 'studies', tab, ...(itemId ? { itemId } : {}) }
+    const view = params.get('view') as PlanView
+    return {
+      section: 'studies', tab, ...(itemId ? { itemId } : {}),
+      ...(tab === 'plan' && PLAN_VIEWS.has(view) && view !== 'overview' ? { view } : {})
+    }
   }
 
   if (head === 'dashboard') return { section: 'dashboard' }
@@ -86,11 +90,14 @@ export function formatHash(route: AppRoute): string {
     case 'plan':
       if (route.itemId) return `#/plan/items/${encodeURIComponent(route.itemId)}`
       return route.view && route.view !== 'overview' ? `#/plan?view=${route.view}` : '#/plan'
-    case 'studies':
-      if (route.itemId) return `#/studies?tab=plan&item=${encodeURIComponent(route.itemId)}`
-      return route.tab === 'plan' || route.tab === 'flashcards'
+    case 'studies': {
+      const view = route.view && route.view !== 'overview' ? `&view=${route.view}` : ''
+      if (route.itemId) return `#/studies?tab=plan&item=${encodeURIComponent(route.itemId)}${view}`
+      if (route.tab === 'plan') return `#/studies?tab=plan${view}`
+      return route.tab === 'flashcards'
         ? `#/studies?tab=${route.tab}`
         : '#/studies'
+    }
     case 'dashboard':
       return '#/dashboard'
     case 'chat':

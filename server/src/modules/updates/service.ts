@@ -1,4 +1,4 @@
-import { spawn } from 'node:child_process'
+import { execFile } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import {
   closeSync,
@@ -12,8 +12,8 @@ import {
   writeFileSync
 } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { basename, join } from 'node:path'
-import { DATA_DIR } from '../../config.js'
+import { basename, dirname, join } from 'node:path'
+import { DATA_DIR, UPLOAD_DIR } from '../../config.js'
 import { logError, logInfo } from '../../diagnostics/logger.js'
 import { AppError } from '../../http/errors.js'
 import { APP_VERSION } from '../../version.js'
@@ -900,8 +900,54 @@ let installState: UpdateInstallState = {
 }
 let activeInstallController: AbortController | null = null
 
+export function readUpdateInstallResult(dataDir = DATA_DIR, currentVersion = APP_VERSION): UpdateInstallState | null {
+  try {
+    const result = JSON.parse(readFileSync(join(dataDir, 'updates-install-result.json'), 'utf8'))
+    if (typeof result.version !== 'string' || !['installed', 'error', 'launching'].includes(result.status)) return null
+    const confirmed = result.status === 'installed' && result.version.replace(/^v/i, '') === currentVersion
+    return {
+      status: confirmed ? 'done' : 'error', assetName: '', targetVersion: result.version,
+      downloadedBytes: 0, totalBytes: 0, percent: confirmed ? 100 : null,
+      verifiedSha256: null, startedAt: null,
+      message: confirmed ? `Atualização concluída. CatHub ${currentVersion} em execução.` : '',
+      error: confirmed ? '' : String(result.error || `A instalação de ${result.version} não foi confirmada. Versão em execução: ${currentVersion}.`)
+    }
+  } catch { return null }
+}
+
 export function getUpdateInstallState(): UpdateInstallState {
+  if (installState.status === 'idle' || installState.status === 'launching') {
+    const result = readUpdateInstallResult()
+    // A live launcher is still working until it records installed/error.
+    if (result && (installState.status === 'idle' || result.targetVersion.replace(/^v/i, '') === installState.targetVersion.replace(/^v/i, ''))) {
+      try {
+        const recorded = JSON.parse(readFileSync(join(DATA_DIR, 'updates-install-result.json'), 'utf8'))
+        if (installState.status === 'idle' || recorded.status !== 'launching') return result
+      } catch { /* launcher has not written a result yet */ }
+    }
+  }
   return { ...installState }
+}
+
+export function desktopInstallerArguments(options: {
+  mode: 'silent' | 'interactive'; desktopExe: string; dataDir: string; uploadDir: string; runtimeBase: string
+  tailscaleIp?: string; portalUrl?: string
+}): string[] {
+  if (options.mode === 'interactive') return []
+  return [
+    '--silent', '--relaunch', '--update',
+    `--install-dir=${dirname(options.desktopExe)}`, `--data-dir=${options.dataDir}`,
+    `--upload-dir=${options.uploadDir}`, `--runtime-dir=${options.runtimeBase}`,
+    ...(options.tailscaleIp ? [`--tailscale-ip=${options.tailscaleIp}`] : []),
+    ...(options.portalUrl ? [`--portal-url=${options.portalUrl}`] : [])
+  ]
+}
+
+export function validateInstallerVersion(actual: string, expected: string): void {
+  const core = (value: string) => value.trim().replace(/^v/i, '').split(/[+-]/)[0].split('.').slice(0, 3).join('.')
+  if (!/^\d+\.\d+\.\d+$/.test(core(actual)) || core(actual) !== core(expected)) {
+    throw new AppError(`O instalador baixado é da versão ${actual || 'desconhecida'}, mas a atualização solicitada é ${expected}. Baixe novamente pelo portal oficial.`, 502)
+  }
 }
 
 export function cancelUpdateInstall(): UpdateInstallState {
@@ -995,6 +1041,9 @@ export async function installDesktopUpdate(options: {
 
   const fetcher = options.fetcher || fetch
   const mode = options.mode === 'interactive' ? 'interactive' : 'silent'
+  if (assetName.toLowerCase().includes('portable')) {
+    throw new AppError('Para atualizar diretamente, escolha o instalador Windows. O portátil deve ser substituído manualmente.', 400)
+  }
   const controller = new AbortController()
   activeInstallController = controller
 
@@ -1107,6 +1156,20 @@ export async function installDesktopUpdate(options: {
       verifiedSha256 = true
     }
 
+    if (!options.skipSpawn && targetVersion) {
+      const fileVersion = await new Promise<string>((resolve, reject) => {
+        execFile('powershell.exe', [
+          '-NoProfile', '-NonInteractive', '-Command',
+          '[System.Diagnostics.FileVersionInfo]::GetVersionInfo($env:CATHUB_VERIFY_UPDATE).FileVersion'
+        ], {
+          windowsHide: true, timeout: 15000,
+          env: { ...process.env, CATHUB_VERIFY_UPDATE: destPath }
+        }, (error, stdout) => error ? reject(error) : resolve(stdout.trim()))
+      })
+      validateInstallerVersion(fileVersion, targetVersion)
+    }
+    controller.signal.throwIfAborted()
+
     installState = {
       ...installState,
       status: 'launching',
@@ -1117,25 +1180,28 @@ export async function installDesktopUpdate(options: {
           : 'Abrindo instalador…'
     }
 
-    const isPortable = assetName.toLowerCase().includes('portable')
     if (!options.skipSpawn) {
-      const args = !isPortable && mode === 'silent' ? ['--silent', '--relaunch'] : []
-      const child = spawn(destPath, args, {
-        detached: true,
-        stdio: 'ignore',
-        windowsHide: !isPortable && mode === 'silent'
+      const desktopExe = process.env.CATHUB_DESKTOP_EXE
+      if (!desktopExe) throw new AppError('Reinstale o CatHub com o novo instalador para habilitar a atualização direta.', 400)
+      const args = desktopInstallerArguments({
+        mode, desktopExe, dataDir: options.dataDir || DATA_DIR, uploadDir: UPLOAD_DIR,
+        runtimeBase: process.env.CATHUB_RUNTIME_BASE || join(dirname(desktopExe), 'runtime'),
+        tailscaleIp: process.env.TAILSCALE_IP, portalUrl: process.env.CATHUB_UPDATE_PORTAL_URL
       })
-      child.unref()
+      writeFileSync(join(options.dataDir || DATA_DIR, 'updates-install-result.json'), JSON.stringify({ status: 'launching', version: targetVersion, error: '' }))
+      await new Promise<void>((resolve, reject) => {
+        execFile(desktopExe, ['--launch-update', destPath, ...args], { windowsHide: true }, (error) => error ? reject(error) : resolve())
+      })
     }
 
     installState = {
       ...installState,
-      status: 'done',
+      status: options.skipSpawn ? 'done' : 'launching',
       verifiedSha256,
       message:
-        mode === 'silent' && !isPortable
-          ? 'Instalador iniciado! O CatHub vai reiniciar na nova versão.'
-          : 'Executável aberto!'
+        mode === 'silent'
+          ? 'Instalação em andamento. A versão será confirmada após reiniciar o CatHub.'
+          : 'Instalador aberto. Conclua a instalação para atualizar o aplicativo.'
     }
 
     logInfo('updates.install', 'Instalador de atualização iniciado', {

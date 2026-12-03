@@ -47,6 +47,29 @@ namespace CatHubInstaller
         public const string PayloadResourceName = "CatHub.exe.gz";
         public const string IconResourceName = "icon.ico";
 
+        public static void VerifyInstalledVersion(string exe)
+        {
+            var expected = new Version(AppVersion.Split('-')[0]);
+            var actual = FileVersionInfo.GetVersionInfo(exe);
+            if (actual.FileMajorPart != expected.Major || actual.FileMinorPart != expected.Minor ||
+                actual.FileBuildPart != expected.Build)
+                throw new InvalidOperationException("O executável instalado não corresponde à versão " + AppVersion + ".");
+        }
+
+        private static string JsonString(string value)
+        {
+            return "\"" + (value ?? "").Replace("\\", "\\\\").Replace("\"", "\\\"")
+                .Replace("\r", "\\r").Replace("\n", "\\n").Replace("\t", "\\t") + "\"";
+        }
+
+        public static void WriteUpdateResult(InstallConfig cfg, string status, string error)
+        {
+            Directory.CreateDirectory(cfg.DataDir);
+            File.WriteAllText(Path.Combine(cfg.DataDir, "updates-install-result.json"),
+                "{\"status\":" + JsonString(status) + ",\"version\":" + JsonString(AppVersion) +
+                ",\"error\":" + JsonString(error) + "}", new UTF8Encoding(false));
+        }
+
         public static string DefaultLocalAppData()
         {
             return Path.Combine(
@@ -224,7 +247,7 @@ namespace CatHubInstaller
                 : Path.GetFullPath(cfg.ImportDataFrom.Trim());
         }
 
-        public static void StopRunningCatHub()
+        public static void StopRunningCatHub(string targetExe = null)
         {
             try
             {
@@ -232,6 +255,9 @@ namespace CatHubInstaller
                 {
                     try
                     {
+                        if (targetExe != null && !string.Equals(
+                            Path.GetFullPath(proc.MainModule.FileName), Path.GetFullPath(targetExe),
+                            StringComparison.OrdinalIgnoreCase)) continue;
                         if (!proc.HasExited)
                         {
                             proc.Kill();
@@ -251,7 +277,7 @@ namespace CatHubInstaller
                 throw new InvalidOperationException("Pacote CatHub.exe embutido não encontrado neste instalador.");
 
             report(5, "Verificando se o CatHub está em execução...");
-            StopRunningCatHub();
+            StopRunningCatHub(Path.Combine(cfg.InstallDir, "CatHub.exe"));
 
             report(15, "Criando estrutura padronizada de pastas...");
             Directory.CreateDirectory(cfg.InstallDir);
@@ -282,7 +308,7 @@ namespace CatHubInstaller
                 catch (Exception ex)
                 {
                     lastDeleteErr = ex;
-                    StopRunningCatHub();
+                    StopRunningCatHub(targetExe);
                     System.Threading.Thread.Sleep(400);
                 }
             }
@@ -291,6 +317,8 @@ namespace CatHubInstaller
                 TryDeleteFile(tempExe);
                 throw new InvalidOperationException("Não foi possível substituir CatHub.exe (feche o aplicativo e tente novamente): " + lastDeleteErr.Message);
             }
+
+            VerifyInstalledVersion(targetExe);
 
             report(55, "Salvando ícone e configurando caminhos...");
             string iconPath = Path.Combine(cfg.InstallDir, "icon.ico");
@@ -393,6 +421,7 @@ namespace CatHubInstaller
                 RegisterUninstallEntry(cfg, targetExe, setupCopy, iconPath);
             }
 
+            WriteUpdateResult(cfg, "installed", "");
             report(100, "Instalação concluída com sucesso!");
         }
 
@@ -1056,6 +1085,7 @@ namespace CatHubInstaller
             bool checkPayload = false;
             bool removeData = false;
             bool relaunch = false;
+            bool update = false;
             var cfg = InstallerCore.LoadExistingOrDefaultConfig();
 
             foreach (var raw in args ?? new string[0])
@@ -1066,6 +1096,7 @@ namespace CatHubInstaller
                 else if (arg.Equals("--check-payload", StringComparison.OrdinalIgnoreCase)) checkPayload = true;
                 else if (arg.Equals("--remove-data", StringComparison.OrdinalIgnoreCase)) removeData = true;
                 else if (arg.Equals("--relaunch", StringComparison.OrdinalIgnoreCase)) relaunch = true;
+                else if (arg.Equals("--update", StringComparison.OrdinalIgnoreCase)) update = true;
                 else if (arg.Equals("--no-shortcuts", StringComparison.OrdinalIgnoreCase))
                 {
                     cfg.CreateDesktopShortcut = false;
@@ -1104,6 +1135,7 @@ namespace CatHubInstaller
                     }
                     else
                     {
+                        if (update) InstallerCore.WriteUpdateResult(cfg, "launching", "");
                         InstallerCore.RunInstall(cfg, (p, m) => { });
                         if (relaunch)
                         {
@@ -1121,8 +1153,12 @@ namespace CatHubInstaller
                     }
                     return 0;
                 }
-                catch
+                catch (Exception error)
                 {
+                    if (update)
+                    {
+                        try { InstallerCore.WriteUpdateResult(cfg, "error", error.Message); } catch { }
+                    }
                     return 1;
                 }
             }

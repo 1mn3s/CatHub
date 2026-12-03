@@ -33,6 +33,7 @@ import { Dialog } from '../../components/Dialog'
 import { describeActiveProvider, isActiveAIMode, useAI } from './AIContext'
 import type { ChatSource, ModelProfile, Settings } from './AIContext'
 import { MarkdownMessage } from './MarkdownMessage'
+import { useChatAutoScroll } from './useChatAutoScroll'
 import './ai.css'
 import { ModelManagerLauncher } from './ModelManagerLauncher'
 
@@ -216,11 +217,7 @@ export function AIPanel() {
     setConfirmApply(false)
   }, [ai.selection, ai.answer])
 
-  useEffect(() => {
-    const el = threadRef.current
-    if (!el || optionsOpen) return
-    el.scrollTop = el.scrollHeight
-  }, [ai.messages.length, ai.answer, ai.busy, optionsOpen])
+  useChatAutoScroll(threadRef, ai.messages.length, ai.answer, ai.busy, optionsOpen)
 
   async function work(task: () => Promise<unknown>) {
     setWorking(true)
@@ -263,9 +260,7 @@ export function AIPanel() {
 
   const submitPrompt = () => {
     if (!readyToChat || (!prompt.trim() && !ai.selection && !ai.attachedFiles.length)) return
-    void (async () => {
-      if (await ai.generate(prompt, language)) setPrompt('')
-    })()
+    void ai.generate(prompt, language)
   }
 
   const handleCopyMessage = (text: string, index: number) => {
@@ -1071,7 +1066,7 @@ export function AIPanel() {
                 </label>
                 <label
                   className={`ai-context-chip ${ai.useWebSearch ? 'is-active' : ''}`}
-                  title="Pesquisar na web"
+                  title="Busca rápida na web (substituída automaticamente se Pesquisa Profunda estiver ativa)"
                 >
                   <input
                     type="checkbox"
@@ -1084,7 +1079,7 @@ export function AIPanel() {
                 </label>
                 <label
                   className={`ai-context-chip ${ai.useDeepResearch ? 'is-active' : ''}`}
-                  title="Pesquisa Profunda: múltiplas consultas (notas + web), leitura completa de artigos e resposta estruturada com citações"
+                  title="Pesquisa Profunda: já inclui busca na Web + notas locais, leitura completa de artigos e relatório estruturado com citações"
                 >
                   <input
                     type="checkbox"
@@ -1121,12 +1116,12 @@ export function AIPanel() {
               value={prompt}
               onChange={(e) => setPrompt(e.target.value)}
               onKeyDown={(event) => {
-                if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
+                if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing && !ai.busy) {
                   event.preventDefault()
                   submitPrompt()
                 }
               }}
-              disabled={ai.busy || !enabled}
+              disabled={!enabled}
               placeholder="Mensagem…"
             />
 

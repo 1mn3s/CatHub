@@ -1,5 +1,6 @@
 import {
   createContext,
+  startTransition,
   useCallback,
   useContext,
   useEffect,
@@ -281,8 +282,16 @@ export function AIProvider({
   const [profile, setProfile] = useState<ModelProfile | null>(null)
   const [useActiveNote, setUseActiveNote] = useState(false)
   const [useLibraryRag, setUseLibraryRag] = useState(false)
-  const [useWebSearch, setUseWebSearch] = useState(false)
-  const [useDeepResearch, setUseDeepResearch] = useState(false)
+  const [useWebSearch, setUseWebSearchState] = useState(false)
+  const [useDeepResearch, setUseDeepResearchState] = useState(false)
+  const setUseWebSearch = useCallback((value: boolean) => {
+    setUseWebSearchState(value)
+    if (value) setUseDeepResearchState(false)
+  }, [])
+  const setUseDeepResearch = useCallback((value: boolean) => {
+    setUseDeepResearchState(value)
+    if (value) setUseWebSearchState(false)
+  }, [])
   const [researchDetail, setResearchDetail] = useState('')
   const [researchQueries, setResearchQueries] = useState<string[]>([])
   const [attachedPages, setAttachedPages] = useState<AttachedNote[]>([])
@@ -872,7 +881,8 @@ export function AIProvider({
       selectionText,
       action,
       language,
-      regenerate
+      regenerate,
+      requestOperation
     }: {
       baseMessages: DisplayMessage[]
       nextDisplay: DisplayMessage[]
@@ -882,12 +892,21 @@ export function AIProvider({
       action: Action | 'chat'
       language: string
       regenerate?: boolean
+      requestOperation?: { id: string; controller: AbortController }
     }) => {
       const currentInfo = infoRef.current!
-      const id = crypto.randomUUID()
-      const controller = new AbortController()
+      if (requestOperation && operation.current?.id !== requestOperation.id) return false
+      const { id, controller } = requestOperation ?? {
+        id: crypto.randomUUID(), controller: new AbortController()
+      }
       operation.current = { id, controller }
-      const timeout = window.setTimeout(() => controller.abort('timeout'), 185000)
+      let idleTimeout = 0
+      const resetIdleTimeout = () => {
+        window.clearTimeout(idleTimeout)
+        idleTimeout = window.setTimeout(() => controller.abort('timeout'), 185000)
+      }
+      const hardTimeout = window.setTimeout(() => controller.abort('timeout'), 600000)
+      resetIdleTimeout()
 
       setMessages(nextDisplay)
       setAnswer('')
@@ -927,6 +946,14 @@ export function AIProvider({
       let result = ''
       let done = false
       let responseSources: ChatSource[] = []
+      let previewTimer: ReturnType<typeof setTimeout> | undefined
+      let receiving = false
+      const publishPreview = () => {
+        previewTimer = undefined
+        if (operation.current?.id !== id) return
+        const preview = result
+        startTransition(() => setAnswer(preview))
+      }
 
       try {
         const response = await fetch('/api/ai/chat', {
@@ -959,6 +986,7 @@ export function AIProvider({
         const reader = response.body.getReader()
         const decoder = new TextDecoder()
         let buffer = ''
+        let lastYield = performance.now()
         try {
           while (true) {
             const chunk = await reader.read()
@@ -975,6 +1003,7 @@ export function AIProvider({
               if (!line.trim()) continue
               const event = JSON.parse(line)
               if (operation.current?.id !== id) return false
+              resetIdleTimeout()
               if (event.type === 'error') throw new Error(event.error || 'Geração interrompida.')
               if (event.type === 'status') {
                 if (typeof event.detail === 'string') {
@@ -992,17 +1021,25 @@ export function AIProvider({
               if (event.type === 'token' && typeof event.text === 'string') {
                 result += event.text
                 if (result.length > 32000) throw new Error('Resposta excessiva.')
-                setAnswer(result)
-                setStatus(
+                // Tokens can arrive much faster than the browser can paint.
+                if (previewTimer === undefined) previewTimer = setTimeout(publishPreview, 80)
+                if (!receiving) setStatus(
                   deepResearchEnabled
                     ? 'Sintetizando relatório de pesquisa profunda…'
                     : 'Recebendo resposta do modelo de IA…'
                 )
+                receiving = true
               }
               if (event.type === 'done') done = true
             }
             if (buffer.length > 64000) throw new Error('Bloco de resposta excessivo.')
             if (chunk.done) break
+            if (performance.now() - lastYield >= 8) {
+              // Buffered network chunks may resolve in a continuous microtask loop.
+              // Give typing, navigation and cancellation a turn before reading more.
+              await new Promise((resolve) => setTimeout(resolve, 0))
+              lastYield = performance.now()
+            }
           }
         } finally {
           await reader.cancel().catch(() => {})
@@ -1010,6 +1047,8 @@ export function AIProvider({
         }
         if (!done) throw new Error('Conexão interrompida antes de concluir a resposta.')
         if (operation.current?.id !== id) return false
+        clearTimeout(previewTimer)
+        setAnswer(result)
         setConnectionState('connected')
         setMessages([
           ...nextDisplay,
@@ -1044,10 +1083,13 @@ export function AIProvider({
               : 'Falha de conexão com a IA.'
         )
         setStatus('Resposta incompleta. Não pode ser aplicada.')
+        setAnswer(result)
         setMessages(baseMessages)
         return false
       } finally {
-        clearTimeout(timeout)
+        window.clearTimeout(idleTimeout)
+        window.clearTimeout(hardTimeout)
+        clearTimeout(previewTimer)
         if (operation.current?.id === id) {
           operation.current = null
           setBusy(false)
@@ -1102,19 +1144,27 @@ export function AIProvider({
         return false
       }
 
+      // Reserve the request before creating its conversation, so a second click
+      // cannot start another generation while that API call is still pending.
+      const requestOperation = { id: crypto.randomUUID(), controller: new AbortController() }
+      operation.current = requestOperation
+      setBusy(true)
       let convId = activeConversationRef.current
       if (!convId && !currentSelection) {
         try {
           const created = await api<{ conversation: ConversationSummary }>('/ai/conversations', {
             method: 'POST',
+            signal: requestOperation.controller.signal,
             body: JSON.stringify({ title: text.slice(0, 60) })
           })
+          if (operation.current?.id !== requestOperation.id) return false
           convId = created.conversation.id
           setActiveConversationId(convId)
         } catch {
           // Proceed ephemerally if creation fails.
         }
       }
+      if (operation.current?.id !== requestOperation.id) return false
 
       const nextDisplay: DisplayMessage[] = [
         ...currentMessages,
@@ -1126,15 +1176,25 @@ export function AIProvider({
         }
       ]
 
-      return streamChat({
+      // Clear only the submitted draft; a draft typed while streaming belongs
+      // to the next question and must survive completion, errors and cancellation.
+      setPrompt((draft) => draft === promptText ? '' : draft)
+      const succeeded = await streamChat({
         baseMessages: currentMessages,
         nextDisplay,
         requestMessages: next,
         convId,
         selectionText: currentSelection?.text || '',
         action: currentSelection?.action || 'chat',
-        language
+        language,
+        requestOperation
       })
+      const explicitlyCancelled = requestOperation.controller.signal.aborted
+        && requestOperation.controller.signal.reason !== 'timeout'
+      if (!succeeded && !explicitlyCancelled && activeConversationRef.current === convId) {
+        setPrompt((draft) => draft || promptText)
+      }
+      return succeeded
     },
     [streamChat]
   )

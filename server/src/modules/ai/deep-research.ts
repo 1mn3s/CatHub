@@ -16,9 +16,12 @@ export type DeepResearchProgress = {
 const STOPWORDS_PT = new Set([
   'o', 'a', 'os', 'as', 'um', 'uma', 'de', 'do', 'da', 'dos', 'das', 'em', 'no', 'na', 'nos', 'nas',
   'por', 'para', 'com', 'sem', 'sob', 'sobre', 'entre', 'que', 'qual', 'quais', 'como', 'quando',
-  'onde', 'porque', 'por', 'fazer', 'fale', 'explique', 'me', 'diga', 'quero', 'saber', 'pesquise',
+  'onde', 'porque', 'fazer', 'fale', 'explique', 'me', 'diga', 'quero', 'saber', 'pesquise',
   'pesquisa', 'profunda', 'detalhada', 'completo', 'completa', 'mais', 'melhor', 'muito', 'muita',
-  'isso', 'isto', 'esse', 'essa', 'este', 'esta', 'ser', 'estar', 'ter', 'foi', 'sao', 'são', 'uma'
+  'isso', 'isto', 'esse', 'essa', 'este', 'esta', 'ser', 'estar', 'ter', 'foi', 'sao', 'são',
+  'falava', 'fala', 'falar', 'poderia', 'pode', 'ajudar', 'ajuda', 'inicio', 'início', 'comecar',
+  'começar', 'interessante', 'super', 'gostaria', 'preciso', 'estou', 'estudando', 'entender',
+  'ola', 'olá', 'oi', 'cara', 'porfavor', 'favor', 'tipo', 'coisa', 'coisas', 'algo', 'sobre'
 ])
 
 function isSafePublicUrl(rawUrl: string): boolean {
@@ -76,11 +79,12 @@ export function buildDeepResearchQueries(rawQuestion: string): string[] {
   if (!clean) return []
 
   const keywords = extractKeywords(clean) || clean
-  const candidates: string[] = [clean]
+  const useKeywordsAsPrimary = keywords.length >= 4 && keywords.length < clean.length * 0.85
+  const candidates: string[] = [useKeywordsAsPrimary ? keywords : clean]
 
   // Angle 2: Technical / conceptual breakdown & how it works
   if (keywords.length >= 4) {
-    candidates.push(`${keywords} funcionamento conceitos principais detalhes`)
+    candidates.push(`${keywords} explicação origem contexto`)
   }
 
   // Angle 3: Practical comparison, examples, trade-offs or recent developments
@@ -88,7 +92,7 @@ export function buildDeepResearchQueries(rawQuestion: string): string[] {
   if (hasCompare) {
     candidates.push(`${keywords} comparativo vantagens desvantagens casos de uso`)
   } else {
-    candidates.push(`${keywords} exemplos práticos melhores práticas limitações`)
+    candidates.push(`${keywords} exemplos práticos detalhes`)
   }
 
   // Deduplicate case-insensitively
@@ -147,7 +151,8 @@ export function extractReadableTextFromHtml(html: string, maxChars = 2000): stri
 export async function fetchReadablePageExcerpt(
   url: string,
   signal: AbortSignal,
-  fetchFn: typeof fetch = fetch
+  fetchFn: typeof fetch = fetch,
+  maxChars = 2000
 ): Promise<string | null> {
   if (!isSafePublicUrl(url)) return null
   const timeout = AbortSignal.timeout(5500)
@@ -169,8 +174,8 @@ export async function fetchReadablePageExcerpt(
     if (!contentType.includes('text/html') && !contentType.includes('text/plain')) return null
     const raw = (await res.text()).slice(0, 280_000)
     const excerpt = contentType.includes('text/plain')
-      ? raw.replace(/\s+/g, ' ').trim().slice(0, 2000)
-      : extractReadableTextFromHtml(raw, 2000)
+      ? raw.replace(/\s+/g, ' ').trim().slice(0, maxChars)
+      : extractReadableTextFromHtml(raw, maxChars)
     return excerpt.length >= 120 ? excerpt : null
   } catch {
     return null
@@ -184,12 +189,18 @@ export async function runDeepResearch(params: {
   signal: AbortSignal
   onProgress?: (progress: DeepResearchProgress) => Promise<void> | void
   webOptions?: WebSearchOptions
+  localModelBudget?: boolean
 }): Promise<{
   sources: ChatSource[]
   queries: string[]
   pagesRead: number
 }> {
-  const { uid, question, attachedSources, signal, onProgress, webOptions } = params
+  const { uid, question, attachedSources, signal, onProgress, webOptions, localModelBudget } = params
+  const maxLocalRag = localModelBudget ? 4 : 6
+  const maxWebSources = localModelBudget ? 6 : 10
+  const maxPagesToRead = localModelBudget ? 3 : 4
+  const maxExcerptChars = localModelBudget ? 1200 : 2000
+
   const queries = buildDeepResearchQueries(question)
   if (!queries.length) {
     return { sources: attachedSources, queries: [], pagesRead: 0 }
@@ -205,10 +216,10 @@ export async function runDeepResearch(params: {
   const excludeIds = new Set(attachedSources.map((s) => s.id))
   const localRag: ChatSource[] = []
   for (const q of queries) {
-    if (localRag.length >= 6) break
+    if (localRag.length >= maxLocalRag) break
     const hits = repo.searchNotesForRag(uid, q, excludeIds)
     for (const hit of hits) {
-      if (localRag.length >= 6) break
+      if (localRag.length >= maxLocalRag) break
       if (!excludeIds.has(hit.id)) {
         excludeIds.add(hit.id)
         localRag.push(hit)
@@ -227,7 +238,7 @@ export async function runDeepResearch(params: {
   const webBatches = await Promise.all(
     queries.map((q) =>
       searchWebForAi(q, signal, {
-        maxResults: 5,
+        maxResults: localModelBudget ? 4 : 5,
         ...webOptions
       }).catch(() => [] as ChatSource[])
     )
@@ -237,7 +248,7 @@ export async function runDeepResearch(params: {
   const seenUrls = new Set<string>()
   for (const batch of webBatches) {
     for (const item of batch) {
-      if (webSources.length >= 10) break
+      if (webSources.length >= maxWebSources) break
       const key = (item.url || item.title).toLowerCase()
       if (seenUrls.has(key)) continue
       seenUrls.add(key)
@@ -248,8 +259,8 @@ export async function runDeepResearch(params: {
     }
   }
 
-  // Deep-read top 4 web articles to replace short search snippets with full rich excerpts
-  const toRead = webSources.slice(0, 4).filter((s) => Boolean(s.url))
+  // Deep-read top web articles to replace short search snippets with full rich excerpts
+  const toRead = webSources.slice(0, maxPagesToRead).filter((s) => Boolean(s.url))
   let pagesRead = 0
   if (toRead.length > 0 && !signal.aborted) {
     await onProgress?.({
@@ -261,7 +272,7 @@ export async function runDeepResearch(params: {
 
     const fetchFn = webOptions?.fetchFn || fetch
     const excerpts = await Promise.all(
-      toRead.map((s) => fetchReadablePageExcerpt(s.url!, signal, fetchFn))
+      toRead.map((s) => fetchReadablePageExcerpt(s.url!, signal, fetchFn, maxExcerptChars))
     )
     for (let i = 0; i < toRead.length; i++) {
       const fullText = excerpts[i]

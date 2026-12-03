@@ -3,6 +3,7 @@ import { Gauge, GraduationCap, WalletCards } from 'lucide-react'
 import { AsyncFeature } from '../../components/AsyncFeature'
 import { prefetchStudiesTab } from '../../navigation/prefetch'
 import type { PageMeta } from '../../types'
+import type { PlanView } from '../../navigation/router'
 
 const loadDashboard = () =>
   import('../dashboard/Dashboard').then((module) => ({ default: module.Dashboard }))
@@ -22,6 +23,8 @@ export type StudiesTab = 'dashboard' | 'plan' | 'flashcards'
 type Props = {
   initialTab?: StudiesTab
   initialItemId?: string
+  initialView?: PlanView
+  onViewChange?: (view: PlanView) => void
   username: string
   theme: 'dark' | 'light'
   pages: PageMeta[]
@@ -37,6 +40,8 @@ type Props = {
 export function StudiesWorkspace({
   initialTab = 'dashboard',
   initialItemId,
+  initialView,
+  onViewChange,
   username,
   theme,
   pages,
@@ -175,6 +180,8 @@ export function StudiesWorkspace({
               {(CurriculumWorkspace) => (
                 <CurriculumWorkspace
                   initialItemId={curriculumItemId}
+                  initialView={initialView}
+                  onViewChange={onViewChange}
                   username={username}
                   theme={theme}
                   onTheme={onTheme}

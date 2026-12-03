@@ -116,7 +116,11 @@ try {
     assert.equal(await editor.evaluate((el) => getComputedStyle(el).fontSize), '18px')
     const mainBox = await page.locator('.note-main').boundingBox()
     const contentBox = await editor.boundingBox()
-    assert.ok(mainBox.width - contentBox.width < 55, 'Full width must keep only compact gutters')
+    const blockControlsWidth = await page.locator('.editor-content').evaluate(
+      (el) => parseFloat(getComputedStyle(el).paddingLeft)
+    )
+    assert.ok(blockControlsWidth <= 44, 'Block controls must keep a compact gutter')
+    assert.ok(mainBox.width - contentBox.width - blockControlsWidth < 55, 'Full width must keep only compact gutters besides block controls')
     assert.ok(contentBox.height >= mainBox.height - 150, 'Editor must fill available height')
     await editor.fill('Edicao preservada ao trocar de abas')
     await page.keyboard.press('Control+s')

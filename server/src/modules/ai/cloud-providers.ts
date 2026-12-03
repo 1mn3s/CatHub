@@ -34,7 +34,7 @@ export const CLOUD_PROVIDERS: readonly CloudProviderSpec[] = [
     docsUrl: 'https://aistudio.google.com/apikey',
     keyPlaceholder: 'AIza...',
     defaultModel: 'gemini-2.5-flash',
-    suggestedModels: ['gemini-2.5-flash', 'gemini-2.5-pro', 'gemini-2.0-flash']
+    suggestedModels: ['gemini-2.5-flash', 'gemini-2.5-flash-lite', 'gemini-2.5-pro', 'gemini-2.0-flash']
   },
   {
     id: 'openai',

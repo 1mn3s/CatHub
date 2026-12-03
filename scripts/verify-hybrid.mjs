@@ -346,7 +346,7 @@ try {
   await page.screenshot({ animations: 'disabled', path: 'artifacts/learning-hybrid-1920-dark.png' })
   await page.getByRole('button', { name: 'Configura\u00e7\u00f5es', exact: true }).click()
   const preferences = page.getByRole('dialog', {
-    name: 'Configura\u00e7\u00f5es e dados',
+    name: 'Configura\u00e7\u00f5es',
     exact: true
   })
   await preferences.locator('.usm-nav').getByRole('button', { name: 'Estudo & Timer', exact: true }).click()

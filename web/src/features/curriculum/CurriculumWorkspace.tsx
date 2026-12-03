@@ -18,6 +18,7 @@ import {
 } from 'lucide-react'
 import { api, download } from '../../api'
 import type { PageMeta } from '../../types'
+import type { PlanView } from '../../navigation/router'
 import { AppSidebar, HeaderNav } from '../../components/AppSidebar'
 import { SidebarTools } from '../../components/SidebarTools'
 import { LearningIndicator } from '../learning/LearningContext'
@@ -51,6 +52,8 @@ const Exercises = lazy(() =>
 
 type Props = {
   initialItemId?: string
+  initialView?: PlanView
+  onViewChange?: (view: PlanView) => void
   username: string
   theme: 'dark' | 'light'
   onTheme: () => void
@@ -78,6 +81,8 @@ function Progress({ item }: { item: Item }) {
 }
 export function CurriculumWorkspace({
   initialItemId,
+  initialView = 'overview',
+  onViewChange,
   username: _username,
   theme,
   onTheme,
@@ -90,9 +95,12 @@ export function CurriculumWorkspace({
   onOpenNote,
   studiesSubbar
 }: Props) {
-  const [section, setSection] = useState<'overview' | 'learning' | 'exercises' | 'import'>(
-    'overview'
-  )
+  const [section, setSection] = useState<PlanView>(initialView)
+  useEffect(() => setSection(initialView), [initialView])
+  const changeSection = (view: PlanView) => {
+    setSection(view)
+    onViewChange?.(view)
+  }
   const [items, setItems] = useState<Item[]>([]),
     [pages, setPages] = useState<PageMeta[]>([]),
     [selected, setSelected] = useState<Detail | null>(null)
@@ -192,7 +200,7 @@ export function CurriculumWorkspace({
       if (request === navigation.current) setBusy(false)
       return
     }
-    if (!id) setSection('overview')
+    if (!id) changeSection('overview')
     setBusy(true)
     try {
       const detail = id ? (await api<{ item: Detail }>(`/curriculum/items/${id}`)).item : null
@@ -648,7 +656,7 @@ export function CurriculumWorkspace({
                     key={id}
                     type="button"
                     aria-current={section === id ? 'page' : undefined}
-                    onClick={() => setSection(id)}
+                    onClick={() => changeSection(id)}
                   >
                     {label}
                   </button>

@@ -31,6 +31,9 @@ try {
   if (process.platform !== 'win32') chmodSync(join(temporary, 'node'), 0o755)
   const check = `
     import assert from 'node:assert/strict';
+    const expectedVersion = ${JSON.stringify(JSON.parse(readFileSync(join(root, 'package.json'), 'utf8')).version)};
+    const { APP_VERSION } = await import('./server/dist/version.js');
+    assert.equal(APP_VERSION, expectedVersion, 'Packaged backend version must match the release');
     const { createApp } = await import('./server/dist/app.js');
     const { db, closeDb } = await import('./server/dist/persistence/connection.js');
     createApp();

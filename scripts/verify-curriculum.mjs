@@ -93,8 +93,8 @@ try {
     assert.ok(response.ok, await response.clone().text())
     return response.json()
   }
-  const areas = (await api('/curriculum/items')).items
-  let parentId = areas[0].id,
+  const area = (await api('/curriculum/items', 'POST', { kind: 'area', title: 'Programação geral' })).item
+  let parentId = area.id,
     lessonId = '',
     subjectId = ''
   for (const [kind, title] of [
@@ -163,7 +163,7 @@ try {
   )
   const settingsButton = page.getByRole('button', { name: 'Configurações', exact: true }).last()
   await settingsButton.click()
-  const settingsDialog = page.getByRole('dialog', { name: 'Configurações e dados' })
+  const settingsDialog = page.getByRole('dialog', { name: 'Configurações' })
   await settingsDialog.waitFor()
   for (let i = 0; i < 12; i++) {
     await page.keyboard.press('Tab')
@@ -199,6 +199,8 @@ try {
   await page.getByRole('button', { name: 'Recolher CatHub AI', exact: true }).click()
   async function openAI() {
     await page.getByRole('button', { name: 'Configura\u00e7\u00f5es', exact: true }).last().click()
+    await page.locator('.usm-nav').getByRole('button', { name: 'IA & Nuvem', exact: true }).click()
+    await page.getByRole('tab', { name: 'IA Local (Ollama)', exact: true }).click()
     await page.getByRole('button', { name: 'Abrir assistente opcional', exact: true }).click()
   }
   async function enableAI() {
@@ -226,7 +228,7 @@ try {
       .click()
     await page.getByLabel('Modelo instalado', { exact: true }).selectOption('fixture:tiny')
     await page.getByRole('button', { name: 'Salvar configuração de IA', exact: true }).click()
-    await page.getByText('Ollama no servidor próprio · fixture:tiny', { exact: true }).waitFor()
+    await page.getByText('Servidor local · fixture:tiny', { exact: true }).waitFor()
   }
   const readNavigation = () =>
     page.locator('.app-navigation:visible button').evaluateAll((buttons) =>
@@ -423,7 +425,7 @@ try {
     .getByLabel('Mensagem ou instrução adicional', { exact: true })
     .fill('Explique esse assunto')
   await page.getByRole('button', { name: 'Gerar resposta', exact: true }).click()
-  await page.getByText('Recebendo resposta do modelo local…', { exact: true }).waitFor()
+  await page.getByText('Recebendo resposta do modelo de IA…', { exact: true }).waitFor()
   await page.getByRole('button', { name: 'Cancelar geração', exact: true }).click()
   await page
     .getByText('Cancelado. O texto parcial não pode ser aplicado.', { exact: true })
