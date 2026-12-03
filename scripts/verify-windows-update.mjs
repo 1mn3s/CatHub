@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { execFileSync, spawn } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { once } from 'node:events'
-import { existsSync, mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdtempSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve, sep } from 'node:path'
 
@@ -36,7 +36,9 @@ try {
   const result = JSON.parse(readFileSync(join(dataDir, 'updates-install-result.json'), 'utf8'))
   assert.equal(result.status, 'installed')
   assert.equal(result.version, version)
-  assert.equal(result.exePath, join(installDir, 'CatHub.exe'))
+  // Windows runners can expose TEMP through an 8.3 alias (RUNNER~1), while
+  // the installer records its expanded path. Compare the actual files.
+  assert.equal(realpathSync.native(result.exePath), realpathSync.native(join(installDir, 'CatHub.exe')))
   assert.equal(result.payloadSha256, createHash('sha256').update(readFileSync(app)).digest('hex'))
   assert.equal(createHash('sha256').update(readFileSync(join(installDir, 'CatHub.exe'))).digest('hex'), result.payloadSha256)
   const installedVersion = execFileSync('powershell.exe', [
@@ -73,7 +75,7 @@ try {
     await new Promise(resolve => setTimeout(resolve, 100))
   }
   assert.equal(portableResult?.status, 'installed', JSON.stringify(portableResult))
-  assert.equal(portableResult.exePath, portable)
+  assert.equal(realpathSync.native(portableResult.exePath), realpathSync.native(portable))
   assert.equal(createHash('sha256').update(readFileSync(portable)).digest('hex'), result.payloadSha256)
   assert.equal(existsSync(join(portableDir, 'CatHub.exe')), false, 'Do not silently install a sibling executable')
   assert.equal(unrelatedApp.exitCode, null, 'Other installations must remain running')
