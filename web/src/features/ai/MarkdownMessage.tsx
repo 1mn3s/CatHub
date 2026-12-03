@@ -3,7 +3,11 @@ import type { ReactNode } from 'react'
 import { Check, Copy } from 'lucide-react'
 import { parseBlocks } from './markdownBlocks'
 
-const INLINE_PATTERN = /(`[^`\n]+`|\*\*[^*\n]+\*\*|__[^_\n]+__|\*[^*\n]+\*)/g
+const INLINE_PATTERN = /(`[^`\n]+`|\[[^\]\n]+\]\(https?:\/\/(?:[^\s()]|\([^\s()]*\))*\)|<https?:\/\/[^\s<>]+>|https?:\/\/[^\s<>]+|\*\*[^*\n]+\*\*|__[^_\n]+__|\*[^*\n]+\*)/gi
+
+function renderLink(href: string, label: ReactNode, key: number): ReactNode {
+  return <a key={key} href={href} target="_blank" rel="noopener noreferrer">{label}</a>
+}
 
 function renderInline(text: string): ReactNode[] {
   const parts: ReactNode[] = []
@@ -22,13 +26,25 @@ function renderInline(text: string): ReactNode[] {
           {token.slice(1, -1)}
         </code>
       )
+    } else if (token.startsWith('[')) {
+      const separator = token.indexOf('](')
+      parts.push(renderLink(token.slice(separator + 2, -1), renderInline(token.slice(1, separator)), key++))
+    } else if (/^<https?:\/\//i.test(token)) {
+      parts.push(renderLink(token.slice(1, -1), token.slice(1, -1), key++))
+    } else if (/^https?:\/\//i.test(token)) {
+      // Sentence punctuation and unmatched closing parentheses are not part of the URL.
+      let href = token.replace(/[.,;:!?]+$/, '')
+      while (href.endsWith(')') && (href.match(/\)/g)?.length ?? 0) > (href.match(/\(/g)?.length ?? 0)) {
+        href = href.slice(0, -1)
+      }
+      parts.push(renderLink(href, href, key++), token.slice(href.length))
     } else if (
       (token.startsWith('**') && token.endsWith('**')) ||
       (token.startsWith('__') && token.endsWith('__'))
     ) {
-      parts.push(<strong key={key++}>{token.slice(2, -2)}</strong>)
+      parts.push(<strong key={key++}>{renderInline(token.slice(2, -2))}</strong>)
     } else if (token.startsWith('*') && token.endsWith('*')) {
-      parts.push(<em key={key++}>{token.slice(1, -1)}</em>)
+      parts.push(<em key={key++}>{renderInline(token.slice(1, -1))}</em>)
     } else {
       parts.push(token)
     }

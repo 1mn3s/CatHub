@@ -1,6 +1,6 @@
 [package]
 name = "cathub-desktop"
-version = "1.2.8"
+version = "1.2.9"
 edition = "2021"
 
 [[bin]]
@@ -13,6 +13,7 @@ tauri-build = { version = "2", features = [] }
 [dependencies]
 tauri = { version = "2", features = [] }
 flate2 = "1"
+open = "5"
 
 [target.'cfg(windows)'.dependencies]
 windows = { version = "0.62", features = ["Win32_Foundation", "Win32_Security", "Win32_System_JobObjects"] }

@@ -586,6 +586,14 @@ fn main() {
                     .center()
                     // Allow native HTML5 Drag & Drop of files and folders from Windows Explorer.
                     .disable_drag_drop_handler()
+                    .on_new_window(|url, _| {
+                        if matches!(url.scheme(), "http" | "https") {
+                            if let Err(error) = open::that_detached(url.as_str()) {
+                                log_error(&format!("Falha ao abrir link no navegador: {error}"));
+                            }
+                        }
+                        tauri::webview::NewWindowResponse::Deny
+                    })
                     .build()?;
             let handle = app.handle().clone();
             window.on_window_event(move |event| {
