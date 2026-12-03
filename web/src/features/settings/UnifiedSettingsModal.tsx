@@ -198,13 +198,13 @@ function readEditorPrefs(): { mode: 'full' | 'reading' | 'focus'; fontSize: numb
   try {
     const raw = JSON.parse(localStorage.getItem('cathub.editor.v1') || 'null')
     return {
-      mode: ['full', 'reading', 'focus'].includes(raw?.mode) ? raw.mode : 'full',
+      mode: ['full', 'reading', 'focus'].includes(raw?.mode) ? raw.mode : 'reading',
       fontSize: Number.isInteger(raw?.fontSize)
         ? Math.max(14, Math.min(28, raw.fontSize))
         : 18
     }
   } catch {
-    return { mode: 'full', fontSize: 18 }
+    return { mode: 'reading', fontSize: 18 }
   }
 }
 

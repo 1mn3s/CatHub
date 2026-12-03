@@ -1,11 +1,11 @@
+import { ResponsiveActions } from '../../components/ActionMenu'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Menu, Moon, Network, RotateCcw, Search, Settings2, Sun, ZoomIn, ZoomOut } from 'lucide-react'
 import { api } from '../../api'
 import { AppSidebar, HeaderNav } from '../../components/AppSidebar'
 import { SidebarTools } from '../../components/SidebarTools'
 import { LearningIndicator } from '../learning/LearningContext'
-import { computeForceLayout } from './LocalKnowledgeGraph'
-import type { GraphEdge, GraphNode, GraphPayload } from './LocalKnowledgeGraph'
+import type { GraphEdge, GraphNode, GraphPayload, SimNode } from './forceLayout'
 import './graph.css'
 
 export function KnowledgeGraphWorkspace({
@@ -36,6 +36,7 @@ export function KnowledgeGraphWorkspace({
   const [sidebarOpen, setSidebarOpen] = useState(false)
   const [data, setData] = useState<GraphPayload | null>(null)
   const [loading, setLoading] = useState(true)
+  const [layoutBusy, setLayoutBusy] = useState(false)
   const [error, setError] = useState('')
   const [search, setSearch] = useState('')
   const [showHierarchy, setShowHierarchy] = useState(true)
@@ -85,16 +86,28 @@ export function KnowledgeGraphWorkspace({
     }
   }, [data, showHierarchy, showOrphans, search])
 
-  const layout = useMemo(
-    () => computeForceLayout(filtered.nodes, filtered.edges, 960, 620),
-    [filtered.nodes, filtered.edges]
-  )
-
   useEffect(() => {
-    const map: Record<string, { x: number; y: number }> = {}
-    for (const n of layout) map[n.id] = { x: n.x, y: n.y }
-    setPositions(map)
-  }, [layout])
+    if (!filtered.nodes.length) {
+      setPositions({})
+      setLayoutBusy(false)
+      return
+    }
+    setLayoutBusy(true)
+    const worker = new Worker(new URL('./layout.worker.ts', import.meta.url), { type: 'module' })
+    worker.onmessage = ({ data: nodes }: MessageEvent<SimNode[]>) => {
+      const map: Record<string, { x: number; y: number }> = {}
+      for (const node of nodes) map[node.id] = { x: node.x, y: node.y }
+      setPositions(map)
+      setLayoutBusy(false)
+    }
+    worker.onerror = () => {
+      setError('Não foi possível organizar o grafo. Tente recarregar.')
+      setLayoutBusy(false)
+    }
+    worker.postMessage(filtered)
+    // Cancel obsolete simulations when the filters change or the view closes.
+    return () => worker.terminate()
+  }, [filtered])
 
   const orphanCount = useMemo(() => (data?.nodes || []).filter((n) => n.orphan).length, [data])
 
@@ -157,7 +170,7 @@ export function KnowledgeGraphWorkspace({
               <Network size={15} /> <strong>Grafo de Conhecimento</strong>
             </span>
           </div>
-          <div className="topbar-actions">
+          <ResponsiveActions>
             <LearningIndicator allowQuickStart />
             <SidebarTools />
             <button
@@ -180,7 +193,7 @@ export function KnowledgeGraphWorkspace({
                 <Settings2 size={21} />
               </button>
             )}
-          </div>
+          </ResponsiveActions>
         </header>
         <main id="main-content" tabIndex={-1} className="graph-main">
           <div className="graph-toolbar">
@@ -248,7 +261,8 @@ export function KnowledgeGraphWorkspace({
               {error}
             </p>
           )}
-          <div className="graph-canvas-wrap">
+          <div className="graph-canvas-wrap" aria-busy={layoutBusy}>
+            {layoutBusy && <p role="status" className="graph-layout-status">Organizando conexões…</p>}
             {loading ? (
               <p role="status" style={{ padding: 20 }}>
                 Montando grafo…

@@ -1,6 +1,7 @@
 import { AIError, defaultModelProfile } from './types.js'
 import type { AISettings, ChatInput, GenerateContext, Model, ProviderAdapter } from './types.js'
 import { buildProviderMessages } from './openai-compat.js'
+import { MAX_STREAM_FRAME } from './response-limits.js'
 
 function resolveKeepAlive(profileKeepAlive?: string): string | number {
   const envRaw = process.env.CATSTUDY_AI_KEEP_ALIVE?.trim()
@@ -48,7 +49,7 @@ export async function* ndjson(
           throw new AIError('PROTOCOL', 'Resposta inválida do Ollama.')
         yield record as Record<string, unknown>
       }
-      if (buffer.length > 64000) throw new AIError('LIMIT', 'Bloco de resposta excessivo.')
+      if (buffer.length > MAX_STREAM_FRAME) throw new AIError('LIMIT', 'Bloco de resposta excessivo.')
       if (done) break
     }
   } finally {
@@ -158,11 +159,14 @@ export class OllamaAdapter implements ProviderAdapter {
     }
     let finished = false
     for await (const record of ndjson(response)) {
+      context?.onActivity?.()
       if (record.error)
         throw new AIError('PROVIDER', 'O modelo retornou um erro. Confira o Ollama local.')
       const message = record.message as { content?: unknown } | undefined
       if (typeof message?.content === 'string') yield message.content
       if (record.done === true) {
+        if (record.done_reason === 'length')
+          throw new AIError('TRUNCATED', 'O modelo atingiu o limite de tokens desta etapa.')
         finished = true
         break
       }

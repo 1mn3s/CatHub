@@ -1,3 +1,4 @@
+import { ContextMenu } from '../../components/ContextMenu'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import {
   Atom,
@@ -43,6 +44,10 @@ import {
 import { api } from '../../api'
 import type { Page, PageMeta } from '../../types'
 import { Dialog } from '../../components/Dialog'
+import { ActionMenu } from '../../components/ActionMenu'
+import { DOCUMENT_VIEW_ICONS, DOCUMENT_VIEW_LABELS } from './documentViews'
+import type { DocumentView } from './documentViews'
+import { DocumentViewSelect } from './DocumentViewSelect'
 import './library.css'
 import {
   PAGE_DRAG_TYPE,
@@ -93,8 +98,10 @@ export const libraryIcons = {
   wrench: Wrench
 }
 export function libraryIcon(page: PageMeta, metadata: LibraryMetadata) {
+  const viewIcon = page.documentView && page.documentView !== 'note' && metadata[page.id]?.kind !== 'folder'
+    ? DOCUMENT_VIEW_ICONS[page.documentView] : undefined
   return (
-    libraryIcons[metadata[page.id]?.icon as keyof typeof libraryIcons] ||
+    libraryIcons[(viewIcon || metadata[page.id]?.icon) as keyof typeof libraryIcons] ||
     (metadata[page.id]?.kind === 'folder' ? Folder : FileText)
   )
 }
@@ -131,6 +138,7 @@ export function LibraryHome({
   onRefresh,
   onError,
   onBatch,
+  onChangeView,
   loading
 }: {
   pages: PageMeta[]
@@ -146,6 +154,7 @@ export function LibraryHome({
   onRefresh: () => Promise<void>
   onError: (text: string) => void
   onBatch: (batch: LibraryBatch) => Promise<void>
+  onChangeView: (id: string, view: DocumentView) => void
   loading: boolean
 }) {
   const [view, setView] = useState(() => initialPreference('cathub.library.view.v1', 'grid'))
@@ -211,7 +220,7 @@ export function LibraryHome({
       return
     }
     return work(async () => {
-      if (!canMoveTo(ids, parentId, pages))
+      if (!canMoveTo(ids, parentId, pageById))
         throw Error('Uma pasta não pode ser movida para dentro dela mesma ou de suas subpastas.')
       await onBatch({ action: 'move', ids, parentId })
       setChecked(new Set())
@@ -531,13 +540,21 @@ export function LibraryHome({
             <h1>Sua biblioteca</h1>
           </div>
           <div className="library-actions">
-            <button
-              className="btn secondary"
-              disabled={busy}
-              onClick={() => mdImportRef.current?.click()}
-            >
-              <Upload size={17} /> Importar .md
-            </button>
+            <ActionMenu label="Importar" className="library-import-menu" icon={<Upload size={17} aria-hidden="true" />}>
+              <button
+                className="btn secondary"
+                disabled={busy}
+                onClick={() => mdImportRef.current?.click()}
+              >
+                <Upload size={17} /> Importar .md
+              </button>
+              <button className="btn secondary" disabled={busy} onClick={() => importRef.current?.click()}>
+                <Upload size={17} /> Importar arquivos
+              </button>
+              <button className="btn secondary" disabled={busy} onClick={() => folderImportRef.current?.click()}>
+                <FolderUp size={17} /> Importar pasta
+              </button>
+            </ActionMenu>
             <button
               className="btn secondary"
               disabled={busy}
@@ -571,8 +588,10 @@ export function LibraryHome({
           <label className="library-search">
             <Search size={18} />
             <input
+              data-global-search
               aria-label="Pesquisa global da biblioteca"
-              placeholder="Pesquisar nomes e conteúdo…"
+              placeholder="Buscar em toda a biblioteca…"
+              title="Busca por nome e conteúdo em todas as pastas"
               value={query}
               onChange={(event) => {
                 setChecked(new Set())
@@ -588,7 +607,7 @@ export function LibraryHome({
               setFilter(event.target.value)
             }}
           >
-            <option value="all">Todos os documentos</option>
+            <option value="all">Todos</option>
             <option value="favorites">Favoritos</option>
           </select>
           <select
@@ -610,24 +629,6 @@ export function LibraryHome({
             }
           >
             {view === 'grid' ? <List size={20} /> : <LayoutGrid size={20} />}
-          </button>
-          <button
-            className="icon-btn library-tool-icon"
-            disabled={busy}
-            title="Importar arquivos"
-            aria-label="Importar arquivos"
-            onClick={() => importRef.current?.click()}
-          >
-            <Upload size={20} />
-          </button>
-          <button
-            className="icon-btn library-tool-icon"
-            disabled={busy}
-            title="Importar pasta"
-            aria-label="Importar pasta"
-            onClick={() => folderImportRef.current?.click()}
-          >
-            <FolderUp size={20} />
           </button>
           <input
             type="file"
@@ -836,7 +837,17 @@ export function LibraryHome({
           {!shown.length && (
             <div className="library-empty">
               <Folder size={30} />
-              <h2>{query ? 'Nenhum documento encontrado' : 'Pasta vazia'}</h2>
+              <h2>{query.trim() || activeTag || favoritesOnly || filter === 'favorites'
+                ? 'Nenhum documento encontrado'
+                : !pages.length ? 'Seu próximo aprendizado começa aqui' : 'Pasta vazia'}</h2>
+              <p>{query.trim() || activeTag || favoritesOnly || filter === 'favorites'
+                ? 'Experimente outro termo ou ajuste os filtros para encontrar seus documentos.'
+                : 'Crie uma nota para guardar suas ideias ou importe seus materiais pelo menu Importar.'}</p>
+              {!(query.trim() || activeTag || favoritesOnly || filter === 'favorites') && (
+                <button type="button" className="btn primary" disabled={busy} onClick={() => onAdd(folder)}>
+                  <Plus size={17} /> {!pages.length ? 'Criar primeira nota' : 'Criar nota nesta pasta'}
+                </button>
+              )}
             </div>
           )}
           {shown.map((page) => {
@@ -876,21 +887,16 @@ export function LibraryHome({
                   setMenu({ id: page.id, x: event.clientX, y: event.clientY })
                 }}
                 onDragOver={(event) => {
-                  if (isFolder) {
-                    event.preventDefault()
-                    event.stopPropagation()
-                    event.dataTransfer.dropEffect = hasExternalFiles(event.dataTransfer)
-                      ? 'copy'
-                      : 'move'
-                    setDropTarget(page.id)
-                  }
+                  event.preventDefault()
+                  event.stopPropagation()
+                  event.dataTransfer.dropEffect = hasExternalFiles(event.dataTransfer) ? 'copy' : 'move'
+                  setDropTarget(page.id)
                 }}
                 onDragLeave={(event) => {
                   if (!event.currentTarget.contains(event.relatedTarget as Node | null))
                     setDropTarget(null)
                 }}
                 onDrop={(event) => {
-                  if (!isFolder) return
                   drop(event, page.id)
                 }}
               >
@@ -928,7 +934,8 @@ export function LibraryHome({
                       {extBadge && <em className="knowledge-ext-badge">{extBadge}</em>}
                     </strong>
                     <small>
-                      {isFolder ? `${children} itens` : page.preview || 'Documento vazio'}
+                      {isFolder ? `${children} itens` : page.documentView && page.documentView !== 'note'
+                        ? DOCUMENT_VIEW_LABELS[page.documentView] : page.preview || 'Documento vazio'}
                     </small>
                   </span>
                 </button>
@@ -979,20 +986,7 @@ export function LibraryHome({
         </section>
         {marqueeStyle && <div className="library-marquee" style={marqueeStyle} aria-hidden="true" />}
         {menu && selected && (
-          <div
-            className="library-context-menu"
-            role="menu"
-            aria-label={
-              contextMultiSelected
-                ? `Ações para ${selectedIds.length} itens selecionados`
-                : `Ações de ${selected.title}`
-            }
-            style={{
-              left: Math.min(menu.x, Math.max(8, innerWidth - 250)),
-              top: Math.min(menu.y, Math.max(8, innerHeight - 340))
-            }}
-            onClick={(event) => event.stopPropagation()}
-          >
+          <ContextMenu x={menu.x} y={menu.y} onClose={() => setMenu(null)} label={contextMultiSelected ? `Ações para ${selectedIds.length} itens selecionados` : `Ações de ${selected.title}`}>
             {contextMultiSelected ? (
               <>
                 <div className="library-context-header">{selectedIds.length} itens selecionados</div>
@@ -1038,6 +1032,11 @@ export function LibraryHome({
                 >
                   Abrir
                 </button>
+                {metadata[selected.id]?.kind !== 'folder' && <>
+                  <DocumentViewSelect value={selected.documentView || 'note'} disabled={busy}
+                    onChange={view => { onChangeView(selected.id, view); setMenu(null) }} />
+                  <button role="menuitem" onClick={() => { onAdd(selected.id); setMenu(null) }}>Nova subnota</button>
+                </>}
                 <button
                   role="menuitem"
                   onClick={() => {
@@ -1089,12 +1088,11 @@ export function LibraryHome({
                     {pages
                       .filter(
                         (page) =>
-                          metadata[page.id]?.kind === 'folder' &&
-                          canMoveTo([selected.id], page.id, pages)
+                          canMoveTo([selected.id], page.id, pageById)
                       )
                       .map((page) => (
                         <option key={page.id} value={page.id}>
-                          {folderPath(page.id, pages)}
+                          {folderPath(page.id, pageById)}
                         </option>
                       ))}
                   </select>
@@ -1108,7 +1106,7 @@ export function LibraryHome({
                 </button>
               </>
             )}
-          </div>
+          </ContextMenu>
         )}
         {batchDialog && (
           <Dialog
@@ -1205,15 +1203,14 @@ export function LibraryHome({
                     {pages
                       .filter(
                         (page) =>
-                          metadata[page.id]?.kind === 'folder' &&
-                          canMoveTo(batchDialog.ids, page.id, pages)
+                          canMoveTo(batchDialog.ids, page.id, pageById)
                       )
                       .sort((a, b) =>
-                        folderPath(a.id, pages).localeCompare(folderPath(b.id, pages), 'pt-BR')
+                        folderPath(a.id, pageById).localeCompare(folderPath(b.id, pageById), 'pt-BR')
                       )
                       .map((page) => (
                         <option key={page.id} value={page.id}>
-                          {folderPath(page.id, pages)}
+                          {folderPath(page.id, pageById)}
                         </option>
                       ))}
                   </select>

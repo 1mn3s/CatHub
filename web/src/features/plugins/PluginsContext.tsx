@@ -2,7 +2,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useState } 
 import type { ReactNode } from 'react'
 import { api } from '../../api'
 
-export type HubSectionId = 'plugins' | 'studies' | 'calendar' | 'finance' | 'drive-vault'
+export type HubSectionId = 'plugins' | 'studies' | 'calendar' | 'finance' | 'drive-vault' | 'studio'
 
 export type PluginRecord = {
   id: string

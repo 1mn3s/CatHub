@@ -19,7 +19,7 @@ const fixture = createServer(async (req, res) => {
   res.setHeader('content-type', 'application/x-ndjson')
   const token = (text, done = false) => res.write(JSON.stringify({ message: { content: text }, done }) + '\n')
   // This metadata on a fence used to trap the renderer in an infinite loop.
-  token('## Pesquisa longa\n\n' + 'Parágrafo de pesquisa com **detalhes** e exemplos.\n\n'.repeat(250)
+  token('## Pesquisa longa\n\n' + 'Parágrafo de pesquisa com **detalhes** e exemplos.\n\n'.repeat(850)
     + '```typescript title=example.ts\nconst primeiro = true;\n')
   let count = 0
   const timer = setInterval(() => {

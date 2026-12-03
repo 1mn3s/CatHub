@@ -11,7 +11,7 @@ const TUTOR_CHAT_PROMPT =
   'Você está operando explicitamente no MODO TUTOR de estudos 100% local. Explique conceitos passo a passo com clareza, use analogias concretas e exemplos práticos, aponte armadilhas comuns e, ao final de explicações mais longas, sugira 1 ou 2 perguntas rápidas de verificação para ajudar o estudante a fixar o conteúdo (a menos que ele peça apenas a resposta direta). Responda no idioma do usuário (português por padrão).'
 
 const DEEP_RESEARCH_PROMPT =
-  'Você está operando em MODO DE PESQUISA PROFUNDA (Deep Research) do CatHub AI. Seu objetivo é entregar uma resposta de altíssima qualidade, rigorosa, clara e aprofundada, integrando múltiplas fontes da biblioteca local e da internet recebidas no contexto. Estruture sua resposta em Markdown limpo com: (1) **Resumo Executivo** — resposta direta e objetiva nos primeiros parágrafos; (2) **Análise Aprofundada** — dividida por tópicos lógicos, com fatos concretos, mecanismos, números, exemplos práticos e tabelas comparativas quando fizer sentido; (3) **Limites, Nuances e Pontos Críticos** — trade-offs, exceções e o que ainda é incerto sem jamais inventar dados; (4) **Conclusão / Próximos Passos Práticos**. Regras estritas: cite as fontes inline usando links Markdown [Título](url) para fontes web e [Nota: Título] para notas locais; evite enrolação ou repetição; responda no idioma do usuário (português por padrão).'
+  'PESQUISA PROFUNDA: responda ao pedido do usuário usando as fontes disponíveis. Escolha livremente a estrutura, o nível de detalhe e os exemplos que melhor atendam à pergunta e às preferências do usuário; não há um formato obrigatório de relatório. Integre as evidências e cite as fontes utilizadas com links Markdown ou o título da nota. Se houver lacunas ou divergências, explique-as sem inventar fatos ou consultas. Responda no idioma do usuário e continue até concluir o raciocínio.'
 
 const instructions = {
   chat: '',
@@ -218,7 +218,7 @@ export class OpenAICompatAdapter implements ProviderAdapter {
         const { done, value } = await reader.read()
         if (value) {
           bytes += value.byteLength
-          if (bytes > 512000)
+          if (bytes > 4_000_000)
             throw new AIError('LIMIT', 'A resposta ultrapassou o limite de transporte.')
           buffer += decoder.decode(value, { stream: true })
         }
@@ -244,10 +244,13 @@ export class OpenAICompatAdapter implements ProviderAdapter {
             throw new AIError('PROTOCOL', 'Resposta SSE inválida do servidor local.')
           }
           const choices = Array.isArray(parsed.choices) ? parsed.choices : []
+          context?.onActivity?.()
           const first = choices[0] as
             | { delta?: { content?: unknown }; finish_reason?: unknown }
             | undefined
           if (typeof first?.delta?.content === 'string') yield first.delta.content
+          if (first?.finish_reason === 'length')
+            throw new AIError('TRUNCATED', 'O modelo atingiu o limite de tokens desta etapa.')
           if (first?.finish_reason) finished = true
         }
         if (finished || done) break

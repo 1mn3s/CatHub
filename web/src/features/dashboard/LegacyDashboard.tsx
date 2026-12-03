@@ -1,3 +1,4 @@
+import { ResponsiveActions } from '../../components/ActionMenu'
 import { useCallback, useEffect, useState } from 'react'
 import { Menu, Sun, Moon, RefreshCw } from 'lucide-react'
 import { AppSidebar, HeaderNav } from '../../components/AppSidebar'
@@ -144,7 +145,7 @@ export function LegacyDashboard({
             />
             <span>Registros anteriores</span>
           </div>
-          <div className="topbar-actions">
+          <ResponsiveActions>
             {onReturn && (
               <button className="btn secondary" onClick={onReturn}>
                 Voltar ao CatHub Hybrid
@@ -168,7 +169,7 @@ export function LegacyDashboard({
             >
               {theme === 'dark' ? <Sun size={21} /> : <Moon size={21} />}
             </button>
-          </div>
+          </ResponsiveActions>
         </header>
         <main id="main-content" tabIndex={-1} className="dash-main" aria-busy={loading}>
           <div className="dash-intro">

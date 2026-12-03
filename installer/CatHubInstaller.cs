@@ -6,6 +6,7 @@ using System.IO;
 using System.IO.Compression;
 using System.Reflection;
 using System.Runtime.InteropServices;
+using System.Security.Cryptography;
 using System.Text;
 using System.Threading.Tasks;
 using System.Windows.Forms;
@@ -28,6 +29,7 @@ namespace CatHubInstaller
     internal sealed class InstallConfig
     {
         public string InstallDir;
+        public string ExecutableName = "CatHub.exe";
         public string DataDir;
         public string UploadDir;
         public string RuntimeDir;
@@ -43,6 +45,7 @@ namespace CatHubInstaller
     {
         public const string AppName = "CatHub";
         public const string AppVersion = "1.0.0";
+        public const string PayloadSha256 = "";
         public const string UninstallRegPath = @"Software\Microsoft\Windows\CurrentVersion\Uninstall\CatHub";
         public const string PayloadResourceName = "CatHub.exe.gz";
         public const string IconResourceName = "icon.ico";
@@ -54,6 +57,21 @@ namespace CatHubInstaller
             if (actual.FileMajorPart != expected.Major || actual.FileMinorPart != expected.Minor ||
                 actual.FileBuildPart != expected.Build)
                 throw new InvalidOperationException("O executável instalado não corresponde à versão " + AppVersion + ".");
+            if (!string.IsNullOrEmpty(PayloadSha256))
+            {
+                using (var sha = SHA256.Create())
+                using (var stream = File.OpenRead(exe))
+                {
+                    string hash = BitConverter.ToString(sha.ComputeHash(stream)).Replace("-", "").ToLowerInvariant();
+                    if (!string.Equals(hash, PayloadSha256, StringComparison.OrdinalIgnoreCase))
+                        throw new InvalidOperationException("O executável extraído não corresponde ao pacote verificado.");
+                }
+            }
+        }
+
+        public static string InstalledExecutable(InstallConfig cfg)
+        {
+            return Path.Combine(cfg.InstallDir, cfg.ExecutableName);
         }
 
         private static string JsonString(string value)
@@ -67,7 +85,8 @@ namespace CatHubInstaller
             Directory.CreateDirectory(cfg.DataDir);
             File.WriteAllText(Path.Combine(cfg.DataDir, "updates-install-result.json"),
                 "{\"status\":" + JsonString(status) + ",\"version\":" + JsonString(AppVersion) +
-                ",\"error\":" + JsonString(error) + "}", new UTF8Encoding(false));
+                ",\"error\":" + JsonString(error) + ",\"exePath\":" + JsonString(InstalledExecutable(cfg)) +
+                ",\"payloadSha256\":" + JsonString(PayloadSha256) + "}", new UTF8Encoding(false));
         }
 
         public static string DefaultLocalAppData()
@@ -137,6 +156,7 @@ namespace CatHubInstaller
                     var map = ParseIni(File.ReadAllText(file, Encoding.UTF8));
                     string v;
                     if (map.TryGetValue("INSTALL_DIR", out v) && !string.IsNullOrWhiteSpace(v)) cfg.InstallDir = v;
+                    if (map.TryGetValue("EXE_NAME", out v) && !string.IsNullOrWhiteSpace(v)) cfg.ExecutableName = v;
                     if (map.TryGetValue("DATA_DIR", out v) && !string.IsNullOrWhiteSpace(v)) cfg.DataDir = v;
                     if (map.TryGetValue("UPLOAD_DIR", out v) && !string.IsNullOrWhiteSpace(v)) cfg.UploadDir = v;
                     if (map.TryGetValue("RUNTIME_DIR", out v) && !string.IsNullOrWhiteSpace(v)) cfg.RuntimeDir = v;
@@ -219,6 +239,7 @@ namespace CatHubInstaller
             sb.AppendLine("# CatHub - Configuracao de Pastas Padronizadas");
             sb.AppendLine("# Voce pode editar estes caminhos ou reexecutar CatHub-Setup.exe");
             sb.AppendLine("INSTALL_DIR=" + (cfg.InstallDir ?? "").Trim());
+            sb.AppendLine("EXE_NAME=" + cfg.ExecutableName);
             sb.AppendLine("DATA_DIR=" + (cfg.DataDir ?? "").Trim());
             sb.AppendLine("UPLOAD_DIR=" + (cfg.UploadDir ?? "").Trim());
             sb.AppendLine("RUNTIME_DIR=" + (cfg.RuntimeDir ?? "").Trim());
@@ -239,6 +260,11 @@ namespace CatHubInstaller
                 throw new InvalidOperationException("Informe a pasta de runtime/cache.");
 
             cfg.InstallDir = Path.GetFullPath(cfg.InstallDir.Trim());
+            if (string.IsNullOrWhiteSpace(cfg.ExecutableName) ||
+                cfg.ExecutableName != Path.GetFileName(cfg.ExecutableName) ||
+                !cfg.ExecutableName.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) ||
+                cfg.ExecutableName.Equals("CatHub-Setup.exe", StringComparison.OrdinalIgnoreCase))
+                throw new InvalidOperationException("Nome do executável de destino inválido.");
             cfg.DataDir = Path.GetFullPath(cfg.DataDir.Trim());
             cfg.UploadDir = Path.GetFullPath(cfg.UploadDir.Trim());
             cfg.RuntimeDir = Path.GetFullPath(cfg.RuntimeDir.Trim());
@@ -251,7 +277,7 @@ namespace CatHubInstaller
         {
             try
             {
-                foreach (var proc in Process.GetProcessesByName("CatHub"))
+                foreach (var proc in Process.GetProcessesByName(targetExe == null ? "CatHub" : Path.GetFileNameWithoutExtension(targetExe)))
                 {
                     try
                     {
@@ -276,9 +302,6 @@ namespace CatHubInstaller
             if (!HasEmbeddedPayload())
                 throw new InvalidOperationException("Pacote CatHub.exe embutido não encontrado neste instalador.");
 
-            report(5, "Verificando se o CatHub está em execução...");
-            StopRunningCatHub(Path.Combine(cfg.InstallDir, "CatHub.exe"));
-
             report(15, "Criando estrutura padronizada de pastas...");
             Directory.CreateDirectory(cfg.InstallDir);
             Directory.CreateDirectory(cfg.DataDir);
@@ -286,7 +309,7 @@ namespace CatHubInstaller
             Directory.CreateDirectory(cfg.RuntimeDir);
 
             report(30, "Extraindo aplicativo CatHub.exe...");
-            string targetExe = Path.Combine(cfg.InstallDir, "CatHub.exe");
+            string targetExe = InstalledExecutable(cfg);
             string tempExe = targetExe + ".tmp";
             var asm = Assembly.GetExecutingAssembly();
             using (var resStream = asm.GetManifestResourceStream(PayloadResourceName))
@@ -295,13 +318,18 @@ namespace CatHubInstaller
             {
                 gz.CopyTo(outFile);
             }
+            // Verify the complete payload before closing the running application.
+            VerifyInstalledVersion(tempExe);
+            report(40, "Pacote verificado. Atualizando o aplicativo em execução...");
+            StopRunningCatHub(targetExe);
             Exception lastDeleteErr = null;
             for (int attempt = 0; attempt < 20; attempt++)
             {
                 try
                 {
-                    if (File.Exists(targetExe)) File.Delete(targetExe);
-                    File.Move(tempExe, targetExe);
+                    // Atomic replacement leaves the previous executable available on failure.
+                    if (File.Exists(targetExe)) File.Replace(tempExe, targetExe, targetExe + ".previous", true);
+                    else File.Move(tempExe, targetExe);
                     lastDeleteErr = null;
                     break;
                 }
@@ -319,6 +347,7 @@ namespace CatHubInstaller
             }
 
             VerifyInstalledVersion(targetExe);
+            TryDeleteFile(targetExe + ".previous");
 
             report(55, "Salvando ícone e configurando caminhos...");
             string iconPath = Path.Combine(cfg.InstallDir, "icon.ico");
@@ -475,7 +504,7 @@ namespace CatHubInstaller
 
             if (!string.IsNullOrWhiteSpace(cfg.InstallDir) && Directory.Exists(cfg.InstallDir))
             {
-                TryDeleteFile(Path.Combine(cfg.InstallDir, "CatHub.exe"));
+                TryDeleteFile(InstalledExecutable(cfg));
                 TryDeleteFile(Path.Combine(cfg.InstallDir, "icon.ico"));
                 TryDeleteFile(Path.Combine(cfg.InstallDir, "cathub-paths.ini"));
             }
@@ -629,12 +658,14 @@ namespace CatHubInstaller
 
         private bool installedDone;
         private string installedExePath;
+        private string executableName = "CatHub.exe";
         private string installedDirPath;
 
         public InstallerForm(bool uninstall)
         {
             this.uninstallMode = uninstall;
             var initial = InstallerCore.LoadExistingOrDefaultConfig();
+            executableName = initial.ExecutableName;
 
             this.Text = uninstall
                 ? "CatHub — Desinstalador"
@@ -967,6 +998,7 @@ namespace CatHubInstaller
 
         private void ApplyPreset(InstallConfig preset)
         {
+            executableName = preset.ExecutableName;
             txtInstallDir.Text = preset.InstallDir;
             txtDataDir.Text = preset.DataDir;
             txtUploadDir.Text = preset.UploadDir;
@@ -997,6 +1029,7 @@ namespace CatHubInstaller
             var cfg = new InstallConfig
             {
                 InstallDir = txtInstallDir.Text,
+                ExecutableName = executableName,
                 DataDir = txtDataDir.Text,
                 UploadDir = txtUploadDir.Text,
                 RuntimeDir = txtRuntimeDir.Text,
@@ -1016,7 +1049,7 @@ namespace CatHubInstaller
                 await Task.Run(() => InstallerCore.RunInstall(cfg, UpdateProgress));
                 installedDone = true;
                 installedDirPath = cfg.InstallDir;
-                installedExePath = Path.Combine(cfg.InstallDir, "CatHub.exe");
+                installedExePath = InstallerCore.InstalledExecutable(cfg);
 
                 lblStatus.ForeColor = accentGreen;
                 lblStatus.Text = "CatHub instalado com sucesso em " + cfg.InstallDir;
@@ -1108,6 +1141,12 @@ namespace CatHubInstaller
                 }
                 else if (arg.StartsWith("--install-dir=", StringComparison.OrdinalIgnoreCase))
                     cfg.InstallDir = arg.Substring("--install-dir=".Length);
+                else if (arg.StartsWith("--target-exe=", StringComparison.OrdinalIgnoreCase))
+                {
+                    string target = Path.GetFullPath(arg.Substring("--target-exe=".Length));
+                    cfg.InstallDir = Path.GetDirectoryName(target);
+                    cfg.ExecutableName = Path.GetFileName(target);
+                }
                 else if (arg.StartsWith("--data-dir=", StringComparison.OrdinalIgnoreCase))
                     cfg.DataDir = arg.Substring("--data-dir=".Length);
                 else if (arg.StartsWith("--upload-dir=", StringComparison.OrdinalIgnoreCase))
@@ -1139,7 +1178,7 @@ namespace CatHubInstaller
                         InstallerCore.RunInstall(cfg, (p, m) => { });
                         if (relaunch)
                         {
-                            string exe = Path.Combine(cfg.InstallDir, "CatHub.exe");
+                            string exe = InstallerCore.InstalledExecutable(cfg);
                             if (File.Exists(exe))
                             {
                                 Process.Start(new ProcessStartInfo

@@ -1,3 +1,5 @@
+import { ContextMenu } from './components/ContextMenu'
+import { ResponsiveActions } from './components/ActionMenu'
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   Plus,
@@ -50,6 +52,9 @@ import type { LibraryMetadata } from './features/library/LibraryHome'
 import { SaveQueue } from './features/library/saveQueue'
 import { NOTE_TEMPLATES, todayIsoLocal } from './features/library/templates'
 import type { NoteTemplate } from './features/library/templates'
+import { changeDocumentView, documentView, DOCUMENT_VIEW_LABELS } from './features/library/documentViews'
+import type { DocumentView } from './features/library/documentViews'
+import { DocumentViewSelect } from './features/library/DocumentViewSelect'
 import { computeDocMetrics, estimateReadingMinutes, formatBytes } from './features/library/docMetrics'
 import { NoteDetailsContent } from './features/library/NoteDetailsContent'
 import type { BacklinksData } from './features/library/NoteDetailsContent'
@@ -87,6 +92,7 @@ import type { HubSectionId } from './features/plugins/PluginsContext'
 const CommandPalette = lazy(() =>
   import('./components/CommandPalette').then((m) => ({ default: m.CommandPalette }))
 )
+const loadVisualDocument = () => import('./features/library/VisualDocument')
 const UnifiedSettingsModal = lazy(() =>
   import('./features/settings/UnifiedSettingsModal').then((m) => ({
     default: m.UnifiedSettingsModal
@@ -169,6 +175,11 @@ const loadStudies = () =>
     default: module.StudiesWorkspace
   }))
 
+const loadStudio = () =>
+  import('./features/library/studio/StudioWorkspace').then((module) => ({
+    default: module.StudioWorkspace
+  }))
+
 const loadLogin = () =>
   import('./features/auth/Login').then((module) => ({ default: module.Login }))
 
@@ -247,6 +258,7 @@ export default function App() {
   const [splitEditMode, setSplitEditMode] = useState(false)
   const [splitAsset, setSplitAsset] = useState<{ href: string; name: string } | null>(null)
   const [templateOpen, setTemplateOpen] = useState(false)
+  const [changingDocumentView, setChangingDocumentView] = useState(false)
   const [trashOpen, setTrashOpen] = useState(false)
   const [revisionsOpen, setRevisionsOpen] = useState(false)
   const [quickFlashcardText, setQuickFlashcardText] = useState<string | null>(null)
@@ -266,7 +278,9 @@ export default function App() {
   const fromBrowserHistory = useRef(false)
   const dailyNoteBusy = useRef(false)
   const [auth, setAuth] = useState<AuthStatus | null>(null),
-    [authLoading, setAuthLoading] = useState(true)
+    [authLoading, setAuthLoading] = useState(true),
+    [authError, setAuthError] = useState<string | null>(null),
+    [authAttempt, setAuthAttempt] = useState(0)
   const [pages, setPages] = useState<PageMeta[]>([]),
     [current, setCurrent] = useState<Page | null>(null),
     [selected, setSelected] = useState<string | null>(null)
@@ -333,6 +347,14 @@ export default function App() {
   const [restoreBusy, setRestoreBusy] = useState(false)
   const [backupBusy, setBackupBusy] = useState(false)
   const [treeMenu, setTreeMenu] = useState<{ page: PageMeta; x: number; y: number } | null>(null)
+  useEffect(() => {
+    if (!treeMenu) return
+    const closeOnEscape = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setTreeMenu(null)
+    }
+    window.addEventListener('keydown', closeOnEscape)
+    return () => window.removeEventListener('keydown', closeOnEscape)
+  }, [treeMenu])
   const [treeRootDrop, setTreeRootDrop] = useState(false)
   const [treeSelected, setTreeSelected] = useState<Set<string>>(new Set())
   const [treeSelectMode, setTreeSelectMode] = useState(false)
@@ -518,11 +540,42 @@ export default function App() {
   }, [auth?.user, syncMeta.role, syncMeta.autoSyncMinutes, saveState, triggerQuickSync])
 
   useEffect(() => {
-    api<AuthStatus>('/auth/status')
-      .then(setAuth)
-      .catch((e) => message(e.message))
-      .finally(() => setAuthLoading(false))
-  }, [message])
+    let cancelled = false
+    setAuthLoading(true)
+    setAuthError(null)
+    const loadStatus = async () => {
+      let lastError: unknown = null
+      for (let attempt = 0; attempt < 4; attempt++) {
+        try {
+          const status = await api<AuthStatus>('/auth/status')
+          if (!cancelled) {
+            setAuth(status)
+            setAuthError(null)
+            setAuthLoading(false)
+          }
+          return
+        } catch (e) {
+          lastError = e
+          if (attempt < 3) {
+            await new Promise((resolve) => window.setTimeout(resolve, 600))
+          }
+        }
+      }
+      if (!cancelled) {
+        const msg =
+          lastError instanceof Error && lastError.message
+            ? lastError.message
+            : 'Não foi possível conectar ao servidor local.'
+        setAuthError(msg)
+        message(msg)
+        setAuthLoading(false)
+      }
+    }
+    void loadStatus()
+    return () => {
+      cancelled = true
+    }
+  }, [message, authAttempt])
 
   useEffect(() => {
     void syncAppearanceFromServer(auth?.user?.id ?? null)
@@ -645,7 +698,8 @@ export default function App() {
                   pinned: newer?.pinned ?? result.pinned,
                   tags: newer?.tags ?? result.tags,
                   updatedAt: result.updatedAt,
-                  preview: result.plainText.slice(0, 180)
+                  preview: result.plainText.slice(0, 180),
+                  documentView: documentView(newer?.content ?? result.content)
                 }
               : page
           )
@@ -889,6 +943,31 @@ export default function App() {
   const handleEditorReady = useCallback((controls: EditorControls | null) => {
     editorControlsRef.current = controls
   }, [])
+
+  const setDocumentView = useCallback(async (id: string, view: DocumentView) => {
+    if (changingDocumentView) return
+    setChangingDocumentView(true)
+    try {
+      if (!(await flush(id))) return
+      const page = pageCache.current.get(id) ?? (await api<{ page: Page }>(`/pages/${id}`)).page
+      const content = changeDocumentView(page.content, view, page.title)
+      const result = await api<{ page: Page }>(`/pages/${id}`, {
+        method: 'PATCH', body: JSON.stringify({ content })
+      })
+      pageCache.current.set(id, result.page)
+      setPages(previous => previous.map(item => item.id === id ? { ...item, documentView: view,
+        updatedAt: result.page.updatedAt, preview: result.page.plainText.slice(0, 180) } : item))
+      if (activeId.current === id) {
+        setCurrent(result.page)
+        setDocMetrics(computeDocMetrics(result.page.content))
+        setSaveState('saved')
+      }
+    } catch (error) {
+      message(error instanceof Error ? error.message : 'Não foi possível mudar o tipo do documento.')
+    } finally {
+      setChangingDocumentView(false)
+    }
+  }, [changingDocumentView, flush, message])
 
   const requestDeletePages = useCallback((ids: string[], title: string) => {
     setTreeMenu(null)
@@ -1434,7 +1513,8 @@ export default function App() {
         route.section === 'plugins' ||
         route.section === 'calendar' ||
         route.section === 'finance' ||
-        route.section === 'drive-vault'
+        route.section === 'drive-vault' ||
+        route.section === 'studio'
       ) {
         setShowCurriculum(false)
         setShowFullDashboard(false)
@@ -1533,6 +1613,8 @@ export default function App() {
           ? `Gestão Financeira · ${brand}`
           : hubSection === 'drive-vault'
             ? `Cofre Google Drive · ${brand}`
+            : hubSection === 'studio'
+              ? `Estúdio Visual · ${brand}`
             : showFlashcards
               ? `Flashcards · ${brand}`
               : showGraph
@@ -1676,6 +1758,24 @@ export default function App() {
         <Logo />
         <div className="pulse-circle" />
         Carregando sua biblioteca…
+      </div>
+    )
+  if (!auth && authError)
+    return (
+      <div className="full-loading" role="alert" style={{ gap: 12, textAlign: 'center', padding: 24 }}>
+        <Logo />
+        <strong>Servidor local indisponível</strong>
+        <p style={{ maxWidth: 420, margin: 0, opacity: 0.8 }}>{authError}</p>
+        <p style={{ maxWidth: 420, margin: 0, fontSize: '0.85rem', opacity: 0.7 }}>
+          Verifique se a API está rodando (<code>npm run dev</code> ou <code>npm run start:local</code>).
+        </p>
+        <button
+          type="button"
+          className="btn primary"
+          onClick={() => setAuthAttempt((n) => n + 1)}
+        >
+          Tentar novamente
+        </button>
       </div>
     )
   if (!auth?.user && auth?.mode === 'PERSONAL_PASSWORD')
@@ -1955,6 +2055,39 @@ export default function App() {
           )}
         </AsyncFeature>
       )
+    if (hubSection === 'studio')
+      return (
+        <AsyncFeature
+          loader={loadStudio}
+          label="Estúdio Visual"
+          onExit={() => {
+            setHubSection(null)
+            void goHome()
+          }}
+        >
+          {(StudioWorkspace) => (
+            <StudioWorkspace
+              onLibrary={() => void goHome()}
+              onCurriculum={() => openCurriculumView()}
+              onDashboard={openDashboardView}
+              onChat={openChatView}
+              onFlashcards={openFlashcardsView}
+              onGraph={openGraphView}
+              onSaveAsNote={async (title, doc) => {
+                const res = await api<{ page: Page }>('/pages', {
+                  method: 'POST',
+                  body: JSON.stringify({ title, parentId: libraryFolder, content: doc })
+                })
+                pageCache.current.set(res.page.id, res.page)
+                await refreshList()
+                setHubSection(null)
+                await openPage(res.page.id)
+                message(`"${title}" salvo na Biblioteca!`)
+              }}
+            />
+          )}
+        </AsyncFeature>
+      )
     if (showFlashcards)
       return (
         <AsyncFeature
@@ -2202,12 +2335,12 @@ export default function App() {
           }
         >
           <div className="sidebar-search-row">
-            <div className="sidebar-search">
+            {selected ? <div className="sidebar-search">
               <Search size={18} />
               <input
                 data-global-search
                 aria-label="Buscar páginas"
-                placeholder="Buscar…"
+                placeholder="Buscar na biblioteca…"
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
               />
@@ -2216,7 +2349,13 @@ export default function App() {
                   <X size={15} />
                 </button>
               )}
-            </div>
+            </div> : <button type="button" className="sidebar-search sidebar-search-shortcut" aria-label="Buscar documentos"
+              onClick={() => {
+                setMobileSidebar(false)
+                requestAnimationFrame(() => document.querySelector<HTMLInputElement>('.library-search input')?.focus())
+              }}>
+              <Search size={18} /><span>Buscar notas</span><kbd>Ctrl K</kbd>
+            </button>}
             <button
               type="button"
               className={`icon-btn sidebar-fav-btn ${favoritesOnly ? 'active-action' : ''}`}
@@ -2620,7 +2759,7 @@ export default function App() {
                 </span>
               )}
             </div>
-            <div className="topbar-actions">
+            <ResponsiveActions>
               <LearningIndicator
                 allowQuickStart
                 documentId={selected}
@@ -2774,7 +2913,7 @@ export default function App() {
               >
                 <Settings2 size={21} />
               </button>
-            </div>
+            </ResponsiveActions>
           </header>
           {selected && (
             <DocumentTabs
@@ -2803,6 +2942,7 @@ export default function App() {
               onRefresh={refreshList}
               onError={message}
               onBatch={organizePages}
+              onChangeView={(id, view) => void setDocumentView(id, view)}
             />
           ) : (
             <div className={`editor-layout ${splitId || splitAsset ? 'has-split-pane' : ''}`}>
@@ -2831,7 +2971,14 @@ export default function App() {
                 {loadingPage || !current ? (
                   <LoadingState label="Abrindo nota…" />
                 ) : (
-                  <div className="note-inner">
+                  <div className="note-inner" inert={changingDocumentView}>
+                    <div className="document-heading-toolbar">
+                      <DocumentViewSelect value={documentView(current.content)} disabled={changingDocumentView}
+                        onChange={view => void setDocumentView(current.id, view)} />
+                      <button type="button" className="btn secondary" onClick={() => void addPage(current.id)}>
+                        <Plus size={16} /> Nova subnota
+                      </button>
+                    </div>
                     <textarea
                       ref={noteTitleRef}
                       rows={1}
@@ -2870,8 +3017,18 @@ export default function App() {
                       }}
                       placeholder="Título da página"
                     />
-                    <EditorPane
-                      key={current.id}
+                    {pages.some(page => page.parentId === current.id) && <nav className="document-children" aria-label="Documentos filhos">
+                      {pages.filter(page => page.parentId === current.id).map(page => {
+                        const Icon = libraryIcon(page, libraryMetadata)
+                        return <button key={page.id} type="button" onClick={() => void openPage(page.id)}
+                          aria-label={page.title}>
+                          <Icon size={16} aria-hidden="true" />
+                          <span>{page.title}<small>{DOCUMENT_VIEW_LABELS[page.documentView || 'note']}</small></span>
+                        </button>
+                      })}
+                    </nav>}
+                    {documentView(current.content) === 'note' ? <EditorPane
+                      key={`${current.id}:note`}
                       content={current.content}
                       onError={message}
                       documents={pages}
@@ -2886,7 +3043,15 @@ export default function App() {
                         setSplitId(null)
                         setSplitAsset(asset)
                       }}
-                    />
+                    /> : <AsyncFeature key={`${current.id}:${documentView(current.content)}`}
+                      loader={loadVisualDocument} label="documento visual" exitLabel="Abrir como nota"
+                      onExit={() => void setDocumentView(current.id, 'note')}>
+                      {VisualDocument => <VisualDocument content={current.content}
+                        view={documentView(current.content)} onChange={doc => {
+                          handleContentChange(doc)
+                          setDocMetrics(computeDocMetrics(doc))
+                        }} />}
+                    </AsyncFeature>}
                   </div>
                 )}
               </main>
@@ -3113,20 +3278,7 @@ export default function App() {
           )}
         </div>
         {treeMenu && (
-          <div
-            className="library-context-menu"
-            role="menu"
-            aria-label={
-              treeSelectedIds.length > 1 && treeSelected.has(treeMenu.page.id)
-                ? `Ações para ${treeSelectedIds.length} itens selecionados`
-                : `Ações na árvore para ${treeMenu.page.title}`
-            }
-            style={{
-              left: Math.min(treeMenu.x, Math.max(8, innerWidth - 245)),
-              top: Math.min(treeMenu.y, Math.max(8, innerHeight - 340))
-            }}
-            onClick={(event) => event.stopPropagation()}
-          >
+          <ContextMenu x={treeMenu.x} y={treeMenu.y} onClose={() => setTreeMenu(null)} label={treeSelectedIds.length > 1 && treeSelected.has(treeMenu.page.id) ? `Ações para ${treeSelectedIds.length} itens selecionados` : `Ações na árvore para ${treeMenu.page.title}`}>
             {treeSelectedIds.length > 1 && treeSelected.has(treeMenu.page.id) ? (
               <>
                 <div className="library-context-header">
@@ -3240,6 +3392,12 @@ export default function App() {
                 >
                   Nova subpágina
                 </button>
+                {libraryMetadata[treeMenu.page.id]?.kind !== 'folder' && <DocumentViewSelect
+                  value={treeMenu.page.documentView || 'note'} disabled={changingDocumentView}
+                  onChange={view => {
+                    void setDocumentView(treeMenu.page.id, view)
+                    setTreeMenu(null)
+                  }} />}
                 <button
                   role="menuitem"
                   onClick={() => {
@@ -3337,7 +3495,7 @@ export default function App() {
                 </button>
               </>
             )}
-          </div>
+          </ContextMenu>
         )}
         {treeMoveDialog && (
           <Dialog
@@ -3401,7 +3559,6 @@ export default function App() {
                   {pages
                     .filter(
                       (page) =>
-                        libraryMetadata[page.id]?.kind === 'folder' &&
                         canMoveTo(treeMoveDialog.ids, page.id, pages)
                     )
                     .sort((a, b) =>

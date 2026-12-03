@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 
 export type EditorPreferences = { mode: 'full' | 'reading' | 'focus'; fontSize: number }
-const defaults: EditorPreferences = { mode: 'full', fontSize: 18 }
+const defaults: EditorPreferences = { mode: 'reading', fontSize: 18 }
 export function useEditorPreferences() {
   const [preferences, setPreferences] = useState<EditorPreferences>(() => {
     try {

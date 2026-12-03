@@ -1,3 +1,5 @@
+import { isDocumentView } from './document-views.js'
+
 export type RichNode = {
   type: string
   attrs?: Record<string, unknown>
@@ -44,6 +46,7 @@ const validMarkTypes = new Set([
   'superscript'
 ])
 const validAttrs = new Set([
+  'documentView',
   'level',
   'start',
   'language',
@@ -90,7 +93,9 @@ function sanitizeNode(node: unknown, depth = 0, state = { count: 0 }): RichNode 
     const attrs: Record<string, unknown> = {}
     for (const [key, value] of Object.entries(n.attrs)) {
       if (!validAttrs.has(key)) continue
-      if (key === 'src') {
+      if (key === 'documentView' && n.type === 'doc' && isDocumentView(value)) {
+        attrs.documentView = value
+      } else if (key === 'src') {
         if (typeof value === 'string' && /^\/api\/uploads\/[0-9a-f-]{36}$/i.test(value))
           attrs.src = value
       } else if (key === 'href') {

@@ -1,3 +1,4 @@
+import { ResponsiveActions } from '../../components/ActionMenu'
 import { CloudProviderInlineSettings, GeminiSettings } from './GeminiSettings'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
@@ -398,7 +399,7 @@ export function AIAdminWorkspace({ initialTab = 'models', theme, onTheme, onBack
             <h1>Central de IA Local</h1>
           </div>
         </div>
-        <div className="topbar-actions">
+        <ResponsiveActions>
           <span
             className={`ai-admin-pill ${enabled || describeActiveProvider(ai.info).active ? 'is-local' : ''}`}
           >
@@ -418,7 +419,7 @@ export function AIAdminWorkspace({ initialTab = 'models', theme, onTheme, onBack
           >
             {theme === 'dark' ? <Sun size={20} /> : <Moon size={20} />}
           </button>
-        </div>
+        </ResponsiveActions>
       </header>
 
       <div className="ai-admin-body">

@@ -199,6 +199,37 @@ try {
     true
   )
   await page.screenshot({ path: 'artifacts/library-organization-mobile.png', fullPage: true })
+  await page.getByRole('button', { name: 'Cancelar', exact: true }).click()
+  for (const [width, height] of [[390, 300], [320, 240], [720, 360]]) {
+    await page.setViewportSize({ width, height })
+    await card('Projetos').evaluate((el, point) => el.dispatchEvent(new MouseEvent('contextmenu', {
+      bubbles: true, clientX: point.x, clientY: point.y
+    })), { x: width - 2, y: height - 2 })
+    const menu = page.getByRole('menu', { name: 'Ações de Projetos', exact: true })
+    await menu.waitFor()
+    await page.waitForFunction(() => {
+      const menu = document.querySelector('.library-context-menu')
+      if (!menu) return false
+      const bounds = menu.getBoundingClientRect()
+      return bounds.left >= 7 && bounds.top >= 7 && bounds.right <= innerWidth - 7 && bounds.bottom <= innerHeight - 7
+    })
+    await page.screenshot({ path: `artifacts/context-menu-${width}x${height}.png`, fullPage: false })
+    await page.setViewportSize({ width: width - 20, height: height - 30 })
+    await page.waitForFunction(() => {
+      const bounds = document.querySelector('.library-context-menu').getBoundingClientRect()
+      return bounds.right <= innerWidth - 7 && bounds.bottom <= innerHeight - 7
+    })
+    await page.keyboard.press('Escape')
+    await menu.waitFor({ state: 'hidden' })
+  }
+  await page.setViewportSize({ width: 900, height: 350 })
+  await page.locator('.tree-select').filter({ hasText: 'Projetos' }).first().click({ button: 'right' })
+  await page.getByRole('menu', { name: 'Ações na árvore para Projetos', exact: true }).waitFor()
+  await page.waitForFunction(() => {
+    const bounds = document.querySelector('.library-context-menu').getBoundingClientRect()
+    return bounds.top >= 7 && bounds.left >= 7 && bounds.right <= innerWidth - 7 && bounds.bottom <= innerHeight - 7
+  })
+  await page.keyboard.press('Escape')
   assert.deepEqual(errors, [])
   console.log(
     'Library organization OK: Shift selection, batch move/delete, cancellation, breadcrumb and sidebar drag, nested destinations, persistence, dark theme and mobile layout.'

@@ -1,3 +1,4 @@
+import { ResponsiveActions } from '../../components/ActionMenu'
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import {
   ArrowDownCircle,
@@ -515,7 +516,7 @@ export function FinanceWorkspace({
             onFinance={() => {}}
           />
         </div>
-        <div className="hub-topbar-right">
+        <ResponsiveActions className="hub-topbar-right">
           <div className="hub-actions">
             <button
               type="button"
@@ -564,7 +565,7 @@ export function FinanceWorkspace({
           >
             <Settings2 size={19} />
           </button>
-        </div>
+        </ResponsiveActions>
       </header>
 
       <main className="hub-body" id="main-content">

@@ -191,6 +191,11 @@ export function aiRoutes() {
         })
         operation.cancel()
       })
+      // Transport keepalive is independent of actual provider activity.
+      const heartbeat = setInterval(() => {
+        if (!output.aborted) void output.write(JSON.stringify({ type: 'heartbeat' }) + '\n')
+          .catch(() => operation.cancel())
+      }, 10000)
       try {
         for await (const chunk of operation.output)
           await output.write(JSON.stringify(chunk) + '\n')
@@ -211,6 +216,7 @@ export function aiRoutes() {
             JSON.stringify({ type: 'error', code: safe.code, error: safe.message }) + '\n'
           )
       } finally {
+        clearInterval(heartbeat)
         operation.cancel()
         operation.dispose()
         c.req.raw.signal.removeEventListener('abort', operation.cancel)

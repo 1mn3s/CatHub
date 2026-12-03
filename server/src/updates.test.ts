@@ -35,6 +35,27 @@ test('desktop update preserves the actual installation and storage directories w
   assert.ok(args.includes('--upload-dir=D:\\Meu estudo\\anexos'))
   assert.ok(args.includes('--runtime-dir=D:\\Meu estudo\\runtime'))
   assert.ok(args.includes('--update'))
+  assert.ok(args.includes('--target-exe=C:\\Users\\Test User\\CatHub\\CatHub.exe'))
+})
+
+test('renamed portable executables remain the exact update target', () => {
+  const executable = join(tmpdir(), 'Meu estudo', 'CatHub-1.2.6-windows-x64-portable.exe')
+  const args = desktopInstallerArguments({ mode: 'silent', desktopExe: executable,
+    dataDir: '/data', uploadDir: '/uploads', runtimeBase: '/runtime' })
+  assert.ok(args.includes(`--target-exe=${executable}`))
+})
+
+test('update receipts reject a different running copy and ignore obsolete receipts', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'cathub-update-copy-'))
+  try {
+    const executable = join(dir, 'installed', 'CatHub.exe')
+    writeFileSync(join(dir, 'updates-install-result.json'), JSON.stringify({
+      status: 'installed', version: '1.2.7', exePath: executable
+    }))
+    assert.equal(readUpdateInstallResult(dir, '1.2.7', executable)?.status, 'done')
+    assert.match(readUpdateInstallResult(dir, '1.2.7', join(dir, 'old', 'CatHub.exe'))?.error || '', /outra cópia/)
+    assert.equal(readUpdateInstallResult(dir, '1.2.8', executable), null)
+  } finally { rmSync(dir, { recursive: true, force: true }) }
 })
 
 test('update success is confirmed by the running version, never by download or launcher alone', () => {

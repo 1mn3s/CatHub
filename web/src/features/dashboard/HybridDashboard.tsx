@@ -1,3 +1,4 @@
+import { ResponsiveActions } from '../../components/ActionMenu'
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import {
@@ -1091,7 +1092,7 @@ export function Dashboard({
               <p>{new Date(today + 'T12:00Z').toLocaleDateString('pt-BR', { timeZone: 'UTC' })}</p>
             </div>
           </div>
-          <div className="hybrid-actions">
+          <ResponsiveActions className="hybrid-actions">
             <button
               className={`icon-btn header-icon-btn ${customize ? 'active-action' : ''}`}
               title="Personalizar widgets"
@@ -1133,7 +1134,7 @@ export function Dashboard({
             >
               <Settings2 size={21} />
             </button>
-          </div>
+          </ResponsiveActions>
         </header>
         {studiesSubbar}
         <WorkspaceTabs

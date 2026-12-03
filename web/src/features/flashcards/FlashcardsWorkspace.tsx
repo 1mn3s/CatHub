@@ -1,3 +1,4 @@
+import { ResponsiveActions } from '../../components/ActionMenu'
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import {
@@ -433,7 +434,7 @@ export function FlashcardsWorkspace({
               </span>
             )}
           </div>
-          <div className="topbar-actions">
+          <ResponsiveActions>
             <LearningIndicator allowQuickStart />
             <SidebarTools />
             <button
@@ -456,7 +457,7 @@ export function FlashcardsWorkspace({
                 <Settings2 size={21} />
               </button>
             )}
-          </div>
+          </ResponsiveActions>
         </header>
         {studiesSubbar}
         <main

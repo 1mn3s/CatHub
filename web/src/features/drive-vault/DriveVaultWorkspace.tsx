@@ -1,3 +1,4 @@
+import { ResponsiveActions } from '../../components/ActionMenu'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import {
   Check,
@@ -335,7 +336,7 @@ export function DriveVaultWorkspace({
             onDriveVault={() => {}}
           />
         </div>
-        <div className="hub-topbar-right">
+        <ResponsiveActions className="hub-topbar-right">
           <SidebarTools />
           <button
             type="button"
@@ -353,7 +354,7 @@ export function DriveVaultWorkspace({
           >
             <Settings2 size={19} />
           </button>
-        </div>
+        </ResponsiveActions>
       </header>
 
       <main className="hub-body" id="main-content">

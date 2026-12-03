@@ -14,6 +14,7 @@ import { reportClientError } from '../../diagnostics/clientLogger'
 import { AsyncFeature } from '../../components/AsyncFeature'
 import { fileToCompressedJpegBase64, loadImageToCanvas, runLocalOcr } from '../ocr/ocrEngine'
 import { planContext } from './contextBudget'
+import { MAX_GENERATION_MS, MAX_STREAM_FRAME, responseLimit } from '../../../../server/src/modules/ai/response-limits'
 import type { ChatMessage as Message } from './contextBudget'
 
 export type Mode = 'OFF' | 'GEMINI' | 'CLOUD' | 'LOCAL_SERVER' | 'BROWSER' | 'EXTERNAL'
@@ -903,9 +904,9 @@ export function AIProvider({
       let idleTimeout = 0
       const resetIdleTimeout = () => {
         window.clearTimeout(idleTimeout)
-        idleTimeout = window.setTimeout(() => controller.abort('timeout'), 185000)
+        idleTimeout = window.setTimeout(() => controller.abort('timeout'), 315000)
       }
-      const hardTimeout = window.setTimeout(() => controller.abort('timeout'), 600000)
+      const hardTimeout = window.setTimeout(() => controller.abort('timeout'), MAX_GENERATION_MS + 15000)
       resetIdleTimeout()
 
       setMessages(nextDisplay)
@@ -1020,7 +1021,7 @@ export function AIProvider({
               }
               if (event.type === 'token' && typeof event.text === 'string') {
                 result += event.text
-                if (result.length > 32000) throw new Error('Resposta excessiva.')
+                if (result.length > responseLimit(deepResearchEnabled)) throw new Error('A resposta atingiu o limite de tamanho desta conversa.')
                 // Tokens can arrive much faster than the browser can paint.
                 if (previewTimer === undefined) previewTimer = setTimeout(publishPreview, 80)
                 if (!receiving) setStatus(
@@ -1032,7 +1033,7 @@ export function AIProvider({
               }
               if (event.type === 'done') done = true
             }
-            if (buffer.length > 64000) throw new Error('Bloco de resposta excessivo.')
+            if (buffer.length > MAX_STREAM_FRAME) throw new Error('Bloco de resposta excessivo.')
             if (chunk.done) break
             if (performance.now() - lastYield >= 8) {
               // Buffered network chunks may resolve in a continuous microtask loop.

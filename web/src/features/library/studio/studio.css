@@ -1,0 +1,496 @@
+/* Studio visual blocks (Tabela, Kanban, Geomapa, Dashboard, Spreadsheet, Tela, Handwriting, Mapa Mental, Mermaid Studio) */
+
+.studio-block {
+  border-top: 1px solid var(--border, #e2e8f0);
+  background: var(--surface, #ffffff);
+  color: var(--text, #0f172a);
+  padding: 12px;
+  font-size: 0.875rem;
+  max-width: 100%;
+  box-sizing: border-box;
+  overflow-x: auto;
+}
+
+.studio-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
+.studio-title-input {
+  font-weight: 600;
+  font-size: 0.95rem;
+  border: 1px solid transparent;
+  background: transparent;
+  color: inherit;
+  padding: 3px 6px;
+  border-radius: 6px;
+  min-width: 140px;
+}
+
+.studio-title-input:hover,
+.studio-title-input:focus {
+  border-color: var(--border, #cbd5e1);
+  background: var(--surface-2, #f8fafc);
+  outline: none;
+}
+
+.studio-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.studio-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 9px;
+  border-radius: 6px;
+  border: 1px solid var(--border, #cbd5e1);
+  background: var(--surface-2, #f8fafc);
+  color: var(--text, #0f172a);
+  font-size: 0.78rem;
+  cursor: pointer;
+  line-height: 1.2;
+}
+
+.studio-btn:hover {
+  border-color: var(--accent, #2563eb);
+}
+
+.studio-btn.active,
+.studio-btn.primary {
+  background: var(--accent, #2563eb);
+  border-color: var(--accent, #2563eb);
+  color: #ffffff;
+}
+
+.studio-btn.danger:hover {
+  border-color: #dc2626;
+  color: #dc2626;
+}
+
+.studio-input,
+.studio-select {
+  padding: 4px 8px;
+  border-radius: 6px;
+  border: 1px solid var(--border, #cbd5e1);
+  background: var(--surface, #ffffff);
+  color: var(--text, #0f172a);
+  font-size: 0.8rem;
+}
+
+/* 1. DataTable */
+.studio-datatable-wrap {
+  overflow-x: auto;
+  max-width: 100%;
+  border: 1px solid var(--border, #e2e8f0);
+  border-radius: 8px;
+}
+
+.studio-datatable {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.82rem;
+}
+
+.studio-datatable th,
+.studio-datatable td {
+  border-bottom: 1px solid var(--border, #e2e8f0);
+  border-right: 1px solid var(--border, #e2e8f0);
+  padding: 6px 8px;
+  text-align: left;
+  vertical-align: middle;
+}
+
+.studio-datatable th {
+  background: var(--surface-2, #f8fafc);
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.studio-datatable th button.sort-btn {
+  background: none;
+  border: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0;
+}
+
+.studio-cell-input {
+  width: 100%;
+  min-width: 80px;
+  border: none;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  padding: 2px 4px;
+  border-radius: 4px;
+}
+
+.studio-cell-input:focus {
+  outline: 1px solid var(--accent, #2563eb);
+  background: var(--surface-2, #f8fafc);
+}
+
+.studio-status-pill {
+  padding: 2px 6px;
+  border-radius: 999px;
+  font-size: 0.75rem;
+  border: 1px solid var(--border, #cbd5e1);
+  background: var(--surface-2, #f1f5f9);
+  color: inherit;
+}
+
+/* 2. Kanban */
+.studio-kanban-board {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+  gap: 10px;
+  align-items: start;
+}
+
+.studio-kanban-col {
+  background: var(--surface-2, #f8fafc);
+  border: 1px solid var(--border, #e2e8f0);
+  border-radius: 10px;
+  padding: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-height: 150px;
+}
+
+.studio-kanban-col-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  font-weight: 600;
+  font-size: 0.84rem;
+}
+
+.studio-kanban-count {
+  font-size: 0.72rem;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: var(--border, #e2e8f0);
+}
+
+.studio-kanban-card {
+  background: var(--surface, #ffffff);
+  border: 1px solid var(--border, #e2e8f0);
+  border-radius: 8px;
+  padding: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  cursor: grab;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.05);
+}
+
+.studio-kanban-card-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.studio-priority-badge {
+  font-size: 0.7rem;
+  padding: 1px 6px;
+  border-radius: 999px;
+  font-weight: 600;
+}
+
+.studio-priority-badge.alta {
+  background: #fee2e2;
+  color: #b91c1c;
+}
+
+.studio-priority-badge.media {
+  background: #fef3c7;
+  color: #b45309;
+}
+
+.studio-priority-badge.baixa {
+  background: #dcfce7;
+  color: #15803d;
+}
+
+/* 3. Geomapa */
+.studio-geomap-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 230px;
+  gap: 10px;
+}
+
+@media (max-width: 720px) {
+  .studio-geomap-layout {
+    grid-template-columns: 1fr;
+  }
+}
+
+.studio-geomap-stage {
+  border: 1px solid var(--border, #e2e8f0);
+  border-radius: 10px;
+  overflow: hidden;
+  background: #e0f2fe;
+  position: relative;
+}
+
+.studio-geomap-svg {
+  display: block;
+  width: 100%;
+  height: auto;
+  cursor: crosshair;
+}
+
+.studio-geomap-sidebar {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-height: 310px;
+  overflow-y: auto;
+}
+
+.studio-pin-item {
+  border: 1px solid var(--border, #e2e8f0);
+  border-radius: 8px;
+  padding: 7px;
+  background: var(--surface-2, #f8fafc);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  cursor: pointer;
+}
+
+.studio-pin-item.selected {
+  border-color: var(--accent, #2563eb);
+  box-shadow: 0 0 0 1px var(--accent, #2563eb);
+}
+
+/* 4. Dashboard */
+.studio-dashboard-kpis {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 10px;
+  margin-bottom: 12px;
+}
+
+.studio-kpi-card {
+  border: 1px solid var(--border, #e2e8f0);
+  border-radius: 10px;
+  padding: 10px 12px;
+  background: var(--surface-2, #f8fafc);
+  border-left: 4px solid var(--accent, #2563eb);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.studio-kpi-card.accent-blue { border-left-color: #2563eb; }
+.studio-kpi-card.accent-green { border-left-color: #16a34a; }
+.studio-kpi-card.accent-amber { border-left-color: #d97706; }
+.studio-kpi-card.accent-purple { border-left-color: #7c3aed; }
+
+.studio-kpi-value {
+  font-size: 1.35rem;
+  font-weight: 700;
+  line-height: 1.2;
+}
+
+.studio-kpi-label {
+  font-size: 0.76rem;
+  opacity: 0.75;
+}
+
+.studio-kpi-delta {
+  font-size: 0.74rem;
+  font-weight: 600;
+  color: #16a34a;
+}
+
+.studio-dashboard-bars {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  border: 1px solid var(--border, #e2e8f0);
+  border-radius: 10px;
+  padding: 10px 12px;
+  background: var(--surface-2, #f8fafc);
+}
+
+.studio-bar-track {
+  height: 10px;
+  border-radius: 999px;
+  background: var(--border, #e2e8f0);
+  overflow: hidden;
+}
+
+.studio-bar-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: var(--accent, #2563eb);
+  transition: width 0.2s ease;
+}
+
+/* 5. Spreadsheet */
+.studio-formula-bar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 8px;
+}
+
+.studio-formula-ref {
+  min-width: 44px;
+  text-align: center;
+  font-family: monospace;
+  font-weight: 700;
+  padding: 4px 6px;
+  border-radius: 6px;
+  background: var(--surface-2, #f1f5f9);
+  border: 1px solid var(--border, #cbd5e1);
+}
+
+.studio-sheet-wrap {
+  overflow-x: auto;
+  max-width: 100%;
+  border: 1px solid var(--border, #e2e8f0);
+  border-radius: 8px;
+}
+
+.studio-sheet {
+  border-collapse: collapse;
+  width: 100%;
+  font-size: 0.82rem;
+}
+
+.studio-sheet th,
+.studio-sheet td {
+  border: 1px solid var(--border, #e2e8f0);
+  padding: 4px 6px;
+  min-width: 82px;
+}
+
+.studio-sheet th {
+  background: var(--surface-2, #f8fafc);
+  font-weight: 600;
+  text-align: center;
+  min-width: 34px;
+}
+
+.studio-sheet td.selected {
+  outline: 2px solid var(--accent, #2563eb);
+  outline-offset: -2px;
+  background: rgba(37, 99, 235, 0.06);
+}
+
+/* 6. Tela (Canvas) */
+.studio-canvas-stage {
+  position: relative;
+  height: 320px;
+  border: 1px solid var(--border, #e2e8f0);
+  border-radius: 10px;
+  overflow: hidden;
+  background-color: var(--surface-2, #f8fafc);
+  background-image: radial-gradient(rgba(148, 163, 184, 0.45) 1px, transparent 1px);
+  background-size: 18px 18px;
+  user-select: none;
+}
+
+.studio-canvas-node {
+  position: absolute;
+  border-radius: 8px;
+  border: 1px solid rgba(15, 23, 42, 0.16);
+  box-shadow: 0 2px 6px rgba(15, 23, 42, 0.08);
+  padding: 6px 8px;
+  color: #0f172a;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  cursor: move;
+}
+
+.studio-canvas-node.selected {
+  outline: 2px solid #2563eb;
+}
+
+.studio-canvas-node textarea {
+  width: 100%;
+  height: 100%;
+  border: none;
+  background: transparent;
+  resize: none;
+  font: inherit;
+  font-size: 0.8rem;
+  color: #0f172a;
+  outline: none;
+}
+
+/* 7. Handwriting */
+.studio-handwriting-stage {
+  border: 1px solid var(--border, #e2e8f0);
+  border-radius: 10px;
+  overflow: hidden;
+  background: #ffffff;
+  touch-action: none;
+}
+
+.studio-handwriting-stage.paper-dots {
+  background-image: radial-gradient(#cbd5e1 1.2px, transparent 1.2px);
+  background-size: 18px 18px;
+}
+
+.studio-handwriting-stage.paper-ruled {
+  background-image: linear-gradient(transparent 25px, #e2e8f0 26px);
+  background-size: 100% 26px;
+}
+
+.studio-handwriting-svg {
+  display: block;
+  width: 100%;
+  height: 280px;
+  cursor: crosshair;
+}
+
+/* 8. Mindmap */
+.studio-mindmap-stage {
+  border: 1px solid var(--border, #e2e8f0);
+  border-radius: 10px;
+  background: var(--surface-2, #f8fafc);
+  overflow: auto;
+  min-height: 260px;
+  max-height: 380px;
+}
+
+.studio-mindmap-svg {
+  display: block;
+  min-width: 100%;
+}
+
+/* 9. Mermaid Studio */
+.studio-mermaid-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 10px;
+  border-top: 1px solid var(--border, #e2e8f0);
+  background: var(--surface-2, #f8fafc);
+}
+
+.code-block-shell.studio-visual-only pre {
+  display: none;
+}

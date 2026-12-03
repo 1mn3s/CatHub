@@ -339,6 +339,7 @@ try {
   assert.equal(await editor.locator('tr').count(), 4)
   await page.getByRole('button', { name: 'Excluir tabela', exact: true }).click()
   await editor.locator('table').waitFor({ state: 'hidden' })
+  await page.getByRole('button', { name: 'Mais ferramentas', exact: true }).click()
   await page.getByLabel('Link interno', { exact: true }).selectOption('existing-note')
   await page.keyboard.press('Control+s')
   await page.getByText('Salvo', { exact: true }).waitFor()

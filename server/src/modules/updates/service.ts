@@ -12,7 +12,7 @@ import {
   writeFileSync
 } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { basename, dirname, join } from 'node:path'
+import { basename, dirname, join, resolve } from 'node:path'
 import { DATA_DIR, UPLOAD_DIR } from '../../config.js'
 import { logError, logInfo } from '../../diagnostics/logger.js'
 import { AppError } from '../../http/errors.js'
@@ -900,17 +900,23 @@ let installState: UpdateInstallState = {
 }
 let activeInstallController: AbortController | null = null
 
-export function readUpdateInstallResult(dataDir = DATA_DIR, currentVersion = APP_VERSION): UpdateInstallState | null {
+export function readUpdateInstallResult(dataDir = DATA_DIR, currentVersion = APP_VERSION,
+  currentExe = process.env.CATHUB_DESKTOP_EXE): UpdateInstallState | null {
   try {
     const result = JSON.parse(readFileSync(join(dataDir, 'updates-install-result.json'), 'utf8'))
     if (typeof result.version !== 'string' || !['installed', 'error', 'launching'].includes(result.status)) return null
-    const confirmed = result.status === 'installed' && result.version.replace(/^v/i, '') === currentVersion
+    if (isNewerVersion(result.version.replace(/^v/i, ''), currentVersion)) return null
+    const sameExecutable = !currentExe || !result.exePath ||
+      resolve(currentExe).toLowerCase() === resolve(result.exePath).toLowerCase()
+    const confirmed = result.status === 'installed' && result.version.replace(/^v/i, '') === currentVersion && sameExecutable
     return {
       status: confirmed ? 'done' : 'error', assetName: '', targetVersion: result.version,
       downloadedBytes: 0, totalBytes: 0, percent: confirmed ? 100 : null,
       verifiedSha256: null, startedAt: null,
       message: confirmed ? `Atualização concluída. CatHub ${currentVersion} em execução.` : '',
-      error: confirmed ? '' : String(result.error || `A instalação de ${result.version} não foi confirmada. Versão em execução: ${currentVersion}.`)
+      error: confirmed ? '' : String(result.error || (!sameExecutable
+        ? `A atualização foi instalada em ${result.exePath}, mas outra cópia está em execução. Abra o executável atualizado.`
+        : `A instalação de ${result.version} não foi confirmada. Versão em execução: ${currentVersion}.`))
     }
   } catch { return null }
 }
@@ -936,6 +942,7 @@ export function desktopInstallerArguments(options: {
   if (options.mode === 'interactive') return []
   return [
     '--silent', '--relaunch', '--update',
+    `--target-exe=${options.desktopExe}`,
     `--install-dir=${dirname(options.desktopExe)}`, `--data-dir=${options.dataDir}`,
     `--upload-dir=${options.uploadDir}`, `--runtime-dir=${options.runtimeBase}`,
     ...(options.tailscaleIp ? [`--tailscale-ip=${options.tailscaleIp}`] : []),

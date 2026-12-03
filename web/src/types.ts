@@ -1,3 +1,4 @@
+import type { DocumentView } from '../../server/src/document-views'
 export type NoteDoc = {
   type: string
   attrs?: Record<string, unknown>
@@ -15,6 +16,7 @@ export type PageMeta = {
   createdAt: string
   updatedAt: string
   preview: string
+  documentView?: DocumentView
 }
 export type Page = Omit<PageMeta, 'preview'> & { content: NoteDoc; plainText: string }
 export type Stats = { pages: number; tags: number; updatedThisWeek: number; attachments: number }

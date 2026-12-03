@@ -23,6 +23,7 @@ import { OpenAICompatAdapter } from './openai-compat.js'
 import { searchWebForAi } from './web-search.js'
 import { runDeepResearch } from './deep-research.js'
 import { AIError, MAX_DEEP_RESEARCH_RESPONSE, MAX_RESPONSE } from './types.js'
+import { MAX_GENERATION_MS } from './response-limits.js'
 import type { AISettings, ChatInput, ChatSource, Model, ProviderAdapter } from './types.js'
 import { cancelModels } from './model-manager.js'
 
@@ -344,14 +345,15 @@ export function start(uid: string, input: ChatInput) {
     throw new AppError('Já existe uma geração ativa. Cancele antes de iniciar outra.', 409)
   const controller = new AbortController()
   active.set(uid, { id: input.requestId, controller })
-  const idleLimit = timeoutMs()
+  const idleLimit = process.env.CATSTUDY_AI_TIMEOUT_MS ? timeoutMs()
+    : value.mode === 'LOCAL_SERVER' ? 300_000 : timeoutMs()
   let timer: ReturnType<typeof setTimeout>
   const resetTimer = () => {
     clearTimeout(timer)
     timer = setTimeout(
       () =>
         controller.abort(
-          new AIError('TIMEOUT', 'Tempo de geração esgotado. Tente um modelo menor.')
+          new AIError('TIMEOUT', 'O modelo deixou de enviar dados por tempo demais. A resposta parcial foi preservada na tela.')
         ),
       idleLimit
     )
@@ -361,7 +363,8 @@ export function start(uid: string, input: ChatInput) {
       controller.abort(
         new AIError('TIMEOUT', 'Tempo máximo de geração esgotado. Tente um modelo menor.')
       ),
-    Math.max(idleLimit * 4, idleLimit >= 1000 ? 300_000 : idleLimit * 4)
+    idleLimit < 1000 ? idleLimit * 4 : value.mode === 'LOCAL_SERVER'
+      ? MAX_GENERATION_MS : Math.max(idleLimit * 4, 300_000)
   )
   resetTimer()
   const dispose = () => {
@@ -408,6 +411,7 @@ export function start(uid: string, input: ChatInput) {
           signal: controller.signal,
           localModelBudget: isLocal,
           onProgress: (p) => {
+            if (controller.signal.aborted) return
             resetTimer()
             statusQueue.push({
               type: 'status',
@@ -429,25 +433,27 @@ export function start(uid: string, input: ChatInput) {
             notifyStatus = null
           })
 
-        while (!researchDone || statusQueue.length > 0) {
-          if (statusQueue.length > 0) {
-            yield statusQueue.shift()!
-          } else if (!researchDone) {
-            await new Promise<void>((resolve) => {
-              notifyStatus = resolve
-            })
+        const wakeOnAbort = () => notifyStatus?.()
+        controller.signal.addEventListener('abort', wakeOnAbort, { once: true })
+        try {
+          while (!researchDone || statusQueue.length > 0) {
+            controller.signal.throwIfAborted()
+            if (statusQueue.length > 0) {
+              yield statusQueue.shift()!
+            } else if (!researchDone) {
+              await new Promise<void>((resolve) => { notifyStatus = resolve })
+            }
           }
+        } finally {
+          controller.signal.removeEventListener('abort', wakeOnAbort)
         }
         const researchResult = await researchPromise
         if (researchError) throw researchError
 
         sources = researchResult?.sources || attachedSources
-        effectiveProfile = {
-          ...profile,
-          numCtx: Math.max(profile.numCtx, isLocal ? 6144 : 8192),
-          numPredict: Math.max(profile.numPredict, isLocal ? 3072 : 4096),
-          temperature: Math.min(profile.temperature, 0.45)
-        }
+        // Local context size and sampling are hardware/user choices. Forcing a
+        // larger context here can exhaust memory precisely when research starts.
+        effectiveProfile = profile
       } else {
         const webSources =
           input.useWebSearch && lastUserMessage.trim()
@@ -479,19 +485,34 @@ export function start(uid: string, input: ChatInput) {
         yield { type: 'sources', sources }
       }
       const responseLimit = input.deepResearch ? MAX_DEEP_RESEARCH_RESPONSE : MAX_RESPONSE
-      for await (const token of adapter.generate(value, input, controller.signal, {
-        profile: effectiveProfile,
-        sources
-      })) {
-        resetTimer()
-        const text = token.slice(0, responseLimit - response.length)
-        response += text
-        if (text) yield { type: 'token', text }
-        if (response.length >= responseLimit)
-          throw new AIError(
-            'LIMIT',
-            'Limite de resposta atingido. O texto parcial não pode ser aplicado.'
-          )
+      let generationInput = input
+      for (let attempt = 0; ; attempt++) {
+        const before = response.length
+        try {
+          for await (const token of adapter.generate(value, generationInput, controller.signal, {
+            profile: effectiveProfile,
+            sources,
+            onActivity: resetTimer
+          })) {
+            resetTimer()
+            const remaining = responseLimit - response.length
+            const text = token.slice(0, remaining)
+            response += text
+            if (text) yield { type: 'token', text }
+            if (token.length > remaining)
+              throw new AIError('LIMIT', 'Limite de tamanho da resposta atingido. O texto parcial está disponível na tela.')
+          }
+          break
+        } catch (error) {
+          if (controller.signal.aborted || value.mode !== 'LOCAL_SERVER' || input.action !== 'chat' ||
+              !(error instanceof AIError) || error.code !== 'TRUNCATED' ||
+              attempt >= 2 || response.length === before) throw error
+          resetTimer()
+          yield { type: 'status', phase: 'continuing', detail: 'Continuando a resposta após o limite de tokens desta etapa…' }
+          generationInput = { ...input, selection: '',
+            messages: [...input.messages.slice(-2), { role: 'assistant', content: response.slice(-8000) },
+              { role: 'user', content: 'Continue exatamente de onde a resposta parou, sem repetir o que já foi escrito. Termine a resposta ao pedido original.' }] }
+        }
       }
       if (controller.signal.aborted) throw controller.signal.reason
       if (!response.trim()) throw new AIError('EMPTY', 'O modelo não retornou texto.')

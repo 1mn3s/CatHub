@@ -1,3 +1,4 @@
+import { ResponsiveActions } from '../../components/ActionMenu'
 import { useState } from 'react'
 import {
   ArrowRight,
@@ -107,7 +108,7 @@ export function PluginsWorkspace({
             onPlugins={() => {}}
           />
         </div>
-        <div className="hub-topbar-right">
+        <ResponsiveActions className="hub-topbar-right">
           <SidebarTools />
           <button
             type="button"
@@ -127,7 +128,7 @@ export function PluginsWorkspace({
           >
             <Settings2 size={19} />
           </button>
-        </div>
+        </ResponsiveActions>
       </header>
 
       <main className="hub-body" id="main-content">

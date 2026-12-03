@@ -1,6 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
+import { MAX_RESPONSE } from './modules/ai/response-limits.js'
 import { createServer } from 'node:http'
 import { once } from 'node:events'
 import { mkdtempSync, rmSync } from 'node:fs'
@@ -100,7 +101,7 @@ test('IA Fase 1: consentimento, OFF, SSRF, streaming, erros, isolamento e cancel
       return
     }
     if (behavior === 'limit') {
-      res.end(JSON.stringify({ message: { content: 'x'.repeat(16001) }, done: true }) + '\n')
+      res.end(JSON.stringify({ message: { content: 'x'.repeat(MAX_RESPONSE + 1) }, done: true }) + '\n')
       return
     }
     res.write('{"message":{"content":"Texto"},"done":false}\n')

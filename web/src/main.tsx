@@ -10,6 +10,7 @@ import './styles.css'
 import './clean.css'
 import './enhancements.css'
 import './hub-plugins.css'
+import './ux.css'
 
 installGlobalClientLogger()
 applyAppearanceToDom(loadAppearance())

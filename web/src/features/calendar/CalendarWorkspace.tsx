@@ -1,3 +1,4 @@
+import { ResponsiveActions } from '../../components/ActionMenu'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   AlertCircle,
@@ -391,7 +392,7 @@ export function CalendarWorkspace({
             onCalendar={() => {}}
           />
         </div>
-        <div className="hub-topbar-right">
+        <ResponsiveActions className="hub-topbar-right">
           <button
             type="button"
             className="hub-btn sm"
@@ -425,7 +426,7 @@ export function CalendarWorkspace({
           >
             <Settings2 size={19} />
           </button>
-        </div>
+        </ResponsiveActions>
       </header>
 
       <main className="hub-body" id="main-content">

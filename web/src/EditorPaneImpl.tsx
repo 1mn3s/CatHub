@@ -18,6 +18,8 @@ import {
   TextHighlight,
   InlineMath
 } from './features/library/AdvancedBlocks'
+import { defaultSourceForStudio } from './features/library/studio/types'
+import { DocumentViewAttribute } from './features/library/DocumentViewAttribute'
 import {
   EditorKeyboardFlow,
   handleEditorTab,
@@ -69,7 +71,14 @@ import {
   Unlink,
   Check,
   ChevronDown,
-  X
+  X,
+  Kanban,
+  MapPin,
+  LayoutDashboard,
+  FileSpreadsheet,
+  Frame,
+  PenTool,
+  Network
 } from 'lucide-react'
 import { download, uploadImage } from './api'
 import { textToNoteDoc, uploadWorkspaceAsset } from './features/library/fileImport'
@@ -168,6 +177,7 @@ export function EditorPane({
   const [wikiHidden, setWikiHidden] = useState(false)
   const [wikiIndex, setWikiIndex] = useState(0)
   const [findOpen, setFindOpen] = useState(false)
+  const [advancedTools, setAdvancedTools] = useState(false)
   const [findQuery, setFindQuery] = useState('')
   const [replaceQuery, setReplaceQuery] = useState('')
   const [showReplace, setShowReplace] = useState(false)
@@ -244,6 +254,7 @@ export function EditorPane({
 
   const editor = useEditor({
     extensions: [
+      DocumentViewAttribute,
       StarterKit.configure({
         codeBlock: false,
         link: {
@@ -821,12 +832,76 @@ export function EditorPane({
         run: (chain) => chain.insertContent({ type: 'inlineMath', attrs: { formula: 'E = mc^2' } })
       },
       {
-        label: 'Mermaid',
-        description: 'Diagrama ou fluxograma',
-        keywords: ['mermaid', 'diagrama', 'fluxograma', 'grafo'],
+        label: 'Diagramas Mermaid',
+        description: 'Diagrama ou fluxograma com modelos Mermaid',
+        keywords: ['mermaid', 'diagrama', 'diagramas', 'fluxograma', 'grafo', 'sequencia'],
         Icon: GitBranch,
         inSelect: true,
         run: code('mermaid', 'graph LR\n  A[Ideia] --> B[Estudo]')
+      },
+      {
+        label: 'Tabela Estruturada',
+        description: 'Tabela interativa com filtro, ordenação e tipos',
+        keywords: ['tabela', 'datatable', 'banco', 'dados', 'database', 'grade'],
+        Icon: Table,
+        inSelect: true,
+        run: code('datatable', defaultSourceForStudio('datatable'))
+      },
+      {
+        label: 'Quadro Kanban',
+        description: 'Colunas e cartões arrastáveis por status',
+        keywords: ['kanban', 'quadro', 'board', 'colunas', 'tarefas', 'sprint'],
+        Icon: Kanban,
+        inSelect: true,
+        run: code('kanban', defaultSourceForStudio('kanban'))
+      },
+      {
+        label: 'Geomapa',
+        description: 'Mapa interativo offline com marcadores',
+        keywords: ['geomapa', 'mapa', 'geo', 'geografia', 'locais', 'pins'],
+        Icon: MapPin,
+        inSelect: true,
+        run: code('geomap', defaultSourceForStudio('geomap'))
+      },
+      {
+        label: 'Apresentação Dashboard',
+        description: 'KPIs e barras de progresso com modo apresentação',
+        keywords: ['dashboard', 'apresentacao', 'painel', 'kpi', 'indicadores', 'metricas'],
+        Icon: LayoutDashboard,
+        inSelect: true,
+        run: code('dashboard', defaultSourceForStudio('dashboard'))
+      },
+      {
+        label: 'Spreadsheet',
+        description: 'Planilha com fórmulas (=SUM, =AVG, =MIN, =MAX)',
+        keywords: ['spreadsheet', 'planilha', 'excel', 'formulas', 'calculo', 'celulas'],
+        Icon: FileSpreadsheet,
+        inSelect: true,
+        run: code('spreadsheet', defaultSourceForStudio('spreadsheet'))
+      },
+      {
+        label: 'Tela',
+        description: 'Quadro livre com cartões arrastáveis e conexões',
+        keywords: ['tela', 'canvas', 'whiteboard', 'quadro', 'lousa', 'postit'],
+        Icon: Frame,
+        inSelect: true,
+        run: code('canvas', defaultSourceForStudio('canvas'))
+      },
+      {
+        label: 'Handwriting',
+        description: 'Escrita à mão livre com caneta, marca-texto e borracha',
+        keywords: ['handwriting', 'desenho', 'caneta', 'rabisco', 'escrita', 'caderno'],
+        Icon: PenTool,
+        inSelect: true,
+        run: code('handwriting', defaultSourceForStudio('handwriting'))
+      },
+      {
+        label: 'Mapa Mental',
+        description: 'Árvore visual interativa de ideias e subtópicos',
+        keywords: ['mapa', 'mental', 'mindmap', 'ideias', 'arvore', 'ramificacao'],
+        Icon: Network,
+        inSelect: true,
+        run: code('mindmap', defaultSourceForStudio('mindmap'))
       },
       {
         label: 'Gráfico',
@@ -1174,7 +1249,7 @@ export function EditorPane({
       }}
       onDrop={() => setFileDropActive(false)}
     >
-      <div className="editor-toolbar" role="group" aria-label="Formatação do texto">
+      <div className="editor-toolbar" role="group" aria-label="Formatação do texto" data-expanded={advancedTools}>
         <div className="toolbar-group">
           {item(
             'Negrito',
@@ -1238,7 +1313,7 @@ export function EditorPane({
             </button>
           </div>
         </div>
-        <div className="toolbar-group">
+        <div className="toolbar-group editor-structure-tools">
           {item(
             'Título H1',
             Heading1,
@@ -1282,7 +1357,7 @@ export function EditorPane({
             editor.isActive('blockquote')
           )}
         </div>
-        <div className="toolbar-group">
+        <div className="toolbar-group editor-advanced-tools" hidden={!advancedTools}>
           {item(
             'Código em bloco',
             Code2,
@@ -1341,6 +1416,11 @@ export function EditorPane({
             <CloudUpload size={14} /> Enviando
           </span>
         )}
+        <button type="button" className="editor-tools-toggle" aria-expanded={advancedTools}
+          onMouseDown={(event) => event.preventDefault()}
+          onClick={() => setAdvancedTools(value => !value)}>
+          <ChevronDown size={15} aria-hidden="true" /> {advancedTools ? 'Menos ferramentas' : 'Mais ferramentas'}
+        </button>
         <div className="block-insert-tools" role="group" aria-label="Inserir blocos">
           <select
             aria-label="Inserir bloco"
@@ -1357,7 +1437,7 @@ export function EditorPane({
                 <option key={command.label}>{command.label}</option>
               ))}
           </select>
-          {!!documents.length && (
+          {!!documents.length && advancedTools && (
             <select
               aria-label="Link interno"
               value=""

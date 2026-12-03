@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { db, stmt } from '../../persistence/connection.js'
 import { normalizeDoc, plainText } from '../../content.js'
+import { isDocumentView } from '../../document-views.js'
 
 export type PageRow = {
   id: string
@@ -15,6 +16,7 @@ export type PageRow = {
   updated_at: string
 }
 export type PageMetaRow = {
+  document_view?: string
   id: string
   parent_id: string | null
   title: string
@@ -47,6 +49,7 @@ export const parsePage = (p: PageRow) => ({
   updatedAt: p.updated_at
 })
 export const parsePageMeta = (p: PageMetaRow) => ({
+  documentView: isDocumentView(p.document_view) ? p.document_view : 'note',
   id: p.id,
   parentId: p.parent_id,
   title: p.title,
@@ -66,14 +69,16 @@ export const listPages = (userId: string) =>
   ) as PageRow[]
 export const listPagesMeta = (userId: string) =>
   stmt(
-    `SELECT id,parent_id,title,substr(plain_text,1,180) AS preview,tags_json,pinned,created_at,updated_at
+    `SELECT id,parent_id,title,substr(plain_text,1,180) AS preview,tags_json,pinned,created_at,updated_at,
+      json_extract(content_json,'$.attrs.documentView') AS document_view
      FROM pages WHERE user_id=? ORDER BY pinned DESC, updated_at DESC`
   ).all(userId) as PageMetaRow[]
 export const searchPagesFts = (userId: string, ftsQuery: string) =>
   stmt(
     `SELECT p.id,p.parent_id,p.title,
       COALESCE(NULLIF(snippet(knowledge_fts,4,'','','…',24),''), substr(p.plain_text,1,180)) AS preview,
-      p.tags_json,p.pinned,p.created_at,p.updated_at
+      p.tags_json,p.pinned,p.created_at,p.updated_at,
+      json_extract(p.content_json,'$.attrs.documentView') AS document_view
      FROM knowledge_fts
      JOIN pages p ON p.id=knowledge_fts.entity_id
      WHERE knowledge_fts MATCH ? AND knowledge_fts.kind='note' AND p.user_id=?
@@ -81,7 +86,8 @@ export const searchPagesFts = (userId: string, ftsQuery: string) =>
   ).all(ftsQuery, userId) as PageMetaRow[]
 export const searchPagesLike = (userId: string, pattern: string) =>
   stmt(
-    `SELECT id,parent_id,title,substr(plain_text,1,180) AS preview,tags_json,pinned,created_at,updated_at
+    `SELECT id,parent_id,title,substr(plain_text,1,180) AS preview,tags_json,pinned,created_at,updated_at,
+      json_extract(content_json,'$.attrs.documentView') AS document_view
      FROM pages
      WHERE user_id=? AND (lower(title) LIKE ? ESCAPE '\\' OR lower(plain_text) LIKE ? ESCAPE '\\' OR lower(tags_json) LIKE ? ESCAPE '\\')
      ORDER BY pinned DESC, updated_at DESC`
@@ -124,8 +130,8 @@ export function collectDescendantIds(roots: string[], userId: string): string[] 
   }
   const visited = new Set<string>()
   const queue = [...roots]
-  while (queue.length) {
-    const id = queue.shift()!
+  for (let cursor = 0; cursor < queue.length; cursor++) {
+    const id = queue[cursor]
     if (visited.has(id)) continue
     visited.add(id)
     for (const childId of children.get(id) || []) {

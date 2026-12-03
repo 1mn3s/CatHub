@@ -27,28 +27,34 @@ export function hasExternalFiles(transfer: DataTransfer): boolean {
   )
 }
 
-export function canMoveTo(ids: string[], destination: string | null, pages: PageMeta[]) {
+type PageLookup = readonly PageMeta[] | ReadonlyMap<string, PageMeta>
+
+function lookupPage(pages: PageLookup, id: string): PageMeta | undefined {
+  return 'get' in pages ? pages.get(id) : pages.find((page) => page.id === id)
+}
+
+export function canMoveTo(ids: string[], destination: string | null, pages: PageLookup) {
   const selected = new Set(ids),
     visited = new Set<string>()
   let ancestor = destination
   while (ancestor) {
     if (selected.has(ancestor) || visited.has(ancestor)) return false
     visited.add(ancestor)
-    const page = pages.find((page) => page.id === ancestor)
+    const page = lookupPage(pages, ancestor)
     if (!page) return false
     ancestor = page.parentId
   }
   return true
 }
 
-export function folderPath(id: string, pages: PageMeta[]) {
+export function folderPath(id: string, pages: PageLookup) {
   const parts: string[] = [],
     visited = new Set<string>()
-  let page = pages.find((page) => page.id === id)
+  let page = lookupPage(pages, id)
   while (page && !visited.has(page.id)) {
     visited.add(page.id)
     parts.unshift(page.title)
-    page = pages.find((item) => item.id === page!.parentId)
+    page = page.parentId ? lookupPage(pages, page.parentId) : undefined
   }
   return parts.join(' / ')
 }
@@ -69,8 +75,8 @@ export function countDescendants(ids: string[], pages: PageMeta[]): number {
   const visited = new Set<string>(ids)
   const queue = [...ids]
   let count = 0
-  while (queue.length) {
-    const current = queue.shift()!
+  for (let cursor = 0; cursor < queue.length; cursor++) {
+    const current = queue[cursor]
     for (const childId of childrenByParent.get(current) || []) {
       if (visited.has(childId)) continue
       visited.add(childId)

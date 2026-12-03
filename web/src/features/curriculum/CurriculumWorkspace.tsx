@@ -1,3 +1,4 @@
+import { ResponsiveActions } from '../../components/ActionMenu'
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import {
@@ -598,7 +599,7 @@ export function CurriculumWorkspace({
               </span>
             ))}
           </nav>
-          <div className="curr-top-actions">
+          <ResponsiveActions className="curr-top-actions">
             <LearningIndicator allowQuickStart />
             <SidebarTools />
             <button
@@ -637,7 +638,7 @@ export function CurriculumWorkspace({
                 <Settings2 size={21} />
               </button>
             )}
-          </div>
+          </ResponsiveActions>
         </header>
         {studiesSubbar}
         <main id="main-content" tabIndex={-1} className="curr-main" aria-busy={busy || loading}>

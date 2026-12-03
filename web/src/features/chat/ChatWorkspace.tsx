@@ -1,3 +1,4 @@
+import { ResponsiveActions } from '../../components/ActionMenu'
 import { CloudProviderInlineSettings, GeminiSettings } from '../ai/GeminiSettings'
 import { useEffect, useRef, useState } from 'react'
 import { useChatAutoScroll } from '../ai/useChatAutoScroll'
@@ -809,7 +810,7 @@ export function ChatWorkspace({
             </div>
           </div>
 
-          <div className="topbar-actions">
+          <ResponsiveActions>
             <LearningIndicator allowQuickStart />
             {enabled && (
               <div className="chat-ws-model-pill">
@@ -872,7 +873,7 @@ export function ChatWorkspace({
             >
               <Settings2 size={21} />
             </button>
-          </div>
+          </ResponsiveActions>
         </header>
 
         <main id="main-content" className="chat-ws-main">
@@ -1052,8 +1053,8 @@ export function ChatWorkspace({
                     )
                   })}
 
-                  {ai.busy && (
-                    <article className="chat-turn is-assistant is-streaming">
+                  {(ai.busy || (ai.error && ai.answer && !ai.complete)) && (
+                    <article className={`chat-turn is-assistant ${ai.busy ? 'is-streaming' : 'is-incomplete'}`}>
                       <div className="chat-assistant-row">
                         <div className="chat-avatar" aria-hidden="true">
                           <Bot size={18} />
@@ -1061,7 +1062,7 @@ export function ChatWorkspace({
                         <div className="chat-assistant-body">
                           <div className="chat-turn-meta">
                             <strong>{currentModel || 'CatHub AI'}</strong>
-                            <span className="chat-streaming-tag">gerando…</span>
+                            <span className="chat-streaming-tag">{ai.busy ? 'gerando…' : 'resposta incompleta'}</span>
                           </div>
                           {ai.lastSources.length > 0 && (
                             <div className="ai-sources">
@@ -1094,7 +1095,7 @@ export function ChatWorkspace({
                               )}
                             </div>
                           )}
-                          {ai.useDeepResearch && ai.researchDetail && (
+                          {ai.busy && ai.useDeepResearch && ai.researchDetail && (
                             <div className="ai-research-progress" role="status">
                               <div className="ai-research-progress-head">
                                 <Sparkles size={14} aria-hidden="true" />

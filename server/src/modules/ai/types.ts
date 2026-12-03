@@ -83,6 +83,7 @@ export type ChatInput = {
 export type GenerateContext = {
   profile: ModelProfile
   sources: ChatSource[]
+  onActivity?: () => void
 }
 export interface ProviderAdapter {
   readonly id: string
@@ -102,5 +103,4 @@ export class AIError extends Error {
     super(message)
   }
 }
-export const MAX_RESPONSE = 16000
-export const MAX_DEEP_RESEARCH_RESPONSE = 32000
+export { MAX_RESPONSE, MAX_DEEP_RESEARCH_RESPONSE } from './response-limits.js'

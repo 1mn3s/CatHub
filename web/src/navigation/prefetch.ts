@@ -10,6 +10,7 @@ export type PrefetchSectionId =
   | 'calendar'
   | 'finance'
   | 'drive-vault'
+  | 'studio'
 
 const prefetched = new Set<string>()
 
@@ -53,6 +54,9 @@ export function prefetchSection(section: PrefetchSectionId) {
       return
     case 'drive-vault':
       once('drive-vault', () => import('../features/drive-vault/DriveVaultWorkspace'))
+      return
+    case 'studio':
+      once('studio', () => import('../features/library/studio/StudioWorkspace'))
       return
     case 'library':
     default:

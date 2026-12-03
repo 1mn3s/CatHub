@@ -45,6 +45,19 @@
   cursor: grab;
 }
 
+.graph-layout-status {
+  position: absolute;
+  top: 8px;
+  left: 12px;
+  z-index: 1;
+  margin: 0;
+  padding: 6px 10px;
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--text);
+  pointer-events: none;
+}
+
 .graph-svg.is-panning {
   cursor: grabbing;
 }

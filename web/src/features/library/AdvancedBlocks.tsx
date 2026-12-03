@@ -23,8 +23,15 @@ import dockerfile from 'highlight.js/lib/languages/dockerfile'
 import powershell from 'highlight.js/lib/languages/powershell'
 import markdown from 'highlight.js/lib/languages/markdown'
 import { InteractivePreview } from './InteractivePreview'
+import {
+  isStudioLanguage,
+  MERMAID_TEMPLATES,
+  STUDIO_LABELS,
+  STUDIO_LANGUAGES
+} from './studio/types'
 
 const Preview = lazy(() => import('./BlockPreview'))
+const StudioBlockRenderer = lazy(() => import('./studio/StudioBlockRenderer'))
 const lowlight = createLowlight({
   javascript,
   typescript,
@@ -69,7 +76,8 @@ const languages = [
   'latex',
   'mermaid',
   'chart',
-  'calculator'
+  'calculator',
+  ...STUDIO_LANGUAGES
 ]
 
 function defaultAutoPreview() {
@@ -82,11 +90,24 @@ function defaultAutoPreview() {
 
 function CodeView({ node, updateAttributes, editor, getPos }: NodeViewProps) {
   const [preview, setPreview] = useState(defaultAutoPreview),
+    [showJson, setShowJson] = useState(false),
     [copied, setCopied] = useState(false)
   const language = String(node.attrs.language || '')
+  const isStudio = isStudioLanguage(language)
   const visual = ['latex', 'mermaid', 'chart', 'calculator'].includes(language)
+  const replaceSource = (source: string) => {
+    const position = getPos()
+    if (position === undefined || editor.isDestroyed) return
+    editor.commands.insertContentAt(
+      { from: position + 1, to: position + node.nodeSize - 1 },
+      source ? { type: 'text', text: source } : [],
+      { updateSelection: false }
+    )
+  }
   return (
-    <NodeViewWrapper className="code-block-shell">
+    <NodeViewWrapper
+      className={`code-block-shell${isStudio && !showJson ? ' studio-visual-only' : ''}`}
+    >
       <div className="code-block-controls" contentEditable={false}>
         <select
           aria-label="Linguagem do bloco"
@@ -96,10 +117,30 @@ function CodeView({ node, updateAttributes, editor, getPos }: NodeViewProps) {
           {!languages.includes(language) && <option value={language}>{language}</option>}
           {languages.map((value) => (
             <option key={value} value={value}>
-              {value || 'Texto simples'}
+              {isStudioLanguage(value) ? STUDIO_LABELS[value] : value || 'Texto simples'}
             </option>
           ))}
         </select>
+        {language === 'mermaid' && (
+          <select
+            aria-label="Modelo Mermaid"
+            value=""
+            onChange={(event) => {
+              const tpl = MERMAID_TEMPLATES.find((t) => t.id === event.target.value)
+              if (tpl) {
+                replaceSource(tpl.code)
+                setPreview(true)
+              }
+            }}
+          >
+            <option value="">Modelo Mermaid…</option>
+            {MERMAID_TEMPLATES.map((tpl) => (
+              <option key={tpl.id} value={tpl.id}>
+                {tpl.label}
+              </option>
+            ))}
+          </select>
+        )}
         <button
           type="button"
           onClick={() => {
@@ -114,6 +155,15 @@ function CodeView({ node, updateAttributes, editor, getPos }: NodeViewProps) {
         >
           {copied ? 'Copiado' : 'Copiar código'}
         </button>
+        {isStudio && (
+          <button
+            type="button"
+            aria-expanded={showJson}
+            onClick={() => setShowJson((value) => !value)}
+          >
+            {showJson ? 'Ocultar JSON' : 'Ver JSON'}
+          </button>
+        )}
         {visual && (
           <button
             type="button"
@@ -127,21 +177,24 @@ function CodeView({ node, updateAttributes, editor, getPos }: NodeViewProps) {
       <pre>
         <NodeViewContent<'code'> as="code" style={{ whiteSpace: 'pre' }} />
       </pre>
+      {isStudio && (
+        <div contentEditable={false}>
+          <Suspense fallback={<p role="status">Carregando bloco interativo…</p>}>
+            <StudioBlockRenderer
+              language={language}
+              source={node.textContent}
+              onChange={replaceSource}
+            />
+          </Suspense>
+        </div>
+      )}
       {visual && preview && (
         <div contentEditable={false}>
           {language === 'chart' || language === 'calculator' ? (
             <InteractivePreview
               language={language}
               source={node.textContent}
-              onChange={(source) => {
-                const position = getPos()
-                if (position === undefined || editor.isDestroyed) return
-                editor.commands.insertContentAt(
-                  { from: position + 1, to: position + node.nodeSize - 1 },
-                  { type: 'text', text: source },
-                  { updateSelection: false }
-                )
-              }}
+              onChange={replaceSource}
             />
           ) : (
             <Suspense fallback={<p role="status">Carregando prévia…</p>}>

@@ -12,6 +12,7 @@ export type AppRoute =
   | { section: 'calendar' }
   | { section: 'finance' }
   | { section: 'drive-vault' }
+  | { section: 'studio' }
 
 const VALID_ID = /^[a-zA-Z0-9_-]{1,100}$/
 const PLAN_VIEWS = new Set<PlanView>(['overview', 'learning', 'exercises', 'import'])
@@ -79,6 +80,7 @@ export function parseHash(rawHash: string): AppRoute {
   if (head === 'calendar') return { section: 'calendar' }
   if (head === 'finance') return { section: 'finance' }
   if (head === 'drive-vault') return { section: 'drive-vault' }
+  if (head === 'studio') return { section: 'studio' }
 
   return { section: 'library', pageId: null }
 }
@@ -114,5 +116,7 @@ export function formatHash(route: AppRoute): string {
       return '#/finance'
     case 'drive-vault':
       return '#/drive-vault'
+    case 'studio':
+      return '#/studio'
   }
 }

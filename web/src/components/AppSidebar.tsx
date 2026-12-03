@@ -6,6 +6,7 @@ import {
   CalendarDays,
   FolderLock,
   GraduationCap,
+  LayoutGrid,
   Library,
   PanelLeftClose,
   PanelLeftOpen,
@@ -13,6 +14,7 @@ import {
   Waypoints,
   X
 } from 'lucide-react'
+import { ActionMenu, useCompactHeader } from './ActionMenu'
 import { Logo } from './Logo'
 import { useMobileDrawer } from './useMobileDrawer'
 import { PanelResize, usePanelWidth } from './PanelResize'
@@ -31,6 +33,7 @@ type SectionId =
   | 'calendar'
   | 'finance'
   | 'drive-vault'
+  | 'studio'
 
 type NavProps = {
   active: SectionId
@@ -70,6 +73,7 @@ export function HeaderNav({
   onDriveVault
 }: NavProps) {
   const { isEnabled, openHubSection } = usePlugins()
+  const mobile = useCompactHeader()
   const normalizedActive =
     active === 'curriculum' || active === 'dashboard' || active === 'flashcards' ? 'studies' : active
 
@@ -108,7 +112,16 @@ export function HeaderNav({
             secondary: true
           }
         ]
-      : [])
+      : []),
+    {
+      id: 'studio' as const,
+      label: 'Estúdio Visual',
+      shortLabel: 'Estúdio',
+      tooltip: 'Estúdio Visual · Tabela, Kanban, Geomapa, Dashboard, Planilha, Tela, Handwriting, Mermaid e Mapa Mental',
+      Icon: LayoutGrid,
+      onClick: () => openHubSection('studio'),
+      secondary: false
+    }
   ]
 
   const pluginLinks = [
@@ -175,47 +188,27 @@ export function HeaderNav({
     }
   ]
 
+  const links = [...coreLinks, ...pluginLinks]
+  const primary = links.filter(link => mobile
+    ? link.id === normalizedActive
+    : ['library', 'chat', 'studies'].includes(link.id))
+  const secondary = links.filter(link => !primary.includes(link))
+  const renderLink = ({ id, label, shortLabel, tooltip, Icon, onClick }: typeof links[number]) => (
+    <button key={id} type="button" title={tooltip} aria-label={label}
+      className={`header-nav-btn ${normalizedActive === id ? 'active' : ''}`}
+      aria-current={normalizedActive === id ? 'page' : undefined}
+      onMouseEnter={() => prefetchSection(id)} onFocus={() => prefetchSection(id)} onClick={onClick}>
+      <Icon size={19} strokeWidth={1.9} aria-hidden="true" />
+      <span className="header-nav-label">{shortLabel}</span>
+    </button>
+  )
   return (
-    <nav className="app-navigation header-nav" aria-label="Navegação principal">
-      <div className="header-nav-group">
-        {coreLinks.map(({ id, label, shortLabel, tooltip, Icon, onClick, secondary }) => (
-          <button
-            key={id}
-            type="button"
-            title={tooltip}
-            aria-label={label}
-            className={`header-nav-btn ${normalizedActive === id ? 'active' : ''} ${secondary ? 'header-nav-secondary' : ''}`}
-            aria-current={normalizedActive === id ? 'page' : undefined}
-            onMouseEnter={() => prefetchSection(id)}
-            onFocus={() => prefetchSection(id)}
-            onClick={onClick}
-          >
-            <Icon size={19} strokeWidth={1.9} aria-hidden="true" />
-            <span className="header-nav-label">{shortLabel}</span>
-            <span className="sr-only">{label}</span>
-          </button>
-        ))}
-      </div>
-      <span className="header-nav-divider" aria-hidden="true" />
-      <div className="header-nav-group header-nav-plugins">
-        {pluginLinks.map(({ id, label, shortLabel, tooltip, Icon, onClick, isHub }) => (
-          <button
-            key={id}
-            type="button"
-            title={tooltip}
-            aria-label={label}
-            className={`header-nav-btn header-nav-plugin ${isHub ? 'header-nav-hub' : ''} ${normalizedActive === id ? 'active' : ''}`}
-            aria-current={normalizedActive === id ? 'page' : undefined}
-            onMouseEnter={() => prefetchSection(id)}
-            onFocus={() => prefetchSection(id)}
-            onClick={onClick}
-          >
-            <Icon size={19} strokeWidth={1.9} aria-hidden="true" />
-            <span className="header-nav-label">{shortLabel}</span>
-            <span className="sr-only">{label}</span>
-          </button>
-        ))}
-      </div>
+    <nav className="app-navigation header-nav" aria-label="Navega??o principal">
+      {primary.map(renderLink)}
+      <ActionMenu label="Mais" className="navigation-more"
+        active={secondary.some(link => link.id === normalizedActive)}>
+        {secondary.map(link => <div key={link.id}>{renderLink({ ...link, shortLabel: link.label })}</div>)}
+      </ActionMenu>
     </nav>
   )
 }

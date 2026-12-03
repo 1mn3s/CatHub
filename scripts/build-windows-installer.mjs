@@ -2,6 +2,7 @@ import { execFileSync } from 'node:child_process'
 import { copyFileSync, existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
 import { join, resolve } from 'node:path'
 import { gzipSync } from 'node:zlib'
+import { createHash } from 'node:crypto'
 
 const root = resolve(import.meta.dirname, '..')
 const pkg = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'))
@@ -55,6 +56,7 @@ const srcCs = readFileSync(resolve(root, 'installer/CatHubInstaller.cs'), 'utf8'
   .replace(/AssemblyVersion\("[^"]+"\)/, `AssemblyVersion("${assemblyVersion}")`)
   .replace(/AssemblyFileVersion\("[^"]+"\)/, `AssemblyFileVersion("${assemblyVersion}")`)
   .replace(/public const string AppVersion = "[^"]+";/, `public const string AppVersion = "${version}";`)
+  .replace(/public const string PayloadSha256 = "[^"]*";/, `public const string PayloadSha256 = "${createHash('sha256').update(rawExe).digest('hex')}";`)
 
 const stampedCsPath = join(outDir, 'CatHubInstaller.generated.cs')
 writeFileSync(stampedCsPath, srcCs, 'utf8')

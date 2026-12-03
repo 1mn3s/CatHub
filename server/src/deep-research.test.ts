@@ -87,5 +87,5 @@ test('chatInput accepts deepResearch and buildProviderMessages injects Deep Rese
   })
   assert.equal(msgs[0].role, 'system')
   assert.match(msgs[0].content, /PESQUISA PROFUNDA/)
-  assert.match(msgs[0].content, /Resumo Executivo/)
+  assert.match(msgs[0].content, /não há um formato obrigatório/)
 })

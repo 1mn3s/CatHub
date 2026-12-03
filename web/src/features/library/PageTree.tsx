@@ -1,7 +1,6 @@
 import { memo, useEffect, useMemo, useRef, useState } from 'react'
 import { ChevronRight, ChevronDown, MoreHorizontal, Pin, Plus } from 'lucide-react'
 import type { PageMeta } from '../../api'
-import { iconFor } from './presentation'
 import { libraryIcon } from './LibraryHome'
 import type { LibraryMetadata } from './LibraryHome'
 import { PAGE_DRAG_TYPE, readDraggedPages, canMoveTo, hasExternalFiles } from './organization'
@@ -45,7 +44,6 @@ export const TreeItem = memo(function TreeItem({
 }) {
   const [dropTarget, setDropTarget] = useState(false)
   const expandTimer = useRef<number | undefined>(undefined)
-  const isFolder = metadata[page.id]?.kind === 'folder'
   const isMultiSelected = !!multiSelected?.has(page.id)
   const showCheckbox = selectionMode || (multiSelected ? multiSelected.size > 0 : false)
   const children = useMemo(() => {
@@ -55,7 +53,7 @@ export const TreeItem = memo(function TreeItem({
       .sort((a, b) => Number(b.pinned) - Number(a.pinned) || a.title.localeCompare(b.title))
   }, [childrenMap, pages, page.id])
   const folded = collapsed.has(page.id),
-    Icon = metadata[page.id] ? libraryIcon(page, metadata) : iconFor(page.title)
+    Icon = libraryIcon(page, metadata)
 
   useEffect(() => () => window.clearTimeout(expandTimer.current), [])
 
@@ -96,7 +94,7 @@ export const TreeItem = memo(function TreeItem({
         onDragOver={(event) => {
           const isInternal = event.dataTransfer.types.includes(PAGE_DRAG_TYPE)
           const isExternal = hasExternalFiles(event.dataTransfer)
-          if (!isFolder || (!isInternal && !isExternal)) return
+          if (!isInternal && !isExternal) return
           event.preventDefault()
           event.stopPropagation()
           event.dataTransfer.dropEffect = isExternal ? 'copy' : 'move'
@@ -119,7 +117,6 @@ export const TreeItem = memo(function TreeItem({
         onDrop={(event) => {
           setDropTarget(false)
           clearExpandTimer()
-          if (!isFolder) return
           event.preventDefault()
           event.stopPropagation()
           const ids = readDraggedPages(event.dataTransfer)

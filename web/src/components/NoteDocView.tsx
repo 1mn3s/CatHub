@@ -1,6 +1,9 @@
-import { Fragment, memo, useEffect, useState } from 'react'
+import { Fragment, lazy, memo, Suspense, useEffect, useState } from 'react'
 import type { ReactNode } from 'react'
 import type { NoteDoc } from '../types'
+import { isStudioLanguage } from '../features/library/studio/types'
+
+const StudioBlockRenderer = lazy(() => import('../features/library/studio/StudioBlockRenderer'))
 
 let staticKatexCssLoaded = false
 
@@ -175,6 +178,13 @@ function renderNode(node: RichNode, key: string): ReactNode {
     case 'codeBlock': {
       const lang = typeof node.attrs?.language === 'string' ? node.attrs.language : ''
       const text = node.content?.map((c) => c.text || '').join('') || ''
+      if (isStudioLanguage(lang)) {
+        return (
+          <Suspense key={key} fallback={<p role="status">Carregando bloco…</p>}>
+            <StudioBlockRenderer language={lang} source={text} readOnly />
+          </Suspense>
+        )
+      }
       return (
         <pre key={key}>
           <code className={lang ? `language-${lang}` : undefined}>{text}</code>

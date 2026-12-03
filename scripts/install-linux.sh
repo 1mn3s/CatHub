@@ -69,7 +69,9 @@ case "$mode" in
     install_dir="${XDG_DATA_HOME:-$HOME/.local/share}/CatHub/application"
     bin_dir="$HOME/.local/bin"
     mkdir -p "$install_dir" "$bin_dir"
-    install -m755 "$asset" "$install_dir/CatHub.AppImage"
+    # Replace by rename so an open AppImage keeps running until the next launch.
+    install -m755 "$asset" "$install_dir/.CatHub.AppImage.new"
+    mv -f -- "$install_dir/.CatHub.AppImage.new" "$install_dir/CatHub.AppImage"
     # Extract-and-run also works on distributions without FUSE 2 installed.
     printf '#!/usr/bin/env bash\nexec env APPIMAGE_EXTRACT_AND_RUN=1 %q "$@"\n' "$install_dir/CatHub.AppImage" > "$bin_dir/cathub"
     chmod +x "$bin_dir/cathub"
