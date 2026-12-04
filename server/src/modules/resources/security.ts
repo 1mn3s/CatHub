@@ -77,10 +77,13 @@ export function validateCustomStorageDir(rawDir: string): string {
     throw new AppError('Diretório de armazenamento inválido', 400)
   }
   const resolved = resolve(trimmed)
-  const lowered = resolved.toLowerCase()
+  const candidates = [
+    trimmed.replace(/\\/g, '/').toLowerCase(),
+    resolved.replace(/\\/g, '/').toLowerCase()
+  ]
   const blockedPrefixes = [
-    'c:\\windows',
-    'c:\\program files',
+    'c:/windows',
+    'c:/program files',
     '/etc',
     '/usr',
     '/bin',
@@ -89,7 +92,11 @@ export function validateCustomStorageDir(rawDir: string): string {
     '/sys',
     '/proc'
   ]
-  if (blockedPrefixes.some((p) => lowered === p || lowered.startsWith(p + sep))) {
+  if (
+    candidates.some((candidate) =>
+      blockedPrefixes.some((p) => candidate === p || candidate.startsWith(`${p}/`))
+    )
+  ) {
     throw new AppError('Diretório de sistema não permitido para armazenamento de recursos', 400)
   }
   return resolved
