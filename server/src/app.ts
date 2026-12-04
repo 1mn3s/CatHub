@@ -28,6 +28,8 @@ import { knowledgeRoutes } from './modules/knowledge/routes.js'
 import { syncRoutes } from './modules/sync/routes.js'
 import { updateRoutes } from './modules/updates/routes.js'
 import { pluginRoutes } from './modules/plugins/routes.js'
+import { resourceRoutes } from './modules/resources/routes.js'
+import { pluginRuntimeRoutes } from './modules/plugin-runtime/routes.js'
 import { calendarRoutes } from './modules/calendar/routes.js'
 import { financeRoutes } from './modules/finance/routes.js'
 import { driveVaultRoutes } from './modules/drive-vault/routes.js'
@@ -125,6 +127,8 @@ export function createApp() {
   app.route('/api', syncRoutes())
   app.route('/api', updateRoutes())
   app.route('/api', pluginRoutes())
+  app.route('/api', resourceRoutes())
+  app.route('/api', pluginRuntimeRoutes())
   app.route('/api', calendarRoutes())
   app.route('/api', financeRoutes())
   app.route('/api', driveVaultRoutes())

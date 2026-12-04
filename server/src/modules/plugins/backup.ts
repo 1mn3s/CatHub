@@ -43,7 +43,7 @@ export function importPlugins(userId: string, raw: unknown): number {
   )
   const now = new Date().toISOString()
   let count = 0
-  for (const item of raw.slice(0, 50)) {
+  for (const item of raw.slice(0, 250)) {
     if (!item || typeof item !== 'object') continue
     const p = item as Record<string, unknown>
     const pluginId = typeof p.pluginId === 'string' ? p.pluginId.trim() : ''

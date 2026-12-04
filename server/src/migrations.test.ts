@@ -9,7 +9,7 @@ test('banco das branches chat/knowledge V15 inicia sem reescrever histórico ou 
   try {
     db.pragma('foreign_keys = ON')
     migrate(db, migrations.slice(0, 15))
-    assert.equal(migrations.at(-1)?.version, 23)
+    assert.equal(migrations.at(-1)?.version, 24)
     db.prepare('INSERT INTO users VALUES(?,?,?,?)').run('owner', 'fixture', 'hash', '2026-01-01')
     db.prepare('INSERT INTO chat_conversations VALUES(?,?,?,?,?,?,?)').run(
       'chat',

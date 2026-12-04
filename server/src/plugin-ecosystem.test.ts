@@ -1,0 +1,208 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { createHash } from 'node:crypto'
+import { mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+
+const tempDir = mkdtempSync(join(tmpdir(), 'cathub-ecosystem-'))
+process.env.DATA_DIR = tempDir
+process.env.CATSTUDY_MODE = 'AUTHENTICATED'
+process.env.PUBLIC_ORIGIN = 'http://localhost:5173'
+process.env.CATSTUDY_LOCAL_OWNER_ID = ''
+
+const { createApp } = await import('./app.js')
+const resourceService = await import('./modules/resources/service.js')
+const resourceSecurity = await import('./modules/resources/security.js')
+const runtimeService = await import('./modules/plugin-runtime/service.js')
+const { db } = await import('./persistence/connection.js')
+
+const app = createApp()
+let sessionCookie = ''
+
+async function ensureAuthCookie() {
+  if (sessionCookie) return sessionCookie
+  const res = await app.request('/api/auth/setup', {
+    method: 'POST',
+    headers: { origin: 'http://localhost:5173', 'content-type': 'application/json' },
+    body: JSON.stringify({ username: 'ecoowner', password: 'strong-password-456' })
+  })
+  sessionCookie = (res.headers.get('set-cookie') || '').split(';')[0]
+  return sessionCookie
+}
+
+async function apiJson<T = Record<string, unknown>>(path: string, init?: RequestInit) {
+  const cookie = await ensureAuthCookie()
+  const res = await app.request(path, {
+    ...init,
+    headers: {
+      origin: 'http://localhost:5173',
+      cookie,
+      'content-type': 'application/json',
+      ...(init?.headers ?? {})
+    }
+  })
+  const body = (await res.json()) as T
+  return { status: res.status, body }
+}
+
+test('Plugin Registry exposes 4 core + 39 embryonic plugins with valid manifests and settings persistence', async () => {
+  const res = await apiJson<{ plugins: Array<{ id: string; lifecycle: string; enabled: boolean; config: Record<string, unknown> }> }>('/api/plugins')
+  assert.equal(res.status, 200)
+  assert.equal(res.body.plugins.length, 43)
+
+  const coreCount = res.body.plugins.filter((p) => p.lifecycle === 'core').length
+  const experimentalCount = res.body.plugins.filter((p) => p.lifecycle === 'experimental').length
+  assert.equal(coreCount, 4)
+  assert.equal(experimentalCount, 39)
+
+  // All 39 experimental plugins start disabled by default so startup remains lightweight
+  assert.ok(res.body.plugins.filter((p) => p.lifecycle === 'experimental').every((p) => p.enabled === false))
+
+  // Toggle and save plugin-specific settings
+  const updated = await apiJson<{ plugin: { id: string; enabled: boolean; config: { defaultLanguage?: string } } }>(
+    '/api/plugins/catpedia',
+    { method: 'PATCH', body: JSON.stringify({ enabled: true, config: { defaultLanguage: 'en' } }) }
+  )
+  assert.equal(updated.status, 200)
+  assert.equal(updated.body.plugin.enabled, true)
+  assert.equal(updated.body.plugin.config.defaultLanguage, 'en')
+
+  // Distribution catalog metadata ready for future standalone site
+  const catalog = await apiJson<{ schemaVersion: number; packages: unknown[] }>('/api/plugins/catalog')
+  assert.equal(catalog.status, 200)
+  assert.equal(catalog.body.schemaVersion, 1)
+  assert.equal(catalog.body.packages.length, 43)
+})
+
+test('Manifest validator rejects unsafe routes, invalid IDs, and unknown permissions', async () => {
+  const bad = await apiJson<{ valid: boolean; errors: string[] }>('/api/plugins/validate-manifest', {
+    method: 'POST',
+    body: JSON.stringify({
+      id: '../evil',
+      name: 'Evil',
+      description: 'Bad manifest',
+      version: 'not-semver',
+      category: 'tech',
+      route: '#/plugins/../../etc/passwd',
+      connectivity: 'offline',
+      license: { spdx: 'MIT', name: 'MIT', redistributionNotes: '' },
+      platforms: { windows: 'full', linux: 'full', web: 'full', android: 'full' },
+      permissions: ['root:shell']
+    })
+  })
+  assert.equal(bad.status, 400)
+  assert.equal(bad.body.valid, false)
+  assert.ok(bad.body.errors.length >= 3)
+})
+
+test('Resource Manager downloads with SHA-256 verification, rejects tampered hashes, imports manually, and deletes', async () => {
+  await ensureAuthCookie()
+  const owner = db.prepare('SELECT id FROM users LIMIT 1').get() as { id: string }
+
+  const payload = Buffer.from('CatHub offline dictionary sample content v1')
+  const goodSha = createHash('sha256').update(payload).digest('hex')
+
+  // Tampered hash must be rejected and not installed
+  const failedState = await resourceService.startResourceDownload(owner.id, 'hunspell-en-us', {
+    overrideUrl: 'https://example.test/en_US.dic',
+    expectedSha256: '0000000000000000000000000000000000000000000000000000000000000000',
+    awaitCompletion: true,
+    fetchFn: async () =>
+      new Response(payload, {
+        status: 200,
+        headers: { 'content-length': String(payload.byteLength) }
+      })
+  })
+  assert.equal(failedState.status, 'error')
+  assert.match(failedState.error || '', /SHA-256/)
+
+  // Valid hash installs cleanly
+  const okState = await resourceService.startResourceDownload(owner.id, 'hunspell-en-us', {
+    overrideUrl: 'https://example.test/en_US.dic',
+    expectedSha256: goodSha,
+    awaitCompletion: true,
+    fetchFn: async () =>
+      new Response(payload, {
+        status: 200,
+        headers: { 'content-length': String(payload.byteLength) }
+      })
+  })
+  assert.equal(okState.status, 'installed')
+  assert.equal(okState.percent, 100)
+
+  // Manual import works and reports SHA-256
+  const manual = await resourceService.importManualResource(owner.id, {
+    pluginId: 'catdictionary',
+    name: 'Meu Dicionário Offline',
+    fileName: 'custom-dict.json',
+    buffer: Buffer.from('{"gato":{"definition":"Mamífero felino doméstico"}}')
+  })
+  assert.equal(manual.verified, true)
+  assert.equal(manual.sha256.length, 64)
+
+  const listed = await apiJson<{
+    resources: Array<{ id: string; installed: boolean; verified: boolean }>
+    storage: { usedBytes: number; installedCount: number }
+  }>('/api/resources')
+  assert.equal(listed.status, 200)
+  assert.ok(listed.body.storage.installedCount >= 2)
+  assert.ok(listed.body.storage.usedBytes > 0)
+  assert.equal(listed.body.resources.find((r) => r.id === 'hunspell-en-us')?.installed, true)
+
+  // Delete resource cleans file and DB
+  const deleted = await apiJson<{ deleted: boolean }>('/api/resources/hunspell-en-us', {
+    method: 'DELETE'
+  })
+  assert.equal(deleted.status, 200)
+  assert.equal(deleted.body.deleted, true)
+})
+
+test('Security controls prevent path traversal, unsafe origins, SSRF metadata, and non-opted-in terminal exec', async () => {
+  assert.throws(() => resourceSecurity.safeResolveInside(tempDir, '..', 'escape.txt'), /path traversal/i)
+  assert.throws(() => resourceSecurity.validateResourceDownloadUrl('http://evil.com/file.bin'), /HTTPS/)
+  assert.throws(() => resourceSecurity.validateResourceDownloadUrl('https://untrusted.example.com/x.bin'), /Origem não autorizada/)
+  assert.throws(() => resourceSecurity.validateCustomStorageDir('C:\\Windows\\System32'), /sistema/i)
+
+  await assert.rejects(
+    () => runtimeService.executeSafeProxy({ url: 'http://169.254.169.254/latest/meta-data' }),
+    /anti-SSRF/i
+  )
+
+  // Terminal exec blocked by default (opt-in required)
+  const blockedTerm = await apiJson<{ error: string }>('/api/plugin-runtime/terminal/exec', {
+    method: 'POST',
+    body: JSON.stringify({ command: 'node -v' })
+  })
+  assert.equal(blockedTerm.status, 403)
+
+  // Opt-in allows allowlisted command, still blocks arbitrary commands
+  await apiJson('/api/plugins/catterminal', {
+    method: 'PATCH',
+    body: JSON.stringify({ config: { enableLocalHostCommands: true } })
+  })
+  const okTerm = await apiJson<{ exitCode: number; stdout: string }>('/api/plugin-runtime/terminal/exec', {
+    method: 'POST',
+    body: JSON.stringify({ command: 'node -v' })
+  })
+  assert.equal(okTerm.status, 200)
+  assert.equal(okTerm.body.exitCode, 0)
+  assert.ok(okTerm.body.stdout.startsWith('v'))
+
+  const arbitraryTerm = await apiJson<{ error: string }>('/api/plugin-runtime/terminal/exec', {
+    method: 'POST',
+    body: JSON.stringify({ command: 'rm -rf /' })
+  })
+  assert.equal(arbitraryTerm.status, 403)
+
+  // Network interfaces & capabilities work safely
+  const ifaces = await apiJson<{ interfaces: unknown[] }>('/api/plugin-runtime/network/interfaces')
+  assert.equal(ifaces.status, 200)
+  assert.ok(Array.isArray(ifaces.body.interfaces))
+
+  process.on('exit', () => {
+    try {
+      rmSync(tempDir, { recursive: true, force: true })
+    } catch {}
+  })
+})
