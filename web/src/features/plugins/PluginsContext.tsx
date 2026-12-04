@@ -10,10 +10,15 @@ export type HubSectionId = 'plugins' | 'studies' | 'calendar' | 'finance' | 'dri
 type PluginsContextValue = {
   plugins: PluginRecord[]
   modules: PluginRecord[]
+  catalogUrl: string | null
   loading: boolean
   isEnabled: (id: string) => boolean
   togglePlugin: (id: string, enabled: boolean) => Promise<void>
   updatePluginConfig: (id: string, configPatch: Record<string, unknown>) => Promise<void>
+  installPlugin: (id: string, overrideUrl?: string) => Promise<PluginRecord>
+  importPluginFile: (file: File) => Promise<PluginRecord>
+  uninstallPlugin: (id: string) => Promise<void>
+  updateCatalogUrl: (url: string | null) => Promise<void>
   refreshPlugins: () => Promise<void>
   openHubSection: (section: HubSectionId) => void
   openPlugin: (pluginId: string, query?: string, tab?: string) => void
@@ -59,6 +64,8 @@ const DEFAULT_PLUGINS: PluginRecord[] = [
     },
     statusNotes: { implemented: [], pending: [] },
     enabled: true,
+    installed: true,
+    installKind: 'core',
     config: {},
     updatedAt: null
   },
@@ -95,6 +102,8 @@ const DEFAULT_PLUGINS: PluginRecord[] = [
     },
     statusNotes: { implemented: [], pending: [] },
     enabled: true,
+    installed: true,
+    installKind: 'core',
     config: {},
     updatedAt: null
   },
@@ -129,6 +138,8 @@ const DEFAULT_PLUGINS: PluginRecord[] = [
     },
     statusNotes: { implemented: [], pending: [] },
     enabled: true,
+    installed: true,
+    installKind: 'core',
     config: {},
     updatedAt: null
   },
@@ -163,6 +174,8 @@ const DEFAULT_PLUGINS: PluginRecord[] = [
     },
     statusNotes: { implemented: [], pending: [] },
     enabled: true,
+    installed: true,
+    installKind: 'core',
     config: {},
     updatedAt: null
   }
@@ -171,10 +184,15 @@ const DEFAULT_PLUGINS: PluginRecord[] = [
 const PluginsContext = createContext<PluginsContextValue>({
   plugins: DEFAULT_PLUGINS,
   modules: [],
+  catalogUrl: null,
   loading: false,
   isEnabled: (id) => DEFAULT_PLUGINS.some((p) => p.id === id && p.enabled),
   togglePlugin: async () => {},
   updatePluginConfig: async () => {},
+  installPlugin: async () => DEFAULT_PLUGINS[0],
+  importPluginFile: async () => DEFAULT_PLUGINS[0],
+  uninstallPlugin: async () => {},
+  updateCatalogUrl: async () => {},
   refreshPlugins: async () => {},
   openHubSection: (section) => {
     window.location.hash = `#/${section}`
@@ -203,18 +221,26 @@ export function PluginsProvider({
 }) {
   const [plugins, setPlugins] = useState<PluginRecord[]>(DEFAULT_PLUGINS)
   const [modules, setModules] = useState<PluginRecord[]>([])
+  const [catalogUrl, setCatalogUrl] = useState<string | null>(null)
   const [loading, setLoading] = useState(false)
 
   const refreshPlugins = useCallback(async () => {
     if (!enabled) return
     setLoading(true)
     try {
-      const res = await api<{ plugins: PluginRecord[]; modules?: PluginRecord[] }>('/plugins')
+      const res = await api<{
+        plugins: PluginRecord[]
+        modules?: PluginRecord[]
+        catalogSettings?: { catalogUrl: string | null }
+      }>('/plugins')
       if (Array.isArray(res.plugins) && res.plugins.length > 0) {
         setPlugins(res.plugins)
       }
       if (Array.isArray(res.modules)) {
         setModules(res.modules)
+      }
+      if (res.catalogSettings) {
+        setCatalogUrl(res.catalogSettings.catalogUrl)
       }
     } catch {
       // Keep defaults when offline or unauthenticated
@@ -229,37 +255,72 @@ export function PluginsProvider({
 
   const togglePlugin = useCallback(async (id: string, nextEnabled: boolean) => {
     setPlugins((prev) => prev.map((p) => (p.id === id ? { ...p, enabled: nextEnabled } : p)))
-    setModules((prev) => prev.map((m) => (m.id === id ? { ...m, enabled: nextEnabled } : m)))
     try {
       const res = await api<{ plugin: PluginRecord }>(`/plugins/${encodeURIComponent(id)}`, {
         method: 'PATCH',
         body: JSON.stringify({ enabled: nextEnabled })
       })
       setPlugins((prev) => prev.map((p) => (p.id === id ? res.plugin : p)))
-      setModules((prev) => prev.map((m) => (m.id === id ? res.plugin : m)))
     } catch (err) {
       setPlugins((prev) => prev.map((p) => (p.id === id ? { ...p, enabled: !nextEnabled } : p)))
-      setModules((prev) => prev.map((m) => (m.id === id ? { ...m, enabled: !nextEnabled } : m)))
       throw err
     }
   }, [])
 
-  const updatePluginConfig = useCallback(
-    async (id: string, configPatch: Record<string, unknown>) => {
-      const res = await api<{ plugin: PluginRecord }>(`/plugins/${encodeURIComponent(id)}`, {
-        method: 'PATCH',
-        body: JSON.stringify({ config: configPatch })
+  const updatePluginConfig = useCallback(async (id: string, configPatch: Record<string, unknown>) => {
+    const res = await api<{ plugin: PluginRecord }>(`/plugins/${encodeURIComponent(id)}`, {
+      method: 'PATCH',
+      body: JSON.stringify({ config: configPatch })
+    })
+    setPlugins((prev) => prev.map((p) => (p.id === id ? res.plugin : p)))
+  }, [])
+
+  const installPlugin = useCallback(
+    async (id: string, overrideUrl?: string) => {
+      const res = await api<{ plugin: PluginRecord }>(`/plugins/${encodeURIComponent(id)}/install`, {
+        method: 'POST',
+        body: JSON.stringify(overrideUrl ? { url: overrideUrl } : {})
       })
-      setPlugins((prev) => prev.map((p) => (p.id === id ? res.plugin : p)))
-      setModules((prev) => prev.map((m) => (m.id === id ? res.plugin : m)))
+      await refreshPlugins()
+      return res.plugin
     },
-    []
+    [refreshPlugins]
   )
+
+  const importPluginFile = useCallback(
+    async (file: File) => {
+      const form = new FormData()
+      form.append('file', file)
+      const res = await api<{ plugin: PluginRecord }>('/plugins/import', {
+        method: 'POST',
+        body: form
+      })
+      await refreshPlugins()
+      return res.plugin
+    },
+    [refreshPlugins]
+  )
+
+  const uninstallPlugin = useCallback(
+    async (id: string) => {
+      await api(`/plugins/${encodeURIComponent(id)}/uninstall`, { method: 'DELETE' })
+      await refreshPlugins()
+    },
+    [refreshPlugins]
+  )
+
+  const updateCatalogUrl = useCallback(async (nextUrl: string | null) => {
+    const res = await api<{ settings: { catalogUrl: string | null } }>('/plugins/catalog-settings', {
+      method: 'PATCH',
+      body: JSON.stringify({ catalogUrl: nextUrl })
+    })
+    setCatalogUrl(res.settings.catalogUrl)
+  }, [])
 
   const isEnabled = useCallback(
     (id: string) =>
-      plugins.some((p) => p.id === id && p.enabled) ||
-      modules.some((m) => m.id === id && m.enabled),
+      plugins.some((p) => p.id === id && p.enabled && p.installed !== false) ||
+      modules.some((m) => m.id === id && m.enabled && m.installed === true),
     [plugins, modules]
   )
 
@@ -269,11 +330,9 @@ export function PluginsProvider({
         onOpenSection(pluginId)
         return
       }
-      // Redireciona automaticamente submódulo individual para sua Suíte na aba correta
       const subMod = modules.find((m) => m.id === pluginId)
       const targetId = subMod?.suiteId ?? pluginId
       const targetTab = subMod?.suiteId ? (tab ?? pluginId) : tab
-
       if (onOpenPlugin) {
         onOpenPlugin(targetId, query, targetTab)
       } else {
@@ -293,15 +352,35 @@ export function PluginsProvider({
     () => ({
       plugins,
       modules,
+      catalogUrl,
       loading,
       isEnabled,
       togglePlugin,
       updatePluginConfig,
+      installPlugin,
+      importPluginFile,
+      uninstallPlugin,
+      updateCatalogUrl,
       refreshPlugins,
       openHubSection: onOpenSection,
       openPlugin
     }),
-    [plugins, modules, loading, isEnabled, togglePlugin, updatePluginConfig, refreshPlugins, onOpenSection, openPlugin]
+    [
+      plugins,
+      modules,
+      catalogUrl,
+      loading,
+      isEnabled,
+      togglePlugin,
+      updatePluginConfig,
+      installPlugin,
+      importPluginFile,
+      uninstallPlugin,
+      updateCatalogUrl,
+      refreshPlugins,
+      onOpenSection,
+      openPlugin
+    ]
   )
 
   return <PluginsContext.Provider value={value}>{children}</PluginsContext.Provider>

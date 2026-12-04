@@ -3,10 +3,12 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import {
   ArrowRight,
   Blocks,
-  Cpu,
+  CheckCircle2,
+  Code2,
   Download,
   Eye,
   FolderOpen,
+  Globe,
   HardDrive,
   Layers,
   Moon,
@@ -60,7 +62,7 @@ type Props = {
   onOpenPlugin?: (pluginId: string, query?: string, tab?: string) => void
 }
 
-type HubTab = 'all' | 'featured' | 'specialized' | 'core' | 'active' | 'resources'
+type HubTab = 'all' | 'installed' | 'downloadable' | 'featured' | 'resources'
 
 export function PluginsWorkspace({
   theme,
@@ -78,7 +80,18 @@ export function PluginsWorkspace({
   onStudies,
   onOpenPlugin
 }: Props) {
-  const { plugins, modules, togglePlugin, updatePluginConfig, openPlugin } = usePlugins()
+  const {
+    plugins,
+    catalogUrl,
+    togglePlugin,
+    updatePluginConfig,
+    installPlugin,
+    importPluginFile,
+    uninstallPlugin,
+    updateCatalogUrl,
+    openPlugin
+  } = usePlugins()
+
   const [tab, setTab] = useState<HubTab>('all')
   const [category, setCategory] = useState<'all' | PluginCategory>('all')
   const [search, setSearch] = useState('')
@@ -87,6 +100,8 @@ export function PluginsWorkspace({
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
   const [configPluginId, setConfigPluginId] = useState<string | null>(null)
+  const [showCatalogConfig, setShowCatalogConfig] = useState(false)
+  const [catalogInput, setCatalogInput] = useState(catalogUrl || '')
 
   const [resources, setResources] = useState<ResourceView[]>([])
   const [storage, setStorage] = useState<ResourceStorageInfo | null>(null)
@@ -94,15 +109,17 @@ export function PluginsWorkspace({
   const [customDirInput, setCustomDirInput] = useState('')
   const [resBusyId, setResBusyId] = useState<string | null>(null)
 
+  useEffect(() => {
+    setCatalogInput(catalogUrl || '')
+  }, [catalogUrl])
+
   const refreshResources = useCallback(async () => {
     try {
       const data = await fetchResourcesApi()
       setResources(data.resources)
       setStorage(data.storage)
       setCustomDirInput(data.storage.storageDir)
-    } catch {
-      // Ignore when offline
-    }
+    } catch {}
   }, [])
 
   useEffect(() => {
@@ -116,44 +133,22 @@ export function PluginsWorkspace({
     return () => window.clearInterval(timer)
   }, [resources, refreshResources])
 
-  const activeCount = plugins.filter((p) => p.enabled).length
+  const installedCount = plugins.filter((p) => p.installed).length
+  const downloadableCount = plugins.filter((p) => !p.installed).length
   const featuredCount = plugins.filter((p) => p.tier === 'featured').length
-  const specializedCount = plugins.filter((p) => p.tier === 'specialized').length
-  const coreCount = plugins.filter((p) => p.tier === 'core' || p.lifecycle === 'core').length
-  const totalToolsCount = modules.length || 39
-
-  // Map resources to both their individual module AND parent Suite
-  const resourcesByPlugin = useMemo(() => {
-    const map = new Map<string, ResourceView[]>()
-    for (const p of plugins) {
-      const memberIds = new Set([p.id, ...(p.modules?.map((m) => m.id) ?? [])])
-      const matched = resources.filter((r) => memberIds.has(r.pluginId))
-      map.set(p.id, matched)
-    }
-    return map
-  }, [plugins, resources])
-
-  const diskBytesForPlugin = useCallback(
-    (p: PluginRecord) => {
-      if (!storage) return 0
-      const ids = [p.id, ...(p.modules?.map((m) => m.id) ?? [])]
-      return ids.reduce((acc, id) => acc + (storage.byPlugin[id] ?? 0), 0)
-    },
-    [storage]
-  )
+  const coreCount = plugins.filter((p) => p.installKind === 'core' || p.lifecycle === 'core').length
 
   const filteredPlugins = useMemo(() => {
     const q = search.trim().toLowerCase()
     return plugins.filter((p) => {
-      if (tab === 'active' && !p.enabled) return false
+      if (tab === 'installed' && !p.installed) return false
+      if (tab === 'downloadable' && p.installed) return false
       if (tab === 'featured' && p.tier !== 'featured') return false
-      if (tab === 'specialized' && p.tier !== 'specialized') return false
-      if (tab === 'core' && p.tier !== 'core' && p.lifecycle !== 'core') return false
       if (category !== 'all' && p.category !== category) return false
       if (offlineOnly && p.connectivity === 'online') return false
       if (q) {
         const modsText = (p.modules ?? []).map((m) => `${m.id} ${m.name} ${m.tagline}`).join(' ')
-        const hay = `${p.name} ${p.id} ${p.tagline} ${p.description} ${modsText} ${p.dependencies.map((d) => d.name).join(' ')}`.toLowerCase()
+        const hay = `${p.name} ${p.id} ${p.tagline} ${p.description} ${modsText}`.toLowerCase()
         if (!hay.includes(q)) return false
       }
       return true
@@ -180,14 +175,50 @@ export function PluginsWorkspace({
     }
   }
 
-  const handleLaunchPlugin = async (plugin: PluginRecord, subTab?: string) => {
-    if (!plugin.enabled) {
-      try {
-        await togglePlugin(plugin.id, true)
-      } catch {
-        // Still allow opening
-      }
+  const handleDownloadInstall = async (plugin: PluginRecord) => {
+    setBusyId(plugin.id)
+    setError('')
+    setNotice('')
+    try {
+      await installPlugin(plugin.id)
+      setNotice(`Plugin "${plugin.name}" baixado, verificado (SHA-256) e instalado com sucesso!`)
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Não foi possível baixar este plugin.')
+    } finally {
+      setBusyId(null)
     }
+  }
+
+  const handleImportPackage = async (file: File | undefined) => {
+    if (!file) return
+    setBusyId('import')
+    setError('')
+    setNotice('')
+    try {
+      const installed = await importPluginFile(file)
+      setNotice(`Plugin "${installed.name}" (v${installed.version}) importado e instalado no ambiente sandbox!`)
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Pacote de plugin inválido.')
+    } finally {
+      setBusyId(null)
+    }
+  }
+
+  const handleUninstall = async (plugin: PluginRecord) => {
+    setBusyId(plugin.id)
+    setError('')
+    setNotice('')
+    try {
+      await uninstallPlugin(plugin.id)
+      setNotice(`Plugin "${plugin.name}" removido do dispositivo.`)
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Erro ao desinstalar plugin.')
+    } finally {
+      setBusyId(null)
+    }
+  }
+
+  const handleLaunch = (plugin: PluginRecord, subTab?: string) => {
     if (plugin.id === 'studies') (onStudies ?? onDashboard)()
     else if (plugin.id === 'calendar') onCalendar()
     else if (plugin.id === 'finance') onFinance()
@@ -213,17 +244,17 @@ export function PluginsWorkspace({
     }
   }
 
-  const handleManualImport = async (pluginId: string, file: File | undefined, resourceId?: string) => {
+  const handleManualResourceImport = async (pluginId: string, file: File | undefined, resourceId?: string) => {
     if (!file) return
     setResBusyId(resourceId || 'manual')
     setError('')
     setNotice('')
     try {
       const res = await importManualResourceApi({ pluginId, resourceId, file })
-      setNotice(`Arquivo "${res.resource.fileName}" importado e verificado (SHA-256: ${res.resource.sha256.slice(0, 12)}…).`)
+      setNotice(`Recurso "${res.resource.fileName}" importado (SHA-256: ${res.resource.sha256.slice(0, 12)}…).`)
       await refreshResources()
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Erro ao importar arquivo.')
+      setError(err instanceof Error ? err.message : 'Erro ao importar recurso.')
     } finally {
       setResBusyId(null)
     }
@@ -247,14 +278,13 @@ export function PluginsWorkspace({
   const configPlugin = configPluginId ? plugins.find((p) => p.id === configPluginId) ?? null : null
 
   const renderCard = (plugin: PluginRecord) => {
-    const pluginResources = resourcesByPlugin.get(plugin.id) ?? []
-    const installedResCount = pluginResources.filter((r) => r.installed).length
-    const pluginDiskBytes = diskBytesForPlugin(plugin)
+    const isCore = plugin.installKind === 'core' || plugin.lifecycle === 'core'
+    const isInstalled = Boolean(plugin.installed)
 
     return (
       <article
         key={plugin.id}
-        className={`hub-card plugin-card ${plugin.enabled ? 'enabled' : ''}`}
+        className={`hub-card plugin-card ${isInstalled && plugin.enabled ? 'enabled' : ''}`}
       >
         <div className="plugin-card-top">
           <div className="plugin-title-group">
@@ -273,32 +303,39 @@ export function PluginsWorkspace({
               <p>{plugin.tagline}</p>
             </div>
           </div>
-          <button
-            type="button"
-            role="switch"
-            aria-checked={plugin.enabled}
-            aria-label={`${plugin.enabled ? 'Desativar' : 'Ativar'} ${plugin.name}`}
-            disabled={busyId === plugin.id}
-            className={`hub-switch ${plugin.enabled ? 'on' : ''}`}
-            onClick={() => void handleToggle(plugin)}
-          />
+          {isInstalled && (
+            <button
+              type="button"
+              role="switch"
+              aria-checked={plugin.enabled}
+              aria-label={`${plugin.enabled ? 'Desativar' : 'Ativar'} ${plugin.name}`}
+              disabled={busyId === plugin.id}
+              className={`hub-switch ${plugin.enabled ? 'on' : ''}`}
+              onClick={() => void handleToggle(plugin)}
+            />
+          )}
         </div>
 
         <div className="hub-actions">
           <span className="hub-badge">{CATEGORY_META[plugin.category]?.label ?? plugin.category}</span>
           <span className="hub-badge">v{plugin.version}</span>
+          {isCore ? (
+            <span className="hub-badge ok">Núcleo</span>
+          ) : isInstalled ? (
+            <span className="hub-badge ok">
+              <CheckCircle2 size={11} /> Instalado
+            </span>
+          ) : (
+            <span className="hub-badge accent">Disponível p/ download</span>
+          )}
           {plugin.modules && plugin.modules.length > 0 && (
-            <span className="hub-badge accent">
-              <Layers size={11} /> {plugin.modules.length} ferramentas
+            <span className="hub-badge">
+              <Layers size={11} /> {plugin.modules.length} módulos
             </span>
           )}
-          <span className={`hub-badge ${plugin.connectivity === 'offline' ? 'ok' : 'accent'}`}>
+          <span className={`hub-badge ${plugin.connectivity === 'offline' ? 'ok' : ''}`}>
             {plugin.connectivity === 'offline' ? <WifiOff size={11} /> : <Wifi size={11} />}
-            {plugin.connectivity === 'offline'
-              ? 'Offline'
-              : plugin.connectivity === 'hybrid'
-                ? 'Híbrido'
-                : 'Online'}
+            {plugin.connectivity === 'offline' ? 'Offline' : plugin.connectivity === 'hybrid' ? 'Híbrido' : 'Online'}
           </span>
           {plugin.readOnly && (
             <span className="hub-badge accent">
@@ -310,75 +347,95 @@ export function PluginsWorkspace({
         <p className="plugin-desc">{plugin.description}</p>
 
         {plugin.modules && plugin.modules.length > 0 && (
-          <div className="hub-actions" aria-label={`Ferramentas incluídas em ${plugin.name}`}>
+          <div className="hub-actions" style={{ fontSize: '0.76rem' }}>
             {plugin.modules.map((mod) => (
-              <button
-                key={mod.id}
-                type="button"
-                className="hub-btn sm"
-                title={`Abrir diretamente ${mod.name}: ${mod.tagline}`}
-                onClick={() => void handleLaunchPlugin(plugin, mod.id)}
-              >
-                <PluginIconGlyph icon={mod.icon} size={13} /> {mod.name}
-              </button>
+              <span key={mod.id} className="hub-badge">
+                {mod.name}
+              </span>
             ))}
           </div>
         )}
 
         <div className="hub-actions" style={{ fontSize: '0.76rem' }}>
-          <span className="hub-badge" title="Compatibilidade Windows / Linux / Web / Android">
+          <span className="hub-badge">
             Win:{plugin.platforms.windows[0].toUpperCase()} · Lin:{plugin.platforms.linux[0].toUpperCase()} · Web:{plugin.platforms.web[0].toUpperCase()} · And:{plugin.platforms.android[0].toUpperCase()}
           </span>
           <span className="hub-badge">{plugin.license.spdx}</span>
-          {plugin.dependencies.length > 0 && (
-            <span className="hub-badge">
-              <Cpu size={11} /> {plugin.dependencies.length} dep.
-            </span>
-          )}
-          {pluginResources.length > 0 && (
-            <span className="hub-badge">
-              <HardDrive size={11} /> {installedResCount}/{pluginResources.length} rec.
-              {pluginDiskBytes > 0 ? ` (${formatBytesShort(pluginDiskBytes)})` : ''}
-            </span>
+          {Boolean(plugin.sizeBytes) && (
+            <span className="hub-badge">{formatBytesShort(plugin.sizeBytes || 0)}</span>
           )}
         </div>
 
         <div className="plugin-card-footer">
           <div className="hub-actions">
-            <button
-              type="button"
-              className="hub-btn sm"
-              disabled={busyId === plugin.id}
-              onClick={() => void handleToggle(plugin)}
-            >
-              {plugin.enabled ? 'Desativar' : 'Ativar'}
-            </button>
-            {plugin.settingsSchema.length > 0 && (
-              <button
-                type="button"
-                className="hub-btn sm"
-                aria-label={`Configurar ${plugin.name}`}
-                onClick={() => setConfigPluginId(configPluginId === plugin.id ? null : plugin.id)}
-              >
-                <Settings2 size={13} />
-              </button>
+            {isInstalled ? (
+              <>
+                <button
+                  type="button"
+                  className="hub-btn sm"
+                  disabled={busyId === plugin.id}
+                  onClick={() => void handleToggle(plugin)}
+                >
+                  {plugin.enabled ? 'Desativar' : 'Ativar'}
+                </button>
+                {!isCore && (
+                  <button
+                    type="button"
+                    className="hub-btn sm danger-ghost"
+                    disabled={busyId === plugin.id}
+                    onClick={() => void handleUninstall(plugin)}
+                    title="Desinstalar plugin"
+                  >
+                    <Trash2 size={13} />
+                  </button>
+                )}
+                {plugin.settingsSchema.length > 0 && (
+                  <button
+                    type="button"
+                    className="hub-btn sm"
+                    aria-label={`Configurar ${plugin.name}`}
+                    onClick={() => setConfigPluginId(configPluginId === plugin.id ? null : plugin.id)}
+                  >
+                    <Settings2 size={13} />
+                  </button>
+                )}
+              </>
+            ) : (
+              <span className="plugin-desc" style={{ fontSize: '0.78rem' }}>
+                {plugin.downloadReady ? 'Pronto p/ instalar' : 'Download separado'}
+              </span>
             )}
           </div>
-          <button
-            type="button"
-            className="hub-btn primary sm"
-            onClick={() => void handleLaunchPlugin(plugin)}
-          >
-            Abrir {plugin.shortName} <ArrowRight size={14} />
-          </button>
+
+          {isInstalled ? (
+            plugin.enabled && (
+              <button
+                type="button"
+                className="hub-btn primary sm"
+                onClick={() => handleLaunch(plugin)}
+              >
+                Abrir {plugin.shortName} <ArrowRight size={14} />
+              </button>
+            )
+          ) : (
+            <button
+              type="button"
+              className="hub-btn primary sm"
+              disabled={busyId === plugin.id}
+              onClick={() => void handleDownloadInstall(plugin)}
+            >
+              <Download size={14} /> {busyId === plugin.id ? 'Baixando…' : 'Baixar'}
+            </button>
+          )}
         </div>
       </article>
     )
   }
 
-  const featuredList = filteredPlugins.filter((p) => p.tier === 'featured')
-  const specializedList = filteredPlugins.filter((p) => p.tier === 'specialized')
-  const coreList = filteredPlugins.filter((p) => p.tier === 'core' || p.lifecycle === 'core')
+  const coreList = filteredPlugins.filter((p) => p.installKind === 'core' || p.lifecycle === 'core')
+  const installedExternalList = filteredPlugins.filter((p) => p.installed && p.installKind === 'installed')
+  const featuredCatalogList = filteredPlugins.filter((p) => !p.installed && p.tier === 'featured')
+  const otherCatalogList = filteredPlugins.filter((p) => !p.installed && p.tier !== 'featured')
 
   return (
     <div className="hub-shell">
@@ -426,47 +483,93 @@ export function PluginsWorkspace({
           <section className="hub-hero">
             <div>
               <span className="hub-eyebrow">
-                <Blocks size={14} /> Arquitetura Modular · Suítes Curadas do CatHub
+                <Blocks size={14} /> CatHub Core Enxuto · Plugins Sob Demanda
               </span>
               <h1>Central de Plugins do Hub</h1>
               <p>
-                {totalToolsCount} ferramentas open source consolidadas em <strong>12 suítes temáticas</strong>{' '}
-                (Top 7 Destaques + 5 Especializadas) ao lado dos {coreCount} módulos núcleo. Cada aba carrega sob demanda.
+                O CatHub Core permanece leve apenas com os {coreCount} módulos núcleo. Baixe suítes oficiais ou
+                importe plugins comunitários (<code>.cathub-plugin.json</code>) executados em sandbox isolado.
               </p>
             </div>
             <div className="hub-actions">
-              <span className="hub-badge accent">
-                <Star size={13} /> Top {featuredCount} Destaques
-              </span>
-              <span className="hub-badge">
-                <Puzzle size={13} /> {activeCount} de {plugins.length} ativos
-              </span>
-              <span className="hub-badge">
-                <HardDrive size={13} /> {formatBytesShort(storage?.usedBytes ?? 0)} em recursos
-              </span>
+              <label className="hub-btn primary sm" style={{ cursor: 'pointer' }}>
+                <Upload size={14} /> Importar Plugin
+                <input
+                  type="file"
+                  accept=".json"
+                  hidden
+                  disabled={busyId === 'import'}
+                  onChange={(e) => void handleImportPackage(e.target.files?.[0])}
+                />
+              </label>
+              <button
+                type="button"
+                className="hub-btn sm"
+                onClick={() => setShowCatalogConfig((v) => !v)}
+              >
+                <Globe size={14} /> Catálogo Remoto
+              </button>
             </div>
           </section>
 
-          <section className="hub-kpi-grid" aria-label="Resumo do ecossistema">
+          {showCatalogConfig && (
+            <section className="hub-card eco-stack">
+              <div className="hub-card-head">
+                <h3><Globe size={16} /> URL do Catálogo Remoto de Plugins</h3>
+                <button type="button" className="hub-btn sm" onClick={() => setShowCatalogConfig(false)}>
+                  <X size={14} />
+                </button>
+              </div>
+              <p className="plugin-desc">
+                Configure um endereço <code>catalog.json</code> oficial ou próprio para baixar plugins com verificação SHA-256. Em desenvolvimento local, pacotes gerados em <code>plugins-workspace/dist-packages/</code> aparecem automaticamente prontos para download.
+              </p>
+              <div className="fin-filters">
+                <input
+                  type="url"
+                  className="fin-input"
+                  style={{ flex: '1 1 320px' }}
+                  placeholder="https://plugins.cathub.app/catalog.json"
+                  value={catalogInput}
+                  onChange={(e) => setCatalogInput(e.target.value)}
+                />
+                <button
+                  type="button"
+                  className="hub-btn primary sm"
+                  onClick={async () => {
+                    try {
+                      await updateCatalogUrl(catalogInput.trim() || null)
+                      setNotice('Configuração do catálogo remoto salva!')
+                    } catch (err) {
+                      setError(err instanceof Error ? err.message : 'URL inválida')
+                    }
+                  }}
+                >
+                  Salvar Catálogo
+                </button>
+              </div>
+            </section>
+          )}
+
+          <section className="hub-kpi-grid" aria-label="Resumo do Hub">
             <div className="hub-kpi">
-              <div className="hub-kpi-label">Suítes + Núcleo</div>
-              <div className="hub-kpi-value">{plugins.length}</div>
-              <div className="hub-kpi-sub">{featuredCount} destaques · {specializedCount} especializadas · {coreCount} núcleo</div>
+              <div className="hub-kpi-label">Instalados</div>
+              <div className="hub-kpi-value">{installedCount}</div>
+              <div className="hub-kpi-sub">{coreCount} núcleo + {installedCount - coreCount} externos</div>
             </div>
             <div className="hub-kpi">
-              <div className="hub-kpi-label">Ferramentas Integradas</div>
-              <div className="hub-kpi-value">{totalToolsCount}</div>
-              <div className="hub-kpi-sub">Carregamento lazy por aba</div>
+              <div className="hub-kpi-label">Disponíveis p/ Baixar</div>
+              <div className="hub-kpi-value">{downloadableCount}</div>
+              <div className="hub-kpi-sub">Download separado do núcleo</div>
             </div>
             <div className="hub-kpi">
-              <div className="hub-kpi-label">Recursos Instalados</div>
-              <div className="hub-kpi-value">{storage?.installedCount ?? 0}</div>
-              <div className="hub-kpi-sub">De {resources.length} bases/modelos no catálogo</div>
+              <div className="hub-kpi-label">Suítes em Destaque</div>
+              <div className="hub-kpi-value">{featuredCount}</div>
+              <div className="hub-kpi-sub">Curadoria Top 7 + especializadas</div>
             </div>
             <div className="hub-kpi">
-              <div className="hub-kpi-label">Espaço em Disco</div>
+              <div className="hub-kpi-label">Recursos Offline</div>
               <div className="hub-kpi-value">{formatBytesShort(storage?.usedBytes ?? 0)}</div>
-              <div className="hub-kpi-sub">Separado do código dos plugins</div>
+              <div className="hub-kpi-sub">{storage?.installedCount ?? 0} de {resources.length} bases</div>
             </div>
           </section>
 
@@ -474,17 +577,14 @@ export function PluginsWorkspace({
             <button type="button" role="tab" aria-selected={tab === 'all'} className={`hub-tab ${tab === 'all' ? 'active' : ''}`} onClick={() => setTab('all')}>
               Todos ({plugins.length})
             </button>
+            <button type="button" role="tab" aria-selected={tab === 'installed'} className={`hub-tab ${tab === 'installed' ? 'active' : ''}`} onClick={() => setTab('installed')}>
+              <Puzzle size={13} /> Instalados ({installedCount})
+            </button>
+            <button type="button" role="tab" aria-selected={tab === 'downloadable'} className={`hub-tab ${tab === 'downloadable' ? 'active' : ''}`} onClick={() => setTab('downloadable')}>
+              <Download size={13} /> Para Baixar ({downloadableCount})
+            </button>
             <button type="button" role="tab" aria-selected={tab === 'featured'} className={`hub-tab ${tab === 'featured' ? 'active' : ''}`} onClick={() => setTab('featured')}>
               <Star size={13} /> Destaques ({featuredCount})
-            </button>
-            <button type="button" role="tab" aria-selected={tab === 'specialized'} className={`hub-tab ${tab === 'specialized' ? 'active' : ''}`} onClick={() => setTab('specialized')}>
-              Especializadas ({specializedCount})
-            </button>
-            <button type="button" role="tab" aria-selected={tab === 'core'} className={`hub-tab ${tab === 'core' ? 'active' : ''}`} onClick={() => setTab('core')}>
-              Núcleo ({coreCount})
-            </button>
-            <button type="button" role="tab" aria-selected={tab === 'active'} className={`hub-tab ${tab === 'active' ? 'active' : ''}`} onClick={() => setTab('active')}>
-              Ativos ({activeCount})
             </button>
             <button type="button" role="tab" aria-selected={tab === 'resources'} className={`hub-tab ${tab === 'resources' ? 'active' : ''}`} onClick={() => setTab('resources')}>
               <HardDrive size={14} /> Recursos ({storage?.installedCount ?? 0})
@@ -508,7 +608,7 @@ export function PluginsWorkspace({
                       type="search"
                       className="fin-input"
                       style={{ width: '100%', paddingLeft: 34 }}
-                      placeholder="Pesquisar suíte, ferramenta ou tecnologia (ex.: Kiwix, PDF, Math.js, ECharts, Regex, SQL)…"
+                      placeholder="Pesquisar plugin, suíte ou ferramenta…"
                       value={search}
                       onChange={(e) => setSearch(e.target.value)}
                     />
@@ -560,21 +660,6 @@ export function PluginsWorkspace({
                           </label>
                         )
                       }
-                      if (field.type === 'select' && field.options) {
-                        return (
-                          <label key={field.key} className="hub-field">
-                            <span>{field.label}</span>
-                            <select
-                              value={String(val)}
-                              onChange={(e) => void updatePluginConfig(configPlugin.id, { [field.key]: e.target.value })}
-                            >
-                              {field.options.map((opt) => (
-                                <option key={opt.value} value={opt.value}>{opt.label}</option>
-                              ))}
-                            </select>
-                          </label>
-                        )
-                      }
                       return (
                         <label key={field.key} className="hub-field">
                           <span>{field.label}</span>
@@ -596,42 +681,49 @@ export function PluginsWorkspace({
 
               {tab === 'all' ? (
                 <div className="eco-stack">
-                  {featuredList.length > 0 && (
-                    <section className="eco-stack" aria-label="Destaques principais">
-                      <div className="hub-card-head" style={{ marginBottom: 0 }}>
-                        <h2 style={{ display: 'flex', alignItems: 'center', gap: 8, margin: 0, fontSize: '1.12rem' }}>
-                          <Star size={17} style={{ color: 'var(--accent)' }} /> Destaques — Top {featuredList.length} Suítes Recomendadas
-                        </h2>
-                        <span className="hub-badge accent">Maior impacto para estudos & produtividade</span>
-                      </div>
-                      <div className="plugins-grid">{featuredList.map(renderCard)}</div>
-                    </section>
-                  )}
-
-                  {specializedList.length > 0 && (
-                    <section className="eco-stack" aria-label="Suítes especializadas">
-                      <div className="hub-card-head" style={{ marginBottom: 0 }}>
-                        <h2 style={{ margin: 0, fontSize: '1.08rem' }}>Suítes Especializadas ({specializedList.length})</h2>
-                        <span className="hub-badge">Segurança, Multimídia, Geografia, Astronomia e Economia</span>
-                      </div>
-                      <div className="plugins-grid">{specializedList.map(renderCard)}</div>
-                    </section>
-                  )}
-
                   {coreList.length > 0 && (
-                    <section className="eco-stack" aria-label="Módulos núcleo do CatHub">
+                    <section className="eco-stack">
                       <div className="hub-card-head" style={{ marginBottom: 0 }}>
                         <h2 style={{ margin: 0, fontSize: '1.08rem' }}>Núcleo do CatHub ({coreList.length})</h2>
-                        <span className="hub-badge ok">Módulos integrados ao header</span>
+                        <span className="hub-badge ok">Incluídos no aplicativo principal</span>
                       </div>
                       <div className="plugins-grid">{coreList.map(renderCard)}</div>
                     </section>
                   )}
+
+                  {installedExternalList.length > 0 && (
+                    <section className="eco-stack">
+                      <div className="hub-card-head" style={{ marginBottom: 0 }}>
+                        <h2 style={{ margin: 0, fontSize: '1.08rem' }}>Plugins Instalados ({installedExternalList.length})</h2>
+                        <span className="hub-badge accent">Executando em sandbox isolado</span>
+                      </div>
+                      <div className="plugins-grid">{installedExternalList.map(renderCard)}</div>
+                    </section>
+                  )}
+
+                  {featuredCatalogList.length > 0 && (
+                    <section className="eco-stack">
+                      <div className="hub-card-head" style={{ marginBottom: 0 }}>
+                        <h2 style={{ display: 'flex', alignItems: 'center', gap: 8, margin: 0, fontSize: '1.1rem' }}>
+                          <Star size={17} style={{ color: 'var(--accent)' }} /> Destaques para Baixar (Top {featuredCatalogList.length})
+                        </h2>
+                        <span className="hub-badge accent">Download separado sob demanda</span>
+                      </div>
+                      <div className="plugins-grid">{featuredCatalogList.map(renderCard)}</div>
+                    </section>
+                  )}
+
+                  {otherCatalogList.length > 0 && (
+                    <section className="eco-stack">
+                      <div className="hub-card-head" style={{ marginBottom: 0 }}>
+                        <h2 style={{ margin: 0, fontSize: '1.08rem' }}>Catálogo Adicional & Comunidade ({otherCatalogList.length})</h2>
+                      </div>
+                      <div className="plugins-grid">{otherCatalogList.map(renderCard)}</div>
+                    </section>
+                  )}
                 </div>
               ) : (
-                <section className="plugins-grid" aria-label="Plugins filtrados">
-                  {filteredPlugins.map(renderCard)}
-                </section>
+                <section className="plugins-grid">{filteredPlugins.map(renderCard)}</section>
               )}
             </>
           ) : (
@@ -643,9 +735,6 @@ export function PluginsWorkspace({
                     <RefreshCw size={14} /> Atualizar
                   </button>
                 </div>
-                <p className="plugin-desc" style={{ marginBottom: 12 }}>
-                  Bases de dados, enciclopédias ZIM, dicionários, mapas e modelos de IA ficam separados do código dos plugins e nunca são baixados automaticamente.
-                </p>
                 <div className="fin-filters">
                   <input
                     type="text"
@@ -653,7 +742,6 @@ export function PluginsWorkspace({
                     style={{ flex: '1 1 320px' }}
                     value={customDirInput}
                     onChange={(e) => setCustomDirInput(e.target.value)}
-                    placeholder="Caminho local para armazenar recursos…"
                   />
                   <button type="button" className="hub-btn primary sm" onClick={() => void handleSaveStorageDir(false)}>
                     Salvar diretório
@@ -694,43 +782,18 @@ export function PluginsWorkspace({
                         <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
                           <strong>{res.name}</strong>
                           <span className="hub-badge accent">{res.pluginId}</span>
-                          <span className="hub-badge">v{res.version}</span>
                           <span className="hub-badge">{res.format}</span>
                           <span className="hub-badge">{res.license}</span>
-                          {res.verified && <span className="hub-badge ok">SHA-256 OK</span>}
-                          {res.updateAvailable && <span className="hub-badge warn">Atualização disponível</span>}
                         </div>
                         <p className="plugin-desc" style={{ marginTop: 4, fontSize: '0.84rem' }}>
-                          {res.description} · Tamanho: {formatBytesShort(res.installed ? res.installedSizeBytes : res.estimatedSizeBytes)}
-                          {res.notes ? ` · ${res.notes}` : ''}
+                          {res.description} · {formatBytesShort(res.installed ? res.installedSizeBytes : res.estimatedSizeBytes)}
                         </p>
-                        {res.transfer && (res.transfer.status === 'downloading' || res.transfer.status === 'paused') && (
-                          <div style={{ marginTop: 8 }}>
-                            <div className="fin-progress-meta">
-                              <span>{res.transfer.status === 'paused' ? 'Pausado' : 'Baixando'} · {res.transfer.percent}%</span>
-                              <span>{formatBytesShort(res.transfer.downloadedBytes)} / {formatBytesShort(res.transfer.totalBytes)}</span>
-                            </div>
-                            <div className="fin-track">
-                              <div className="fin-fill" style={{ width: `${res.transfer.percent}%`, background: 'var(--accent)' }} />
-                            </div>
-                          </div>
-                        )}
-                        {res.transfer?.error && <div className="hub-alert" style={{ marginTop: 8 }}>{res.transfer.error}</div>}
                       </div>
-
                       <div className="hub-actions">
                         {res.installed ? (
-                          <>
-                            <span className="hub-badge ok">Instalado offline</span>
-                            <button
-                              type="button"
-                              className="hub-btn sm danger-ghost"
-                              disabled={resBusyId === res.id}
-                              onClick={() => void handleResourceAction(res.id, 'delete')}
-                            >
-                              <Trash2 size={14} /> Excluir
-                            </button>
-                          </>
+                          <button type="button" className="hub-btn sm danger-ghost" disabled={resBusyId === res.id} onClick={() => void handleResourceAction(res.id, 'delete')}>
+                            <Trash2 size={14} /> Excluir
+                          </button>
                         ) : res.transfer?.status === 'downloading' ? (
                           <>
                             <button type="button" className="hub-btn sm" onClick={() => void handleResourceAction(res.id, 'pause')}>
@@ -743,24 +806,14 @@ export function PluginsWorkspace({
                         ) : (
                           <>
                             {res.downloadUrl && (
-                              <button
-                                type="button"
-                                className="hub-btn primary sm"
-                                disabled={resBusyId === res.id}
-                                onClick={() => void handleResourceAction(res.id, 'download')}
-                              >
-                                <Download size={14} /> {res.transfer?.status === 'paused' ? 'Retomar' : 'Baixar'}
+                              <button type="button" className="hub-btn primary sm" disabled={resBusyId === res.id} onClick={() => void handleResourceAction(res.id, 'download')}>
+                                <Download size={14} /> Baixar
                               </button>
                             )}
                             <label className="hub-btn sm" style={{ cursor: 'pointer' }}>
-                              <Upload size={14} /> Importar manual
-                              <input type="file" hidden onChange={(e) => void handleManualImport(res.pluginId, e.target.files?.[0], res.id)} />
+                              <Upload size={14} /> Importar
+                              <input type="file" hidden onChange={(e) => void handleManualResourceImport(res.pluginId, e.target.files?.[0], res.id)} />
                             </label>
-                            {res.homepageUrl && (
-                              <a href={res.homepageUrl} target="_blank" rel="noreferrer" className="hub-btn sm" style={{ textDecoration: 'none' }}>
-                                Fonte
-                              </a>
-                            )}
                           </>
                         )}
                       </div>
@@ -773,13 +826,16 @@ export function PluginsWorkspace({
 
           <section className="hub-card">
             <div className="hub-card-head">
-              <h3><Sparkles size={17} /> Suítes Modulares Prontas para Extração Individual</h3>
-              <span className="hub-badge">CatHub Core v1.3.0 · Manifesto v2</span>
+              <h3><Code2 size={17} /> Crie seus próprios plugins em 3 passos</h3>
+              <span className="hub-badge accent"><Sparkles size={12} /> SDK Comunitário</span>
             </div>
-            <p className="plugin-desc">
-              Cada suíte agrupa ferramentas complementares em abas carregadas sob demanda, mantendo cada submódulo isolado
-              e com rotas compatíveis (<code>#/plugins/&lt;suite&gt;?tab=&lt;ferramenta&gt;</code>) para distribuição individual futura no site do CatHub.
+            <p className="plugin-desc" style={{ marginBottom: 8 }}>
+              Qualquer pessoa pode desenvolver e compartilhar plugins independentes sem mexer no código do CatHub Core, usando o ambiente separado <code>plugins-workspace/</code>:
             </p>
+            <pre className="eco-pre">{`cd plugins-workspace
+npm run create-plugin -- meu-plugin
+npm run build:plugin -- community/meu-plugin
+# Depois clique em "Importar Plugin" acima e selecione dist-packages/meu-plugin.cathub-plugin.json`}</pre>
           </section>
         </div>
       </main>

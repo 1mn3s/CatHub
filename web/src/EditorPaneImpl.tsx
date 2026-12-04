@@ -167,7 +167,7 @@ export function EditorPane({
   onReady
 }: EditorPaneProps) {
   const ai = useAIActions()
-  const { openPlugin } = usePlugins()
+  const { openPlugin, isEnabled } = usePlugins()
   const hintId = useId()
   const wrapRef = useRef<HTMLDivElement>(null)
   const uploadRef = useRef<HTMLInputElement>(null)
@@ -1986,11 +1986,11 @@ export function EditorPane({
             <Layers size={13} /> Card
           </button>
         )}
-        {selectedText.trim() && selectedText.trim().length <= 80 && (
+        {isEnabled('catlingua') && selectedText.trim() && selectedText.trim().length <= 80 && (
           <button
             type="button"
             className="bubble-fc-btn"
-            title="Consultar no CatDictionary"
+            title="Consultar no CatLingua (Dicionário)"
             aria-label="Consultar seleção no dicionário"
             onMouseDown={(event) => event.preventDefault()}
             onClick={() => openPlugin('catdictionary', selectedText.trim())}
@@ -1998,11 +1998,11 @@ export function EditorPane({
             <BookA size={13} /> Dict
           </button>
         )}
-        {selectedText.trim() && (
+        {isEnabled('catlingua') && selectedText.trim() && (
           <button
             type="button"
             className="bubble-fc-btn"
-            title="Traduzir no CatTranslate"
+            title="Traduzir no CatLingua"
             aria-label="Traduzir seleção"
             onMouseDown={(event) => event.preventDefault()}
             onClick={() => openPlugin('cattranslate', selectedText.trim().slice(0, 600))}

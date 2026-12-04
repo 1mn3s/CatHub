@@ -1,0 +1,50 @@
+export type CatHubPluginInit = {
+  plugin: {
+    id: string
+    name: string
+    version: string
+    permissions: string[]
+  }
+  config: Record<string, unknown>
+  theme: 'light' | 'dark'
+  initialQuery: string
+  initialTab?: string
+}
+
+export interface CatHubBridgeAPI {
+  ready(): Promise<CatHubPluginInit>
+  getInit(): CatHubPluginInit | null
+  onThemeChange(cb: (theme: 'light' | 'dark') => void): () => void
+  notify(text: string, tone?: 'info' | 'ok' | 'error'): Promise<void>
+  createNote(title: string, markdown: string): Promise<{ id: string; title: string }>
+  createFlashcard(front: string, back: string, deck?: string): Promise<{ id: string }>
+  indexKnowledgeForAI(params: {
+    title: string
+    extractedText: string
+    description?: string
+    kind?: 'book' | 'pdf' | 'image'
+  }): Promise<{ id: string }>
+  proxyFetch(params: {
+    url: string
+    method?: string
+    headers?: Record<string, string>
+    body?: string
+  }): Promise<{
+    ok: boolean
+    status: number
+    statusText: string
+    durationMs: number
+    sizeBytes: number
+    contentType: string
+    headers: Record<string, string>
+    body: string
+  }>
+  saveConfig(patch: Record<string, unknown>): Promise<void>
+  openPlugin(pluginId: string, query?: string, tab?: string): Promise<void>
+}
+
+declare global {
+  interface Window {
+    CatHub: CatHubBridgeAPI
+  }
+}

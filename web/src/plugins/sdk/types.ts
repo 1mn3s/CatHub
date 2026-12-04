@@ -100,6 +100,12 @@ export type PluginRecord = {
   distribution: PluginDistribution
   statusNotes: PluginStatusNotes
   enabled: boolean
+  installed?: boolean
+  installKind?: 'core' | 'installed' | 'catalog'
+  downloadReady?: boolean
+  entryUrl?: string | null
+  installedSha256?: string | null
+  sizeBytes?: number
   config: Record<string, unknown>
   updatedAt: string | null
 }

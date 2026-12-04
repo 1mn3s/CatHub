@@ -20,3 +20,6 @@ android/app/build/
 android/release.keystore
 android/keystore.properties
 dist-release/
+
+plugins-workspace/dist-packages/
+plugins-workspace/node_modules/

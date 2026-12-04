@@ -1,10 +1,27 @@
 import { db } from '../../persistence/connection.js'
 import { AppError } from '../../http/errors.js'
-import { ALL_MODULES, BUILTIN_PLUGINS, getPluginManifest, validatePluginManifest } from './registry.js'
-import type { PluginManifest } from './registry.js'
+import {
+  ALL_MODULES,
+  BUILTIN_PLUGINS,
+  CORE_PLUGINS,
+  getPluginManifest,
+  validatePluginManifest
+} from './registry.js'
+import {
+  getInstalledPluginRow,
+  listInstalledPluginRows,
+  readLocalDistCatalog
+} from './installer.js'
+import type { PluginManifest } from './types.js'
 
 export type PluginRecord = PluginManifest & {
   enabled: boolean
+  installed: boolean
+  installKind: 'core' | 'installed' | 'catalog'
+  downloadReady?: boolean
+  entryUrl?: string | null
+  installedSha256?: string | null
+  sizeBytes?: number
   config: Record<string, unknown>
   updatedAt: string | null
 }
@@ -15,6 +32,8 @@ type StateRow = {
   config_json: string
   updated_at: string
 }
+
+const CORE_IDS = new Set(CORE_PLUGINS.map((p) => p.id))
 
 function parseConfig(raw: string | undefined): Record<string, unknown> {
   if (!raw) return {}
@@ -63,31 +82,91 @@ function sanitizeConfigPatch(
       Array.isArray(val) ||
       (val && typeof val === 'object')
     ) {
-      // Allow structured plugin data (e.g., saved API requests or favorites) with size guard
       const serialized = JSON.stringify(val)
-      if (serialized.length <= 120_000) {
-        next[key] = val
-      }
+      if (serialized.length <= 120_000) next[key] = val
     }
   }
   return next
 }
 
 export function listPlugins(userId: string): PluginRecord[] {
-  const rows = db
+  const stateRows = db
     .prepare('SELECT plugin_id, enabled, config_json, updated_at FROM plugin_states WHERE user_id = ?')
     .all(userId) as StateRow[]
-  const byId = new Map(rows.map((r) => [r.plugin_id, r]))
+  const stateById = new Map(stateRows.map((r) => [r.plugin_id, r]))
 
-  return BUILTIN_PLUGINS.map((manifest) => {
-    const saved = byId.get(manifest.id)
-    return {
+  const installedRows = listInstalledPluginRows(userId)
+  const installedById = new Map(installedRows.map((r) => [r.plugin_id, r]))
+  const localDist = readLocalDistCatalog()
+  const localDistIds = new Set(localDist.map((p) => p.id))
+
+  const result: PluginRecord[] = []
+  const seen = new Set<string>()
+
+  // 1. Core + official catalog suites (marked installed only when core or downloaded)
+  for (const manifest of BUILTIN_PLUGINS) {
+    seen.add(manifest.id)
+    const saved = stateById.get(manifest.id)
+    const inst = installedById.get(manifest.id)
+    const isCore = CORE_IDS.has(manifest.id)
+    const installed = isCore || Boolean(inst)
+    result.push({
       ...manifest,
-      enabled: saved ? saved.enabled === 1 : manifest.defaultEnabled,
+      enabled: installed ? (saved ? saved.enabled === 1 : manifest.defaultEnabled) : false,
+      installed,
+      installKind: isCore ? 'core' : inst ? 'installed' : 'catalog',
+      downloadReady: localDistIds.has(manifest.id) || Boolean(manifest.distribution.catalogUrl),
+      entryUrl: inst
+        ? `/api/plugins/installed/${encodeURIComponent(manifest.id)}/files/${inst.entry_file}`
+        : null,
+      installedSha256: inst?.sha256 ?? null,
+      sizeBytes: inst?.size_bytes ?? 0,
       config: { ...defaultConfigFor(manifest), ...parseConfig(saved?.config_json) },
-      updatedAt: saved?.updated_at ?? null
-    }
-  })
+      updatedAt: saved?.updated_at ?? inst?.updated_at ?? null
+    })
+  }
+
+  // 2. Installed community / external plugins not in BUILTIN_PLUGINS
+  for (const inst of installedRows) {
+    if (seen.has(inst.plugin_id)) continue
+    seen.add(inst.plugin_id)
+    try {
+      const manifest = JSON.parse(inst.manifest_json) as PluginManifest
+      const saved = stateById.get(inst.plugin_id)
+      result.push({
+        ...manifest,
+        enabled: saved ? saved.enabled === 1 : true,
+        installed: true,
+        installKind: 'installed',
+        downloadReady: true,
+        entryUrl: `/api/plugins/installed/${encodeURIComponent(inst.plugin_id)}/files/${inst.entry_file}`,
+        installedSha256: inst.sha256,
+        sizeBytes: inst.size_bytes,
+        config: { ...defaultConfigFor(manifest), ...parseConfig(saved?.config_json) },
+        updatedAt: saved?.updated_at ?? inst.updated_at
+      })
+    } catch {}
+  }
+
+  // 3. Built packages available in local plugins-workspace/dist-packages/ (e.g., template-plugin / community)
+  for (const entry of localDist) {
+    if (seen.has(entry.id)) continue
+    seen.add(entry.id)
+    result.push({
+      ...entry.manifest,
+      enabled: false,
+      installed: false,
+      installKind: 'catalog',
+      downloadReady: true,
+      entryUrl: null,
+      installedSha256: null,
+      sizeBytes: entry.sizeBytes,
+      config: defaultConfigFor(entry.manifest),
+      updatedAt: null
+    })
+  }
+
+  return result
 }
 
 export function listAllSubmodules(userId: string): PluginRecord[] {
@@ -95,29 +174,55 @@ export function listAllSubmodules(userId: string): PluginRecord[] {
     .prepare('SELECT plugin_id, enabled, config_json, updated_at FROM plugin_states WHERE user_id = ?')
     .all(userId) as StateRow[]
   const byId = new Map(rows.map((r) => [r.plugin_id, r]))
+  const installedIds = new Set(listInstalledPluginRows(userId).map((r) => r.plugin_id))
 
   return ALL_MODULES.map((manifest) => {
     const saved = byId.get(manifest.id)
+    const installed = installedIds.has(manifest.id) || (manifest.suiteId ? installedIds.has(manifest.suiteId) : false)
     return {
       ...manifest,
       enabled: saved ? saved.enabled === 1 : manifest.defaultEnabled,
+      installed,
+      installKind: installed ? 'installed' : 'catalog',
       config: { ...defaultConfigFor(manifest), ...parseConfig(saved?.config_json) },
       updatedAt: saved?.updated_at ?? null
     }
   })
 }
 
+function resolveAnyManifest(userId: string, pluginId: string): PluginManifest | undefined {
+  const builtin = getPluginManifest(pluginId)
+  if (builtin) return builtin
+  const inst = getInstalledPluginRow(userId, pluginId)
+  if (inst) {
+    try {
+      return JSON.parse(inst.manifest_json) as PluginManifest
+    } catch {}
+  }
+  return undefined
+}
+
 export function getPlugin(userId: string, pluginId: string): PluginRecord {
-  const manifest = getPluginManifest(pluginId)
+  const manifest = resolveAnyManifest(userId, pluginId)
   if (!manifest) throw new AppError('Plugin não encontrado', 404)
   const saved = db
     .prepare('SELECT plugin_id, enabled, config_json, updated_at FROM plugin_states WHERE user_id = ? AND plugin_id = ?')
     .get(userId, pluginId) as StateRow | undefined
+  const inst = getInstalledPluginRow(userId, pluginId)
+  const isCore = CORE_IDS.has(pluginId)
+  const installed = isCore || Boolean(inst)
   return {
     ...manifest,
-    enabled: saved ? saved.enabled === 1 : manifest.defaultEnabled,
+    enabled: installed ? (saved ? saved.enabled === 1 : manifest.defaultEnabled) : false,
+    installed,
+    installKind: isCore ? 'core' : inst ? 'installed' : 'catalog',
+    entryUrl: inst
+      ? `/api/plugins/installed/${encodeURIComponent(pluginId)}/files/${inst.entry_file}`
+      : null,
+    installedSha256: inst?.sha256 ?? null,
+    sizeBytes: inst?.size_bytes ?? 0,
     config: { ...defaultConfigFor(manifest), ...parseConfig(saved?.config_json) },
-    updatedAt: saved?.updated_at ?? null
+    updatedAt: saved?.updated_at ?? inst?.updated_at ?? null
   }
 }
 
@@ -126,7 +231,7 @@ export function updatePluginState(
   pluginId: string,
   rawBody: unknown
 ): PluginRecord {
-  const manifest = getPluginManifest(pluginId)
+  const manifest = resolveAnyManifest(userId, pluginId)
   if (!manifest) throw new AppError('Plugin não encontrado', 404)
 
   const body = rawBody && typeof rawBody === 'object' ? (rawBody as Record<string, unknown>) : {}
@@ -157,9 +262,20 @@ export function updatePluginState(
        updated_at = excluded.updated_at`
   ).run(userId, pluginId, enabled ? 1 : 0, JSON.stringify(nextConfig), now)
 
+  const inst = getInstalledPluginRow(userId, pluginId)
+  const isCore = CORE_IDS.has(pluginId)
+  const installed = isCore || Boolean(inst)
+
   return {
     ...manifest,
     enabled,
+    installed,
+    installKind: isCore ? 'core' : inst ? 'installed' : 'catalog',
+    entryUrl: inst
+      ? `/api/plugins/installed/${encodeURIComponent(pluginId)}/files/${inst.entry_file}`
+      : null,
+    installedSha256: inst?.sha256 ?? null,
+    sizeBytes: inst?.size_bytes ?? 0,
     config: nextConfig,
     updatedAt: now
   }

@@ -1,0 +1,58 @@
+{
+  "id": "cat-starter-example",
+  "name": "CatStarter (Template)",
+  "shortName": "Starter",
+  "tagline": "Template pronto para criar plugins independentes da comunidade no CatHub",
+  "description": "Plugin modelo 100% offline que demonstra como usar a ponte window.CatHub (Notas, Flashcards, Configurações e Tema claro/escuro) dentro do ambiente sandboxed do CatHub.",
+  "category": "productivity",
+  "version": "1.0.0",
+  "lifecycle": "experimental",
+  "tier": "specialized",
+  "icon": "sparkles",
+  "route": "#/plugins/cat-starter-example",
+  "defaultEnabled": true,
+  "connectivity": "offline",
+  "platforms": {
+    "windows": "full",
+    "linux": "full",
+    "web": "full",
+    "android": "full"
+  },
+  "license": {
+    "spdx": "MIT",
+    "name": "MIT License",
+    "redistributionNotes": "Livre para modificar e distribuir."
+  },
+  "dependencies": [],
+  "permissions": ["storage", "notes:write", "flashcards:write"],
+  "capabilities": [
+    "Criação de notas Markdown direto na Biblioteca do CatHub",
+    "Criação de Flashcards SM-2",
+    "Sincronização automática com tema claro/escuro e configurações persistentes"
+  ],
+  "integrations": ["notes", "flashcards"],
+  "settingsSchema": [
+    {
+      "key": "defaultDeck",
+      "label": "Baralho padrão de flashcards",
+      "type": "string",
+      "defaultValue": "Comunidade"
+    }
+  ],
+  "resourceIds": [],
+  "entry": "index.html",
+  "distribution": {
+    "packageName": "@cathub/plugin-cat-starter-example",
+    "extractable": true,
+    "minCoreVersion": "1.3.0",
+    "sha256": null,
+    "catalogUrl": null
+  },
+  "statusNotes": {
+    "implemented": [
+      "Template completo pronto para clonagem via create-plugin",
+      "Integração real com Notas, Flashcards e Tema via window.CatHub"
+    ],
+    "pending": []
+  }
+}

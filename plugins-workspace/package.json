@@ -1,0 +1,32 @@
+{
+  "name": "@cathub/plugins-workspace",
+  "version": "0.2.0",
+  "private": true,
+  "type": "module",
+  "description": "Ambiente separado de desenvolvimento, testes e empacotamento dos plugins oficiais e comunitários do CatHub.",
+  "scripts": {
+    "create-plugin": "node scripts/create-plugin.mjs",
+    "build:plugin": "node scripts/build-plugins.mjs",
+    "build:all": "node scripts/build-plugins.mjs --all",
+    "test": "node --import tsx --test catalog/knowledge-languages.test.ts catalog/geography-science.test.ts catalog/tech-media-data.test.ts"
+  },
+  "dependencies": {
+    "@xterm/xterm": "^5.5.0",
+    "astronomy-engine": "^2.1.19",
+    "echarts": "^6.0.0",
+    "epubjs": "^0.3.93",
+    "isomorphic-git": "^1.35.0",
+    "maplibre-gl": "^5.14.0",
+    "mathjs": "^14.8.1",
+    "matter-js": "^0.20.0",
+    "pdf-lib": "^1.17.1",
+    "simple-statistics": "^7.8.8",
+    "sql.js": "^1.13.0",
+    "wavesurfer.js": "^7.11.1"
+  },
+  "devDependencies": {
+    "@types/matter-js": "^0.19.7",
+    "@types/sql.js": "^1.4.9",
+    "tsx": "^4.20.0"
+  }
+}

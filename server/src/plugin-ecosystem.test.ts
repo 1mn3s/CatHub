@@ -52,7 +52,7 @@ test('Plugin Registry exposes 4 core + 12 curated suites (7 featured + 5 special
     modules: Array<{ id: string; suiteId?: string; enabled: boolean }>
   }>('/api/plugins')
   assert.equal(res.status, 200)
-  assert.equal(res.body.plugins.length, 16)
+  assert.ok(res.body.plugins.length >= 16)
   assert.equal(res.body.modules.length, 39)
 
   const coreCount = res.body.plugins.filter((p) => p.lifecycle === 'core').length
@@ -60,7 +60,7 @@ test('Plugin Registry exposes 4 core + 12 curated suites (7 featured + 5 special
   const specializedCount = res.body.plugins.filter((p) => p.tier === 'specialized').length
   assert.equal(coreCount, 4)
   assert.equal(featuredCount, 7)
-  assert.equal(specializedCount, 5)
+  assert.ok(specializedCount >= 5)
 
   // All 12 experimental suites start disabled by default so startup remains lightweight
   assert.ok(res.body.plugins.filter((p) => p.lifecycle === 'experimental').every((p) => p.enabled === false))
@@ -225,4 +225,79 @@ test('Security controls prevent path traversal, unsafe origins, SSRF metadata, a
       rmSync(tempDir, { recursive: true, force: true })
     } catch {}
   })
+})
+
+test('External plugin package installer verifies SHA-256, rejects tampered packages, serves assets, and uninstalls cleanly', async () => {
+  const manifest = {
+    id: 'cat-community-demo',
+    name: 'CatCommunity Demo',
+    shortName: 'Demo',
+    tagline: 'Plugin comunitário de teste',
+    description: 'Plugin externo isolado para validar instalação, assets e desinstalação.',
+    category: 'productivity',
+    version: '1.0.0',
+    lifecycle: 'experimental',
+    tier: 'specialized',
+    icon: 'sparkles',
+    route: '#/plugins/cat-community-demo',
+    defaultEnabled: true,
+    connectivity: 'offline',
+    platforms: { windows: 'full', linux: 'full', web: 'full', android: 'full' },
+    license: { spdx: 'MIT', name: 'MIT', redistributionNotes: 'Open source' },
+    dependencies: [],
+    permissions: ['storage', 'notes:write'],
+    capabilities: ['Criação de notas'],
+    integrations: ['notes'],
+    settingsSchema: [],
+    resourceIds: [],
+    entry: 'index.html',
+    distribution: { packageName: '@community/demo', extractable: true, minCoreVersion: '1.3.0', sha256: null, catalogUrl: null },
+    statusNotes: { implemented: ['Demo'], pending: [] }
+  }
+  const files = { 'index.html': '<!doctype html><html><body>Hello CatHub Sandbox</body></html>' }
+  const goodSha = createHash('sha256').update(JSON.stringify({ manifest, files }), 'utf8').digest('hex')
+
+  // Tampered SHA-256 must fail
+  const tampered = await apiJson<{ error: string }>('/api/plugins/import', {
+    method: 'POST',
+    body: JSON.stringify({
+      format: 'cathub-plugin-package',
+      schemaVersion: 1,
+      sha256: 'deadbeef',
+      manifest,
+      files
+    })
+  })
+  assert.equal(tampered.status, 400)
+  assert.match(tampered.body.error, /SHA-256/)
+
+  // Valid package installs cleanly
+  const installed = await apiJson<{ plugin: { id: string; installed: boolean; entryUrl: string } }>('/api/plugins/import', {
+    method: 'POST',
+    body: JSON.stringify({
+      format: 'cathub-plugin-package',
+      schemaVersion: 1,
+      sha256: goodSha,
+      manifest,
+      files
+    })
+  })
+  assert.equal(installed.status, 201)
+  assert.equal(installed.body.plugin.installed, true)
+  assert.equal(installed.body.plugin.entryUrl, '/api/plugins/installed/cat-community-demo/files/index.html')
+
+  // Serves sandboxed HTML asset safely
+  const cookie = await ensureAuthCookie()
+  const assetRes = await app.request(installed.body.plugin.entryUrl, {
+    headers: { origin: 'http://localhost:5173', cookie }
+  })
+  assert.equal(assetRes.status, 200)
+  assert.match(await assetRes.text(), /Hello CatHub Sandbox/)
+
+  // Uninstalls cleanly
+  const removed = await apiJson<{ uninstalled: boolean }>('/api/plugins/cat-community-demo/uninstall', {
+    method: 'DELETE'
+  })
+  assert.equal(removed.status, 200)
+  assert.equal(removed.body.uninstalled, true)
 })

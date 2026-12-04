@@ -1,24 +1,10 @@
-import { lazy, Suspense, useCallback, useEffect, useMemo, useState } from 'react'
-import type { ComponentType } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { Download, ShieldCheck, Trash2, Upload } from 'lucide-react'
+import { api } from '../api'
 import { usePlugins } from '../features/plugins/PluginsContext'
-import { LoadingState } from '../components/LoadingState'
-import { PLUGIN_LOADERS } from './registry'
 import { createPluginHost, fetchResourcesApi } from './sdk/host'
-import { PluginIconGlyph } from './sdk/icons'
 import { PluginFrame } from './sdk/PluginFrame'
-import type { PluginViewProps, ResourceView } from './sdk/types'
-
-const lazyCache = new Map<string, ComponentType<PluginViewProps>>()
-
-function getLazyPluginComponent(pluginId: string): ComponentType<PluginViewProps> | null {
-  const existing = lazyCache.get(pluginId)
-  if (existing) return existing
-  const loader = PLUGIN_LOADERS[pluginId]
-  if (!loader) return null
-  const Comp = lazy(loader)
-  lazyCache.set(pluginId, Comp)
-  return Comp
-}
+import type { ResourceView } from './sdk/types'
 
 type Props = {
   pluginId: string
@@ -51,7 +37,6 @@ export function PluginHostWorkspace({
   onSettings,
   onBackToHub,
   onOpenPlugin,
-  onTabChange,
   onOpenNote,
   onNoteCreated,
   onLibrary,
@@ -63,46 +48,29 @@ export function PluginHostWorkspace({
   onCalendar,
   onFinance
 }: Props) {
-  const { plugins, modules, updatePluginConfig } = usePlugins()
-
-  // Resolve either a Suite directly OR a legacy/sub-module ID redirected into its Suite
-  const resolved = useMemo(() => {
-    const directSuite = plugins.find((p) => p.id === pluginId)
-    if (directSuite) {
-      const firstModId = directSuite.modules?.[0]?.id
-      const validTab =
-        initialTab && directSuite.modules?.some((m) => m.id === initialTab)
-          ? initialTab
-          : firstModId
-      return { suite: directSuite, defaultTab: validTab }
-    }
-    const subMod = modules.find((m) => m.id === pluginId)
-    if (subMod?.suiteId) {
-      const parentSuite = plugins.find((p) => p.id === subMod.suiteId) ?? null
-      if (parentSuite) return { suite: parentSuite, defaultTab: subMod.id }
-    }
-    if (subMod) return { suite: subMod, defaultTab: subMod.id }
-    return { suite: null, defaultTab: undefined }
-  }, [plugins, modules, pluginId, initialTab])
-
-  const suite = resolved.suite
-  const [activeTab, setActiveTab] = useState<string | undefined>(resolved.defaultTab)
+  const { plugins, modules, updatePluginConfig, installPlugin, importPluginFile, uninstallPlugin } = usePlugins()
+  const iframeRef = useRef<HTMLIFrameElement | null>(null)
   const [resources, setResources] = useState<ResourceView[]>([])
+  const [srcDocHtml, setSrcDocHtml] = useState<string | null>(null)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
   const [toast, setToast] = useState<{ text: string; tone: 'info' | 'ok' | 'error' } | null>(null)
 
-  useEffect(() => {
-    setActiveTab(resolved.defaultTab)
-  }, [resolved.suite?.id, resolved.defaultTab])
+  const plugin = useMemo(() => {
+    const direct = plugins.find((p) => p.id === pluginId)
+    if (direct) return direct
+    const sub = modules.find((m) => m.id === pluginId)
+    if (sub?.suiteId) return plugins.find((p) => p.id === sub.suiteId) ?? null
+    return null
+  }, [plugins, modules, pluginId])
 
-  const targetPluginId = suite?.id ?? pluginId
+  const targetPluginId = plugin?.id ?? pluginId
 
   const refreshResources = useCallback(async () => {
     try {
       const res = await fetchResourcesApi(targetPluginId)
       setResources(res.resources)
-    } catch {
-      // Offline or unauthenticated fallback
-    }
+    } catch {}
   }, [targetPluginId])
 
   useEffect(() => {
@@ -110,11 +78,23 @@ export function PluginHostWorkspace({
   }, [refreshResources])
 
   useEffect(() => {
-    const downloading = resources.some((r) => r.transfer?.status === 'downloading')
-    if (!downloading) return
-    const timer = window.setInterval(() => void refreshResources(), 1000)
-    return () => window.clearInterval(timer)
-  }, [resources, refreshResources])
+    if (!plugin?.installed || !plugin.entryUrl) {
+      setSrcDocHtml(null)
+      return
+    }
+    let cancelled = false
+    setSrcDocHtml(null)
+    void api<{ html: string }>(`/plugins/installed/${encodeURIComponent(plugin.id)}/srcdoc`)
+      .then((res) => {
+        if (!cancelled) setSrcDocHtml(res.html)
+      })
+      .catch((err) => {
+        if (!cancelled) setError(err instanceof Error ? err.message : 'Falha ao carregar pacote do plugin.')
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [plugin?.id, plugin?.installed, plugin?.entryUrl])
 
   const notify = useCallback((text: string, tone: 'info' | 'ok' | 'error' = 'info') => {
     setToast({ text, tone })
@@ -137,18 +117,125 @@ export function PluginHostWorkspace({
     [theme, initialQuery, notify, onNoteCreated, onOpenNote, onOpenPlugin, onBackToHub]
   )
 
-  const currentModuleId = suite?.modules?.length
-    ? (activeTab && suite.modules.some((m) => m.id === activeTab) ? activeTab : suite.modules[0].id)
-    : suite?.id ?? pluginId
+  // Sync theme changes to running sandboxed iframe
+  useEffect(() => {
+    iframeRef.current?.contentWindow?.postMessage(
+      { channel: 'cathub-plugin-v1', type: 'theme', payload: { theme } },
+      '*'
+    )
+  }, [theme])
 
-  const currentModuleRecord = useMemo(
-    () => modules.find((m) => m.id === currentModuleId) ?? suite,
-    [modules, currentModuleId, suite]
-  )
+  // Permission-checked postMessage RPC bridge between sandboxed plugin iframe and CatHub Core
+  useEffect(() => {
+    if (!plugin || !plugin.installed || !plugin.entryUrl) return
+    const allowedPerms = new Set(plugin.permissions)
 
-  const PluginComponent = getLazyPluginComponent(currentModuleId)
+    const onMessage = async (event: MessageEvent) => {
+      const win = iframeRef.current?.contentWindow
+      if (!win || event.source !== win) return
+      const msg = event.data as {
+        channel?: string
+        type?: string
+        id?: string
+        method?: string
+        params?: Record<string, unknown>
+      }
+      if (!msg || msg.channel !== 'cathub-plugin-v1') return
 
-  if (!suite || !PluginComponent || !currentModuleRecord) {
+      if (msg.type === 'handshake') {
+        win.postMessage(
+          {
+            channel: 'cathub-plugin-v1',
+            type: 'init',
+            payload: {
+              plugin: {
+                id: plugin.id,
+                name: plugin.name,
+                version: plugin.version,
+                permissions: plugin.permissions
+              },
+              config: plugin.config,
+              theme,
+              initialQuery,
+              initialTab
+            }
+          },
+          '*'
+        )
+        return
+      }
+
+      if (msg.type !== 'request' || !msg.id || !msg.method) return
+      const reply = (result?: unknown, errMsg?: string) => {
+        win.postMessage(
+          { channel: 'cathub-plugin-v1', type: 'response', id: msg.id, result, error: errMsg },
+          '*'
+        )
+      }
+
+      try {
+        const p = msg.params || {}
+        switch (msg.method) {
+          case 'notify':
+            host.notify(String(p.text || ''), (p.tone as 'info' | 'ok' | 'error') || 'info')
+            reply({ ok: true })
+            break
+          case 'createNote':
+            if (!allowedPerms.has('notes:write')) throw new Error('Permissão notes:write não declarada no manifesto')
+            reply(await host.createNote(String(p.title || ''), String(p.markdown || '')))
+            break
+          case 'createFlashcard':
+            if (!allowedPerms.has('flashcards:write')) throw new Error('Permissão flashcards:write não declarada no manifesto')
+            reply(await host.createFlashcard(String(p.front || ''), String(p.back || ''), String(p.deck || 'Plugins')))
+            break
+          case 'indexKnowledgeForAI':
+            if (!allowedPerms.has('ai:knowledge')) throw new Error('Permissão ai:knowledge não declarada no manifesto')
+            reply(
+              await host.indexKnowledgeForAI({
+                title: String(p.title || ''),
+                extractedText: String(p.extractedText || ''),
+                description: typeof p.description === 'string' ? p.description : undefined,
+                kind: (p.kind as 'book' | 'pdf' | 'image') || 'book'
+              })
+            )
+            break
+          case 'proxyFetch':
+            if (!allowedPerms.has('network')) throw new Error('Permissão network não declarada no manifesto')
+            reply(
+              await host.proxyFetch({
+                url: String(p.url || ''),
+                method: typeof p.method === 'string' ? p.method : 'GET',
+                headers: (p.headers as Record<string, string>) || {},
+                body: typeof p.body === 'string' ? p.body : undefined
+              })
+            )
+            break
+          case 'saveConfig':
+            if (!allowedPerms.has('storage')) throw new Error('Permissão storage não declarada no manifesto')
+            await updatePluginConfig(plugin.id, (p.patch as Record<string, unknown>) || {})
+            reply({ ok: true })
+            break
+          case 'openPlugin':
+            host.openPlugin(
+              String(p.pluginId || ''),
+              typeof p.query === 'string' ? p.query : undefined,
+              typeof p.tab === 'string' ? p.tab : undefined
+            )
+            reply({ ok: true })
+            break
+          default:
+            throw new Error(`Método RPC desconhecido: ${msg.method}`)
+        }
+      } catch (err) {
+        reply(undefined, err instanceof Error ? err.message : 'Erro na execução da ponte CatHub')
+      }
+    }
+
+    window.addEventListener('message', onMessage)
+    return () => window.removeEventListener('message', onMessage)
+  }, [plugin, theme, initialQuery, initialTab, host, updatePluginConfig])
+
+  if (!plugin) {
     return (
       <div className="hub-shell">
         <main className="hub-body" id="main-content">
@@ -156,10 +243,10 @@ export function PluginHostWorkspace({
             <div className="hub-card">
               <h2>Plugin não encontrado: {pluginId}</h2>
               <p className="plugin-desc">
-                O identificador solicitado não corresponde a nenhum módulo registrado na Central de Plugins.
+                Este plugin ainda não está instalado ou registrado no catálogo. Baixe-o ou importe o pacote na Central de Plugins.
               </p>
               <button type="button" className="hub-btn primary sm" onClick={onBackToHub}>
-                Voltar à Central de Plugins
+                Ir para Central de Plugins
               </button>
             </div>
           </div>
@@ -168,49 +255,52 @@ export function PluginHostWorkspace({
     )
   }
 
-  // Merge Suite namespaced settings (`<modId>.<key>`) into the active child module's config
-  const mergedChildConfig = useMemo(() => {
-    const base = { ...(currentModuleRecord.config || {}) }
-    const prefix = `${currentModuleRecord.id}.`
-    for (const [k, v] of Object.entries(suite.config || {})) {
-      if (k.startsWith(prefix)) {
-        base[k.slice(prefix.length)] = v
-      }
-    }
-    return base
-  }, [currentModuleRecord, suite.config])
-
-  const handleSaveSuiteConfig = async (patch: Record<string, unknown>) => {
-    await updatePluginConfig(suite.id, patch)
-    // Also mirror `<modId>.<key>` settings onto the underlying module record for backend runtime compatibility (e.g. catterminal, catapi)
-    const byMod = new Map<string, Record<string, unknown>>()
-    for (const [k, v] of Object.entries(patch)) {
-      const dot = k.indexOf('.')
-      if (dot > 0) {
-        const modId = k.slice(0, dot)
-        const key = k.slice(dot + 1)
-        const bucket = byMod.get(modId) ?? {}
-        bucket[key] = v
-        byMod.set(modId, bucket)
-      }
-    }
-    for (const [modId, modPatch] of byMod) {
-      await updatePluginConfig(modId, modPatch).catch(() => {})
+  const handleDownload = async () => {
+    setBusy(true)
+    setError('')
+    try {
+      await installPlugin(plugin.id)
+      notify(`Plugin ${plugin.name} instalado e pronto para uso!`, 'ok')
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Falha ao baixar plugin.')
+    } finally {
+      setBusy(false)
     }
   }
 
-  const handleSelectTab = (modId: string) => {
-    setActiveTab(modId)
-    onTabChange?.(modId)
+  const handleImport = async (file: File | undefined) => {
+    if (!file) return
+    setBusy(true)
+    setError('')
+    try {
+      const installed = await importPluginFile(file)
+      notify(`Pacote "${installed.name}" instalado com verificação SHA-256!`, 'ok')
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Falha ao importar pacote.')
+    } finally {
+      setBusy(false)
+    }
   }
 
-  const childResources = resources.filter((r) => r.pluginId === currentModuleRecord.id)
+  const handleUninstall = async () => {
+    setBusy(true)
+    setError('')
+    try {
+      await uninstallPlugin(plugin.id)
+      notify(`Plugin ${plugin.name} desinstalado.`, 'info')
+      onBackToHub()
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Falha ao desinstalar.')
+    } finally {
+      setBusy(false)
+    }
+  }
 
   return (
     <PluginFrame
-      plugin={suite}
-      config={suite.config}
-      onSaveConfig={handleSaveSuiteConfig}
+      plugin={plugin}
+      config={plugin.config}
+      onSaveConfig={(patch) => updatePluginConfig(plugin.id, patch)}
       resources={resources}
       onRefreshResources={refreshResources}
       toast={toast}
@@ -227,35 +317,59 @@ export function PluginHostWorkspace({
       onCalendar={onCalendar}
       onFinance={onFinance}
     >
-      {suite.modules && suite.modules.length > 1 && (
-        <div className="hub-tabs" role="tablist" aria-label={`Ferramentas em ${suite.name}`}>
-          {suite.modules.map((mod) => (
-            <button
-              key={mod.id}
-              type="button"
-              role="tab"
-              aria-selected={currentModuleId === mod.id}
-              className={`hub-tab ${currentModuleId === mod.id ? 'active' : ''}`}
-              onClick={() => handleSelectTab(mod.id)}
-              title={mod.tagline}
-            >
-              <PluginIconGlyph icon={mod.icon} size={14} />
-              <span>{mod.name}</span>
-            </button>
-          ))}
-        </div>
-      )}
+      {error && <div className="hub-alert" role="alert">{error}</div>}
 
-      <Suspense fallback={<LoadingState label={`Carregando ${currentModuleRecord.name}…`} />}>
-        <PluginComponent
-          key={currentModuleRecord.id}
-          plugin={currentModuleRecord}
-          config={mergedChildConfig}
-          saveConfig={(patch) => updatePluginConfig(currentModuleRecord.id, patch)}
-          resources={childResources}
-          host={host}
-        />
-      </Suspense>
+      {plugin.installed && plugin.entryUrl ? (
+        <section className="hub-card eco-stack" style={{ padding: 12 }}>
+          <div className="hub-card-head" style={{ marginBottom: 4 }}>
+            <div className="hub-actions">
+              <span className="hub-badge ok">
+                <ShieldCheck size={12} /> Executando em Sandbox Isolado
+              </span>
+              {plugin.installedSha256 && (
+                <span className="hub-badge eco-mono">SHA-256: {plugin.installedSha256.slice(0, 12)}…</span>
+              )}
+            </div>
+            <button type="button" className="hub-btn sm danger-ghost" disabled={busy} onClick={() => void handleUninstall()}>
+              <Trash2 size={14} /> Desinstalar
+            </button>
+          </div>
+          {srcDocHtml ? (
+            <iframe
+              ref={iframeRef}
+              title={plugin.name}
+              srcDoc={srcDocHtml}
+              sandbox="allow-scripts allow-forms allow-downloads"
+              style={{
+                width: '100%',
+                minHeight: 540,
+                border: '1px solid var(--border)',
+                borderRadius: 12,
+                background: 'var(--bg)'
+              }}
+            />
+          ) : (
+            <p className="plugin-desc" style={{ padding: 20 }}>Carregando ambiente sandbox do plugin…</p>
+          )}
+        </section>
+      ) : (
+        <section className="hub-card eco-stack">
+          <h3 style={{ margin: 0 }}>Plugin ainda não baixado neste dispositivo</h3>
+          <p className="plugin-desc">
+            Os plugins opcionais do CatHub ficam separados do núcleo para manter o app leve. Baixe o pacote oficial
+            ou importe um arquivo <code>.cathub-plugin.json</code> gerado no ambiente <code>plugins-workspace/</code>.
+          </p>
+          <div className="hub-actions">
+            <button type="button" className="hub-btn primary" disabled={busy} onClick={() => void handleDownload()}>
+              <Download size={15} /> {busy ? 'Baixando…' : `Baixar ${plugin.name}`}
+            </button>
+            <label className="hub-btn" style={{ cursor: 'pointer' }}>
+              <Upload size={15} /> Importar pacote (.cathub-plugin.json)
+              <input type="file" accept=".json" hidden disabled={busy} onChange={(e) => void handleImport(e.target.files?.[0])} />
+            </label>
+          </div>
+        </section>
+      )}
     </PluginFrame>
   )
 }

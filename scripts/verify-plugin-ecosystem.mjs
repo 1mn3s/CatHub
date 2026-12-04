@@ -1,11 +1,16 @@
 import assert from 'node:assert/strict'
-import { spawn } from 'node:child_process'
+import { execFileSync, spawn } from 'node:child_process'
 import { once } from 'node:events'
 import { mkdtempSync, mkdirSync, rmSync } from 'node:fs'
 import { createServer } from 'node:net'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { chromium } from 'playwright'
+
+// Ensure starter plugin package is built in plugins-workspace/dist-packages
+execFileSync(process.execPath, ['plugins-workspace/scripts/build-plugins.mjs', '--all'], {
+  stdio: 'inherit'
+})
 
 const directory = mkdtempSync(join(tmpdir(), 'cathub-eco-browser-'))
 const socket = createServer().listen(0, '127.0.0.1')
@@ -48,54 +53,41 @@ try {
   const pageErrors = []
   page.on('pageerror', (err) => pageErrors.push(err.message))
 
-  // 1. Central de Plugins refinada (16 top-level: 7 Destaques + 5 Especializadas + 4 Núcleo)
+  // 1. Central de Plugins limpa: 4 core instalados + catálogo para download com botão "Baixar"
   await page.goto(base + '/#/plugins')
   await page.getByRole('heading', { name: 'Central de Plugins do Hub', exact: true }).waitFor()
-  await page.getByRole('tab', { name: /Todos \(16\)/ }).waitFor()
-  await page.getByRole('tab', { name: /Destaques \(7\)/ }).waitFor()
-  await page.getByRole('tab', { name: /Especializadas \(5\)/ }).waitFor()
-  await page.getByRole('tab', { name: /Recursos/ }).click()
-  await page.getByText(/Catálogo Centralizado de Recursos/).waitFor()
+  await page.getByRole('tab', { name: /Instalados \(4\)/ }).waitFor()
+  await page.getByRole('tab', { name: /Para Baixar/ }).waitFor()
 
-  // 2. Todas as 12 Suítes carregam sob demanda sem erros
-  const suites = [
-    ['catknowledge', 'CatKnowledge'],
-    ['catlingua', 'CatLingua'],
-    ['catdocs', 'CatDocs'],
-    ['catstem', 'CatSTEM'],
-    ['catsciencelab', 'CatScienceLab'],
-    ['catdatastudio', 'CatDataStudio'],
-    ['catdevtools', 'CatDevTools'],
-    ['catsecnet', 'CatSecNet'],
-    ['catmediastudio', 'CatMediaStudio'],
-    ['catatlas', 'CatAtlas'],
-    ['catcosmos', 'CatCosmos'],
-    ['catmarkets', 'CatMarkets']
-  ]
-  for (const [slug, heading] of suites) {
-    await page.goto(`${base}/#/plugins/${slug}`)
-    await page.getByRole('heading', { name: heading, exact: true }).waitFor({ timeout: 15000 })
-  }
+  // 2. Baixar e instalar o plugin comunitário (cat-starter-example) pelo botão "Baixar"
+  const starterCard = page.locator('article.plugin-card', { hasText: 'CatStarter (Template)' })
+  await starterCard.waitFor()
+  await starterCard.getByRole('button', { name: 'Baixar' }).click()
+  await page.getByText(/baixado, verificado \(SHA-256\) e instalado com sucesso/).waitFor({ timeout: 10000 })
 
-  // 3. Redirecionamento compatível de rota antiga (#/plugins/catcalculator → CatSTEM aba CatCalculator)
-  await page.goto(`${base}/#/plugins/catcalculator`)
-  await page.getByRole('heading', { name: 'CatSTEM', exact: true }).waitFor()
-  await page.getByRole('button', { name: '= Calcular' }).click()
-  await page.getByText('= 1').first().waitFor()
+  // 3. Abrir o plugin instalado dentro do iframe sandbox e criar uma Nota real via ponte window.CatHub
+  await starterCard.getByRole('button', { name: /Abrir Starter/ }).click()
+  await page.getByText(/Executando em Sandbox Isolado/).waitFor({ timeout: 10000 })
+  const frame = page.frameLocator('iframe[title="CatStarter (Template)"]')
+  await frame.getByText(/Conectado ao CatHub/).waitFor({ timeout: 10000 })
+  await frame.getByRole('button', { name: 'Salvar na Biblioteca de Notas' }).click()
+  await frame.getByText(/Nota criada com sucesso/).waitFor({ timeout: 10000 })
 
-  // 4. Fluxo integrado entre abas no CatDataStudio: SQL (CatData) -> Gráfico (CatCharts)
-  await page.goto(`${base}/#/plugins/catdatastudio`)
-  await page.getByRole('button', { name: /Executar Consulta Analítica/ }).click()
-  await page.getByText('Computacao').first().waitFor({ timeout: 15000 })
-  await page.getByRole('button', { name: /Plotar no CatCharts/ }).click()
-  await page.getByText(/Estúdio de Gráficos/).waitFor({ timeout: 15000 })
+  // Confirmar no banco real do CatHub que a nota foi criada pela ponte sandbox
+  const pagesRes = await fetch(base + '/api/pages')
+  const pagesData = await pagesRes.json()
+  assert.ok(pagesData.pages.some((p) => p.title === 'Ideia de Plugin CatHub'))
+
+  // 4. Desinstalar plugin cleanly
+  await page.getByRole('button', { name: 'Desinstalar' }).click()
+  await page.getByRole('heading', { name: 'Central de Plugins do Hub', exact: true }).waitFor()
+  await page.getByRole('tab', { name: /Instalados \(4\)/ }).waitFor()
 
   mkdirSync('artifacts', { recursive: true })
-  await page.goto(base + '/#/plugins')
-  await page.screenshot({ path: 'artifacts/plugin-ecosystem-suites.png' })
+  await page.screenshot({ path: 'artifacts/plugin-hub-clean-downloadable.png' })
 
   assert.deepEqual(pageErrors, [])
-  console.log('Plugin suites E2E OK: 12 curated suites (Top 7 + 5 specialized), legacy route redirect, and CatData->CatCharts handoff verified with zero page errors.')
+  console.log('Clean Core + Downloadable Sandboxed Plugin E2E OK: download, SHA-256 install, iframe postMessage bridge -> real SQLite note, and uninstall verified with zero errors.')
 } finally {
   if (browser) await browser.close()
   server.kill()
