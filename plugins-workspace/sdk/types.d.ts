@@ -55,6 +55,11 @@ export interface CatHubBridgeAPI {
   openPlugin(pluginId: string, query?: string, tab?: string): Promise<void>
   startAudioRecording(): Promise<void>
   stopAudioRecording(): Promise<Blob>
+  recognizeImage(
+    file: File,
+    lang?: 'por' | 'eng' | 'por+eng',
+    onProgress?: (percent: number, status: string) => void
+  ): Promise<string>
   reportHeight(): void
 }
 
