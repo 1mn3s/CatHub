@@ -72,10 +72,13 @@ export function HeaderNav({
   onFinance,
   onDriveVault
 }: NavProps) {
-  const { isEnabled, openHubSection } = usePlugins()
+  const { plugins, isEnabled, openHubSection, openPlugin } = usePlugins()
   const mobile = useCompactHeader()
   const normalizedActive =
     active === 'curriculum' || active === 'dashboard' || active === 'flashcards' ? 'studies' : active
+  const installedExternal = plugins.filter(
+    (p) => p.installed && p.enabled && p.installKind === 'installed'
+  )
 
   const coreLinks = [
     {
@@ -180,7 +183,7 @@ export function HeaderNav({
     {
       id: 'plugins' as const,
       label: 'Central de Plugins',
-      shortLabel: 'Hub',
+      shortLabel: 'Plugins',
       tooltip: 'Central de Plugins do Hub (Alt+Shift+9)',
       Icon: Blocks,
       onClick: onPlugins ?? (() => openHubSection('plugins')),
@@ -189,26 +192,51 @@ export function HeaderNav({
   ]
 
   const links = [...coreLinks, ...pluginLinks]
-  const primary = links.filter(link => mobile
-    ? link.id === normalizedActive
-    : ['library', 'chat', 'studies'].includes(link.id))
-  const secondary = links.filter(link => !primary.includes(link))
+  const pluginsLink = pluginLinks.find((link) => link.id === 'plugins')!
+  const primary = links.filter((link) =>
+    mobile
+      ? link.id === normalizedActive && link.id !== 'plugins'
+      : ['library', 'chat', 'studies'].includes(link.id)
+  )
+  const secondary = links.filter((link) => !primary.includes(link) && link.id !== 'plugins')
   const renderLink = ({ id, label, shortLabel, tooltip, Icon, onClick }: typeof links[number]) => (
     <button key={id} type="button" title={tooltip} aria-label={label}
-      className={`header-nav-btn ${normalizedActive === id ? 'active' : ''}`}
+      className={`header-nav-btn ${id === 'plugins' ? 'header-nav-hub' : ''} ${normalizedActive === id ? 'active' : ''}`}
       aria-current={normalizedActive === id ? 'page' : undefined}
       onMouseEnter={() => prefetchSection(id)} onFocus={() => prefetchSection(id)} onClick={onClick}>
       <Icon size={19} strokeWidth={1.9} aria-hidden="true" />
       <span className="header-nav-label">{shortLabel}</span>
+      {id === 'plugins' && installedExternal.length > 0 && (
+        <span className="header-nav-badge" aria-hidden="true">{installedExternal.length}</span>
+      )}
     </button>
   )
   return (
-    <nav className="app-navigation header-nav" aria-label="Navega??o principal">
+    <nav className="app-navigation header-nav" aria-label="Navegação principal">
       {primary.map(renderLink)}
+      <span className="header-nav-divider" aria-hidden="true" />
       <ActionMenu label="Mais" className="navigation-more"
         active={secondary.some(link => link.id === normalizedActive)}>
         {secondary.map(link => <div key={link.id}>{renderLink({ ...link, shortLabel: link.label })}</div>)}
+        {installedExternal.length > 0 && (
+          <div className="header-nav-installed-group">
+            <span className="header-nav-installed-title">Plugins instalados</span>
+            {installedExternal.map((ext) => (
+              <button
+                key={ext.id}
+                type="button"
+                className="header-nav-btn"
+                title={ext.tagline || ext.description}
+                onClick={() => openPlugin(ext.id)}
+              >
+                <Blocks size={16} strokeWidth={1.9} aria-hidden="true" />
+                <span className="header-nav-label">{ext.shortName || ext.name}</span>
+              </button>
+            ))}
+          </div>
+        )}
       </ActionMenu>
+      {renderLink(pluginsLink)}
     </nav>
   )
 }

@@ -42,6 +42,35 @@
 .header-nav .header-nav-btn.active .header-nav-label { display: inline; }
 .navigation-more .action-menu-trigger { background: transparent; border-color: transparent; min-height: 34px; }
 .navigation-more .action-menu-panel .header-nav-btn { height: auto; padding: 10px; }
+.header-nav-btn.header-nav-hub {
+  color: var(--text);
+  background: color-mix(in srgb, var(--accent) 10%, transparent);
+  border-color: color-mix(in srgb, var(--accent) 26%, transparent);
+}
+.header-nav-btn.header-nav-hub:hover {
+  background: color-mix(in srgb, var(--accent) 18%, transparent);
+  border-color: color-mix(in srgb, var(--accent) 45%, transparent);
+  color: var(--accent);
+}
+.header-nav-btn.header-nav-hub.active {
+  background: var(--surface);
+  color: var(--accent);
+  border-color: var(--accent);
+}
+.header-nav-badge {
+  display: inline-flex; align-items: center; justify-content: center;
+  min-width: 18px; height: 18px; padding: 0 5px; border-radius: 999px;
+  font-size: 11px; font-weight: 700; line-height: 1;
+  background: var(--accent); color: var(--accent-fg, #fff);
+}
+.header-nav-installed-group {
+  display: grid; gap: 4px; margin-top: 4px; padding-top: 8px;
+  border-top: 1px solid var(--border);
+}
+.header-nav-installed-title {
+  padding: 2px 10px 4px; font-size: 11px; font-weight: 700;
+  text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted);
+}
 .topbar, .hub-topbar, .hybrid-header, .dash-header { position: relative; z-index: 10; overflow: visible; }
 .sidebar-search-shortcut { width: 100%; text-align: left; cursor: pointer; }
 .sidebar-search-shortcut span { flex: 1; font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
