@@ -145,6 +145,10 @@ export function OcrStudioDialog({
       setBusy(true)
       setStatus('Carregando arquivo…')
       clearPdf()
+      setOutputText('')
+      setPreviewUrl('')
+      setCrop(null)
+      rawCanvasRef.current = null
       try {
         const isFile = input instanceof File
         const name = isFile ? input.name : input.name
@@ -167,7 +171,7 @@ export function OcrStudioDialog({
           renderPreviewFromRaw(canvas)
           const native = await session.extractPageText(1)
           if (native) {
-            setOutputText(native)
+            setOutputText(`--- Página 1 ---\n${native}`)
             setTextOrigin('pdf-text')
             setStatus(`PDF (${session.numPages} pág.) · texto extraído.`)
           } else {
@@ -308,12 +312,14 @@ export function OcrStudioDialog({
       if (!text.trim()) {
         setStatus('Nenhum texto selecionável nesta página.')
       } else {
-        setOutputText(text)
+        const locatedText = allPages ? text : `--- Página ${pdfPage} ---\n${text}`
+        setOutputText(locatedText)
         setTextOrigin('pdf-text')
+        await indexExtractedText(locatedText, 'pdf-text')
         setStatus(
           allPages
-            ? `Texto extraído (${text.length.toLocaleString('pt-BR')} caracteres).`
-            : `Texto da página ${pdfPage} extraído.`
+            ? `Texto extraído e disponível para a IA (${text.length.toLocaleString('pt-BR')} caracteres).`
+            : `Texto da página ${pdfPage} extraído e disponível para a IA.`
         )
       }
     } catch (e) {
@@ -330,11 +336,13 @@ export function OcrStudioDialog({
     try {
       const processed = preprocessCanvas(rawCanvasRef.current, crop, enhanceContrast)
       const text = await runLocalOcr(processed.canvas, ocrLang, (_pct, label) => setStatus(label))
-      setOutputText(text)
+      const locatedText = text && sourceKind === 'pdf' ? `--- Página ${pdfPage} ---\n${text}` : text
+      setOutputText(locatedText)
       setTextOrigin('ocr-local')
+      if (locatedText.trim()) await indexExtractedText(locatedText, 'ocr-local')
       setStatus(
         text
-          ? `OCR concluído (${text.length.toLocaleString('pt-BR')} caracteres).`
+          ? `OCR concluído e disponível para a IA (${text.length.toLocaleString('pt-BR')} caracteres).`
           : 'Nenhum texto reconhecido.'
       )
     } catch (e) {
@@ -371,21 +379,25 @@ export function OcrStudioDialog({
     }
   }
 
+  const indexExtractedText = async (extractedText: string, origin: typeof textOrigin) => {
+    await api('/knowledge/documents', {
+      method: 'POST',
+      body: JSON.stringify({
+        kind: sourceKind === 'image' ? 'image' : 'pdf',
+        title: sourceTitle.trim() || 'Documento OCR',
+        extractedText,
+        textOrigin: origin,
+        assetUrl: sourceAssetUrl,
+        pageId: activePageId
+      })
+    })
+  }
+
   const saveToSearchIndex = async () => {
     if (!outputText.trim() || busy) return
     setBusy(true)
     try {
-      await api('/knowledge/documents', {
-        method: 'POST',
-        body: JSON.stringify({
-          kind: sourceKind === 'image' ? 'image' : 'pdf',
-          title: sourceTitle.trim() || 'Documento OCR',
-          extractedText: outputText.trim(),
-          textOrigin,
-          assetUrl: sourceAssetUrl,
-          pageId: activePageId
-        })
-      })
+      await indexExtractedText(outputText, textOrigin)
       setStatus('Salvo no índice.')
       onMessage('Documento salvo no índice.')
     } catch (e) {

@@ -635,7 +635,7 @@ export default function App() {
     void api<{ page: Page }>(`/pages/${splitId}`, { signal: controller.signal })
       .then((res) => {
         if (!controller.signal.aborted) {
-          pageCache.current.set(splitId, res.page)
+          setCachedPage(res.page)
           setSplitPage(res.page)
         }
       })
@@ -895,9 +895,9 @@ export default function App() {
         // True SWR: render cached page in 0ms and revalidate in background.
         void api<{ page: Page }>(`/pages/${id}`)
           .then((p) => {
-            pageCache.current.set(id, p.page)
-        if (typeof p.page.version === 'number') pageVersionsRef.current.set(id, p.page.version)
-            if (request === pageRequest.current && !saves.current?.hasUnsaved()) {
+            if (request === pageRequest.current && !saves.current?.hasUnsaved() &&
+                (p.page.version ?? 0) >= (pageVersionsRef.current.get(id) ?? 0)) {
+              setCachedPage(p.page)
               setCurrent((prev) =>
                 prev && prev.id === p.page.id && prev.updatedAt === p.page.updatedAt ? prev : p.page
               )
@@ -912,8 +912,7 @@ export default function App() {
       try {
         const p = await api<{ page: Page }>(`/pages/${id}`)
         if (request !== pageRequest.current) return
-        pageCache.current.set(id, p.page)
-        if (typeof p.page.version === 'number') pageVersionsRef.current.set(id, p.page.version)
+        setCachedPage(p.page)
         setCurrent(p.page)
         setDocMetrics(computeDocMetrics(p.page.content))
         void draftStoreRef.current.loadDraft(id).then((draft) => {
@@ -938,7 +937,7 @@ export default function App() {
         if (request === pageRequest.current) setLoadingPage(false)
       }
     },
-    [flush, message, showLibrary]
+    [flush, message, showLibrary, setCachedPage]
   )
 
   const goHome = useCallback(async () => {
@@ -979,7 +978,7 @@ export default function App() {
           method: 'POST',
           body: JSON.stringify({ title: 'Nova página', parentId })
         })
-        pageCache.current.set(r.page.id, r.page)
+        setCachedPage(r.page)
         await refreshList()
         showLibrary()
         pageRequest.current++
@@ -1071,12 +1070,15 @@ export default function App() {
       if (!(await flush(id))) return
       const page = pageCache.current.get(id) ?? (await api<{ page: Page }>(`/pages/${id}`)).page
       const content = changeDocumentView(page.content, view, page.title)
+      const expectedVersion = pageVersionsRef.current.get(id) ?? page.version
       const result = await api<{ page: Page }>(`/pages/${id}`, {
-        method: 'PATCH', body: JSON.stringify({ content })
+        method: 'PATCH',
+        headers: expectedVersion === undefined ? {} : { 'If-Match': `"v${expectedVersion}"` },
+        body: JSON.stringify({ content, expectedVersion })
       })
-      pageCache.current.set(id, result.page)
+      setCachedPage(result.page)
       setPages(previous => previous.map(item => item.id === id ? { ...item, documentView: view,
-        updatedAt: result.page.updatedAt, preview: result.page.plainText.slice(0, 180) } : item))
+        version: result.page.version, updatedAt: result.page.updatedAt, preview: result.page.plainText.slice(0, 180) } : item))
       if (activeId.current === id) {
         setCurrent(result.page)
         setDocMetrics(computeDocMetrics(result.page.content))
@@ -1087,7 +1089,7 @@ export default function App() {
     } finally {
       setChangingDocumentView(false)
     }
-  }, [changingDocumentView, flush, message])
+  }, [changingDocumentView, flush, message, setCachedPage])
 
   const requestDeletePages = useCallback((ids: string[], title: string) => {
     setTreeMenu(null)
@@ -1107,6 +1109,14 @@ export default function App() {
         method: 'POST',
         body: JSON.stringify(batch)
       })
+      if (batch.action !== 'delete') {
+        for (const id of batch.ids) {
+          if (id !== activeId.current) {
+            pageCache.current.delete(id)
+            pageVersionsRef.current.delete(id)
+          }
+        }
+      }
       if (batch.action === 'delete') {
         const deletedList = Array.isArray(result.ids) && result.ids.length ? result.ids : batch.ids
         const deleted = new Set(deletedList)
@@ -1126,7 +1136,7 @@ export default function App() {
         if (libraryFolder && deleted.has(libraryFolder)) setLibraryFolder(null)
       } else if (batch.action === 'move' && activeId.current && batch.ids.includes(activeId.current)) {
         const refreshed = await api<{ page: Page }>(`/pages/${activeId.current}`)
-        pageCache.current.set(refreshed.page.id, refreshed.page)
+        setCachedPage(refreshed.page)
         setCurrent((previous) =>
           previous?.id === refreshed.page.id
             ? { ...previous, parentId: refreshed.page.parentId }
@@ -1137,13 +1147,12 @@ export default function App() {
         activeId.current &&
         batch.ids.includes(activeId.current)
       ) {
-        const pinned = batch.action === 'pin'
-        const cached = pageCache.current.get(activeId.current)
-        if (cached) pageCache.current.set(activeId.current, { ...cached, pinned })
-        setCurrent((previous) => (previous ? { ...previous, pinned } : previous))
+        const refreshed = await api<{ page: Page }>(`/pages/${activeId.current}`)
+        setCachedPage(refreshed.page)
+        setCurrent((previous) => (previous ? { ...previous, pinned: refreshed.page.pinned, version: refreshed.page.version } : previous))
       }
     },
-    [libraryFolder, splitId]
+    [libraryFolder, splitId, setCachedPage]
   )
 
   const confirmDeleteDialog = async () => {
@@ -1543,14 +1552,11 @@ export default function App() {
         await refreshList()
         message(`Pasta "${trimmed}" criada.`)
       } else if (treeDialog.page) {
-        await api(`/pages/${treeDialog.page.id}`, {
-          method: 'PATCH',
-          body: JSON.stringify({ title: trimmed })
-        })
+        queueSave(treeDialog.page.id, { title: trimmed })
+        if (!(await flush(treeDialog.page.id))) return
         if (activeId.current === treeDialog.page.id) {
-          setCurrent((prev) => (prev ? { ...prev, title: trimmed } : prev))
-          const cached = pageCache.current.get(treeDialog.page.id)
-          if (cached) pageCache.current.set(treeDialog.page.id, { ...cached, title: trimmed })
+          const version = pageVersionsRef.current.get(treeDialog.page.id)
+          setCurrent((prev) => (prev ? { ...prev, title: trimmed, version: version ?? prev.version } : prev))
         }
         await refreshList()
         message('Nome atualizado.')
@@ -4160,7 +4166,7 @@ export default function App() {
               currentPlainText={current?.plainText || ''}
               onClose={() => setRevisionsOpen(false)}
               onRestored={(restoredPage) => {
-                pageCache.current.set(restoredPage.id, restoredPage)
+                setCachedPage(restoredPage)
                 setCurrent(restoredPage)
                 setDocMetrics(computeDocMetrics(restoredPage.content))
                 void refreshList()

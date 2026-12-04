@@ -15,7 +15,7 @@ import { db } from './persistence/connection.js'
 import { AppError } from './http/errors.js'
 import { APP_VERSION } from './version.js'
 import type { AppEnv } from './http/types.js'
-import { apiMiddleware } from './http/middleware.js'
+import { apiMiddleware, isUnlimitedLibraryWrite } from './http/middleware.js'
 import { authRoutes } from './modules/auth/routes.js'
 import { libraryRoutes } from './modules/library/routes.js'
 import { uploadRoutes } from './modules/uploads/routes.js'
@@ -100,12 +100,12 @@ export function createApp() {
       })
     }
   })
-  app.use(
-    '/api/*',
-    bodyLimit({
+  const limitApiBody = bodyLimit({
       maxSize: 65 * 1024 * 1024,
       onError: (c) => c.json({ error: 'Requisição muito grande' }, 413)
     })
+  app.use('/api/*', (c, next) =>
+    isUnlimitedLibraryWrite(c.req.method, c.req.path) ? next() : limitApiBody(c, next)
   )
   app.use('/api/*', apiMiddleware)
   app.options('/api/health', (c) => {

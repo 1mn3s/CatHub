@@ -156,6 +156,10 @@ export function aiRoutes() {
   r.post('/ai/sources/search', async (c) =>
     c.json(service.searchSources(c.get('userId'), await c.req.json().catch(() => null)))
   )
+  r.get('/ai/sources/:id/occurrences', (c) => {
+    c.header('Content-Type', 'text/plain; charset=utf-8')
+    return c.body(service.sourceOccurrences(c.get('userId'), c.req.param('id'), c.req.query('query') || ''))
+  })
   r.get('/ai/export', (c) => {
     c.header('Content-Disposition', 'attachment; filename="catstudy-ai.json"')
     return c.json(service.exportData(c.get('userId')))

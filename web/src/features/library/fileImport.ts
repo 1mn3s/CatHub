@@ -12,18 +12,16 @@ export type ImportSummary = {
   errors: string[]
 }
 
-const MAX_ATTACHMENT_BYTES = 20 * 1024 * 1024
 const SAFE_LINK_RE = /^(https?:\/\/|mailto:)/i
 
 export async function uploadWorkspaceAsset(file: File): Promise<{ id: string; href: string }> {
-  if (file.size > MAX_ATTACHMENT_BYTES) {
-    throw new Error(`${file.name}: limite de 20 MB por arquivo`)
-  }
-  const body = new FormData()
-  body.append('file', file)
   const attachment = await api<{ id: string }>('/workspace/assets', {
     method: 'POST',
-    body
+    headers: {
+      'content-type': 'application/octet-stream',
+      'x-file-name': encodeURIComponent(file.name)
+    },
+    body: file
   })
   return { id: attachment.id, href: `/api/workspace/assets/${attachment.id}` }
 }
@@ -178,7 +176,7 @@ const CALLOUT_VARIANT_MAP: Record<string, 'note' | 'tip' | 'warning' | 'importan
 
 /** Converts imported plain text or Markdown into structured Tiptap JSON nodes. */
 export function textToNoteDoc(raw: string, isMarkdown: boolean): NoteDoc {
-  const normalized = raw.replace(/\r\n?/g, '\n').slice(0, 250_000)
+  const normalized = raw.replace(/\r\n?/g, '\n')
   if (!normalized.trim()) {
     return { type: 'doc', content: [{ type: 'paragraph' }] }
   }
@@ -193,7 +191,7 @@ export function textToNoteDoc(raw: string, isMarkdown: boolean): NoteDoc {
       })
       return inline.length ? { type: 'paragraph', content: inline } : { type: 'paragraph' }
     })
-    return { type: 'doc', content: content.slice(0, 4000) }
+    return { type: 'doc', content }
   }
 
   const { body } = parseMarkdownFrontmatter(normalized)
@@ -201,7 +199,7 @@ export function textToNoteDoc(raw: string, isMarkdown: boolean): NoteDoc {
   const content: NoteDoc[] = []
   let i = 0
 
-  while (i < lines.length && content.length < 4000) {
+  while (i < lines.length) {
     const line = lines[i]
 
     // Fenced code block
@@ -495,9 +493,6 @@ function countFiles(nodes: DroppedNode[]): number {
 }
 
 async function importSingleFile(file: File, parentId: string | null): Promise<string> {
-  if (file.size > MAX_ATTACHMENT_BYTES) {
-    throw new Error(`${file.name}: limite de 20 MB por arquivo`)
-  }
   let content: NoteDoc
   let title = file.name.replace(/\.(md|markdown|txt)$/i, '') || file.name
   let tags: string[] = []

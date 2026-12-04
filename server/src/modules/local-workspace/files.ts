@@ -1,4 +1,7 @@
 import { createHash, randomUUID } from 'node:crypto'
+import { createReadStream, createWriteStream } from 'node:fs'
+import { Readable } from 'node:stream'
+import { pipeline } from 'node:stream/promises'
 import {
   appendFileSync,
   closeSync,
@@ -27,6 +30,9 @@ export interface WorkspaceStore {
   writeText(path: string, text: string): void
   appendLine?(path: string, line: string): void
   binary(path: string, bytes: Uint8Array): void
+  binaryStream(path: string, source: ReadableStream<Uint8Array>): Promise<number>
+  byteStream(path: string, range?: { start: number; end: number }): ReadableStream<Uint8Array>
+  byteLength(path: string): number
   bytes(path: string): Buffer
   list(path: string): string[]
   remove?(path: string): boolean
@@ -185,6 +191,42 @@ export class FileWorkspace implements WorkspaceStore {
       if (existsSync(temporary)) unlinkSync(temporary)
       throw error
     }
+  }
+  async binaryStream(path: string, source: ReadableStream<Uint8Array>) {
+    const target = this.path(path, true)
+    const temporary = `${target}.${randomUUID()}.tmp`
+    let size = 0
+    try {
+      await pipeline(
+        Readable.fromWeb(source as import('node:stream/web').ReadableStream<Uint8Array>),
+        async function* (chunks) {
+          for await (const chunk of chunks) {
+            size += chunk.length
+            yield chunk
+          }
+        },
+        createWriteStream(temporary, { flags: 'wx', mode: 0o600 })
+      )
+      const handle = openSync(temporary, 'r+')
+      try { fsyncSync(handle) } finally { closeSync(handle) }
+      this.path(path)
+      this.beforeRename?.()
+      renameSync(temporary, target)
+      this.textCache.delete(target)
+      if (process.platform !== 'win32') {
+        const directory = openSync(dirname(target), 'r')
+        try { fsyncSync(directory) } finally { closeSync(directory) }
+      }
+      return size
+    } finally {
+      if (existsSync(temporary)) unlinkSync(temporary)
+    }
+  }
+  byteStream(path: string, range?: { start: number; end: number }) {
+    return Readable.toWeb(createReadStream(this.path(path), range)) as ReadableStream<Uint8Array>
+  }
+  byteLength(path: string) {
+    return lstatSync(this.path(path)).size
   }
   bytes(path: string) {
     return readFileSync(this.path(path))

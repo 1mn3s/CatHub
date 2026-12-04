@@ -1,6 +1,18 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { cleanTags, normalizeDoc, plainText, toMarkdown } from './content.js'
+
+test('livros completos preservam trechos longos e todos os blocos sem cortar o texto pesquisável', () => {
+  const longText = 'Texto integral de OCR. '.repeat(60000) + 'ULTIMA_PALAVRA_DO_LIVRO'
+  const single = normalizeDoc({ type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text: longText }] }] })
+  assert.equal(plainText(single), longText)
+  const blocks = Array.from({ length: 32000 }, (_, i) => ({
+    type: 'paragraph', content: [{ type: 'text', text: `Versículo ${i}: ${'palavra '.repeat(25)}` }]
+  }))
+  const book = normalizeDoc({ type: 'doc', content: blocks })
+  assert.equal(book.content?.length, blocks.length)
+  assert.equal(plainText(book), blocks.map(block => block.content[0].text).join(' '))
+})
 test('sanitiza HTML perigoso e conteúdo desconhecido', () => {
   assert.throws(() => normalizeDoc({ type: 'doc', content: [{ type: 'script' }] }))
   const d = normalizeDoc({

@@ -16,14 +16,19 @@ export function usePageCache() {
 
   const pruneCache = useCallback((existingIds: Set<string>) => {
     for (const cachedId of pageCache.current.keys()) {
-      if (!existingIds.has(cachedId)) pageCache.current.delete(cachedId)
+      if (!existingIds.has(cachedId)) {
+        pageCache.current.delete(cachedId)
+        pageVersionsRef.current.delete(cachedId)
+      }
     }
   }, [])
 
   const syncListVersions = useCallback(
     (items: PageMeta[], hasPending: (id: string) => boolean) => {
       for (const item of items) {
-        if (typeof item.version === 'number' && !hasPending(item.id)) {
+        // A list refresh does not load document content. Advancing a cached
+        // document's base version here would conceal another device's edits.
+        if (typeof item.version === 'number' && !hasPending(item.id) && !pageCache.current.has(item.id)) {
           pageVersionsRef.current.set(item.id, item.version)
         }
       }
@@ -36,6 +41,7 @@ export function usePageCache() {
     prefetching.current.add(id)
     void api<{ page: Page }>(`/pages/${id}`)
       .then((res) => {
+        if (pageCache.current.has(id)) return
         pageCache.current.set(id, res.page)
         if (typeof res.page.version === 'number') {
           pageVersionsRef.current.set(id, res.page.version)

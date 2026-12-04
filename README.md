@@ -1,8 +1,10 @@
-# CatHub · versão 1.2.1
+# CatHub · versão 1.7.0
 
 Base pessoal de conhecimento e estudos: notas, planejamento, exercícios, revisão e IA local. React 19 + TypeScript + Vite + Tiptap no frontend; Hono + Node.js + SQLite no backend; Tauri no desktop.
 
-Esta versão consolida estudos, agenda, finanças, cofre criptografado, Google Gemini no chat e melhorias para uso diário no Linux (incluindo EndeavourOS/Arch Linux) com persistência de aparência entre reinicializações e empacotamento completo em todos os formatos. As 22 migrações preservam os dados anteriores.
+Esta versão melhora o uso de livros grandes, a preservação de textos completos de OCR e a recuperação de evidências para IA local. Anexos usam streaming, PDFs aceitam leitura por intervalos de bytes e as respostas recebem trechos relevantes com os marcadores de página disponíveis. A revisão também corrige falsos conflitos de salvamento ao trocar a visualização do documento. As migrações existentes preservam os dados anteriores.
+
+Veja as [notas da versão 1.7.0](docs/RELEASE-v1.7.0.md) para mudanças, validação e orientações de atualização.
 
 Consulte as [notas da versão 1.2.1](docs/RELEASE-v1.2.1.md), as [notas da versão 1.2.0](docs/RELEASE-v1.2.0.md), as [notas da versão 1.1.1](docs/RELEASE-v1.1.1.md), a [auditoria da versão 1](docs/AUDITORIA-V1.md) e o [guia de releases](RELEASING.md).
 

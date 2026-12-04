@@ -85,6 +85,11 @@ export type ChatSource = {
   excerpt?: string
   origin?: 'attached' | 'rag' | 'web'
   url?: string
+  pageId?: string
+  retrieval?: {
+    query: string; searchedCharacters: number; occurrences: number; totalPassages: number
+    includedPassages: number; matchedPages: number[]; pageNumbersAvailable: boolean; incomplete: boolean
+  }
 }
 export type DisplayMessage = Message & {
   id?: string

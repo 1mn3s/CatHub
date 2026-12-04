@@ -3,6 +3,7 @@ import { bodyLimit } from 'hono/body-limit'
 import type { AppEnv } from '../../http/types.js'
 import { DATA_DIR } from '../../config.js'
 import { AppError } from '../../http/errors.js'
+import { parseByteRange } from '../../http/byte-range.js'
 import { stmt } from '../../persistence/connection.js'
 import { requirePage } from '../library/service.js'
 import { listReferencedUploadStrings } from '../uploads/repository.js'
@@ -144,17 +145,23 @@ export function workspaceRoutes() {
   })
   route.post(
     '/workspace/assets',
-    bodyLimit({
-      maxSize: 21 * 1024 * 1024,
-      onError: (c) => c.json({ error: 'Anexo excede o limite de 20 MB' }, 413)
-    }),
     async (c) => {
+      if (c.req.header('content-type')?.split(';')[0].trim() === 'application/octet-stream') {
+        let name: string
+        try {
+          name = decodeURIComponent(c.req.header('x-file-name') || '')
+        } catch {
+          throw new AppError('Nome de arquivo inválido', 400)
+        }
+        if (!c.req.raw.body) throw new AppError('Selecione um arquivo', 400)
+        return c.json(await service(c.get('userId')).saveAssetStream(c.req.raw.body, name), 201)
+      }
       const body = await c.req.parseBody().catch(() => null),
         file = body?.file
       if (!(file instanceof File)) throw new AppError('Selecione um arquivo', 400)
       return c.json(
-        await service(c.get('userId')).saveAsset(
-          new Uint8Array(await file.arrayBuffer()),
+        await service(c.get('userId')).saveAssetStream(
+          file.stream(),
           file.name
         ),
         201
@@ -168,12 +175,12 @@ export function workspaceRoutes() {
     const id = c.req.param('id')
     const wantInline = c.req.query('inline') === '1'
     const etag = `"asset-${id}-${wantInline ? 'inline' : 'dl'}"`
+    const asset = await service(c.get('userId')).assetInfo(id)
     if (c.req.header('if-none-match') === etag) {
       c.header('ETag', etag)
       c.header('Cache-Control', 'private, max-age=31536000, immutable')
       return c.body(null, 304)
     }
-    const asset = await service(c.get('userId')).asset(id)
     const ext = asset.name.toLowerCase().split('.').pop() || ''
     const safeInlineTypes: Record<string, string> = {
       pdf: 'application/pdf',
@@ -200,13 +207,23 @@ export function workspaceRoutes() {
     c.header('Cache-Control', 'private, max-age=31536000, immutable')
     c.header('ETag', etag)
     c.header('X-Content-Type-Options', 'nosniff')
-    return c.body(
-      new Uint8Array(
-        asset.bytes.buffer,
-        asset.bytes.byteOffset,
-        asset.bytes.byteLength
-      ) as Uint8Array<ArrayBuffer>
-    )
+    c.header('Accept-Ranges', 'bytes')
+    const rangeHeader = c.req.header('range')
+    const ifRange = c.req.header('if-range')
+    if (rangeHeader && (!ifRange || ifRange === etag)) {
+      const range = parseByteRange(rangeHeader, asset.size)
+      if (!range) {
+        c.header('Content-Range', `bytes */${asset.size}`)
+        return c.body(null, 416)
+      }
+      c.header('Content-Range', `bytes ${range.start}-${range.end}/${asset.size}`)
+      c.header('Content-Length', String(range.end - range.start + 1))
+      if (c.req.method === 'HEAD') return c.body(null, 206)
+      return c.body((await service(c.get('userId')).assetStream(id, range)).stream, 206)
+    }
+    c.header('Content-Length', String(asset.size))
+    if (c.req.method === 'HEAD') return c.body(null)
+    return c.body((await service(c.get('userId')).assetStream(id)).stream)
   })
   return route
 }

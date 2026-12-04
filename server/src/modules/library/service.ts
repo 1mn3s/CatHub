@@ -403,7 +403,7 @@ export function addPage(userId: string, input: unknown) {
   try {
     if ('content' in data) content = normalizeDoc(data.content)
   } catch {
-    throw new AppError('Conteúdo não suportado ou excede o limite', 400)
+    throw new AppError('Conteúdo não suportado: formato de documento inválido', 400)
   }
   return parsePage(createPage(userId, cleanTitle(data.title) || 'Sem título', parentId, content))
 }
@@ -468,7 +468,7 @@ export function editPage(id: string, userId: string, input: unknown, ifMatch?: s
       contentJson = JSON.stringify(finalDoc)
       plain = plainText(normalized)
     } catch {
-      throw new AppError('Conteúdo não suportado ou excede o limite', 400)
+      throw new AppError('Conteúdo não suportado: formato de documento inválido', 400)
     }
   }
   const updated = {

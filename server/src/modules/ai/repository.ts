@@ -3,6 +3,8 @@ import { db, stmt } from '../../persistence/connection.js'
 import { findBlockingLockedFolder, getUnlockedFolderIds } from '../library/folder-lock.js'
 import { buildUserLockMap } from '../library/service.js'
 import { defaultModelProfile } from './types.js'
+import { documentSource, noteDocumentText, retrievalTerms } from './document-retrieval.js'
+import type { RetrievalDocument } from './document-retrieval.js'
 import type {
   AISettings,
   ChatSource,
@@ -367,26 +369,70 @@ export function writeModelProfile(
 
 // --- Authorized local library sources & FTS5 RAG (migration 016) ---
 
-export function readPagesForContext(uid: string, pageIds: string[], maxTotalChars = 5000): ChatSource[] {
-  const sources: ChatSource[] = []
-  let budget = maxTotalChars
+export function readContextDocuments(uid: string, pageIds: string[]): RetrievalDocument[] {
+  const documents: RetrievalDocument[] = []
   const unique = [...new Set(pageIds)].slice(0, 6)
   const lockMap = buildUserLockMap(uid)
   const unlockedIds = getUnlockedFolderIds(uid)
   for (const id of unique) {
-    if (budget <= 100) break
     if (findBlockingLockedFolder(id, lockMap, unlockedIds) !== null) continue
-    const row = stmt('SELECT id,title,plain_text FROM pages WHERE id=? AND user_id=?').get(
+    const row = stmt('SELECT id,title,plain_text,content_json FROM pages WHERE id=? AND user_id=?').get(
       id,
       uid
-    ) as { id: string; title: string; plain_text: string } | undefined
+    ) as { id: string; title: string; plain_text: string; content_json: string } | undefined
     if (!row) continue
-    const snippet = row.plain_text.trim().slice(0, Math.min(1800, budget))
-    if (!snippet) continue
-    budget -= snippet.length
-    sources.push({ id: row.id, title: row.title, snippet, origin: 'attached' })
+    const urls = [...new Set(row.content_json.match(/\/api\/(?:workspace\/assets|uploads)\/[a-zA-Z0-9_-]+/g) || [])]
+    const linked = stmt(`SELECT d.id,d.title,d.extracted_text,d.url FROM knowledge_documents d
+      WHERE d.user_id=? AND d.deleted_at IS NULL AND length(trim(d.extracted_text)) > 0
+      AND (EXISTS (SELECT 1 FROM knowledge_links l WHERE l.document_id=d.id AND l.page_id=?)
+        OR d.url IN (SELECT value FROM json_each(?))) ORDER BY d.updated_at DESC`
+    ).all(uid, id, JSON.stringify(urls)) as Array<{ id: string; title: string; extracted_text: string; url: string }>
+    const readable = linked.filter(doc => knowledgeDocumentUnlocked(uid, doc.id))
+    const text = noteDocumentText(row.content_json, row.plain_text)
+    if (text && (!readable.length || noteDocumentText(row.content_json, '', true).trim()))
+      documents.push({ id: row.id, title: row.title, text, pageId: row.id })
+    for (const doc of readable) {
+      if (documents.some(existing => existing.id === doc.id)) continue
+      documents.push({ id: doc.id, title: `[PDF/OCR] ${doc.title}`, text: doc.extracted_text, pageId: row.id, assetUrl: doc.url })
+    }
+  }
+  return documents
+}
+
+function knowledgeDocumentUnlocked(uid: string, documentId: string) {
+  const links = stmt(`SELECT p.id FROM pages p JOIN knowledge_documents d ON d.id=? AND d.user_id=p.user_id
+    WHERE p.user_id=? AND (EXISTS (SELECT 1 FROM knowledge_links l WHERE l.document_id=d.id AND l.page_id=p.id)
+      OR (d.url<>'' AND instr(p.content_json,d.url)>0))`).all(documentId, uid) as Array<{ id: string }>
+  const map = buildUserLockMap(uid), unlocked = getUnlockedFolderIds(uid)
+  return links.every(link => findBlockingLockedFolder(link.id, map, unlocked) === null)
+}
+
+export function readPagesForContext(uid: string, pageIds: string[], maxTotalChars = 5000, query = ''): ChatSource[] {
+  if (maxTotalChars <= 0) return []
+  const documents = readContextDocuments(uid, pageIds)
+  const maxSources = Math.max(1, Math.min(6, Math.floor(maxTotalChars / 600)))
+  const perDocument = Math.floor(maxTotalChars / Math.max(1, Math.min(documents.length, maxSources)))
+  const candidates = documents.map(document => documentSource(document, query, perDocument, 'attached'))
+  candidates.sort((a, b) => (b.retrieval?.relevance || 0) - (a.retrieval?.relevance || 0) ||
+    (b.retrieval?.occurrences || 0) - (a.retrieval?.occurrences || 0))
+  const sources = candidates.slice(0, maxSources)
+  if (candidates.length > sources.length) {
+    for (const source of sources) {
+      source.retrieval!.omittedDocuments = candidates.length - sources.length
+      source.retrieval!.incomplete = true
+    }
   }
   return sources
+}
+
+export function readRetrievalDocument(uid: string, id: string): RetrievalDocument | undefined {
+  const note = readContextDocuments(uid, [id])
+  if (note.length) return note.find(doc => doc.id === id) || note[0]
+  const doc = stmt(`SELECT id,title,extracted_text,url FROM knowledge_documents
+    WHERE id=? AND user_id=? AND deleted_at IS NULL`).get(id, uid) as
+      { id: string; title: string; extracted_text: string; url: string } | undefined
+  if (!doc || !knowledgeDocumentUnlocked(uid, id)) return undefined
+  return { id: doc.id, title: doc.title, text: doc.extracted_text, assetUrl: doc.url }
 }
 
 function escapeLike(value: string) {
@@ -402,7 +448,7 @@ export function searchNotesForRag(
 ): ChatSource[] {
   const cleaned = query.trim().slice(0, 200)
   if (!cleaned) return []
-  const tokens = (cleaned.match(/[\p{L}\p{N}_]{3,}/gu) || []).slice(0, 8)
+  const tokens = retrievalTerms(cleaned).slice(0, 12)
   let rows: Array<{ id: string; title: string; snippet: string }> = []
 
   if (tokens.length) {
@@ -429,7 +475,7 @@ export function searchNotesForRag(
          WHERE knowledge_fts MATCH ? AND knowledge_fts.kind <> 'note' AND d.user_id=? AND d.deleted_at IS NULL AND length(trim(d.extracted_text)) > 0
          ORDER BY bm25(knowledge_fts, 0, 0, 0, 5.0, 1.0, 2.0), d.updated_at DESC
          LIMIT ?`
-      ).all(ftsExpr, uid, limit) as Array<{
+      ).all(ftsExpr, uid, Math.max((limit + excludeIds.size) * 3, 20)) as Array<{
         id: string
         title: string
         snippet: string
@@ -458,15 +504,27 @@ export function searchNotesForRag(
   const lockMap = buildUserLockMap(uid)
   const unlockedIds = getUnlockedFolderIds(uid)
   const sources: ChatSource[] = []
+  const candidates: ChatSource[] = []
+  const seen = new Set<string>()
   let budget = maxTotalChars
   for (const row of rows) {
-    if (sources.length >= limit || budget <= 120) break
+    if (maxTotalChars <= 120 || limit <= 0) break
     if (excludeIds.has(row.id)) continue
     if (findBlockingLockedFolder(row.id, lockMap, unlockedIds) !== null) continue
-    const snippet = row.snippet.trim().slice(0, Math.min(1100, budget))
-    if (!snippet) continue
-    budget -= snippet.length
-    sources.push({ id: row.id, title: row.title, snippet, origin: 'rag' })
+    const document = readRetrievalDocument(uid, row.id)
+    if (!document?.text || seen.has(document.id) || excludeIds.has(document.id)) continue
+    seen.add(document.id)
+    candidates.push(documentSource(document, query, Math.min(1600, maxTotalChars), 'rag'))
+  }
+  candidates.sort((a, b) => (b.retrieval?.relevance || 0) - (a.retrieval?.relevance || 0) ||
+    (b.retrieval?.occurrences || 0) - (a.retrieval?.occurrences || 0))
+  for (const candidate of candidates) {
+    if (sources.length >= limit || budget <= 120) break
+    const document = readRetrievalDocument(uid, candidate.id)
+    if (!document) continue
+    const source = candidate.snippet.length <= budget ? candidate : documentSource(document, query, budget, 'rag')
+    budget -= source.snippet.length
+    sources.push(source)
   }
   return sources
 }

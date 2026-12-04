@@ -10,13 +10,23 @@ import { allowedOrigin } from './origin.js'
 import { collectTailscaleAllowedOrigins } from './tailscale.js'
 
 const publicOrigin = config.publicOrigin
+// Library attachments are streamed to disk and have no fixed upload size cap.
+export const isLibraryAssetUpload = (method: string, path: string) =>
+  method === 'POST' && path === '/api/workspace/assets'
+
+// Books and OCR documents must retain their complete text, regardless of length.
+export const isUnlimitedLibraryWrite = (method: string, path: string) =>
+  isLibraryAssetUpload(method, path) ||
+  (method === 'POST' && ['/api/pages', '/api/knowledge/documents'].includes(path)) ||
+  (method === 'PATCH' && /^\/api\/pages\/[^/]+$/.test(path))
+
 export const apiMiddleware: MiddlewareHandler<AppEnv> = async (c, next) => {
   c.header('Cache-Control', 'no-store')
   c.header('X-Content-Type-Options', 'nosniff')
   c.header('Referrer-Policy', 'same-origin')
   // The global socket/Host/Origin guard has already run in PERSONAL_LOCAL.
   if (config.personalLocal) {
-    if (Number(c.req.header('content-length') || 0) > 65 * 1024 * 1024)
+    if (!isUnlimitedLibraryWrite(c.req.method, c.req.path) && Number(c.req.header('content-length') || 0) > 65 * 1024 * 1024)
       return c.json({ error: 'Requisição muito grande' }, 413)
     const lockRequired = config.localPasswordOnly || isDynamicLocalLockEnabled(c.get('userId'))
     const token = getCookie(c, SESSION_COOKIE)
@@ -64,7 +74,7 @@ export const apiMiddleware: MiddlewareHandler<AppEnv> = async (c, next) => {
           403
         )
     }
-    if (Number(c.req.header('content-length') || 0) > 65 * 1024 * 1024)
+    if (!isUnlimitedLibraryWrite(c.req.method, c.req.path) && Number(c.req.header('content-length') || 0) > 65 * 1024 * 1024)
       return c.json({ error: 'Requisição muito grande' }, 413)
   }
   if (

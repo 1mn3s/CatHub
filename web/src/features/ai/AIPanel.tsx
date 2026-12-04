@@ -115,7 +115,7 @@ function SourceChips({
     <div className="ai-sources" aria-label="Fontes usadas">
       <span className="ai-sources-label">Fontes:</span>
       {sources.map((src) =>
-        src.origin === 'web' && src.url ? (
+        src.url && (src.origin === 'web' || src.url.startsWith('/api/')) ? (
           <a
             key={src.id}
             href={src.url}
@@ -124,7 +124,7 @@ function SourceChips({
             className="ai-source-chip is-web"
             title={src.snippet || src.url}
           >
-            <Globe size={12} aria-hidden="true" />
+            {src.origin === 'web' ? <Globe size={12} aria-hidden="true" /> : <FileText size={12} aria-hidden="true" />}
             <span>{src.title}</span>
             <ExternalLink size={10} aria-hidden="true" />
           </a>
@@ -134,13 +134,21 @@ function SourceChips({
             type="button"
             className="ai-source-chip"
             title={src.snippet || src.excerpt || src.title}
-            onClick={() => onOpenPage?.(src.id)}
+            onClick={() => onOpenPage?.(src.pageId || src.id)}
           >
             <FileText size={12} aria-hidden="true" />
             <span>{src.title}</span>
           </button>
         )
       )}
+      {sources.filter(src => src.retrieval).map(src => (
+        <a key={`occurrences-${src.id}`} className="ai-source-chip"
+          href={`/api/ai/sources/${encodeURIComponent(src.id)}/occurrences?query=${encodeURIComponent(src.retrieval!.query)}`}
+          target="_blank" rel="noopener noreferrer"
+          title={`${src.retrieval!.includedPassages} de ${src.retrieval!.totalPassages} trechos enviados à IA. Busca em ${src.retrieval!.searchedCharacters.toLocaleString('pt-BR')} caracteres.`}>
+          Ver ocorrências ({src.retrieval!.occurrences})
+        </a>
+      ))}
     </div>
   )
 }

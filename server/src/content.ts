@@ -73,21 +73,20 @@ const validHighlightColors = new Set(['yellow', 'green', 'blue', 'pink', 'purple
 const safeLink = (href: string) =>
   href.length < 1800 &&
   (/^(https?:\/\/|mailto:)/i.test(href) || /^#document=[a-z0-9-]{1,100}$/i.test(href) || /^\/api\/workspace\/assets\/[a-z0-9-]{1,100}$/i.test(href))
-function sanitizeNode(node: unknown, depth = 0, state = { count: 0 }): RichNode {
+function sanitizeNode(node: unknown, depth = 0): RichNode {
   if (
     depth > 35 ||
-    ++state.count > 12000 ||
     typeof node !== 'object' ||
     node === null ||
     Array.isArray(node)
   )
-    throw Error('Documento inválido ou grande demais')
+    throw Error('Estrutura de documento inválida')
   const n = node as Record<string, unknown>
   if (typeof n.type !== 'string' || !validNodeTypes.has(n.type))
     throw Error('Tipo de conteúdo não permitido')
   const next: RichNode = { type: n.type }
   if (n.type === 'text') {
-    if (typeof n.text !== 'string' || n.text.length > 300_000) throw Error('Texto inválido')
+    if (typeof n.text !== 'string') throw Error('Texto inválido')
     next.text = n.text
   }
   if (n.attrs && typeof n.attrs === 'object' && !Array.isArray(n.attrs)) {
@@ -203,25 +202,27 @@ function sanitizeNode(node: unknown, depth = 0, state = { count: 0 }): RichNode 
       })
   }
   if (Array.isArray(n.content)) {
-    if (n.content.length > 12000) throw Error('Muitos blocos')
-    next.content = n.content.map((child) => sanitizeNode(child, depth + 1, state))
+    next.content = n.content.map((child) => sanitizeNode(child, depth + 1))
   }
   return next
 }
 export function normalizeDoc(content: unknown): RichNode {
   const obj = sanitizeNode(content)
   if (obj.type !== 'doc') throw Error('A raiz do documento precisa ser doc')
-  const bytes = Buffer.byteLength(JSON.stringify(obj), 'utf8')
-  if (bytes > 800_000) throw Error('Nota ultrapassa o limite de 800 KB de texto')
   return obj
 }
 export function plainText(node: RichNode): string {
-  const formula =
-    node.type === 'inlineMath' && typeof node.attrs?.formula === 'string' ? node.attrs.formula : ''
-  return [node.text || '', formula, ...(node.content || []).map(plainText)]
-    .filter(Boolean)
-    .join(' ')
-    .slice(0, 200_000)
+  const parts: string[] = []
+  const pending = [node]
+  while (pending.length) {
+    const current = pending.pop()!
+    if (current.text) parts.push(current.text)
+    if (current.type === 'inlineMath' && typeof current.attrs?.formula === 'string' && current.attrs.formula)
+      parts.push(current.attrs.formula)
+    const children = current.content || []
+    for (let i = children.length - 1; i >= 0; i--) pending.push(children[i])
+  }
+  return parts.join(' ')
 }
 const escapeMd = (s: string) => s.replace(/([\\*_[\]`])/g, '\\$1')
 function inline(node: RichNode): string {

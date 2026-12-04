@@ -971,7 +971,7 @@ export function ChatWorkspace({
                                 <div className="ai-sources" aria-label="Fontes usadas">
                                   <span className="ai-sources-label">Fontes:</span>
                                   {message.sources.map((src) =>
-                                    src.origin === 'web' && src.url ? (
+                                    src.url && (src.origin === 'web' || src.url.startsWith('/api/')) ? (
                                       <a
                                         key={src.id}
                                         href={src.url}
@@ -980,7 +980,7 @@ export function ChatWorkspace({
                                         className="ai-source-chip is-web"
                                         title={src.snippet || src.url}
                                       >
-                                        <Globe size={12} aria-hidden="true" />
+                                        {src.origin === 'web' ? <Globe size={12} aria-hidden="true" /> : <FileText size={12} aria-hidden="true" />}
                                         <span>{src.title}</span>
                                         <ExternalLink size={10} aria-hidden="true" />
                                       </a>
@@ -990,13 +990,21 @@ export function ChatWorkspace({
                                         type="button"
                                         className="ai-source-chip"
                                         title={src.snippet || src.excerpt || src.title}
-                                        onClick={() => onOpenNote(src.id)}
+                                        onClick={() => onOpenNote(src.pageId || src.id)}
                                       >
                                         <FileText size={12} aria-hidden="true" />
                                         <span>{src.title}</span>
                                       </button>
                                     )
                                   )}
+                                  {message.sources.filter(src => src.retrieval).map(src => (
+                                    <a key={`occurrences-${src.id}`} className="ai-source-chip"
+                                      href={`/api/ai/sources/${encodeURIComponent(src.id)}/occurrences?query=${encodeURIComponent(src.retrieval!.query)}`}
+                                      target="_blank" rel="noopener noreferrer"
+                                      title={`Busca em ${src.retrieval!.searchedCharacters.toLocaleString('pt-BR')} caracteres; ${src.retrieval!.includedPassages} de ${src.retrieval!.totalPassages} trechos enviados à IA. ${src.retrieval!.pageNumbersAvailable ? 'Páginas registradas no texto.' : 'Sem páginas registradas; localização por linha.'}`}>
+                                      Ver ocorrências ({src.retrieval!.occurrences})
+                                    </a>
+                                  ))}
                                 </div>
                               )}
                               <div className="chat-turn-actions">

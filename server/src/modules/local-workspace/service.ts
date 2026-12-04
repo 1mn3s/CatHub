@@ -658,7 +658,6 @@ export class LocalWorkspaceService {
     })
   }
   async saveAsset(bytes: Uint8Array, name: string) {
-    if (bytes.length > 20 * 1024 * 1024) bad('Arquivo maior que 20 MB')
     return this.store.transaction(() => {
       const id = randomUUID(),
         index = this.store.read<Record<string, { name: string; size: number }>>(
@@ -670,6 +669,43 @@ export class LocalWorkspaceService {
       this.store.write('assets/index.json', index)
       return { id }
     })
+  }
+  async saveAssetStream(source: ReadableStream<Uint8Array>, name: string) {
+    const filename = text(name, 250)
+    if (!filename) bad('Nome de arquivo obrigatório')
+    const id = randomUUID()
+    const path = `assets/${id}.bin`
+    try {
+      const size = await this.store.binaryStream(path, source)
+      return await this.store.transaction(() => {
+        const index = this.store.read<Record<string, { name: string; size: number }>>(
+          'assets/index.json', {}
+        )
+        index[id] = { name: filename, size }
+        this.store.write('assets/index.json', index)
+        return { id }
+      })
+    } catch (error) {
+      this.store.remove?.(path)
+      throw error
+    }
+  }
+  async assetInfo(id: string) {
+    identifier(id)
+    const item = this.store.read<Record<string, { name: string; size: number }>>(
+      'assets/index.json', {}
+    )[id]
+    if (!item) throw new AppError('Anexo não encontrado', 404)
+    try {
+      return { ...item, size: this.store.byteLength(`assets/${id}.bin`) }
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === 'ENOENT') throw new AppError('Anexo não encontrado no disco', 404)
+      throw error
+    }
+  }
+  async assetStream(id: string, range?: { start: number; end: number }) {
+    const item = await this.assetInfo(id)
+    return { ...item, stream: this.store.byteStream(`assets/${id}.bin`, range) }
   }
   async asset(id: string) {
     identifier(id)

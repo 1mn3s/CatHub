@@ -51,7 +51,7 @@ const toSummary = (row: KnowledgeDocRow, customSnippet?: string): KnowledgeDocSu
 
 export function hashContent(text: string, title: string, assetUrl: string): string {
   return createHash('sha256')
-    .update(`${title}\0${assetUrl}\0${text.slice(0, 50_000)}`)
+    .update(title).update('\0').update(assetUrl).update('\0').update(text)
     .digest('hex')
 }
 
@@ -68,8 +68,10 @@ export function upsertDocument(input: {
   const sha = hashContent(input.extractedText, input.title, input.assetUrl)
   const now = new Date().toISOString()
   const existing = stmt(
-    'SELECT * FROM knowledge_documents WHERE user_id=? AND kind=? AND sha256=?'
-  ).get(input.userId, input.kind, sha) as KnowledgeDocRow | undefined
+    `SELECT * FROM knowledge_documents WHERE user_id=? AND kind=? AND
+      (sha256=? OR (title=? AND url=? AND extracted_text=?))
+      ORDER BY (sha256=?) DESC LIMIT 1`
+  ).get(input.userId, input.kind, sha, input.title, input.assetUrl, input.extractedText, sha) as KnowledgeDocRow | undefined
 
   let docId: string
   db.transaction(() => {
@@ -77,7 +79,7 @@ export function upsertDocument(input: {
       docId = existing.id
       stmt(
         `UPDATE knowledge_documents
-         SET title=?, description=?, url=?, extracted_text=?, text_origin=?, status='ready', deleted_at=NULL, updated_at=?
+         SET title=?, description=?, url=?, extracted_text=?, text_origin=?, status='ready', deleted_at=NULL, updated_at=?, sha256=?
          WHERE id=? AND user_id=?`
       ).run(
         input.title,
@@ -86,6 +88,7 @@ export function upsertDocument(input: {
         input.extractedText,
         input.textOrigin,
         now,
+        sha,
         docId,
         input.userId
       )

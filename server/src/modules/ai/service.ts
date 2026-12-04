@@ -9,6 +9,7 @@ import {
   writeCloudApiKey
 } from './cloud-providers.js'
 import { AppError } from '../../http/errors.js'
+import { retrievalQuery, scanDocument } from './document-retrieval.js'
 import * as repo from './repository.js'
 import {
   approvedEndpoint,
@@ -300,6 +301,21 @@ export function searchSources(uid: string, input: unknown) {
       : ''
   return { sources: repo.searchNotesForRag(uid, query) }
 }
+export function sourceOccurrences(uid: string, id: string, query: string) {
+  const document = repo.readRetrievalDocument(uid, id)
+  if (!document) throw new AppError('Fonte não encontrada ou bloqueada', 404)
+  const scan = scanDocument(document.text, query.slice(0, 2000))
+  const header = `# ${document.title}\n\nBusca: ${query.slice(0, 2000)}\n\n` +
+    `${scan.hits.length} ocorrências textuais; ${scan.passages.length} trechos. ` +
+    `Busca em ${document.text.length} caracteres. Variações pesquisadas: ${scan.terms.join(', ')}.\n\n` +
+    'Esta lista cobre os termos pesquisados; não garante todas as referências indiretas ao assunto. ' +
+    (scan.pageNumbersAvailable ? 'Páginas conforme os marcadores do texto extraído.' : 'O texto não registra páginas; os locais abaixo usam linhas e posições no texto.') + '\n\n'
+  return header + scan.passages.map((passage, i) =>
+    `## ${i + 1}. ${passage.page ? `Página ${passage.page}, ` : ''}linha ${passage.line}${passage.reference ? ` — ${passage.reference}` : ''}\n\n` +
+    `Posições ${passage.start + 1}–${passage.end}.\n\n` +
+    document.text.slice(passage.start, passage.end) + '\n'
+  ).join('\n')
+}
 function timeoutMs() {
   const value = Number(process.env.CATSTUDY_AI_TIMEOUT_MS || 120000)
   return Number.isFinite(value) ? Math.max(50, Math.min(value, 300000)) : 120000
@@ -373,16 +389,23 @@ export function start(uid: string, input: ChatInput) {
     if (active.get(uid)?.controller === controller) active.delete(uid)
   }
   const profile = repo.readModelProfile(uid, value.endpoint, value.model)
-  const attachedSources = input.sourcePageIds?.length
-    ? repo.readPagesForContext(uid, input.sourcePageIds)
-    : []
   const lastUserMessage =
     [...input.messages].reverse().find((m) => m.role === 'user')?.content || ''
+  const localQuery = retrievalQuery(input.messages)
+  const historyChars = input.messages.reduce((sum, message) => sum + message.content.length, 0)
+  const reservedOutputTokens = Math.min(profile.numPredict, Math.floor(profile.numCtx * 0.6))
+  const contextBudget = Math.max(600, Math.min(24000,
+    (profile.numCtx - reservedOutputTokens) * 3 - 3500 - historyChars - input.selection.length - profile.systemPrompt.length))
+  const attachedSources = input.sourcePageIds?.length
+    ? repo.readPagesForContext(uid, input.sourcePageIds, contextBudget, localQuery)
+    : []
   const ragSources = input.useLibraryRag
     ? repo.searchNotesForRag(
         uid,
-        lastUserMessage,
-        new Set(attachedSources.map((s) => s.id))
+        localQuery,
+        new Set([...(input.sourcePageIds || []), ...attachedSources.map((s) => s.id)]),
+        4,
+        Math.max(0, contextBudget - attachedSources.reduce((sum, source) => sum + source.snippet.length, 0))
       )
     : []
   const localSources = [...attachedSources, ...ragSources]

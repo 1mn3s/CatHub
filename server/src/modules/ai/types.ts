@@ -15,6 +15,15 @@ export type ChatSource = {
   snippet: string
   origin: 'attached' | 'rag' | 'web'
   url?: string
+  pageId?: string
+  retrieval?: {
+    query: string; terms: string[]; searchedCharacters: number; occurrences: number
+    totalPassages: number; includedPassages: number; matchedPages: number[]
+    pageNumbersAvailable: boolean; incomplete: boolean
+    omittedDocuments?: number
+    relevance?: number
+    locations: Array<{ start: number; end: number; page?: number; line: number; reference?: string }>
+  }
 }
 export type ChatAttachment = {
   name: string

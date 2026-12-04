@@ -71,7 +71,7 @@ export async function loadPdfDocument(source: File | string): Promise<PdfSession
   }
 
   const extractAllText = async (onProgress?: (done: number, total: number) => void) => {
-    const maxPages = Math.min(pdf.numPages, 250)
+    const maxPages = pdf.numPages
     const pages: string[] = []
     for (let p = 1; p <= maxPages; p++) {
       const text = await extractPageText(p)

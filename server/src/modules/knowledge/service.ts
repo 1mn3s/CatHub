@@ -26,8 +26,8 @@ export function saveKnowledgeDocument(userId: string, input: unknown) {
   const title = typeof data.title === 'string' ? data.title.trim().slice(0, 180) : ''
   if (!title) throw new AppError('Título do documento é obrigatório', 400)
   const extractedText =
-    typeof data.extractedText === 'string' ? data.extractedText.trim().slice(0, 500_000) : ''
-  if (!extractedText) throw new AppError('Texto extraído não pode estar vazio', 400)
+    typeof data.extractedText === 'string' ? data.extractedText : ''
+  if (!extractedText.trim()) throw new AppError('Texto extraído não pode estar vazio', 400)
   const description =
     typeof data.description === 'string' ? data.description.trim().slice(0, 500) : ''
   const rawOrigin = String(data.textOrigin || 'ocr-local')

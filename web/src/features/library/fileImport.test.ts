@@ -4,10 +4,38 @@ import {
   extractSingleAssetLink,
   parseInlineMarkdown,
   parseMarkdownFrontmatter,
-  textToNoteDoc
+  textToNoteDoc,
+  uploadWorkspaceAsset
 } from './fileImport.ts'
 import { attachmentBadge, countDescendants } from './organization.ts'
 import type { PageMeta } from '../../types.ts'
+
+test('TXT e Markdown importam livros completos, incluindo o último bloco', () => {
+  const paragraphs = Array.from({ length: 16000 }, (_, i) => `Parágrafo ${i}: ${'texto de OCR '.repeat(25)}`)
+  paragraphs.push('FIM_INTEGRAL_DO_LIVRO')
+  for (const markdown of [false, true]) {
+    const doc = textToNoteDoc(paragraphs.join('\n\n'), markdown)
+    assert.equal(doc.content?.length, paragraphs.length)
+    const restored = doc.content!.map(block => block.content?.map(node => node.text || '').join('') || '')
+    assert.deepEqual(restored, paragraphs)
+  }
+})
+
+test('livros acima de 20 MB são enviados diretamente como arquivo, sem limite no navegador', async (t) => {
+  const file = new File([new Uint8Array(21 * 1024 * 1024)], 'Livro antigo.pdf', { type: 'application/pdf' })
+  t.mock.method(globalThis, 'fetch', async (url: string | URL | Request, init?: RequestInit) => {
+    assert.equal(url, '/api/workspace/assets')
+    assert.equal(init?.method, 'POST')
+    assert.equal(init?.body, file)
+    const headers = new Headers(init?.headers)
+    assert.equal(headers.get('content-type'), 'application/octet-stream')
+    assert.equal(decodeURIComponent(headers.get('x-file-name')!), file.name)
+    return Response.json({ id: 'large-book' }, { status: 201 })
+  })
+  assert.deepEqual(await uploadWorkspaceAsset(file), {
+    id: 'large-book', href: '/api/workspace/assets/large-book'
+  })
+})
 
 test('textToNoteDoc preserva parágrafos e quebras de linha em TXT', () => {
   const doc = textToNoteDoc('Linha 1\nLinha 2\n\nSegundo parágrafo', false)
