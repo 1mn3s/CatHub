@@ -28,7 +28,7 @@ export default function BlockPreview({ language, source }: { language: string; s
       if (language === 'mermaid') {
         // Document directives may not override security or trigger external assets.
         if (
-          /%%\{|^\s*---|https?:|data:|javascript:|click\s|<|>/im.test(
+          /%%\{|^\s*---|https?:|data:|javascript:|click\s|<\/?[a-z][^>]*>/im.test(
             debounced.replace(/-->|==>|->>|-->>/g, '')
           )
         )
@@ -40,6 +40,7 @@ export default function BlockPreview({ language, source }: { language: string; s
         if (!mermaidReady) {
           mermaid.initialize({
             startOnLoad: false,
+            suppressErrorRendering: true,
             securityLevel: 'strict',
             htmlLabels: false,
             maxTextSize: 16000,

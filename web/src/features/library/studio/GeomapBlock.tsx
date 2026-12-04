@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react'
 import { defaultGeomap, makeId, safeParseJson, type GeomapData, type GeomapPin } from './types'
+import countries from './worldMap.json'
 
 const REGION_VIEWBOX: Record<GeomapData['region'], string> = {
   world: '0 0 720 360',
@@ -44,6 +45,9 @@ export function GeomapBlock({
   }, [source])
 
   const [selectedId, setSelectedId] = useState<string | null>(data.pins[0]?.id ?? null)
+  const [adding, setAdding] = useState(false)
+  const [region, setRegion] = useState<GeomapData['region'] | null>(null)
+  const visibleRegion = region || data.region
 
   const commit = (next: GeomapData) => {
     if (readOnly) return
@@ -51,12 +55,13 @@ export function GeomapBlock({
   }
 
   const handleMapClick = (e: React.MouseEvent<SVGSVGElement>) => {
-    if (readOnly) return
+    if (readOnly || !adding) return
     const svg = e.currentTarget
-    const rect = svg.getBoundingClientRect()
-    const [vx, vy, vw, vh] = REGION_VIEWBOX[data.region].split(' ').map(Number)
-    const x = vx + ((e.clientX - rect.left) / rect.width) * vw
-    const y = vy + ((e.clientY - rect.top) / rect.height) * vh
+    const matrix = svg.getScreenCTM()
+    if (!matrix) return
+    const point = new DOMPoint(e.clientX, e.clientY).matrixTransform(matrix.inverse())
+    const x = point.x, y = point.y
+    if (x < 0 || x > 720 || y < 0 || y > 360) return
     const [lon, lat] = xyToLonLat(x, y)
     const pin: GeomapPin = {
       id: makeId('pin'),
@@ -68,6 +73,7 @@ export function GeomapBlock({
     }
     commit({ ...data, pins: [...data.pins, pin] })
     setSelectedId(pin.id)
+    setAdding(false)
   }
 
   const updatePin = (id: string, patch: Partial<GeomapPin>) => {
@@ -96,9 +102,9 @@ export function GeomapBlock({
           <select
             className="studio-select"
             aria-label="Região do mapa"
-            value={data.region}
+            value={visibleRegion}
             onChange={(e) =>
-              commit({ ...data, region: e.target.value as GeomapData['region'] })
+              readOnly ? setRegion(e.target.value as GeomapData['region']) : commit({ ...data, region: e.target.value as GeomapData['region'] })
             }
           >
             <option value="world">Mundo</option>
@@ -108,9 +114,7 @@ export function GeomapBlock({
             <option value="asia">Ásia</option>
           </select>
           {!readOnly && (
-            <span style={{ fontSize: '0.74rem', opacity: 0.7 }}>
-              Clique no mapa para adicionar um marcador
-            </span>
+            <button type="button" className={`studio-btn ${adding ? 'primary' : ''}`} aria-pressed={adding} onClick={() => setAdding(v => !v)}>{adding ? 'Clique no local · Cancelar' : '+ Marcador no mapa'}</button>
           )}
         </div>
       </div>
@@ -119,7 +123,7 @@ export function GeomapBlock({
         <div className="studio-geomap-stage">
           <svg
             className="studio-geomap-svg"
-            viewBox={REGION_VIEWBOX[data.region]}
+            viewBox={REGION_VIEWBOX[visibleRegion]}
             role="img"
             aria-label="Mapa geográfico com marcadores"
             onClick={handleMapClick}
@@ -132,20 +136,8 @@ export function GeomapBlock({
             {[120, 240, 360, 480, 600].map((x) => (
               <line key={`lon-${x}`} x1={x} y1="0" x2={x} y2="360" stroke="#93c5fd" strokeWidth="0.6" strokeDasharray="3 3" />
             ))}
-            {/* Simplified offline continent silhouettes */}
-            <g fill="#bbf7d0" stroke="#4ade80" strokeWidth="1">
-              {/* North America */}
-              <path d="M65,52 L175,48 L225,85 L205,135 L165,155 L145,175 L125,165 L110,130 L78,108 Z" />
-              {/* South America */}
-              <path d="M205,180 L255,195 L292,235 L270,295 L242,330 L224,315 L215,255 L198,215 Z" />
-              {/* Europe */}
-              <path d="M335,58 L415,52 L438,88 L412,115 L368,120 L338,105 Z" />
-              {/* Africa */}
-              <path d="M338,132 L415,132 L452,185 L430,268 L392,285 L368,238 L352,190 L328,165 Z" />
-              {/* Asia */}
-              <path d="M432,55 L615,58 L658,108 L632,168 L570,192 L515,178 L465,150 L435,112 Z" />
-              {/* Oceania */}
-              <path d="M578,232 L648,238 L660,282 L615,294 L575,272 Z" />
+            <g fill="#dcfce7" stroke="#86a79b" strokeWidth="0.5">
+              {countries.map(country => <path key={country.name} d={country.path}><title>{country.name}</title></path>)}
             </g>
             {/* Pins */}
             {data.pins.map((pin) => {
@@ -159,6 +151,10 @@ export function GeomapBlock({
                     setSelectedId(pin.id)
                   }}
                   style={{ cursor: 'pointer' }}
+                  role="button"
+                  tabIndex={0}
+                  aria-label={`Selecionar ${pin.label}`}
+                  onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setSelectedId(pin.id) } }}
                 >
                   <circle
                     cx={cx}
@@ -204,6 +200,7 @@ export function GeomapBlock({
                   className="studio-cell-input"
                   style={{ fontWeight: 600 }}
                   value={pin.label}
+                  aria-label={`Nome do marcador ${pin.id}`}
                   readOnly={readOnly}
                   onChange={(e) => updatePin(pin.id, { label: e.target.value })}
                 />
@@ -222,11 +219,14 @@ export function GeomapBlock({
                   </button>
                 )}
               </div>
-              <div style={{ fontSize: '0.72rem', opacity: 0.7 }}>
-                Lat {pin.lat}, Lon {pin.lon}
+              <div className="studio-pin-coordinates">
+                <label>Latitude<input className="studio-input" type="number" min="-90" max="90" step="any" aria-label={`Latitude de ${pin.label}`} value={pin.lat} readOnly={readOnly} onChange={e => { const value = Number(e.target.value); if (Number.isFinite(value) && Math.abs(value) <= 90) updatePin(pin.id, { lat: value }) }} /></label>
+                <label>Longitude<input className="studio-input" type="number" min="-180" max="180" step="any" aria-label={`Longitude de ${pin.label}`} value={pin.lon} readOnly={readOnly} onChange={e => { const value = Number(e.target.value); if (Number.isFinite(value) && Math.abs(value) <= 180) updatePin(pin.id, { lon: value }) }} /></label>
+                {!readOnly && <input type="color" aria-label={`Cor de ${pin.label}`} value={pin.color} onChange={e => updatePin(pin.id, { color: e.target.value })} />}
               </div>
               <input
                 className="studio-cell-input"
+                aria-label={`Anotação de ${pin.label}`}
                 placeholder="Nota do local…"
                 value={pin.note}
                 readOnly={readOnly}
@@ -241,6 +241,7 @@ export function GeomapBlock({
           )}
         </div>
       </div>
+      <p className="studio-help">Mapa offline · <a href="https://www.naturalearthdata.com/about/terms-of-use/" target="_blank" rel="noopener noreferrer">Natural Earth</a> · {data.pins.length} marcadores</p>
     </div>
   )
 }

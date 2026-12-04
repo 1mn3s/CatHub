@@ -31,7 +31,7 @@ import {
 } from './studio/types'
 
 const Preview = lazy(() => import('./BlockPreview'))
-const StudioBlockRenderer = lazy(() => import('./studio/StudioBlockRenderer'))
+const StudioBlockRenderer = lazy(() => import('./studio/VisualToolEditor'))
 const lowlight = createLowlight({
   javascript,
   typescript,

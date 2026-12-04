@@ -84,6 +84,13 @@ export function KanbanBlock({
     })
     setNewColTitle('')
   }
+  const editCard = (colId: string, cardId: string, patch: Partial<KanbanCard>) => commit({ ...data, columns: data.columns.map(col => col.id === colId ? { ...col, cards: col.cards.map(card => card.id === cardId ? { ...card, ...patch } : card) } : col) })
+  const reorderColumn = (index: number, direction: -1 | 1) => {
+    const columns = [...data.columns], target = index + direction
+    if (target < 0 || target >= columns.length) return
+    ;[columns[index], columns[target]] = [columns[target], columns[index]]
+    commit({ ...data, columns })
+  }
 
   return (
     <div className="studio-block" contentEditable={false} aria-label="Quadro Kanban">
@@ -143,6 +150,11 @@ export function KanbanBlock({
                 }
               />
               <span className="studio-kanban-count">{col.cards.length}</span>
+              {!readOnly && <>
+                <button type="button" className="studio-btn" aria-label={`Mover coluna ${col.title} à esquerda`} disabled={colIndex === 0} onClick={() => reorderColumn(colIndex, -1)}>←</button>
+                <button type="button" className="studio-btn" aria-label={`Mover coluna ${col.title} à direita`} disabled={colIndex === data.columns.length - 1} onClick={() => reorderColumn(colIndex, 1)}>→</button>
+                <button type="button" className="studio-btn danger" aria-label={`Remover coluna ${col.title}`} disabled={!!col.cards.length || data.columns.length <= 1} title="Mova os cartões antes de remover a coluna" onClick={() => commit({ ...data, columns: data.columns.filter(c => c.id !== col.id) })}>×</button>
+              </>}
             </div>
 
             {col.cards.map((card) => (
@@ -153,7 +165,7 @@ export function KanbanBlock({
                 onDragStart={() => setDragging({ fromCol: col.id, cardId: card.id })}
                 onDragEnd={() => setDragging(null)}
               >
-                <div style={{ fontWeight: 500, fontSize: '0.84rem' }}>{card.title}</div>
+                <textarea className="studio-kanban-card-title" aria-label={`Título do cartão ${card.id}`} value={card.title} readOnly={readOnly} onChange={e => editCard(col.id, card.id, { title: e.target.value })} />
                 <div className="studio-kanban-card-meta">
                   <button
                     type="button"
@@ -164,7 +176,7 @@ export function KanbanBlock({
                   >
                     {card.priority}
                   </button>
-                  <span style={{ fontSize: '0.72rem', opacity: 0.7 }}>{card.tag}</span>
+                  <input className="studio-cell-input studio-card-tag" aria-label={`Etiqueta do cartão ${card.id}`} value={card.tag} readOnly={readOnly} onChange={e => editCard(col.id, card.id, { tag: e.target.value })} />
                   {!readOnly && (
                     <div style={{ display: 'flex', gap: 3, marginLeft: 'auto' }}>
                       {colIndex > 0 && (
@@ -201,6 +213,7 @@ export function KanbanBlock({
                     </div>
                   )}
                 </div>
+                {!readOnly && <select className="studio-select" aria-label={`Coluna do cartão ${card.id}`} value={col.id} onChange={e => moveCard(col.id, e.target.value, card.id)}>{data.columns.map(c => <option key={c.id} value={c.id}>{c.title}</option>)}</select>}
               </div>
             ))}
 

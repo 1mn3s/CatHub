@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useState } from 'react'
+import { lazy, Suspense, useState } from 'react'
 import {
   FileSpreadsheet,
   Frame,
@@ -20,9 +20,9 @@ import {
   type StudioLanguage
 } from './types'
 import './studio.css'
+import { validateStudioSource } from './validation'
 
-const StudioBlockRenderer = lazy(() => import('./StudioBlockRenderer'))
-const BlockPreview = lazy(() => import('../BlockPreview'))
+const VisualToolEditor = lazy(() => import('./VisualToolEditor'))
 
 type StudioToolId = StudioLanguage | 'mermaid'
 
@@ -38,9 +38,9 @@ const TOOLS: ToolMeta[] = [
   { id: 'kanban', label: 'Quadro Kanban', description: 'Colunas e cartões arrastáveis por etapa', Icon: Kanban },
   { id: 'geomap', label: 'Geomapa', description: 'Mapa interativo offline com marcadores', Icon: MapPin },
   { id: 'dashboard', label: 'Apresentação Dashboard', description: 'KPIs, barras de progresso e modo apresentação', Icon: LayoutDashboard },
-  { id: 'spreadsheet', label: 'Spreadsheet', description: 'Planilha com fórmulas (=SUM, =AVG, =MIN, =MAX)', Icon: FileSpreadsheet },
-  { id: 'canvas', label: 'Tela', description: 'Quadro livre com cartões arrastáveis e conexões', Icon: Frame },
-  { id: 'handwriting', label: 'Handwriting', description: 'Escrita à mão livre com caneta, marca-texto e borracha', Icon: PenTool },
+  { id: 'spreadsheet', label: 'Planilha', description: 'Planilha com fórmulas (=SUM, =AVG, =MIN, =MAX)', Icon: FileSpreadsheet },
+  { id: 'canvas', label: 'Quadro livre', description: 'Quadro livre com cartões arrastáveis e conexões', Icon: Frame },
+  { id: 'handwriting', label: 'Escrita à mão', description: 'Escrita à mão livre com caneta, marca-texto e borracha', Icon: PenTool },
   { id: 'mermaid', label: 'Diagramas Mermaid', description: 'Fluxogramas, sequência, estados, classes e mindmap', Icon: GitBranch },
   { id: 'mindmap', label: 'Mapa Mental', description: 'Árvore visual interativa de tópicos e subtópicos', Icon: Network }
 ]
@@ -82,17 +82,16 @@ export function StudioWorkspace({
   const [activeTool, setActiveTool] = useState<StudioToolId>('datatable')
   const [source, setSource] = useState<string>(() => loadDraft('datatable'))
   const [saving, setSaving] = useState(false)
+  const [message, setMessage] = useState('')
 
-  useEffect(() => {
-    setSource(loadDraft(activeTool))
-  }, [activeTool])
 
   const updateSource = (next: string) => {
     setSource(next)
+    setMessage('Rascunho salvo neste dispositivo.')
     try {
       localStorage.setItem(STORAGE_PREFIX + activeTool, next)
     } catch {
-      // ignore storage quota errors
+      setMessage('Não foi possível guardar o rascunho neste dispositivo. Salve na biblioteca para preservar o trabalho.')
     }
   }
 
@@ -100,6 +99,10 @@ export function StudioWorkspace({
 
   const handleSaveAsNote = async () => {
     if (saving) return
+    if (activeTool !== 'mermaid') {
+      const problem = validateStudioSource(activeTool, source)
+      if (problem) { setMessage(problem); return }
+    }
     setSaving(true)
     try {
       const doc: NoteDoc = {
@@ -113,7 +116,11 @@ export function StudioWorkspace({
           }
         ]
       }
-      await onSaveAsNote(currentMeta.label, doc)
+      const title = activeTool === 'mermaid' ? currentMeta.label : String(JSON.parse(source).title || currentMeta.label)
+      await onSaveAsNote(title, doc)
+      setMessage('Documento salvo na biblioteca.')
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : 'Não foi possível salvar. Tente novamente.')
     } finally {
       setSaving(false)
     }
@@ -147,7 +154,7 @@ export function StudioWorkspace({
           <button
             type="button"
             className="btn secondary sm"
-            onClick={() => updateSource(defaultSource(activeTool))}
+            onClick={() => { if (window.confirm('Restaurar o exemplo? Exporte o trabalho atual se quiser guardá-lo.')) updateSource(defaultSource(activeTool)) }}
             title="Restaurar modelo inicial desta ferramenta"
           >
             <RotateCcw size={15} /> Restaurar exemplo
@@ -186,7 +193,7 @@ export function StudioWorkspace({
               aria-selected={active}
               className={`studio-btn ${active ? 'primary' : ''}`}
               style={{ padding: '6px 11px', fontSize: '0.82rem' }}
-              onClick={() => setActiveTool(id)}
+              onClick={() => { setActiveTool(id); setSource(loadDraft(id)); setMessage('') }}
             >
               <Icon size={15} aria-hidden="true" />
               <span>{label}</span>
@@ -195,6 +202,7 @@ export function StudioWorkspace({
         })}
       </div>
 
+      <p className="studio-draft-status" role="status">{message || 'Rascunho local. Salve na biblioteca para manter e sincronizar seu documento.'}</p>
       <main style={{ flex: 1, overflow: 'auto', padding: 16, maxWidth: 1280, width: '100%', margin: '0 auto', boxSizing: 'border-box' }}>
         <div style={{ marginBottom: 10 }}>
           <h1 style={{ margin: 0, fontSize: '1.15rem' }}>{currentMeta.label}</h1>
@@ -211,71 +219,9 @@ export function StudioWorkspace({
             background: 'var(--surface, #ffffff)'
           }}
         >
-          {activeTool === 'mermaid' ? (
-            <div className="studio-block" style={{ borderTop: 'none' }}>
-              <div className="studio-header">
-                <strong style={{ fontSize: '0.92rem' }}>Editor de Diagramas Mermaid</strong>
-                <div className="studio-toolbar">
-                  {MERMAID_TEMPLATES.map((tpl) => (
-                    <button
-                      key={tpl.id}
-                      type="button"
-                      className="studio-btn"
-                      onClick={() => updateSource(tpl.code)}
-                    >
-                      {tpl.label}
-                    </button>
-                  ))}
-                </div>
-              </div>
-              <div
-                style={{
-                  display: 'grid',
-                  gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))',
-                  gap: 12
-                }}
-              >
-                <textarea
-                  aria-label="Código Mermaid"
-                  value={source}
-                  onChange={(e) => updateSource(e.target.value)}
-                  style={{
-                    minHeight: 280,
-                    fontFamily: 'monospace',
-                    fontSize: '0.84rem',
-                    padding: 10,
-                    borderRadius: 8,
-                    border: '1px solid var(--border, #cbd5e1)',
-                    background: 'var(--surface-2, #f8fafc)',
-                    color: 'inherit',
-                    resize: 'vertical'
-                  }}
-                />
-                <div
-                  style={{
-                    minHeight: 280,
-                    padding: 12,
-                    borderRadius: 8,
-                    border: '1px solid var(--border, #e2e8f0)',
-                    background: '#ffffff',
-                    overflow: 'auto'
-                  }}
-                >
-                  <Suspense fallback={<p role="status">Renderizando diagrama…</p>}>
-                    <BlockPreview language="mermaid" source={source} />
-                  </Suspense>
-                </div>
-              </div>
-            </div>
-          ) : (
-            <Suspense fallback={<p role="status" style={{ padding: 16 }}>Carregando ferramenta…</p>}>
-              <StudioBlockRenderer
-                language={activeTool}
-                source={source}
-                onChange={updateSource}
-              />
-            </Suspense>
-          )}
+          <Suspense fallback={<p role="status">Carregando ferramenta…</p>}>
+            <VisualToolEditor key={activeTool} language={activeTool} source={source} onChange={updateSource} />
+          </Suspense>
         </div>
       </main>
     </div>

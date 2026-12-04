@@ -47,6 +47,7 @@ try {
   await page.getByLabel('Texto do nó selecionado').fill('Ideia central personalizada')
   await page.getByRole('button', { name: '+ Subtópico', exact: true }).click()
   await page.getByLabel('Tipo do documento', { exact: true }).selectOption('mermaid')
+  await page.getByRole('button', { name: 'Editar código', exact: true }).click()
   await page.getByLabel('Código do fluxograma').fill('flowchart LR\n A[Estudar] --> B[Revisar]')
   await page.getByLabel('Tipo do documento', { exact: true }).selectOption('mindmap')
   assert.equal(await page.getByLabel('Texto do nó selecionado').inputValue(), 'Ideia central personalizada')

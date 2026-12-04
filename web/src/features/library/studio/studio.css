@@ -477,7 +477,7 @@
 
 .studio-mindmap-svg {
   display: block;
-  min-width: 100%;
+  max-width: none;
 }
 
 /* 9. Mermaid Studio */
@@ -493,4 +493,57 @@
 
 .code-block-shell.studio-visual-only pre {
   display: none;
+}
+
+.studio-tool-editor { min-width: 0; position: relative; }
+.studio-tool-editor.expanded { position: fixed; inset: 12px; z-index: 1100; background: var(--surface); border: 1px solid var(--border); border-radius: 12px; overflow: auto; box-shadow: 0 20px 80px #0006; }
+.studio-tool-actions { display: flex; flex-wrap: wrap; gap: 6px; padding: 10px 12px; background: var(--surface-2); border-bottom: 1px solid var(--border); }
+.studio-btn:disabled { opacity: .45; cursor: default; }
+.studio-btn:focus-visible, .studio-tool-editor input:focus-visible, .studio-tool-editor select:focus-visible, .studio-tool-editor textarea:focus-visible, .studio-mindmap-svg g:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.studio-tool-editor input, .studio-tool-editor select, .studio-tool-editor textarea { box-sizing: border-box; max-width: 100%; }
+.studio-tool-editor label { font-size: 12px; display: grid; gap: 4px; min-width: 0; }
+.studio-help { color: var(--muted); font-size: 12px; line-height: 1.6; }
+.studio-notice { padding: 10px 12px; border-left: 3px solid #d97706; margin: 8px 12px; }
+.studio-draft-status { padding: 6px 16px; margin: 0; color: var(--muted); font-size: 12px; }
+.studio-source-editor { display: block; width: 100%; min-height: 300px; resize: vertical; padding: 12px; border: 1px solid var(--border); border-radius: 8px; font: 13px/1.7 monospace; background: var(--surface); color: var(--text); }
+.studio-diagram-layout { display: grid; grid-template-columns: minmax(240px, 340px) minmax(0, 1fr); gap: 20px; align-items: start; }
+.studio-diagram-controls { display: grid; gap: 12px; min-width: 0; }
+.studio-diagram-layout .block-preview { overflow: auto; min-height: 300px; padding: 12px; border: 1px solid var(--border); border-radius: 10px; background: white; color: #0f172a; }
+.studio-diagram-layout .block-preview svg { max-width: none; width: 100%; min-width: 300px; height: auto; }
+.studio-flow-node-row { display: grid; grid-template-columns: minmax(0, 1fr) 100px 30px; gap: 4px; }
+.studio-flow-node-row input { min-width: 0; }
+.studio-flow-connect { display: grid; gap: 8px; margin: 0; border: 1px solid var(--border); border-radius: 8px; padding: 12px; }
+.studio-flow-edge-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 12px; }
+.studio-flow-edge-row span { overflow-wrap: anywhere; }
+.studio-mindmap-inspector { display: flex; flex-wrap: wrap; align-items: end; gap: 12px; padding: 12px; background: var(--surface-2); border: 1px solid var(--border); border-radius: 8px; }
+.studio-mindmap-inspector label:first-child { flex: 1 1 220px; }
+.studio-mindmap-inspector select { max-width: 280px; }
+.studio-mindmap-stage { max-height: 600px; padding: 8px; }
+.studio-tool-editor.expanded .studio-mindmap-stage { max-height: calc(100vh - 260px); }
+.studio-pin-coordinates { display: grid; grid-template-columns: minmax(0,1fr) minmax(0,1fr) 32px; align-items: end; gap: 4px; margin: 6px 0; }
+.studio-pin-coordinates input { width: 100%; min-width: 0; }
+.studio-canvas-scroll { overflow: auto; max-height: 650px; border: 1px solid var(--border); border-radius: 10px; }
+.studio-canvas-stage { border: none; overflow: visible; }
+.studio-canvas-node { box-sizing: border-box; }
+.studio-canvas-handle { touch-action: none; font-size: 10px; opacity: .7; padding: 2px 0; cursor: grab; }
+.studio-canvas-node textarea { min-height: 0; flex: 1; }
+.studio-node-size { margin-bottom: 10px; }
+.studio-node-size input { width: 90px; }
+.studio-kanban-col-head { flex-wrap: wrap; }
+.studio-kanban-col-head > input { flex: 1 1 100px; min-width: 80px; }
+.studio-kanban-card-title { resize: vertical; min-height: 48px; width: 100%; border: none; background: transparent; font: inherit; color: inherit; padding: 2px; }
+.studio-card-tag { max-width: 90px; }
+.studio-kanban-card > select { width: 100%; margin-top: 8px; }
+.studio-column-name { width: 140px; display: block; margin-bottom: 4px; font-weight: 600; }
+.studio-bar-target input { width: 80px; }
+.studio-handwriting-svg { aspect-ratio: 800 / 280; height: auto; }
+@media (max-width: 700px) {
+  .studio-diagram-layout { grid-template-columns: minmax(0, 1fr); }
+  .studio-block { padding: 10px; }
+  .studio-title-input { max-width: 100%; min-width: 0; width: 100%; }
+  .studio-tool-editor.expanded { inset: 4px; }
+  .studio-toolbar { width: 100%; }
+  .studio-mindmap-inspector { padding: 8px; }
+  .studio-flow-node-row { grid-template-columns: minmax(0, 1fr) 90px 28px; }
+  .studio-workspace > header { flex-wrap: wrap; }
 }

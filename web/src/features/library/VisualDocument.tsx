@@ -4,8 +4,7 @@ import { isStudioLanguage } from './studio/types'
 import { updateVisualSource, visualSource } from './documentViews'
 import type { DocumentView } from './documentViews'
 
-const StudioBlockRenderer = lazy(() => import('./studio/StudioBlockRenderer'))
-const BlockPreview = lazy(() => import('./BlockPreview'))
+const VisualToolEditor = lazy(() => import('./studio/VisualToolEditor'))
 
 export default function VisualDocument({ content, view, onChange }: {
   content: NoteDoc; view: DocumentView; onChange: (doc: NoteDoc) => void
@@ -20,14 +19,7 @@ export default function VisualDocument({ content, view, onChange }: {
   }
   return <section className="visual-document" aria-label="Editor visual do documento">
     <Suspense fallback={<p role="status">Abrindo documento visual…</p>}>
-      {isStudioLanguage(view)
-        ? <StudioBlockRenderer language={view} source={source} onChange={update} />
-        : <div className="document-diagram">
-          <label>Conteúdo do fluxograma
-            <textarea aria-label="Código do fluxograma" value={source} onChange={event => update(event.target.value)} spellCheck={false} />
-          </label>
-          <BlockPreview language="mermaid" source={source} />
-        </div>}
+      {(isStudioLanguage(view) || view === 'mermaid') && <VisualToolEditor key={view} language={view} source={source} onChange={update} />}
     </Suspense>
   </section>
 }

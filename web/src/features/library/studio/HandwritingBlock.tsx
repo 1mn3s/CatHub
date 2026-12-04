@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from 'react'
+import { useId, useMemo, useRef, useState } from 'react'
 import {
   defaultHandwriting,
   makeId,
@@ -41,7 +41,9 @@ export function HandwritingBlock({
   const [color, setColor] = useState('#0f172a')
   const [width, setWidth] = useState(2.5)
   const [activeStroke, setActiveStroke] = useState<HandwritingStroke | null>(null)
+  const activeStrokeRef = useRef<HandwritingStroke | null>(null)
   const svgRef = useRef<SVGSVGElement>(null)
+  const paperId = useId().replace(/[^a-z0-9]/gi, '')
 
   const commit = (next: HandwritingData) => {
     if (readOnly) return
@@ -49,10 +51,10 @@ export function HandwritingBlock({
   }
 
   const getSvgCoords = (e: React.PointerEvent<SVGSVGElement>): [number, number] => {
-    const rect = svgRef.current!.getBoundingClientRect()
-    const x = Math.round(((e.clientX - rect.left) / rect.width) * 800 * 10) / 10
-    const y = Math.round(((e.clientY - rect.top) / rect.height) * 280 * 10) / 10
-    return [x, y]
+    const matrix = svgRef.current!.getScreenCTM()
+    if (!matrix) return [0, 0]
+    const point = new DOMPoint(e.clientX, e.clientY).matrixTransform(matrix.inverse())
+    return [Math.max(0, Math.min(800, Math.round(point.x * 10) / 10)), Math.max(0, Math.min(280, Math.round(point.y * 10) / 10))]
   }
 
   const eraseNear = (pt: [number, number]) => {
@@ -66,20 +68,22 @@ export function HandwritingBlock({
   }
 
   const handlePointerDown = (e: React.PointerEvent<SVGSVGElement>) => {
-    if (readOnly) return
+    if (readOnly || e.button !== 0) return
     e.currentTarget.setPointerCapture(e.pointerId)
     const pt = getSvgCoords(e)
     if (tool === 'eraser') {
       eraseNear(pt)
       return
     }
-    setActiveStroke({
+    const stroke: HandwritingStroke = {
       id: makeId('st'),
       color,
       width: tool === 'highlighter' ? 14 : width,
       opacity: tool === 'highlighter' ? 0.35 : 1,
       points: [pt]
-    })
+    }
+    activeStrokeRef.current = stroke
+    setActiveStroke(stroke)
   }
 
   const handlePointerMove = (e: React.PointerEvent<SVGSVGElement>) => {
@@ -88,16 +92,21 @@ export function HandwritingBlock({
       if (e.buttons === 1) eraseNear(getSvgCoords(e))
       return
     }
-    if (!activeStroke) return
+    const stroke = activeStrokeRef.current
+    if (!stroke) return
     const pt = getSvgCoords(e)
-    const last = activeStroke.points[activeStroke.points.length - 1]
+    const last = stroke.points[stroke.points.length - 1]
     if (last && Math.hypot(pt[0] - last[0], pt[1] - last[1]) < 2.2) return
-    setActiveStroke({ ...activeStroke, points: [...activeStroke.points, pt] })
+    const next = { ...stroke, points: [...stroke.points, pt] }
+    activeStrokeRef.current = next
+    setActiveStroke(next)
   }
 
   const handlePointerUp = () => {
-    if (!activeStroke) return
-    commit({ ...data, strokes: [...data.strokes, activeStroke] })
+    const stroke = activeStrokeRef.current
+    if (!stroke) return
+    commit({ ...data, strokes: [...data.strokes, stroke] })
+    activeStrokeRef.current = null
     setActiveStroke(null)
   }
 
@@ -181,13 +190,13 @@ export function HandwritingBlock({
               disabled={!data.strokes.length}
               onClick={() => commit({ ...data, strokes: data.strokes.slice(0, -1) })}
             >
-              Desfazer
+              Remover último traço
             </button>
             <button
               type="button"
               className="studio-btn danger"
               disabled={!data.strokes.length}
-              onClick={() => commit({ ...data, strokes: [] })}
+              onClick={() => { if (window.confirm('Limpar todos os traços? Você pode desfazer essa ação.')) commit({ ...data, strokes: [] }) }}
             >
               Limpar
             </button>
@@ -200,12 +209,17 @@ export function HandwritingBlock({
           ref={svgRef}
           className="studio-handwriting-svg"
           viewBox="0 0 800 280"
-          preserveAspectRatio="none"
           onPointerDown={handlePointerDown}
           onPointerMove={handlePointerMove}
           onPointerUp={handlePointerUp}
-          onPointerCancel={handlePointerUp}
+          onPointerCancel={() => { activeStrokeRef.current = null; setActiveStroke(null) }}
         >
+          <defs><pattern id={paperId} width="18" height={data.paper === 'ruled' ? 26 : 18} patternUnits="userSpaceOnUse">
+            <rect width="18" height={data.paper === 'ruled' ? 26 : 18} fill="#ffffff" />
+            {data.paper === 'dots' && <circle cx="2" cy="2" r="1" fill="#cbd5e1" />}
+            {data.paper === 'ruled' && <path d="M0 25 H18" stroke="#e2e8f0" strokeWidth="1" />}
+          </pattern></defs>
+          <rect width="800" height="280" fill={`url(#${paperId})`} />
           {data.strokes.map((stroke) => (
             <path
               key={stroke.id}

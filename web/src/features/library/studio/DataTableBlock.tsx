@@ -1,4 +1,5 @@
 import { useMemo, useState } from 'react'
+import { downloadFile } from './download'
 import {
   defaultDataTable,
   makeId,
@@ -130,6 +131,10 @@ export function DataTableBlock({
           onChange={(e) => commit({ ...data, title: e.target.value })}
         />
         <div className="studio-toolbar">
+          <button type="button" className="studio-btn" onClick={() => {
+            const quote = (value: unknown) => `"${String(value ?? '').replaceAll('"', '""')}"`
+            downloadFile(`${data.title || 'tabela'}.csv`, '\uFEFF' + [data.columns.map(c => quote(c.name)).join(','), ...visibleRows.map(row => data.columns.map(c => quote(row.cells[c.id])).join(','))].join('\r\n'), 'text/csv;charset=utf-8')
+          }}>Exportar CSV</button>
           <input
             className="studio-input"
             type="search"
@@ -174,8 +179,9 @@ export function DataTableBlock({
             <tr>
               {data.columns.map((col) => (
                 <th key={col.id}>
+                  {!readOnly && <input className="studio-input studio-column-name" aria-label={`Nome da coluna ${col.name}`} value={col.name} onChange={e => commit({ ...data, columns: data.columns.map(c => c.id === col.id ? { ...c, name: e.target.value } : c) })} />}
                   <button type="button" className="sort-btn" onClick={() => toggleSort(col.id)}>
-                    <span>{col.name}</span>
+                    <span>{readOnly ? col.name : 'Ordenar'}</span>
                     {sortBy?.colId === col.id && <span>{sortBy.dir === 'asc' ? '↑' : '↓'}</span>}
                   </button>
                   {!readOnly && data.columns.length > 1 && (
@@ -234,6 +240,8 @@ export function DataTableBlock({
                       <input
                         className="studio-cell-input"
                         type={col.type === 'number' ? 'number' : 'text'}
+                        step={col.type === 'number' ? 'any' : undefined}
+                        aria-label={`${col.name}, linha ${data.rows.indexOf(row) + 1}`}
                         value={String(val ?? '')}
                         readOnly={readOnly}
                         onChange={(e) => updateCell(row.id, col.id, e.target.value)}

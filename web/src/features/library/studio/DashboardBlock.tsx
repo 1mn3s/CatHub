@@ -175,6 +175,9 @@ export function DashboardBlock({
                     })
                   }
                 />
+                <select className="studio-select" aria-label={`Cor do indicador ${kpi.label}`} value={kpi.accent} onChange={e => commit({ ...data, kpis: data.kpis.map(k => k.id === kpi.id ? { ...k, accent: e.target.value as DashboardKpi['accent'] } : k) })}>
+                  <option value="blue">Azul</option><option value="green">Verde</option><option value="amber">Âmbar</option><option value="purple">Roxo</option>
+                </select>
               </>
             )}
           </div>
@@ -206,12 +209,14 @@ export function DashboardBlock({
                     />
                   )}
                   <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                    {!presenting && <label className="studio-bar-target">Meta<input className="studio-input" type="number" min="0.01" step="any" aria-label={`Meta de ${bar.label}`} value={bar.target} onChange={e => { const target = Number(e.target.value); if (target > 0) commit({ ...data, bars: data.bars.map(b => b.id === bar.id ? { ...b, target } : b) }) }} /></label>}
                     {!presenting && (
                       <input
                         className="studio-input"
                         type="number"
                         style={{ width: 64 }}
                         value={bar.value}
+                        aria-label={`Valor de ${bar.label}`}
                         onChange={(e) =>
                           commit({
                             ...data,
