@@ -107,6 +107,7 @@ export function PluginFrame({
   const [saving, setSaving] = useState(false)
   const [resBusy, setResBusy] = useState<string | null>(null)
   const [resErr, setResErr] = useState('')
+  const [configError, setConfigError] = useState('')
 
   const connectivityLabel =
     plugin.connectivity === 'offline'
@@ -117,8 +118,11 @@ export function PluginFrame({
 
   const handleFieldChange = async (key: string, value: unknown) => {
     setSaving(true)
+    setConfigError('')
     try {
       await onSaveConfig({ [key]: value })
+    } catch (error) {
+      setConfigError(error instanceof Error ? error.message : 'Não foi possível salvar a configuração.')
     } finally {
       setSaving(false)
     }
@@ -258,6 +262,7 @@ export function PluginFrame({
 
           {panel === 'settings' && (
             <section className="hub-card">
+              {configError && <p role="alert" className="hub-alert">{configError}</p>}
               <div className="hub-card-head">
                 <h3>
                   <Settings2 size={16} /> Configurações de {plugin.name}
@@ -473,7 +478,7 @@ export function PluginFrame({
               </div>
               <div className="hub-form-grid">
                 <div>
-                  <strong style={{ fontSize: '0.84rem' }}>Implementado nesta fase embrionária</strong>
+                  <strong style={{ fontSize: '0.84rem' }}>Funcionalidades disponíveis</strong>
                   <ul className="plugin-caps" style={{ marginTop: 6 }}>
                     {plugin.statusNotes.implemented.map((item) => (
                       <li key={item}>

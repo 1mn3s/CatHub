@@ -1,4 +1,4 @@
-import { api } from '../../../api'
+import { api } from '../../sdk/api'
 
 export function runVirtualShellCommand(rawLine: string): { output: string; clear?: boolean } {
   const line = rawLine.trim()

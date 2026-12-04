@@ -1,4 +1,5 @@
 import { ECOSYSTEM_PLUGINS } from './catalog.js'
+import { APP_VERSION } from '../../version.js'
 import { MODULE_TO_SUITE, SUITE_PLUGINS, getSuiteMemberIds } from './suites.js'
 import { validatePluginManifest } from './types.js'
 import type { PluginCategory, PluginManifest, PluginPlatformMatrix } from './types.js'
@@ -249,7 +250,7 @@ export function listPluginsByCategory(category: PluginCategory): PluginManifest[
 export function getDistributionCatalog() {
   return {
     schemaVersion: 2,
-    coreVersion: '1.3.0',
+    coreVersion: APP_VERSION,
     generatedAt: new Date().toISOString(),
     remoteCatalogSupported: true,
     suites: SUITE_PLUGINS.map((s) => ({

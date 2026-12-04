@@ -1,0 +1,5 @@
+{
+  "extends": "../web/tsconfig.json",
+  "compilerOptions": { "types": ["vite/client", "node"], "noUnusedLocals": false, "noUnusedParameters": false },
+  "include": ["catalog/**/*.ts", "catalog/**/*.tsx", "sdk/**/*.ts", "sdk/**/*.tsx"]
+}

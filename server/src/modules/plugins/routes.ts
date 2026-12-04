@@ -18,6 +18,10 @@ export function pluginRoutes() {
 
   routes.get('/plugins/modules', (c) => c.json({ modules: service.listAllSubmodules(c.get('userId')) }))
   routes.get('/plugins/catalog', (c) => c.json(getDistributionCatalog()))
+  routes.post('/plugins/refresh-catalog', async c => {
+    const packages = await installer.refreshRemotePluginCatalog(c.get('userId'))
+    return c.json({ count: packages.length })
+  })
 
   routes.get('/plugins/catalog-settings', (c) =>
     c.json({ settings: installer.getPluginCatalogSettings(c.get('userId')) })
@@ -45,6 +49,7 @@ export function pluginRoutes() {
       const form = await c.req.formData()
       const file = form.get('file')
       if (!(file instanceof File)) throw new AppError('Arquivo .cathub-plugin.json obrigatório', 400)
+      if (file.size > 15 * 1024 * 1024) throw new AppError('Pacote acima do limite de 15 MB', 400)
       rawText = await file.text()
     } else {
       rawText = await c.req.text()

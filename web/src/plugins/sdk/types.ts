@@ -106,6 +106,8 @@ export type PluginRecord = {
   entryUrl?: string | null
   installedSha256?: string | null
   sizeBytes?: number
+  availableVersion?: string
+  updateAvailable?: boolean
   config: Record<string, unknown>
   updatedAt: string | null
 }

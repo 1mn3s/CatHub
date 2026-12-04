@@ -1,4 +1,4 @@
-import { api } from '../../../api'
+import { api } from '../../sdk/api'
 
 export type DnsResult = {
   hostname: string

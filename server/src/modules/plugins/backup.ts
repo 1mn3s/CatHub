@@ -1,5 +1,4 @@
 import { stmt } from '../../persistence/connection.js'
-import { getPluginManifest } from './registry.js'
 
 type PluginStateRow = {
   plugin_id: string
@@ -47,10 +46,12 @@ export function importPlugins(userId: string, raw: unknown): number {
     if (!item || typeof item !== 'object') continue
     const p = item as Record<string, unknown>
     const pluginId = typeof p.pluginId === 'string' ? p.pluginId.trim() : ''
-    if (!pluginId || !getPluginManifest(pluginId)) continue
+    // Keep community plugin state even when its package has not been reinstalled yet.
+    if (!/^[a-z][a-z0-9-]{1,48}$/.test(pluginId)) continue
     const enabled = p.enabled === false ? 0 : 1
     const config =
       p.config && typeof p.config === 'object' && !Array.isArray(p.config) ? p.config : {}
+    if (JSON.stringify(config).length > 2_000_000) continue
     const updatedAt =
       typeof p.updatedAt === 'string' && !Number.isNaN(Date.parse(p.updatedAt)) ? p.updatedAt : now
     upsert.run(userId, pluginId, enabled, JSON.stringify(config), updatedAt)

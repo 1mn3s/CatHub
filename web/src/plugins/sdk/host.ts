@@ -9,6 +9,7 @@ import type {
 } from './types'
 
 let cachedCapabilities: RuntimeCapabilities | null = null
+let capabilitiesTime = 0
 
 export async function fetchResourcesApi(pluginId?: string): Promise<{
   resources: ResourceView[]
@@ -120,8 +121,9 @@ export function createPluginHost(params: {
       })
     },
     async getCapabilities() {
-      if (cachedCapabilities) return cachedCapabilities
+      if (cachedCapabilities && Date.now() - capabilitiesTime < 30000) return cachedCapabilities
       cachedCapabilities = await api<RuntimeCapabilities>('/plugin-runtime/capabilities')
+      capabilitiesTime = Date.now()
       return cachedCapabilities
     },
     openPlugin: params.onOpenPlugin,
@@ -132,19 +134,22 @@ export function createPluginHost(params: {
         credentials: 'same-origin'
       })
       if (!res.ok) throw new Error('Recurso local não disponível ou grande demais para leitura direta')
-      return res.text()
+      const reader = res.body?.getReader()
+      if (!reader) return ''
+      const chunks: Uint8Array[] = []
+      let size = 0
+      try {
+        while (true) {
+          const { value, done } = await reader.read()
+          if (done) break
+          size += value.length
+          if (size > 16 * 1024 * 1024) { await reader.cancel(); throw Error('Recurso acima de 16 MB; use o leitor específico desta base de dados.') }
+          chunks.push(value)
+        }
+      } finally { reader.releaseLock() }
+      return new Blob(chunks.map(chunk => new Uint8Array(chunk))).text()
     }
   }
 }
 
-export function formatBytesShort(bytes: number): string {
-  if (!Number.isFinite(bytes) || bytes <= 0) return '0 B'
-  const units = ['B', 'KB', 'MB', 'GB']
-  let i = 0
-  let v = bytes
-  while (v >= 1024 && i < units.length - 1) {
-    v /= 1024
-    i++
-  }
-  return `${v >= 10 || i === 0 ? v.toFixed(0) : v.toFixed(1)} ${units[i]}`
-}
+export { formatBytesShort } from './format'

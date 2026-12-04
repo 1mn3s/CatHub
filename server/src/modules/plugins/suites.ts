@@ -1,4 +1,5 @@
 import { ECOSYSTEM_PLUGINS } from './catalog.js'
+import { APP_VERSION } from '../../version.js'
 import type {
   PluginCategory,
   PluginConnectivity,
@@ -242,7 +243,7 @@ export const SUITE_PLUGINS: readonly PluginManifest[] = SUITE_DEFINITIONS.map((d
     tagline: def.tagline,
     description: def.description,
     category: def.category,
-    version: '0.2.0-beta.1',
+    version: '0.3.0',
     lifecycle: 'experimental',
     tier: def.tier,
     modules: members.map((m) => ({
@@ -272,7 +273,7 @@ export const SUITE_PLUGINS: readonly PluginManifest[] = SUITE_DEFINITIONS.map((d
     distribution: {
       packageName: `@cathub/suite-${def.id}`,
       extractable: true,
-      minCoreVersion: '1.3.0',
+      minCoreVersion: APP_VERSION,
       sha256: null,
       catalogUrl: null
     },

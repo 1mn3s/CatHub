@@ -23,3 +23,4 @@ dist-release/
 
 plugins-workspace/dist-packages/
 plugins-workspace/node_modules/
+plugins-workspace/build-suites/

@@ -1,5 +1,5 @@
 import { ResponsiveActions } from '../../components/ActionMenu'
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   ArrowRight,
   Blocks,
@@ -17,6 +17,7 @@ import {
   RefreshCw,
   Search,
   Settings2,
+  ShieldCheck,
   Sparkles,
   Star,
   Sun,
@@ -29,6 +30,7 @@ import {
 import { HeaderNav } from '../../components/AppSidebar'
 import { SidebarTools } from '../../components/SidebarTools'
 import { Logo } from '../../components/Logo'
+import { Dialog } from '../../components/Dialog'
 import { usePlugins } from './PluginsContext'
 import type { PluginRecord } from './PluginsContext'
 import { CATEGORY_META } from '../../plugins/sdk/types'
@@ -64,6 +66,21 @@ type Props = {
 
 type HubTab = 'all' | 'installed' | 'downloadable' | 'featured' | 'resources'
 
+const PERMISSION_LABELS: Record<string, string> = {
+  network: 'Rede — consultar APIs públicas via proxy seguro do CatHub',
+  filesystem: 'Arquivos locais — abrir/exportar arquivos escolhidos por você',
+  storage: 'Armazenamento — salvar preferências do plugin no SQLite',
+  microphone: 'Microfone — gravar áudio ou ditado sob sua ação',
+  camera: 'Câmera — captura de imagem sob sua ação',
+  process: 'Processos locais — detectar binários (FFmpeg/Python) e comandos opt-in',
+  'notes:read': 'Ler notas da sua Biblioteca (quando você selecionar)',
+  'notes:write': 'Criar novas notas na sua Biblioteca',
+  'flashcards:write': 'Criar flashcards SM-2 nos seus baralhos',
+  'ai:knowledge': 'Indexar documentos para a IA Local (RAG)',
+  'curriculum:write': 'Integrar itens ao Planejamento de Estudos',
+  'attachments:write': 'Enviar anexos/imagens para sua biblioteca'
+}
+
 export function PluginsWorkspace({
   theme,
   onTheme,
@@ -83,6 +100,10 @@ export function PluginsWorkspace({
   const {
     plugins,
     catalogUrl,
+    loading,
+    error: catalogError,
+    refreshCatalog,
+    refreshPlugins,
     togglePlugin,
     updatePluginConfig,
     installPlugin,
@@ -100,6 +121,7 @@ export function PluginsWorkspace({
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
   const [configPluginId, setConfigPluginId] = useState<string | null>(null)
+  const [confirmInstallPlugin, setConfirmInstallPlugin] = useState<PluginRecord | null>(null)
   const [showCatalogConfig, setShowCatalogConfig] = useState(false)
   const [catalogInput, setCatalogInput] = useState(catalogUrl || '')
 
@@ -108,6 +130,8 @@ export function PluginsWorkspace({
   const [resourceSearch, setResourceSearch] = useState('')
   const [customDirInput, setCustomDirInput] = useState('')
   const [resBusyId, setResBusyId] = useState<string | null>(null)
+  const [refreshing, setRefreshing] = useState(false)
+  const storageDirectory = useRef<string | null>(null)
 
   useEffect(() => {
     setCatalogInput(catalogUrl || '')
@@ -118,8 +142,8 @@ export function PluginsWorkspace({
       const data = await fetchResourcesApi()
       setResources(data.resources)
       setStorage(data.storage)
-      setCustomDirInput(data.storage.storageDir)
-    } catch {}
+      if (storageDirectory.current !== data.storage.storageDir) { storageDirectory.current = data.storage.storageDir; setCustomDirInput(data.storage.storageDir) }
+    } catch (error) { setError(error instanceof Error ? error.message : 'Falha ao carregar recursos.') }
   }, [])
 
   useEffect(() => {
@@ -127,7 +151,7 @@ export function PluginsWorkspace({
   }, [refreshResources])
 
   useEffect(() => {
-    const downloading = resources.some((r) => r.transfer?.status === 'downloading')
+    const downloading = resources.some((r) => r.transfer?.status === 'downloading' || r.transfer?.status === 'verifying')
     if (!downloading) return
     const timer = window.setInterval(() => void refreshResources(), 900)
     return () => window.clearInterval(timer)
@@ -205,6 +229,7 @@ export function PluginsWorkspace({
   }
 
   const handleUninstall = async (plugin: PluginRecord) => {
+    if (!window.confirm(`Desinstalar ${plugin.name}? Os documentos criados permanecem na biblioteca.`)) return
     setBusyId(plugin.id)
     setError('')
     setNotice('')
@@ -225,6 +250,9 @@ export function PluginsWorkspace({
     else if (plugin.id === 'drive-vault') onDriveVault()
     else if (onOpenPlugin) onOpenPlugin(plugin.id, undefined, subTab)
     else openPlugin(plugin.id, undefined, subTab)
+  }
+  const saveConfig = async (id: string, patch: Record<string, unknown>) => {
+    try { await updatePluginConfig(id, patch) } catch (error) { setError(error instanceof Error ? error.message : 'Falha ao salvar configuração.') }
   }
 
   const handleResourceAction = async (id: string, action: 'download' | 'pause' | 'cancel' | 'delete') => {
@@ -309,7 +337,7 @@ export function PluginsWorkspace({
               role="switch"
               aria-checked={plugin.enabled}
               aria-label={`${plugin.enabled ? 'Desativar' : 'Ativar'} ${plugin.name}`}
-              disabled={busyId === plugin.id}
+              disabled={busyId !== null}
               className={`hub-switch ${plugin.enabled ? 'on' : ''}`}
               onClick={() => void handleToggle(plugin)}
             />
@@ -373,7 +401,7 @@ export function PluginsWorkspace({
                 <button
                   type="button"
                   className="hub-btn sm"
-                  disabled={busyId === plugin.id}
+                  disabled={busyId !== null}
                   onClick={() => void handleToggle(plugin)}
                 >
                   {plugin.enabled ? 'Desativar' : 'Ativar'}
@@ -382,7 +410,7 @@ export function PluginsWorkspace({
                   <button
                     type="button"
                     className="hub-btn sm danger-ghost"
-                    disabled={busyId === plugin.id}
+                    disabled={busyId !== null}
                     onClick={() => void handleUninstall(plugin)}
                     title="Desinstalar plugin"
                   >
@@ -421,12 +449,13 @@ export function PluginsWorkspace({
             <button
               type="button"
               className="hub-btn primary sm"
-              disabled={busyId === plugin.id}
-              onClick={() => void handleDownloadInstall(plugin)}
+              disabled={busyId !== null}
+              onClick={() => setConfirmInstallPlugin(plugin)}
             >
               <Download size={14} /> {busyId === plugin.id ? 'Baixando…' : 'Baixar'}
             </button>
           )}
+          {plugin.updateAvailable && <button type="button" className="hub-btn primary sm" disabled={busyId !== null} onClick={() => void handleDownloadInstall(plugin)}>Atualizar para {plugin.availableVersion}</button>}
         </div>
       </article>
     )
@@ -492,13 +521,17 @@ export function PluginsWorkspace({
               </p>
             </div>
             <div className="hub-actions">
+              <button type="button" className="hub-btn sm" disabled={refreshing || loading} onClick={async () => {
+                setRefreshing(true); setError(''); setNotice('')
+                try { await refreshCatalog(); setNotice('Catálogo de plugins atualizado.') } catch (error) { setError(error instanceof Error ? error.message : 'Falha ao atualizar catálogo.'); await refreshPlugins() } finally { setRefreshing(false) }
+              }}><RefreshCw size={14} /> {refreshing ? 'Atualizando catálogo…' : 'Atualizar catálogo'}</button>
               <label className="hub-btn primary sm" style={{ cursor: 'pointer' }}>
                 <Upload size={14} /> Importar Plugin
                 <input
                   type="file"
                   accept=".json"
                   hidden
-                  disabled={busyId === 'import'}
+                  disabled={busyId !== null}
                   onChange={(e) => void handleImportPackage(e.target.files?.[0])}
                 />
               </label>
@@ -591,7 +624,8 @@ export function PluginsWorkspace({
             </button>
           </div>
 
-          {error && <div className="hub-alert" role="alert">{error}</div>}
+          {loading && <p role="status">Carregando plugins…</p>}
+          {(error || catalogError) && <div className="hub-alert" role="alert">{error || catalogError}</div>}
           {notice && (
             <div className="hub-card" style={{ padding: '10px 14px', borderColor: 'rgba(16,185,129,0.45)' }} role="status">
               {notice}
@@ -654,12 +688,13 @@ export function PluginsWorkspace({
                             <input
                               type="checkbox"
                               checked={Boolean(val)}
-                              onChange={(e) => void updatePluginConfig(configPlugin.id, { [field.key]: e.target.checked })}
+                              onChange={(e) => void saveConfig(configPlugin.id, { [field.key]: e.target.checked })}
                             />
                             <span>{field.label}</span>
                           </label>
                         )
                       }
+                      if (field.type === 'select') return <label key={field.key} className="hub-field"><span>{field.label}</span><select value={String(val)} onChange={e => void saveConfig(configPlugin.id, { [field.key]: e.target.value })}>{field.options?.map(option => <option key={option.value} value={option.value}>{option.label}</option>)}</select></label>
                       return (
                         <label key={field.key} className="hub-field">
                           <span>{field.label}</span>
@@ -667,7 +702,7 @@ export function PluginsWorkspace({
                             type={field.type === 'number' ? 'number' : 'text'}
                             value={String(val)}
                             onChange={(e) =>
-                              void updatePluginConfig(configPlugin.id, {
+                              void saveConfig(configPlugin.id, {
                                 [field.key]: field.type === 'number' ? Number(e.target.value) : e.target.value
                               })
                             }
@@ -788,15 +823,20 @@ export function PluginsWorkspace({
                         <p className="plugin-desc" style={{ marginTop: 4, fontSize: '0.84rem' }}>
                           {res.description} · {formatBytesShort(res.installed ? res.installedSizeBytes : res.estimatedSizeBytes)}
                         </p>
+                        {res.transfer && <div className="plugin-resource-transfer">
+                          <span role="status">{res.transfer.status === 'verifying' ? 'Verificando arquivo…' : res.transfer.status === 'paused' ? 'Pausado' : res.transfer.status === 'error' ? 'Falha no download' : res.transfer.status === 'downloading' ? 'Baixando…' : res.transfer.status === 'installed' ? 'Instalado' : 'Download cancelado'} · {formatBytesShort(res.transfer.downloadedBytes)}{res.transfer.totalBytes > 0 && ` / ${formatBytesShort(res.transfer.totalBytes)}`}</span>
+                          {['downloading', 'paused', 'verifying'].includes(res.transfer.status) && <progress aria-label={`Download de ${res.name}`} max="100" value={res.transfer.percent} />}
+                          {res.transfer.error && <p role="alert">{res.transfer.error}</p>}
+                        </div>}
                       </div>
                       <div className="hub-actions">
                         {res.installed ? (
                           <button type="button" className="hub-btn sm danger-ghost" disabled={resBusyId === res.id} onClick={() => void handleResourceAction(res.id, 'delete')}>
                             <Trash2 size={14} /> Excluir
                           </button>
-                        ) : res.transfer?.status === 'downloading' ? (
+                        ) : res.transfer?.status === 'downloading' || res.transfer?.status === 'verifying' ? (
                           <>
-                            <button type="button" className="hub-btn sm" onClick={() => void handleResourceAction(res.id, 'pause')}>
+                            <button type="button" className="hub-btn sm" disabled={res.transfer?.status === 'verifying' || resBusyId === res.id} onClick={() => void handleResourceAction(res.id, 'pause')}>
                               <Pause size={14} /> Pausar
                             </button>
                             <button type="button" className="hub-btn sm danger-ghost" onClick={() => void handleResourceAction(res.id, 'cancel')}>
@@ -807,7 +847,7 @@ export function PluginsWorkspace({
                           <>
                             {res.downloadUrl && (
                               <button type="button" className="hub-btn primary sm" disabled={resBusyId === res.id} onClick={() => void handleResourceAction(res.id, 'download')}>
-                                <Download size={14} /> Baixar
+                                <Download size={14} /> {res.transfer?.status === 'paused' ? 'Retomar download' : 'Baixar'}
                               </button>
                             )}
                             <label className="hub-btn sm" style={{ cursor: 'pointer' }}>
@@ -839,6 +879,65 @@ npm run build:plugin -- community/meu-plugin
           </section>
         </div>
       </main>
+
+      {confirmInstallPlugin && (
+        <Dialog
+          labelledBy="plugin-install-dialog-title"
+          busy={busyId !== null}
+          onClose={() => setConfirmInstallPlugin(null)}
+        >
+          <div className="eco-stack">
+            <h2 id="plugin-install-dialog-title" style={{ margin: 0, fontSize: '1.1rem' }}>
+              Instalar {confirmInstallPlugin.name}
+            </h2>
+            <p className="plugin-desc" style={{ margin: 0 }}>
+              {confirmInstallPlugin.description}
+            </p>
+            <div className="hub-actions">
+              <span className="hub-badge">v{confirmInstallPlugin.version}</span>
+              <span className="hub-badge">{confirmInstallPlugin.license.spdx}</span>
+              {Boolean(confirmInstallPlugin.sizeBytes) && (
+                <span className="hub-badge">{formatBytesShort(confirmInstallPlugin.sizeBytes || 0)}</span>
+              )}
+              <span className="hub-badge ok">
+                <ShieldCheck size={12} /> Execução em Sandbox + SHA-256
+              </span>
+            </div>
+            <div>
+              <strong style={{ fontSize: '0.86rem' }}>Permissões solicitadas pelo manifesto:</strong>
+              <ul className="plugin-caps" style={{ marginTop: 8 }}>
+                {confirmInstallPlugin.permissions.length === 0 ? (
+                  <li><span>Nenhuma permissão especial solicitada.</span></li>
+                ) : (
+                  confirmInstallPlugin.permissions.map((perm) => (
+                    <li key={perm}>
+                      <CheckCircle2 size={14} />
+                      <span>{PERMISSION_LABELS[perm] ?? perm}</span>
+                    </li>
+                  ))
+                )}
+              </ul>
+            </div>
+            <div className="hub-actions" style={{ justifyContent: 'flex-end', marginTop: 8 }}>
+              <button type="button" className="hub-btn sm" onClick={() => setConfirmInstallPlugin(null)}>
+                Cancelar
+              </button>
+              <button
+                type="button"
+                className="hub-btn primary sm"
+                disabled={busyId !== null}
+                onClick={async () => {
+                  const target = confirmInstallPlugin
+                  setConfirmInstallPlugin(null)
+                  await handleDownloadInstall(target)
+                }}
+              >
+                <Download size={14} /> Confirmar e Instalar
+              </button>
+            </div>
+          </div>
+        </Dialog>
+      )}
     </div>
   )
 }

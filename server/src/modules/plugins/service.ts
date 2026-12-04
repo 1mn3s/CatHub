@@ -10,8 +10,10 @@ import {
 import {
   getInstalledPluginRow,
   listInstalledPluginRows,
-  readLocalDistCatalog
+  readLocalDistCatalog,
+  readRemoteDistCatalog
 } from './installer.js'
+import { compareSemver } from '../updates/semver.js'
 import type { PluginManifest } from './types.js'
 
 export type PluginRecord = PluginManifest & {
@@ -19,6 +21,8 @@ export type PluginRecord = PluginManifest & {
   installed: boolean
   installKind: 'core' | 'installed' | 'catalog'
   downloadReady?: boolean
+  availableVersion?: string
+  updateAvailable?: boolean
   entryUrl?: string | null
   installedSha256?: string | null
   sizeBytes?: number
@@ -64,7 +68,7 @@ function sanitizeConfigPatch(
   const schemaMap = new Map(manifest.settingsSchema.map((f) => [f.key, f]))
   const keys = Object.keys(patch).slice(0, 64)
   for (const key of keys) {
-    if (!/^[a-zA-Z0-9_.-]{1,64}$/.test(key)) continue
+    if (!/^[a-zA-Z0-9_.-]{1,64}$/.test(key) || ['__proto__', 'constructor', 'prototype'].includes(key)) continue
     const val = patch[key]
     const field = schemaMap.get(key)
     if (field) {
@@ -97,14 +101,16 @@ export function listPlugins(userId: string): PluginRecord[] {
 
   const installedRows = listInstalledPluginRows(userId)
   const installedById = new Map(installedRows.map((r) => [r.plugin_id, r]))
-  const localDist = readLocalDistCatalog()
+  const localDist = [...readLocalDistCatalog(), ...readRemoteDistCatalog(userId)]
   const localDistIds = new Set(localDist.map((p) => p.id))
 
   const result: PluginRecord[] = []
   const seen = new Set<string>()
 
   // 1. Core + official catalog suites (marked installed only when core or downloaded)
-  for (const manifest of BUILTIN_PLUGINS) {
+  for (const catalogManifest of BUILTIN_PLUGINS) {
+    const row = installedById.get(catalogManifest.id)
+    const manifest: PluginManifest = row ? JSON.parse(row.manifest_json) : catalogManifest
     seen.add(manifest.id)
     const saved = stateById.get(manifest.id)
     const inst = installedById.get(manifest.id)
@@ -115,7 +121,9 @@ export function listPlugins(userId: string): PluginRecord[] {
       enabled: installed ? (saved ? saved.enabled === 1 : manifest.defaultEnabled) : false,
       installed,
       installKind: isCore ? 'core' : inst ? 'installed' : 'catalog',
-      downloadReady: localDistIds.has(manifest.id) || Boolean(manifest.distribution.catalogUrl),
+      downloadReady: localDistIds.has(manifest.id) || !isCore,
+      availableVersion: localDist.find(entry => entry.id === manifest.id)?.version || catalogManifest.version,
+      updateAvailable: !!inst && compareSemver(localDist.find(entry => entry.id === manifest.id)?.version || catalogManifest.version, inst.version) > 0,
       entryUrl: inst
         ? `/api/plugins/installed/${encodeURIComponent(manifest.id)}/files/${inst.entry_file}`
         : null,
@@ -178,33 +186,35 @@ export function listAllSubmodules(userId: string): PluginRecord[] {
 
   return ALL_MODULES.map((manifest) => {
     const saved = byId.get(manifest.id)
+    const suiteState = manifest.suiteId ? byId.get(manifest.suiteId) : undefined
+    const suiteConfig = parseConfig(suiteState?.config_json)
+    const inheritedConfig = Object.fromEntries(Object.entries(suiteConfig).filter(([key]) => key.startsWith(`${manifest.id}.`)).map(([key, value]) => [key.slice(manifest.id.length + 1), value]))
     const installed = installedIds.has(manifest.id) || (manifest.suiteId ? installedIds.has(manifest.suiteId) : false)
     return {
       ...manifest,
-      enabled: saved ? saved.enabled === 1 : manifest.defaultEnabled,
+      enabled: installed && (saved ? saved.enabled === 1 : manifest.defaultEnabled) && suiteState?.enabled !== 0,
       installed,
       installKind: installed ? 'installed' : 'catalog',
-      config: { ...defaultConfigFor(manifest), ...parseConfig(saved?.config_json) },
+      config: { ...defaultConfigFor(manifest), ...parseConfig(saved?.config_json), ...inheritedConfig },
       updatedAt: saved?.updated_at ?? null
     }
   })
 }
 
 function resolveAnyManifest(userId: string, pluginId: string): PluginManifest | undefined {
-  const builtin = getPluginManifest(pluginId)
-  if (builtin) return builtin
   const inst = getInstalledPluginRow(userId, pluginId)
   if (inst) {
     try {
       return JSON.parse(inst.manifest_json) as PluginManifest
     } catch {}
   }
-  return undefined
+  return getPluginManifest(pluginId)
 }
 
 export function getPlugin(userId: string, pluginId: string): PluginRecord {
   const manifest = resolveAnyManifest(userId, pluginId)
   if (!manifest) throw new AppError('Plugin não encontrado', 404)
+  if (manifest.suiteId) return listAllSubmodules(userId).find(module => module.id === pluginId)!
   const saved = db
     .prepare('SELECT plugin_id, enabled, config_json, updated_at FROM plugin_states WHERE user_id = ? AND plugin_id = ?')
     .get(userId, pluginId) as StateRow | undefined

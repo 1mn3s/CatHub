@@ -1,5 +1,4 @@
-// @cathub/plugin-sdk — Ponte leve e segura entre plugins em iframe sandbox e o CatHub Core.
-// Inclua este arquivo ou importe-o no seu plugin para usar `window.CatHub`.
+// @cathub/plugin-sdk — Ponte v2 segura entre plugins em iframe sandbox e o CatHub Core.
 (function initCatHubBridge() {
   let seq = 0
   const pending = new Map()
@@ -10,13 +9,35 @@
     resolveReady = r
   })
 
-  function applyTheme(theme) {
+  function applyTheme(theme, cssVars) {
     document.documentElement.dataset.theme = theme === 'dark' ? 'dark' : 'light'
+    if (cssVars && typeof cssVars === 'object') {
+      const root = document.documentElement.style
+      for (const [k, v] of Object.entries(cssVars)) {
+        if (typeof k === 'string' && k.startsWith('--') && typeof v === 'string') {
+          root.setProperty(k, v)
+        }
+      }
+    }
     for (const fn of themeListeners) {
       try {
-        fn(theme)
+        fn(theme, cssVars || {})
       } catch {}
     }
+  }
+
+  function reportHeight() {
+    try {
+      const h = Math.max(
+        document.documentElement.scrollHeight || 0,
+        document.body ? document.body.scrollHeight : 0,
+        460
+      )
+      window.parent.postMessage(
+        { channel: 'cathub-plugin-v1', type: 'resize', height: Math.min(h + 24, 4800) },
+        '*'
+      )
+    } catch {}
   }
 
   window.addEventListener('message', (event) => {
@@ -25,12 +46,21 @@
 
     if (msg.type === 'init') {
       initPayload = msg.payload
-      if (initPayload && initPayload.theme) applyTheme(initPayload.theme)
+      if (initPayload && initPayload.theme) {
+        applyTheme(initPayload.theme, initPayload.cssVars)
+      }
       resolveReady(initPayload)
+      window.setTimeout(reportHeight, 60)
+      return
+    }
+    if (msg.type === 'context' && msg.payload) {
+      initPayload = msg.payload
+      if (initPayload.theme) applyTheme(initPayload.theme, initPayload.cssVars)
+      window.setTimeout(reportHeight, 60)
       return
     }
     if (msg.type === 'theme' && msg.payload) {
-      applyTheme(msg.payload.theme)
+      applyTheme(msg.payload.theme, msg.payload.cssVars)
       return
     }
     if (msg.type === 'response' && pending.has(msg.id)) {
@@ -58,6 +88,28 @@
     })
   }
 
+  async function fileToBase64(file) {
+    const buf = await file.arrayBuffer()
+    const bytes = new Uint8Array(buf)
+    let bin = ''
+    for (let i = 0; i < bytes.length; i += 8192) {
+      bin += String.fromCharCode.apply(null, Array.from(bytes.subarray(i, i + 8192)))
+    }
+    return btoa(bin)
+  }
+
+  window.addEventListener('DOMContentLoaded', () => {
+    reportHeight()
+    if (typeof ResizeObserver === 'function' && document.body) {
+      let timer = 0
+      const ro = new ResizeObserver(() => {
+        window.clearTimeout(timer)
+        timer = window.setTimeout(reportHeight, 80)
+      })
+      ro.observe(document.body)
+    }
+  })
+
   window.CatHub = {
     ready: () => readyPromise,
     getInit: () => initPayload,
@@ -67,16 +119,42 @@
     },
     notify: (text, tone = 'info') => callHost('notify', { text, tone }),
     createNote: (title, markdown) => callHost('createNote', { title, markdown }),
+    listNotes: (query = '') => callHost('listNotes', { query }),
+    readNote: (id) => callHost('readNote', { id }),
     createFlashcard: (front, back, deck = 'Plugins') =>
       callHost('createFlashcard', { front, back, deck }),
     indexKnowledgeForAI: ({ title, extractedText, description = '', kind = 'book' }) =>
       callHost('indexKnowledgeForAI', { title, extractedText, description, kind }),
     proxyFetch: ({ url, method = 'GET', headers = {}, body }) =>
       callHost('proxyFetch', { url, method, headers, body }),
+    runtimeRequest: (path, method = 'GET', body) =>
+      callHost('runtimeRequest', { path, method, body }),
+    getCapabilities: () => callHost('getCapabilities', {}),
+    loadInstalledResourceText: (resourceId) =>
+      callHost('loadInstalledResourceText', { resourceId }),
+    uploadAttachment: async (file) => {
+      const base64 = await fileToBase64(file)
+      return callHost('uploadAttachment', {
+        name: file.name || 'attachment.png',
+        type: file.type || 'application/octet-stream',
+        base64
+      })
+    },
+    openNote: (pageId) => callHost('openNote', { pageId }),
+    openResourceManager: () => callHost('openResourceManager', {}),
+    setActiveTab: (tab) => callHost('setActiveTab', { tab }),
     saveConfig: (patch) => callHost('saveConfig', { patch }),
-    openPlugin: (pluginId, query, tab) => callHost('openPlugin', { pluginId, query, tab })
+    openPlugin: (pluginId, query, tab) => callHost('openPlugin', { pluginId, query, tab }),
+    startAudioRecording: () => callHost('startAudioRecording', {}),
+    stopAudioRecording: async () => {
+      const res = await callHost('stopAudioRecording', {})
+      const bin = atob(String(res.base64 || ''))
+      const bytes = new Uint8Array(bin.length)
+      for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i)
+      return new Blob([bytes], { type: res.mimeType || 'audio/webm' })
+    },
+    reportHeight
   }
 
-  // Sinaliza ao host CatHub que o iframe está pronto para receber o contexto inicial.
   window.parent.postMessage({ channel: 'cathub-plugin-v1', type: 'handshake' }, '*')
 })()

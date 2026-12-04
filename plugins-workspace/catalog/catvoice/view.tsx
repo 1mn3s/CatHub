@@ -6,20 +6,19 @@ import type { SpeechRecognitionLike } from './service'
 
 export default function CatVoiceView({ config, host }: PluginViewProps) {
   const [language, setLanguage] = useState(String(config.language || 'pt-BR'))
-  const [ttsText, setTtsText] = useState('Olá! O CatVoice lê suas anotações localmente sem enviar áudio para servidores externos.')
+  const [ttsText, setTtsText] = useState('Olá! O CatVoice lê suas anotações usando as vozes disponíveis no navegador.')
   const [rate, setRate] = useState(Number(config.speechRate || 1))
   const [voices, setVoices] = useState<SpeechSynthesisVoice[]>([])
   const [selectedVoice, setSelectedVoice] = useState('')
   const [transcript, setTranscript] = useState('')
   const [listening, setListening] = useState(false)
   const [recording, setRecording] = useState(false)
+  const [recordBusy, setRecordBusy] = useState(false)
   const [audioUrl, setAudioUrl] = useState<string | null>(null)
   const [caps, setCaps] = useState<RuntimeCapabilities | null>(null)
   const [error, setError] = useState('')
 
   const recogRef = useRef<SpeechRecognitionLike | null>(null)
-  const recorderRef = useRef<MediaRecorder | null>(null)
-  const chunksRef = useRef<Blob[]>([])
 
   useEffect(() => {
     void host.getCapabilities().then(setCaps).catch(() => {})
@@ -30,9 +29,9 @@ export default function CatVoiceView({ config, host }: PluginViewProps) {
     }
     return () => {
       recogRef.current?.stop()
-      if (audioUrl) URL.revokeObjectURL(audioUrl)
     }
   }, [])
+  useEffect(() => () => { if (audioUrl) URL.revokeObjectURL(audioUrl) }, [audioUrl])
 
   const speak = () => {
     setError('')
@@ -90,30 +89,21 @@ export default function CatVoiceView({ config, host }: PluginViewProps) {
 
   const toggleRecord = async () => {
     setError('')
-    if (recording && recorderRef.current) {
-      recorderRef.current.stop()
-      setRecording(false)
-      return
-    }
+    if (recordBusy) return
+    setRecordBusy(true)
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: true })
-      const mr = new MediaRecorder(stream)
-      chunksRef.current = []
-      mr.ondataavailable = (e) => {
-        if (e.data.size > 0) chunksRef.current.push(e.data)
-      }
-      mr.onstop = () => {
-        const blob = new Blob(chunksRef.current, { type: 'audio/webm' })
-        if (audioUrl) URL.revokeObjectURL(audioUrl)
+      if (recording) {
+        const blob = await window.CatHub.stopAudioRecording()
         setAudioUrl(URL.createObjectURL(blob))
-        stream.getTracks().forEach((t) => t.stop())
+        setRecording(false)
+      } else {
+        await window.CatHub.startAudioRecording()
+        setRecording(true)
       }
-      recorderRef.current = mr
-      mr.start()
-      setRecording(true)
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Permissão de microfone negada ou indisponível.')
-    }
+      setRecording(false)
+    } finally { setRecordBusy(false) }
   }
 
   return (
@@ -172,7 +162,7 @@ export default function CatVoiceView({ config, host }: PluginViewProps) {
             <button type="button" className={`hub-btn sm ${listening ? 'danger-ghost' : 'primary'}`} onClick={toggleSpeechRecognition}>
               <Mic size={14} /> {listening ? 'Parar ditado' : 'Iniciar ditado (STT)'}
             </button>
-            <button type="button" className="hub-btn sm" onClick={() => void toggleRecord()}>
+            <button type="button" className="hub-btn sm" disabled={recordBusy} onClick={() => void toggleRecord()}>
               {recording ? 'Parar gravação' : 'Gravar áudio (.webm)'}
             </button>
           </div>

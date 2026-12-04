@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react'
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import { api } from '../../api'
 import type { PluginRecord } from '../../plugins/sdk/types'
@@ -12,6 +12,8 @@ type PluginsContextValue = {
   modules: PluginRecord[]
   catalogUrl: string | null
   loading: boolean
+  error: string
+  refreshCatalog: () => Promise<void>
   isEnabled: (id: string) => boolean
   togglePlugin: (id: string, enabled: boolean) => Promise<void>
   updatePluginConfig: (id: string, configPatch: Record<string, unknown>) => Promise<void>
@@ -186,6 +188,8 @@ const PluginsContext = createContext<PluginsContextValue>({
   modules: [],
   catalogUrl: null,
   loading: false,
+  error: '',
+  refreshCatalog: async () => {},
   isEnabled: (id) => DEFAULT_PLUGINS.some((p) => p.id === id && p.enabled),
   togglePlugin: async () => {},
   updatePluginConfig: async () => {},
@@ -223,16 +227,24 @@ export function PluginsProvider({
   const [modules, setModules] = useState<PluginRecord[]>([])
   const [catalogUrl, setCatalogUrl] = useState<string | null>(null)
   const [loading, setLoading] = useState(false)
+  const [error, setError] = useState('')
+  const generation = useRef(0)
+  const configQueues = useRef(new Map<string, Promise<void>>())
+  const pendingConfigs = useRef(new Map<string, Array<{ token: object; patch: Record<string, unknown> }>>())
+  const savedConfigs = useRef(new Map<string, Record<string, unknown>>())
 
   const refreshPlugins = useCallback(async () => {
     if (!enabled) return
+    const request = ++generation.current
     setLoading(true)
+    setError('')
     try {
       const res = await api<{
         plugins: PluginRecord[]
         modules?: PluginRecord[]
         catalogSettings?: { catalogUrl: string | null }
       }>('/plugins')
+      if (request !== generation.current) return
       if (Array.isArray(res.plugins) && res.plugins.length > 0) {
         setPlugins(res.plugins)
       }
@@ -242,16 +254,17 @@ export function PluginsProvider({
       if (res.catalogSettings) {
         setCatalogUrl(res.catalogSettings.catalogUrl)
       }
-    } catch {
-      // Keep defaults when offline or unauthenticated
+    } catch (error) {
+      if (request === generation.current) setError(error instanceof Error ? error.message : 'Não foi possível carregar os plugins.')
     } finally {
-      setLoading(false)
+      if (request === generation.current) setLoading(false)
     }
   }, [enabled])
 
   useEffect(() => {
+    if (!enabled) { generation.current++; setPlugins(DEFAULT_PLUGINS); setModules([]); setCatalogUrl(null); setError(''); setLoading(false); return }
     void refreshPlugins()
-  }, [refreshPlugins])
+  }, [enabled, refreshPlugins])
 
   const togglePlugin = useCallback(async (id: string, nextEnabled: boolean) => {
     setPlugins((prev) => prev.map((p) => (p.id === id ? { ...p, enabled: nextEnabled } : p)))
@@ -260,20 +273,46 @@ export function PluginsProvider({
         method: 'PATCH',
         body: JSON.stringify({ enabled: nextEnabled })
       })
-      setPlugins((prev) => prev.map((p) => (p.id === id ? res.plugin : p)))
+      setPlugins((prev) => prev.map((p) => (p.id === id ? { ...p, ...res.plugin } : p)))
+      setModules(previous => previous.map(module => module.suiteId === id ? { ...module, enabled: nextEnabled && module.installed === true } : module))
+      void api<{ modules: PluginRecord[] }>('/plugins/modules').then(response => setModules(response.modules)).catch(error => setError(error instanceof Error ? error.message : 'Não foi possível atualizar as ferramentas.'))
     } catch (err) {
       setPlugins((prev) => prev.map((p) => (p.id === id ? { ...p, enabled: !nextEnabled } : p)))
       throw err
     }
   }, [])
 
-  const updatePluginConfig = useCallback(async (id: string, configPatch: Record<string, unknown>) => {
-    const res = await api<{ plugin: PluginRecord }>(`/plugins/${encodeURIComponent(id)}`, {
-      method: 'PATCH',
-      body: JSON.stringify({ config: configPatch })
+  const updatePluginConfig = useCallback((id: string, configPatch: Record<string, unknown>) => {
+    const token = {}
+    pendingConfigs.current.set(id, [...(pendingConfigs.current.get(id) || []), { token, patch: configPatch }])
+    const pending = () => Object.assign({}, ...(pendingConfigs.current.get(id) || []).map(item => item.patch)) as Record<string, unknown>
+    setPlugins(previous => previous.map(plugin => {
+      if (plugin.id !== id) return plugin
+      if (!savedConfigs.current.has(id)) savedConfigs.current.set(id, plugin.config)
+      return { ...plugin, config: { ...plugin.config, ...configPatch } }
+    }))
+    const previous = configQueues.current.get(id) || Promise.resolve()
+    const task = previous.catch(() => {}).then(async () => {
+      try {
+      const res = await api<{ plugin: PluginRecord }>(`/plugins/${encodeURIComponent(id)}`, {
+        method: 'PATCH',
+        body: JSON.stringify({ config: configPatch })
+      })
+      savedConfigs.current.set(id, res.plugin.config)
+      pendingConfigs.current.set(id, (pendingConfigs.current.get(id) || []).filter(item => item.token !== token))
+      setPlugins((prev) => prev.map((p) => (p.id === id ? { ...p, ...res.plugin, config: { ...res.plugin.config, ...pending() } } : p)))
+      } catch (error) {
+        pendingConfigs.current.set(id, (pendingConfigs.current.get(id) || []).filter(item => item.token !== token))
+        setPlugins(previous => previous.map(plugin => plugin.id === id ? { ...plugin, config: { ...(savedConfigs.current.get(id) || {}), ...pending() } } : plugin))
+        throw error
+      }
     })
-    setPlugins((prev) => prev.map((p) => (p.id === id ? res.plugin : p)))
+    configQueues.current.set(id, task)
+    void task.finally(() => { if (configQueues.current.get(id) === task) { configQueues.current.delete(id); savedConfigs.current.delete(id); pendingConfigs.current.delete(id) } }).catch(() => {})
+    return task
   }, [])
+
+  const refreshCatalog = useCallback(async () => { await api('/plugins/refresh-catalog', { method: 'POST' }); await refreshPlugins() }, [refreshPlugins])
 
   const installPlugin = useCallback(
     async (id: string, overrideUrl?: string) => {
@@ -354,6 +393,8 @@ export function PluginsProvider({
       modules,
       catalogUrl,
       loading,
+      error,
+      refreshCatalog,
       isEnabled,
       togglePlugin,
       updatePluginConfig,
@@ -370,6 +411,8 @@ export function PluginsProvider({
       modules,
       catalogUrl,
       loading,
+      error,
+      refreshCatalog,
       isEnabled,
       togglePlugin,
       updatePluginConfig,

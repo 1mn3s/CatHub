@@ -1,12 +1,76 @@
 import { createHash } from 'node:crypto'
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
-import { dirname, extname, join } from 'node:path'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs'
+import { basename, dirname, extname, join } from 'node:path'
 import { DATA_DIR, PROJECT_DIR } from '../../config.js'
 import { AppError } from '../../http/errors.js'
 import { db } from '../../persistence/connection.js'
 import { isPrivateOrMetadataHost, safeResolveInside, sanitizeFileName } from '../resources/security.js'
 import { CORE_PLUGINS, validatePluginManifest } from './registry.js'
 import type { PluginManifest } from './types.js'
+import { APP_VERSION } from '../../version.js'
+import { compareSemver } from '../updates/semver.js'
+
+export const DEFAULT_PLUGIN_CATALOG_URL = 'https://github.com/1mn3s/CatHub/releases/latest/download/plugin-catalog.json'
+const remoteCatalogs = new Map<string, LocalDistCatalogEntry[]>()
+export function readRemoteDistCatalog(userId: string) { return remoteCatalogs.get(userId) || [] }
+
+function pluginDownloadUrl(raw: string): URL {
+  let url: URL
+  try { url = new URL(raw) } catch { throw new AppError('URL de plugin inválida', 400) }
+  const host = url.hostname.toLowerCase().replace(/^\[|\]$/g, '')
+  if (url.protocol !== 'https:' || url.username || url.password || isPrivateOrMetadataHost(host) || /^(?:localhost|127\.|10\.|192\.168\.|172\.(?:1[6-9]|2\d|3[01])\.|::1$|f[cd][\da-f]{2}:|fe80:)/i.test(host) || host.endsWith('.local')) throw new AppError('URL de plugin deve usar HTTPS e um endereço público', 403)
+  return url
+}
+
+async function fetchPluginText(raw: string, maxBytes: number, fetchFn: typeof fetch): Promise<string> {
+  let url = pluginDownloadUrl(raw)
+  const controller = new AbortController()
+  const timer = setTimeout(() => controller.abort(), 60000)
+  try {
+    for (let redirects = 0; redirects <= 4; redirects++) {
+      const response = await fetchFn(url.toString(), { redirect: 'manual', signal: controller.signal })
+      if ([301, 302, 303, 307, 308].includes(response.status)) {
+        const location = response.headers.get('location')
+        await response.body?.cancel()
+        if (!location) throw new AppError('Redirecionamento de plugin sem destino', 502)
+        url = pluginDownloadUrl(new URL(location, url).toString())
+        continue
+      }
+      if (!response.ok) throw new AppError(`Download de plugin indisponível (HTTP ${response.status})`, 502)
+      if (Number(response.headers.get('content-length')) > maxBytes) { await response.body?.cancel(); throw new AppError('Download acima do limite permitido', 400) }
+      const reader = response.body?.getReader()
+      if (!reader) throw new AppError('Download vazio', 502)
+      const chunks: Uint8Array[] = []
+      let size = 0
+      try {
+        while (true) {
+          const { value, done } = await reader.read()
+          if (done) break
+          size += value.length
+          if (size > maxBytes) { await reader.cancel(); throw new AppError('Download acima do limite permitido', 400) }
+          chunks.push(value)
+        }
+      } finally { reader.releaseLock() }
+      return Buffer.concat(chunks).toString('utf8')
+    }
+    throw new AppError('Excesso de redirecionamentos no download', 502)
+  } finally { clearTimeout(timer) }
+}
+
+export async function refreshRemotePluginCatalog(userId: string, fetchFn: typeof fetch = fetch) {
+  const { catalogUrl } = getPluginCatalogSettings(userId)
+  const text = await fetchPluginText(catalogUrl || DEFAULT_PLUGIN_CATALOG_URL, 2 * 1024 * 1024, fetchFn)
+  let parsed: { packages?: LocalDistCatalogEntry[] }
+  try { parsed = JSON.parse(text) } catch { throw new AppError('Catálogo de plugins não contém JSON válido', 400) }
+  if (!Array.isArray(parsed?.packages) || parsed.packages.length > 500) throw new AppError('Catálogo de plugins inválido', 400)
+  const ids = new Set<string>()
+  for (const entry of parsed.packages) {
+    if (!entry || !validatePluginManifest(entry.manifest).valid || entry.id !== entry.manifest.id || entry.version !== entry.manifest.version || ids.has(entry.id) || !/^[\da-f]{64}$/i.test(entry.sha256)) throw new AppError('Pacote inválido ou duplicado no catálogo', 400)
+    ids.add(entry.id)
+  }
+  remoteCatalogs.set(userId, parsed.packages)
+  return parsed.packages
+}
 
 const CORE_IDS = new Set(CORE_PLUGINS.map((p) => p.id))
 const MAX_PACKAGE_BYTES = 15 * 1024 * 1024
@@ -73,25 +137,14 @@ export function getPluginCatalogSettings(userId: string): { catalogUrl: string |
   const row = db
     .prepare('SELECT catalog_url FROM plugin_catalog_settings WHERE user_id = ?')
     .get(userId) as { catalog_url: string | null } | undefined
-  return { catalogUrl: row?.catalog_url ?? null }
+  return { catalogUrl: row?.catalog_url ?? DEFAULT_PLUGIN_CATALOG_URL }
 }
 
 export function updatePluginCatalogSettings(userId: string, rawBody: unknown): { catalogUrl: string | null } {
   const body = rawBody && typeof rawBody === 'object' ? (rawBody as Record<string, unknown>) : {}
   let nextUrl: string | null = null
   if (typeof body.catalogUrl === 'string' && body.catalogUrl.trim()) {
-    let parsed: URL
-    try {
-      parsed = new URL(body.catalogUrl.trim())
-    } catch {
-      throw new AppError('URL de catálogo inválida', 400)
-    }
-    if (!['https:', 'http:'].includes(parsed.protocol)) {
-      throw new AppError('URL de catálogo deve usar HTTPS ou HTTP', 400)
-    }
-    if (isPrivateOrMetadataHost(parsed.hostname)) {
-      throw new AppError('Host bloqueado por segurança', 403)
-    }
+    const parsed = pluginDownloadUrl(body.catalogUrl.trim())
     nextUrl = parsed.toString()
   }
   const now = new Date().toISOString()
@@ -100,12 +153,13 @@ export function updatePluginCatalogSettings(userId: string, rawBody: unknown): {
      VALUES (?, ?, ?)
      ON CONFLICT(user_id) DO UPDATE SET catalog_url = excluded.catalog_url, updated_at = excluded.updated_at`
   ).run(userId, nextUrl, now)
-  return { catalogUrl: nextUrl }
+  remoteCatalogs.delete(userId)
+  return { catalogUrl: nextUrl || DEFAULT_PLUGIN_CATALOG_URL }
 }
 
 function validateRelativeAssetPath(rel: string): string {
-  const cleaned = rel.replace(/\\/g, '/').replace(/^\/+/, '')
-  if (!cleaned || cleaned.includes('..') || cleaned.includes('\0') || /^[a-zA-Z]:/.test(cleaned)) {
+  const cleaned = rel.replace(/\\/g, '/')
+  if (!cleaned || cleaned.startsWith('/') || cleaned.includes('..') || cleaned.includes('\0') || /^[a-zA-Z]:/.test(cleaned)) {
     throw new AppError(`Caminho de arquivo inseguro no pacote: ${rel}`, 400)
   }
   return cleaned
@@ -129,7 +183,7 @@ export function parseAndValidatePluginPackage(rawText: string): {
     throw new AppError('Arquivo de pacote inválido (JSON malformado)', 400)
   }
 
-  if (parsed.format !== 'cathub-plugin-package' || parsed.schemaVersion !== 1) {
+  if (!parsed || typeof parsed !== 'object' || parsed.format !== 'cathub-plugin-package' || parsed.schemaVersion !== 1) {
     throw new AppError('Formato de pacote não reconhecido (esperado cathub-plugin-package v1)', 400)
   }
   if (!parsed.manifest || typeof parsed.manifest !== 'object') {
@@ -146,6 +200,7 @@ export function parseAndValidatePluginPackage(rawText: string): {
   if (CORE_IDS.has(parsed.manifest.id)) {
     throw new AppError(`Não é permitido sobrescrever o plugin núcleo "${parsed.manifest.id}"`, 400)
   }
+  if (compareSemver(APP_VERSION, parsed.manifest.distribution.minCoreVersion) < 0) throw new AppError(`Este plugin requer CatHub ${parsed.manifest.distribution.minCoreVersion} ou superior`, 400)
 
   const fileKeys = Object.keys(parsed.files)
   if (fileKeys.length === 0 || fileKeys.length > MAX_FILES_IN_PACKAGE) {
@@ -217,20 +272,22 @@ export function installPluginFromPackageText(
   const pkg = parseAndValidatePluginPackage(rawPackageText)
   const root = installedPluginsRoot(userId)
   const destDir = safeResolveInside(root, sanitizeFileName(pkg.manifest.id))
-
-  if (existsSync(destDir)) {
-    rmSync(destDir, { recursive: true, force: true })
-  }
-  mkdirSync(destDir, { recursive: true })
-
+  const stageDir = mkdtempSync(join(root, '.install-'))
+  const backupDir = safeResolveInside(root, `${basename(stageDir)}.previous`)
+  let swapped = false
+  try {
   for (const [relPath, content] of Object.entries(pkg.files)) {
-    const absFile = safeResolveInside(destDir, relPath)
+    const absFile = safeResolveInside(stageDir, relPath)
     mkdirSync(dirname(absFile), { recursive: true })
     writeFileSync(absFile, content, 'utf8')
   }
-  writeFileSync(safeResolveInside(destDir, 'manifest.json'), JSON.stringify(pkg.manifest, null, 2), 'utf8')
+  writeFileSync(safeResolveInside(stageDir, 'manifest.json'), JSON.stringify(pkg.manifest, null, 2), 'utf8')
+  if (existsSync(destDir)) renameSync(destDir, backupDir)
+  renameSync(stageDir, destDir)
+  swapped = true
 
   const now = new Date().toISOString()
+  db.transaction(() => {
   db.prepare(
     `INSERT INTO installed_plugins (
       user_id, plugin_id, version, manifest_json, sha256, source_kind, source_url,
@@ -264,8 +321,17 @@ export function installPluginFromPackageText(
   db.prepare(
     `INSERT INTO plugin_states (user_id, plugin_id, enabled, config_json, updated_at)
      VALUES (?, ?, 1, '{}', ?)
-     ON CONFLICT(user_id, plugin_id) DO UPDATE SET enabled = 1, updated_at = excluded.updated_at`
+     ON CONFLICT(user_id, plugin_id) DO UPDATE SET updated_at = excluded.updated_at`
   ).run(userId, pkg.manifest.id, now)
+  })()
+  } catch (error) {
+    if (swapped && existsSync(destDir)) rmSync(destDir, { recursive: true, force: true })
+    if (existsSync(backupDir)) renameSync(backupDir, destDir)
+    throw error
+  } finally {
+    if (existsSync(stageDir)) rmSync(stageDir, { recursive: true, force: true })
+  }
+  if (existsSync(backupDir)) rmSync(backupDir, { recursive: true, force: true })
 
   return {
     id: pkg.manifest.id,
@@ -283,55 +349,41 @@ export async function downloadAndInstallPlugin(
   opts?: { overrideUrl?: string; fetchFn?: typeof fetch }
 ) {
   const safeId = sanitizeFileName(pluginId.trim().toLowerCase())
+  if (safeId !== pluginId || !/^[a-z][a-z0-9-]{1,48}$/.test(safeId)) throw new AppError('ID de plugin inválido', 400)
   if (CORE_IDS.has(safeId)) {
     throw new AppError('Plugins núcleo já vêm instalados no CatHub Core', 400)
   }
 
   // 1. Check direct overrideUrl or configured remote catalogUrl
   const fetchImpl = opts?.fetchFn ?? fetch
+  const install = (text: string, sourceKind: 'download' | 'workspace', sourceUrl: string, expectedSha?: string) => {
+    const pkg = parseAndValidatePluginPackage(text)
+    if (pkg.manifest.id !== safeId) throw new AppError('O pacote recebido não corresponde ao plugin solicitado', 400)
+    if (expectedSha && pkg.sha256 !== expectedSha.toLowerCase()) throw new AppError('SHA-256 do pacote difere do catálogo', 400)
+    return installPluginFromPackageText(userId, text, { sourceKind, sourceUrl })
+  }
   const directUrl = opts?.overrideUrl?.trim()
   if (directUrl) {
-    const parsed = new URL(directUrl)
-    if (!['https:', 'http:'].includes(parsed.protocol) || isPrivateOrMetadataHost(parsed.hostname)) {
-      throw new AppError('URL de download inválida ou bloqueada', 403)
-    }
-    const res = await fetchImpl(directUrl, { redirect: 'follow' })
-    if (!res.ok) throw new AppError(`Falha ao baixar pacote (HTTP ${res.status})`, 502)
-    const text = await res.text()
-    return installPluginFromPackageText(userId, text, { sourceKind: 'download', sourceUrl: directUrl })
+    return install(await fetchPluginText(directUrl, MAX_PACKAGE_BYTES, fetchImpl), 'download', directUrl)
   }
 
   // 2. Check local plugins-workspace/dist-packages/<id>.cathub-plugin.json (dev / self-hosted mirror)
   const localPkgPath = safeResolveInside(getLocalWorkspaceDistDir(), `${safeId}.cathub-plugin.json`)
   if (existsSync(localPkgPath)) {
     const text = readFileSync(localPkgPath, 'utf8')
-    return installPluginFromPackageText(userId, text, {
-      sourceKind: 'workspace',
-      sourceUrl: `workspace://dist-packages/${safeId}.cathub-plugin.json`
-    })
+    return install(text, 'workspace', `workspace://dist-packages/${safeId}.cathub-plugin.json`)
   }
 
   // 3. Check user-configured remote catalog URL
   const { catalogUrl } = getPluginCatalogSettings(userId)
   if (catalogUrl) {
-    const catRes = await fetchImpl(catalogUrl, { redirect: 'follow' })
-    if (!catRes.ok) {
-      throw new AppError(`Catálogo remoto indisponível (HTTP ${catRes.status})`, 502)
-    }
-    const catData = (await catRes.json()) as {
-      packages?: Array<{ id: string; downloadUrl?: string; fileName?: string }>
-    }
-    const entry = catData.packages?.find((p) => p.id === safeId)
+    const entries = await refreshRemotePluginCatalog(userId, fetchImpl)
+    const entry = entries.find(p => p.id === safeId) as (LocalDistCatalogEntry & { downloadUrl?: string }) | undefined
     if (!entry) {
       throw new AppError(`Plugin "${safeId}" não encontrado no catálogo remoto`, 404)
     }
     const pkgUrl = entry.downloadUrl || new URL(entry.fileName || `${safeId}.cathub-plugin.json`, catalogUrl).toString()
-    const pkgRes = await fetchImpl(pkgUrl, { redirect: 'follow' })
-    if (!pkgRes.ok) throw new AppError(`Falha ao baixar "${safeId}" (HTTP ${pkgRes.status})`, 502)
-    return installPluginFromPackageText(userId, await pkgRes.text(), {
-      sourceKind: 'download',
-      sourceUrl: pkgUrl
-    })
+    return install(await fetchPluginText(pkgUrl, MAX_PACKAGE_BYTES, fetchImpl), 'download', pkgUrl, entry.sha256)
   }
 
   throw new AppError(
@@ -446,5 +498,9 @@ export function buildInstalledPluginSrcDoc(userId: string, pluginId: string): st
     }
   )
 
-  return html
+  const manifest = JSON.parse(row.manifest_json) as PluginManifest
+  const online = manifest.permissions.includes('network') ? 'https: http:' : ''
+  const policy = `default-src 'none'; script-src 'unsafe-inline' 'unsafe-eval' blob: data: ${online}; style-src 'unsafe-inline'; img-src data: blob: ${online}; font-src data:; connect-src data: blob: ${online}; worker-src blob: data: ${online}; frame-src blob: data:; media-src blob: data: ${online}; form-action 'none'; base-uri 'none'`
+  const meta = `<meta http-equiv="Content-Security-Policy" content="${policy}">`
+  return /<head\b[^>]*>/i.test(html) ? html.replace(/<head\b[^>]*>/i, head => head + meta) : meta + html
 }

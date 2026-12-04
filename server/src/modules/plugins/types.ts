@@ -208,8 +208,21 @@ export function validatePluginManifest(raw: unknown): ManifestValidationResult {
   } else {
     errors.push('permissions deve ser um array')
   }
-  if (m.distribution?.packageName && m.distribution.packageName.includes('..')) {
+  if (typeof m.distribution?.packageName === 'string' && m.distribution.packageName.includes('..')) {
     errors.push('distribution.packageName contém sequência insegura')
+  }
+  if (!m.distribution || typeof m.distribution.minCoreVersion !== 'string' || !VALID_SEMVER.test(m.distribution.minCoreVersion)) errors.push('distribution.minCoreVersion inválida')
+  for (const key of ['shortName', 'tagline', 'icon'] as const) if (typeof m[key] !== 'string') errors.push(`${key} obrigatório`)
+  for (const key of ['dependencies', 'capabilities', 'integrations', 'resourceIds'] as const) if (!Array.isArray(m[key])) errors.push(`${key} deve ser um array`)
+  if (!m.statusNotes || !Array.isArray(m.statusNotes.implemented) || !Array.isArray(m.statusNotes.pending)) errors.push('statusNotes inválido')
+  if (!Array.isArray(m.settingsSchema)) errors.push('settingsSchema deve ser um array')
+  else {
+    const keys = new Set<string>()
+    for (const field of m.settingsSchema) {
+      if (!field || typeof field.key !== 'string' || !/^[a-zA-Z0-9_.-]{1,64}$/.test(field.key) || ['__proto__', 'constructor', 'prototype'].includes(field.key) || keys.has(field.key) || typeof field.label !== 'string' || !['boolean', 'string', 'number', 'select'].includes(field.type)) { errors.push('Campo de configuração inválido'); continue }
+      keys.add(field.key)
+      if (field.type === 'select' && (!Array.isArray(field.options) || field.options.some(option => !option || typeof option.label !== 'string' || typeof option.value !== 'string'))) errors.push('Opções de configuração inválidas')
+    }
   }
   return { valid: errors.length === 0, errors }
 }

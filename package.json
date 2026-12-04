@@ -31,7 +31,8 @@
     "backup:local": "node scripts/backup-local.mjs",
     "db:migrate": "npm run db:migrate -w server",
     "test:document-views": "npm run build && node scripts/verify-document-views.mjs",
-    "test:visual-tools": "npm run build && node scripts/verify-visual-tools.mjs"
+    "test:visual-tools": "npm run build && node scripts/verify-visual-tools.mjs",
+    "test:plugins": "npm run build && node scripts/verify-plugin-ecosystem.mjs"
   },
   "devDependencies": {
     "@types/node": "^22.18.0",

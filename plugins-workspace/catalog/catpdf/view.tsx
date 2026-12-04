@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { Download, FilePlus2, FileText, Sparkles, Upload } from 'lucide-react'
-import { loadPdfDocument } from '../../../features/ocr/ocrEngine'
+import { loadPdfDocument } from '../catocr/service'
 import type { PluginViewProps } from '../../sdk/types'
 import { extractPdfPageRange, mergePdfBuffers } from './service'
 

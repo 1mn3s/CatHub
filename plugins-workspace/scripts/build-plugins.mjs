@@ -3,6 +3,7 @@ import { createHash } from 'node:crypto'
 import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs'
 import { join, relative, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
+import { buildOfficialSuites } from './build-suites.mjs'
 
 const root = resolve(fileURLToPath(new URL('..', import.meta.url)))
 const sdkBridgePath = join(root, 'sdk', 'cathub-bridge.js')
@@ -44,7 +45,8 @@ function packagePluginDir(pluginDir) {
       return acc
     }, {})
 
-  const payloadForHash = JSON.stringify({ manifest, files: canonicalFiles })
+  const hashManifest = { ...manifest, distribution: { ...manifest.distribution, sha256: null } }
+  const payloadForHash = JSON.stringify({ manifest: hashManifest, files: canonicalFiles })
   const sha256 = createHash('sha256').update(payloadForHash, 'utf8').digest('hex')
 
   const pkg = {
@@ -53,7 +55,7 @@ function packagePluginDir(pluginDir) {
     builtAt: new Date().toISOString(),
     sha256,
     manifest: {
-      ...manifest,
+      ...hashManifest,
       distribution: {
         ...(manifest.distribution || {}),
         sha256
@@ -75,7 +77,8 @@ function packagePluginDir(pluginDir) {
     fileName,
     sizeBytes,
     sha256,
-    manifest: pkg.manifest
+    manifest: pkg.manifest,
+    ...(process.env.CATHUB_PLUGIN_DOWNLOAD_BASE ? { downloadUrl: `${process.env.CATHUB_PLUGIN_DOWNLOAD_BASE.replace(/\/$/, '')}/${fileName}` } : {})
   }
 }
 
@@ -83,6 +86,7 @@ const args = process.argv.slice(2)
 const targets = []
 
 if (args.includes('--all') || args.length === 0) {
+  targets.push(...await buildOfficialSuites())
   targets.push('template-plugin')
   const communityDir = join(root, 'community')
   if (existsSync(communityDir)) {
@@ -96,11 +100,17 @@ if (args.includes('--all') || args.length === 0) {
   targets.push(...args.filter((a) => !a.startsWith('--')))
 }
 
-const entries = targets.map((t) => packagePluginDir(t))
+const built = targets.map((t) => packagePluginDir(t))
+let previous = []
+if (!args.includes('--all') && args.length > 0 && existsSync(join(distDir, 'catalog.json'))) {
+  try { previous = JSON.parse(readFileSync(join(distDir, 'catalog.json'), 'utf8')).packages || [] } catch {}
+}
+const entries = [...new Map([...previous, ...built].map(entry => [entry.id, entry])).values()]
 const catalog = {
   schemaVersion: 2,
   generatedAt: new Date().toISOString(),
   packages: entries
 }
 writeFileSync(join(distDir, 'catalog.json'), JSON.stringify(catalog, null, 2) + '\n', 'utf8')
+writeFileSync(join(distDir, 'plugin-catalog.json'), JSON.stringify(catalog, null, 2) + '\n', 'utf8')
 console.log(`✔ Catálogo atualizado: dist-packages/catalog.json (${entries.length} pacote(s))`)

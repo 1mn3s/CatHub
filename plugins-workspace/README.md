@@ -2,6 +2,31 @@
 
 Este diretório é o **ambiente independente** para desenvolver, ajustar, testar e empacotar plugins oficiais e comunitários do CatHub — totalmente desacoplado do aplicativo principal (`web/` e `server/`).
 
+## Preparar e verificar o catálogo completo
+
+Na raiz do projeto, execute `npm ci`. Depois, neste diretório:
+
+```powershell
+npm ci
+npm run typecheck
+npm test
+npm run build:all
+```
+
+O build gera as 12 suítes oficiais, com os 39 módulos, e o exemplo comunitário. Cada pacote contém sua interface, bibliotecas e assets necessários; as bibliotecas dos plugins continuam fora do bundle do Core. As bases de dados opcionais permanecem no gerenciador de recursos.
+
+`dist-packages/plugin-catalog.json` e os arquivos `.cathub-plugin.json` são publicados juntos pelo workflow de release. O CatHub usa o catálogo oficial por padrão e permite configurar outro endereço HTTPS. `CATHUB_PLUGIN_DOWNLOAD_BASE` fixa os links em uma release específica. Construir um plugin individual preserva os demais itens do catálogo local.
+
+Para testar instalação, permissões, os 39 módulos, SQL/WASM, PDF, gravação de áudio com dispositivo simulado, notas reais e desativação no navegador, execute `npm run test:plugins` na raiz.
+
+## Contrato do sandbox
+
+As suítes usam a ponte v2. Configurações dos módulos são persistidas com chaves como `catcalculator.precision`. A mudança de configuração e de tema atualiza o contexto sem recarregar o iframe. Desativar a suíte encerra sua execução e desativa seus módulos.
+
+Além das chamadas do exemplo abaixo, a ponte oferece capacidades do dispositivo, leitura limitada de recursos pertencentes ao plugin, anexos, navegação e operações locais permitidas. OCR e gravação de áudio passam pelo host, evitando as restrições de workers/cache e de microfone da origem opaca. Essas operações exigem as permissões declaradas e continuam sujeitas à disponibilidade do navegador, dos motores e das bases opcionais.
+
+Os pacotes são validados antes da instalação, incluindo versão mínima do Core, ID solicitado e SHA-256 do catálogo. Atualizações usam uma pasta temporária e restauram a versão anterior se a gravação falhar. Configurações e o estado desativado são preservados ao reinstalar. O hash verifica integridade; importar um pacote não equivale a certificar seu autor.
+
 ## Estrutura
 
 ```
