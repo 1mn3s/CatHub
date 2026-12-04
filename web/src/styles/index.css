@@ -1,0 +1,16 @@
+/*
+ * Explicit CSS cascade architecture for CatHub.
+ * Replaces 7 unlayered root imports with deterministic layers:
+ *   tokens -> base -> layout -> enhancements -> plugins -> ux -> polish
+ * Component-scoped stylesheets (e.g. library.css, graph.css, chat.css)
+ * remain unlayered so they naturally win over global defaults.
+ */
+@layer tokens, base, layout, enhancements, plugins, ux, polish;
+
+@import '../tokens.css' layer(tokens);
+@import '../styles.css' layer(base);
+@import '../clean.css' layer(layout);
+@import '../enhancements.css' layer(enhancements);
+@import '../hub-plugins.css' layer(plugins);
+@import '../ux.css' layer(ux);
+@import '../polish.css' layer(polish);

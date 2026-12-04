@@ -9,7 +9,7 @@ test('banco das branches chat/knowledge V15 inicia sem reescrever histórico ou 
   try {
     db.pragma('foreign_keys = ON')
     migrate(db, migrations.slice(0, 15))
-    assert.equal(migrations.at(-1)?.version, 25)
+    assert.equal(migrations.at(-1)?.version, 26)
     db.prepare('INSERT INTO users VALUES(?,?,?,?)').run('owner', 'fixture', 'hash', '2026-01-01')
     db.prepare('INSERT INTO chat_conversations VALUES(?,?,?,?,?,?,?)').run(
       'chat',
@@ -108,7 +108,10 @@ test('migração adota banco V1 e preserva usuários, sessões, páginas e uploa
     const before = snapshot()
     migrate(db)
     migrate(db)
-    assert.deepEqual(snapshot(), before)
+    const expectedAfter = before.map((rows, idx) =>
+      idx === 2 ? rows.map((row) => ({ ...(row as Record<string, unknown>), version: 1 })) : rows
+    )
+    assert.deepEqual(snapshot(), expectedAfter)
     assert.deepEqual(
       db.prepare('SELECT version,name FROM schema_migrations ORDER BY version').all(),
       migrations.map(({ version, name }) => ({ version, name }))

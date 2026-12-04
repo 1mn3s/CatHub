@@ -21,8 +21,11 @@ import {
   Globe,
   GraduationCap,
   Heart,
+  KeyRound,
   LayoutGrid,
   List,
+  Lock,
+  LockOpen,
   MoreHorizontal,
   Music,
   Network,
@@ -139,6 +142,7 @@ export function LibraryHome({
   onError,
   onBatch,
   onChangeView,
+  onManageFolderLock,
   loading
 }: {
   pages: PageMeta[]
@@ -155,6 +159,7 @@ export function LibraryHome({
   onError: (text: string) => void
   onBatch: (batch: LibraryBatch) => Promise<void>
   onChangeView: (id: string, view: DocumentView) => void
+  onManageFolderLock?: (page: PageMeta, mode: 'set' | 'change' | 'remove' | 'relock') => void
   loading: boolean
 }) {
   const [view, setView] = useState(() => initialPreference('cathub.library.view.v1', 'grid'))
@@ -212,6 +217,11 @@ export function LibraryHome({
     api(`/pages/${id}`, { method: 'PATCH', body: JSON.stringify(partial) })
 
   const pageById = useMemo(() => new Map(pages.map((p) => [p.id, p])), [pages])
+  const RENDER_BATCH = 120
+  const [renderLimit, setRenderLimit] = useState(RENDER_BATCH)
+  useEffect(() => {
+    setRenderLimit(RENDER_BATCH)
+  }, [folder, filter, query, activeTag, favoritesOnly])
 
   const move = (ids: string[], parentId: string | null) => {
     const needsMove = ids.some((id) => (pageById.get(id)?.parentId ?? null) !== parentId)
@@ -850,7 +860,7 @@ export function LibraryHome({
               )}
             </div>
           )}
-          {shown.map((page) => {
+          {shown.slice(0, renderLimit).map((page) => {
             const Icon = libraryIcon(page, metadata)
             const isFolder = metadata[page.id]?.kind === 'folder'
             const children = childCountByParent.get(page.id) || 0
@@ -929,13 +939,25 @@ export function LibraryHome({
                 >
                   <Icon size={26} />
                   <span>
-                    <strong>
+                    <strong style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
                       {page.title}
+                      {page.locked && (
+                        page.unlocked ? (
+                          <LockOpen size={13} style={{ color: '#10b981', flexShrink: 0 }} aria-label="Desbloqueada" />
+                        ) : (
+                          <Lock size={13} style={{ color: 'var(--orange, #d97706)', flexShrink: 0 }} aria-label="Protegida por senha" />
+                        )
+                      )}
                       {extBadge && <em className="knowledge-ext-badge">{extBadge}</em>}
                     </strong>
                     <small>
-                      {isFolder ? `${children} itens` : page.documentView && page.documentView !== 'note'
-                        ? DOCUMENT_VIEW_LABELS[page.documentView] : page.preview || 'Documento vazio'}
+                      {page.locked && !page.unlocked
+                        ? 'Protegida por senha'
+                        : isFolder
+                          ? `${children} itens`
+                          : page.documentView && page.documentView !== 'note'
+                            ? DOCUMENT_VIEW_LABELS[page.documentView]
+                            : page.preview || 'Documento vazio'}
                     </small>
                   </span>
                 </button>
@@ -968,6 +990,17 @@ export function LibraryHome({
             )
           })}
         </section>
+        {shown.length > renderLimit && (
+          <div style={{ display: 'flex', justifyContent: 'center', padding: '12px 0' }}>
+            <button
+              type="button"
+              className="btn ghost"
+              onClick={() => setRenderLimit((n) => n + RENDER_BATCH)}
+            >
+              Mostrar mais ({shown.length - renderLimit} restantes)
+            </button>
+          </div>
+        )}
         <section className="home-content-grid library-recent">
           <h2>Documentos recentes</h2>
           <div className="library-recent-list">
@@ -1054,6 +1087,51 @@ export function LibraryHome({
                 >
                   Duplicar
                 </button>
+                {onManageFolderLock && (
+                  selected.locked ? (
+                    <>
+                      {selected.unlocked && (
+                        <button
+                          role="menuitem"
+                          onClick={() => {
+                            setMenu(null)
+                            onManageFolderLock(selected, 'relock')
+                          }}
+                        >
+                          <Lock size={14} /> Trancar pasta agora
+                        </button>
+                      )}
+                      <button
+                        role="menuitem"
+                        onClick={() => {
+                          setMenu(null)
+                          onManageFolderLock(selected, 'change')
+                        }}
+                      >
+                        <KeyRound size={14} /> Alterar senha
+                      </button>
+                      <button
+                        role="menuitem"
+                        onClick={() => {
+                          setMenu(null)
+                          onManageFolderLock(selected, 'remove')
+                        }}
+                      >
+                        <LockOpen size={14} /> Remover senha
+                      </button>
+                    </>
+                  ) : (
+                    <button
+                      role="menuitem"
+                      onClick={() => {
+                        setMenu(null)
+                        onManageFolderLock(selected, 'set')
+                      }}
+                    >
+                      <Lock size={14} /> Proteger com senha
+                    </button>
+                  )
+                )}
                 {metadata[selected.id]?.kind !== 'folder' && (
                   <button
                     role="menuitem"

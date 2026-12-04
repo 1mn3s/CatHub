@@ -14,6 +14,7 @@ import {
   insertPageRevision,
   latestPageRevision,
   listGraphSources,
+  listPageLockNodes,
   listPageParents,
   listPageRevisionMeta,
   listPages,
@@ -30,6 +31,7 @@ import {
   setPagePinned,
   now,
   updatePageRow,
+  updatePageRowExpectedVersion,
   deletePageRow,
   countAttachments
 } from './repository.js'
@@ -37,6 +39,21 @@ import { cleanTitle, cleanTags, normalizeDoc, plainText } from '../../content.js
 import { pageInput, validateHierarchy } from './validation.js'
 import { AppError } from '../../http/errors.js'
 import { db } from '../../persistence/connection.js'
+import {
+  assertFolderAttemptAllowed,
+  clearFailedFolderAttempts,
+  extractFolderLockFromJson,
+  findBlockingLockedFolder,
+  getUnlockedFolderIds,
+  hashFolderPassword,
+  markFolderLocked,
+  markFolderUnlocked,
+  recordFailedFolderAttempt,
+  stripFolderLockFromDoc,
+  verifyFolderPassword,
+  withFolderLockOnDoc
+} from './folder-lock.js'
+import type { ParentLockNode } from './folder-lock.js'
 
 function topLevelSelection(ids: string[], parents: Map<string, string | null>) {
   const selection = new Set(ids)
@@ -56,6 +73,8 @@ export function duplicatePages(userId: string, ids: string[], recursive = true) 
   const uniqueIds = [...new Set(ids)]
   if (!uniqueIds.length || uniqueIds.length > 1000)
     throw new AppError('Selecione entre 1 e 1000 itens', 400)
+  if (recursive) assertSubtreeUnlocked(uniqueIds, userId)
+  else assertPagesUnlocked(uniqueIds, userId)
   let createdRootIds: string[] = []
   const copies: Array<{ sourceId: string; id: string }> = []
   db.transaction(() => {
@@ -146,6 +165,8 @@ export function batchPages(
     const date = now()
     if (data.action === 'move') {
       const parentId = data.parentId as string | null
+      assertSubtreeUnlocked(ids, userId)
+      if (parentId) assertPageUnlocked(parentId, userId)
       const lookup = (ancestor: string) => (parents.has(ancestor) ? parents.get(ancestor) : undefined)
       for (const id of ids) validateHierarchy(id, parentId, lookup)
       // A selected child travels with its selected ancestor, preserving the subtree.
@@ -157,10 +178,12 @@ export function batchPages(
         }
       }
     } else if (data.action === 'pin' || data.action === 'unpin') {
+      assertPagesUnlocked(ids, userId)
       const pinned = data.action === 'pin'
       for (const id of ids) setPagePinned(id, userId, pinned, date)
     } else {
       const targets = data.recursive === true ? collectDescendantIds(ids, userId) : ids
+      assertPagesUnlocked(targets, userId)
       const permanent = data.permanent === true
       affectedIds = targets
       if (!permanent) {
@@ -245,9 +268,78 @@ export const seedPages = (userId: string) => {
   return home
 }
 
+export function buildUserLockMap(userId: string): Map<string, ParentLockNode> {
+  const rows = listPageLockNodes(userId)
+  const map = new Map<string, ParentLockNode>()
+  for (const row of rows) {
+    map.set(row.id, {
+      id: row.id,
+      parent_id: row.parent_id,
+      locked: Boolean(row.locked)
+    })
+  }
+  return map
+}
+
+export function getBlockingLockedFolderId(id: string, userId: string): string | null {
+  const nodes = buildUserLockMap(userId)
+  return findBlockingLockedFolder(id, nodes, getUnlockedFolderIds(userId))
+}
+
+export function assertPageUnlocked(id: string, userId: string) {
+  const blocking = getBlockingLockedFolderId(id, userId)
+  if (blocking) {
+    throw new AppError('Pasta protegida por senha', 423, { lockedFolderId: blocking })
+  }
+}
+
+export function assertPagesUnlocked(ids: string[], userId: string) {
+  if (!ids.length) return
+  const nodes = buildUserLockMap(userId)
+  const unlocked = getUnlockedFolderIds(userId)
+  for (const id of ids) {
+    const blocking = findBlockingLockedFolder(id, nodes, unlocked)
+    if (blocking) {
+      throw new AppError('Pasta protegida por senha', 423, { lockedFolderId: blocking })
+    }
+  }
+}
+
+export function assertSubtreeUnlocked(ids: string[], userId: string) {
+  if (!ids.length) return
+  const allTargets = collectDescendantIds(ids, userId)
+  assertPagesUnlocked([...new Set([...ids, ...allTargets])], userId)
+}
+
+export function findAnyLockedFolderForUser(userId: string): string | null {
+  const nodes = buildUserLockMap(userId)
+  const unlocked = getUnlockedFolderIds(userId)
+  for (const node of nodes.values()) {
+    if (node.locked && !unlocked.has(node.id)) return node.id
+  }
+  return null
+}
+
+export function assertNoLockedFoldersForBackup(userId: string) {
+  const lockedFolderId = findAnyLockedFolderForUser(userId)
+  if (lockedFolderId) {
+    throw new AppError(
+      'Desbloqueie as pastas protegidas por senha antes de exportar o backup.',
+      423,
+      { lockedFolderId }
+    )
+  }
+}
+
 export function requirePage(id: string, userId: string) {
   const page = getPage(id, userId)
   if (!page) throw new AppError('Página não encontrada', 404)
+  return page
+}
+
+export function requireUnlockedPage(id: string, userId: string) {
+  const page = requirePage(id, userId)
+  assertPageUnlocked(id, userId)
   return page
 }
 
@@ -276,11 +368,29 @@ export function searchPages(userId: string, search = '', tag = '') {
     rows = ftsRows ?? searchPagesLike(userId, `%${escapeLike(query.toLowerCase())}%`)
   }
   const parsed = rows.map(parsePageMeta)
-  return filter ? parsed.filter((p) => p.tags.some((t) => t.toLowerCase() === filter)) : parsed
+  const lockMap = buildUserLockMap(userId)
+  const unlockedIds = getUnlockedFolderIds(userId)
+  const filtered = filter
+    ? parsed.filter((p) => p.tags.some((t) => t.toLowerCase() === filter))
+    : parsed
+  return filtered
+    .filter((p) => {
+      if (!query) return true
+      return findBlockingLockedFolder(p.id, lockMap, unlockedIds) === null
+    })
+    .map((p) => {
+      const blocked = findBlockingLockedFolder(p.id, lockMap, unlockedIds) !== null
+      return {
+        ...p,
+        unlocked: p.locked ? unlockedIds.has(p.id) : false,
+        preview: blocked ? '' : p.preview
+      }
+    })
 }
 
 export function pageBacklinks(id: string, userId: string) {
   if (!pageExists(id, userId)) throw new AppError('Página não encontrada', 404)
+  assertPageUnlocked(id, userId)
   return findNoteBacklinks(userId, id)
 }
 
@@ -288,6 +398,7 @@ export function addPage(userId: string, input: unknown) {
   const data = pageInput(input)
   const parentId = typeof data.parentId === 'string' ? data.parentId : null
   if (parentId && !pageExists(parentId, userId)) throw new AppError('Página-mãe não encontrada', 400)
+  if (parentId) assertPageUnlocked(parentId, userId)
   let content: unknown = emptyDoc()
   try {
     if ('content' in data) content = normalizeDoc(data.content)
@@ -296,9 +407,45 @@ export function addPage(userId: string, input: unknown) {
   }
   return parsePage(createPage(userId, cleanTitle(data.title) || 'Sem título', parentId, content))
 }
-export function editPage(id: string, userId: string, input: unknown) {
-  const existing = requirePage(id, userId),
+function parseExpectedVersion(data: Record<string, unknown>, ifMatch?: string): number | undefined {
+  if ('expectedVersion' in data && data.expectedVersion !== undefined && data.expectedVersion !== null) {
+    const raw = data.expectedVersion
+    if (typeof raw !== 'number' || !Number.isInteger(raw) || raw < 1) {
+      throw new AppError('Versão esperada inválida', 400)
+    }
+    return raw
+  }
+  const header = ifMatch?.trim()
+  if (!header || header === '*') return undefined
+  const match = /^(?:W\/)?"?v?(\d+)"?$/i.exec(header)
+  if (!match) throw new AppError('Cabeçalho If-Match inválido', 400)
+  const parsed = Number.parseInt(match[1], 10)
+  if (!Number.isSafeInteger(parsed) || parsed < 1) {
+    throw new AppError('Cabeçalho If-Match inválido', 400)
+  }
+  return parsed
+}
+
+function pageConflictError(expectedVersion: number, current: ReturnType<typeof getPage>) {
+  return new AppError(
+    'Conflito de edição: esta página foi alterada em outra aba ou dispositivo.',
+    409,
+    {
+      code: 'PAGE_CONFLICT',
+      expectedVersion,
+      currentVersion: current?.version ?? null,
+      serverPage: current ? parsePage(current) : null
+    }
+  )
+}
+
+export function editPage(id: string, userId: string, input: unknown, ifMatch?: string) {
+  const existing = requireUnlockedPage(id, userId),
     data = pageInput(input)
+  const expectedVersion = parseExpectedVersion(data, ifMatch)
+  if (expectedVersion !== undefined && existing.version !== expectedVersion) {
+    throw pageConflictError(expectedVersion, existing)
+  }
   const title = 'title' in data ? cleanTitle(data.title) : existing.title
   if (!title) throw new AppError('Título obrigatório', 400)
   const parentId =
@@ -308,6 +455,7 @@ export function editPage(id: string, userId: string, input: unknown) {
         : null
       : existing.parent_id
   if (parentId !== existing.parent_id) {
+    if (parentId) assertPageUnlocked(parentId, userId)
     validateHierarchy(id, parentId, (ancestor) => getPage(ancestor, userId)?.parent_id)
   }
   let contentJson = existing.content_json,
@@ -315,7 +463,9 @@ export function editPage(id: string, userId: string, input: unknown) {
   if ('content' in data) {
     try {
       const normalized = normalizeDoc(data.content)
-      contentJson = JSON.stringify(normalized)
+      const existingLock = extractFolderLockFromJson(existing.content_json)
+      const finalDoc = existingLock ? withFolderLockOnDoc(normalized, existingLock) : normalized
+      contentJson = JSON.stringify(finalDoc)
       plain = plainText(normalized)
     } catch {
       throw new AppError('Conteúdo não suportado ou excede o limite', 400)
@@ -331,29 +481,36 @@ export function editPage(id: string, userId: string, input: unknown) {
     pinned: 'pinned' in data ? (data.pinned === true ? 1 : 0) : existing.pinned,
     updated_at: now()
   }
-  // Auto-snapshot previous state if content changed and last snapshot is >5 minutes old
-  if (contentJson !== existing.content_json) {
-    const latest = latestPageRevision(id, userId)
-    const fiveMinAgo = Date.now() - 5 * 60 * 1000
-    const shouldSnapshot =
-      !latest ||
-      (Date.parse(latest.created_at) < fiveMinAgo && latest.content_json !== existing.content_json)
-    if (shouldSnapshot) {
-      insertPageRevision({
-        id: randomUUID(),
-        page_id: id,
-        user_id: userId,
-        title: existing.title,
-        content_json: existing.content_json,
-        plain_text: existing.plain_text,
-        reason: 'auto',
-        created_at: now()
-      })
-      pruneOldRevisions(id, userId, 30)
+  // Auto-snapshot previous state and update atomically so a version conflict never leaves orphan snapshots
+  return db.transaction(() => {
+    if (contentJson !== existing.content_json) {
+      const latest = latestPageRevision(id, userId)
+      const fiveMinAgo = Date.now() - 5 * 60 * 1000
+      const shouldSnapshot =
+        !latest ||
+        (Date.parse(latest.created_at) < fiveMinAgo && latest.content_json !== existing.content_json)
+      if (shouldSnapshot) {
+        insertPageRevision({
+          id: randomUUID(),
+          page_id: id,
+          user_id: userId,
+          title: existing.title,
+          content_json: existing.content_json,
+          plain_text: existing.plain_text,
+          reason: 'auto',
+          created_at: now()
+        })
+        pruneOldRevisions(id, userId, 30)
+      }
     }
-  }
-  updatePageRow(updated)
-  return parsePage(updated)
+    if (expectedVersion !== undefined) {
+      const ok = updatePageRowExpectedVersion(updated, expectedVersion)
+      if (!ok) throw pageConflictError(expectedVersion, getPage(id, userId))
+    } else {
+      updatePageRow(updated)
+    }
+    return parsePage({ ...updated, version: existing.version + 1 })
+  })()
 }
 export function removePage(
   id: string,
@@ -363,6 +520,8 @@ export function removePage(
   libraryMeta?: Record<string, { kind?: string; icon?: string }>
 ) {
   if (!pageExists(id, userId)) throw new AppError('Página não encontrada', 404)
+  if (recursive) assertSubtreeUnlocked([id], userId)
+  else assertPageUnlocked(id, userId)
   const targets = recursive ? collectDescendantIds([id], userId) : [id]
   db.transaction(() => {
     if (!permanent) {
@@ -378,28 +537,37 @@ export function removePage(
 }
 
 export function listTrash(userId: string) {
-  return listTrashedPages(userId).map((row) => ({
-    id: row.id,
-    parentId: row.parent_id,
-    title: row.title,
-    preview: row.plain_text.slice(0, 180),
-    tags: JSON.parse(row.tags_json) as string[],
-    pinned: !!row.pinned,
-    metaKind: row.meta_kind,
-    metaIcon: row.meta_icon,
-    createdAt: row.created_at,
-    updatedAt: row.updated_at,
-    deletedAt: row.deleted_at
-  }))
+  const lockMap = buildUserLockMap(userId)
+  const unlockedIds = getUnlockedFolderIds(userId)
+  return listTrashedPages(userId).map((row) => {
+    const selfLocked = extractFolderLockFromJson(row.content_json) !== null
+    const parentBlocked =
+      row.parent_id ? findBlockingLockedFolder(row.parent_id, lockMap, unlockedIds) !== null : false
+    return {
+      id: row.id,
+      parentId: row.parent_id,
+      title: row.title,
+      preview: selfLocked || parentBlocked ? '' : row.plain_text.slice(0, 180),
+      tags: JSON.parse(row.tags_json) as string[],
+      pinned: !!row.pinned,
+      locked: selfLocked,
+      metaKind: row.meta_kind,
+      metaIcon: row.meta_icon,
+      createdAt: row.created_at,
+      updatedAt: row.updated_at,
+      deletedAt: row.deleted_at
+    }
+  })
 }
 
 export function restoreTrashItem(id: string, userId: string) {
   const item = getTrashedPage(id, userId)
   if (!item) throw new AppError('Item não encontrado na lixeira', 404)
+  const parentActive = item.parent_id && pageExists(item.parent_id, userId)
+  const targetParent = parentActive ? item.parent_id : null
+  if (targetParent) assertPageUnlocked(targetParent, userId)
   let restoredMeta: { id: string; kind: 'folder' | 'document'; icon: string } | null = null
   const restored = db.transaction(() => {
-    const parentActive = item.parent_id && pageExists(item.parent_id, userId)
-    const targetParent = parentActive ? item.parent_id : null
     const date = now()
     insertClonedPageRow({
       id: item.id,
@@ -437,6 +605,7 @@ export function clearUserTrash(userId: string) {
 
 export function getPageRevisions(pageId: string, userId: string) {
   if (!pageExists(pageId, userId)) throw new AppError('Página não encontrada', 404)
+  assertPageUnlocked(pageId, userId)
   return listPageRevisionMeta(pageId, userId).map((r) => ({
     id: r.id,
     pageId: r.page_id,
@@ -448,7 +617,7 @@ export function getPageRevisions(pageId: string, userId: string) {
 }
 
 export function createManualRevision(pageId: string, userId: string, reason = 'manual') {
-  const page = requirePage(pageId, userId)
+  const page = requireUnlockedPage(pageId, userId)
   const id = randomUUID()
   const createdAt = now()
   insertPageRevision({
@@ -474,13 +643,14 @@ export function createManualRevision(pageId: string, userId: string, reason = 'm
 
 export function getPageRevision(pageId: string, revId: string, userId: string) {
   if (!pageExists(pageId, userId)) throw new AppError('Página não encontrada', 404)
+  assertPageUnlocked(pageId, userId)
   const rev = getPageRevisionRow(revId, pageId, userId)
   if (!rev) throw new AppError('Versão não encontrada', 404)
   return {
     id: rev.id,
     pageId: rev.page_id,
     title: rev.title,
-    content: JSON.parse(rev.content_json),
+    content: stripFolderLockFromDoc(JSON.parse(rev.content_json)),
     plainText: rev.plain_text,
     reason: rev.reason,
     createdAt: rev.created_at
@@ -488,7 +658,7 @@ export function getPageRevision(pageId: string, revId: string, userId: string) {
 }
 
 export function restorePageRevision(pageId: string, revId: string, userId: string) {
-  const current = requirePage(pageId, userId)
+  const current = requireUnlockedPage(pageId, userId)
   const rev = getPageRevisionRow(revId, pageId, userId)
   if (!rev) throw new AppError('Versão não encontrada', 404)
   return db.transaction(() => {
@@ -502,16 +672,20 @@ export function restorePageRevision(pageId: string, revId: string, userId: strin
       reason: 'before-restore',
       created_at: now()
     })
+    const existingLock = extractFolderLockFromJson(current.content_json)
+    const restoredContent = existingLock
+      ? JSON.stringify(withFolderLockOnDoc(JSON.parse(rev.content_json), existingLock))
+      : rev.content_json
     const updated = {
       ...current,
       title: rev.title,
-      content_json: rev.content_json,
+      content_json: restoredContent,
       plain_text: rev.plain_text,
       updated_at: now()
     }
     updatePageRow(updated)
     pruneOldRevisions(current.id, userId, 30)
-    return parsePage(updated)
+    return parsePage({ ...updated, version: current.version + 1 })
   })()
 }
 
@@ -519,7 +693,10 @@ export function knowledgeGraph(
   userId: string,
   libraryMeta?: Record<string, { kind?: string; icon?: string }>
 ) {
-  const { pages, lessonLinks } = listGraphSources(userId)
+  const { pages: allPages, lessonLinks } = listGraphSources(userId)
+  const lockMap = buildUserLockMap(userId)
+  const unlockedIds = getUnlockedFolderIds(userId)
+  const pages = allPages.filter((p) => findBlockingLockedFolder(p.id, lockMap, unlockedIds) === null)
   const pageIds = new Set(pages.map((p) => p.id))
   const edges: Array<{ source: string; target: string; kind: 'wikilink' | 'hierarchy' | 'lesson' }> =
     []
@@ -608,4 +785,91 @@ export function libraryStats(userId: string) {
     updatedThisWeek,
     attachments: countAttachments(userId)
   }
+}
+
+
+function parsePasswordBody(input: unknown): { password: string; currentPassword: string } {
+  const rec = input && typeof input === 'object' ? (input as Record<string, unknown>) : {}
+  return {
+    password: typeof rec.password === 'string' ? rec.password : '',
+    currentPassword: typeof rec.currentPassword === 'string' ? rec.currentPassword : ''
+  }
+}
+
+export function unlockFolder(id: string, userId: string, input: unknown) {
+  const page = requirePage(id, userId)
+  const lock = extractFolderLockFromJson(page.content_json)
+  if (!lock) {
+    return { unlocked: true, folderId: id }
+  }
+  assertFolderAttemptAllowed(userId, id)
+  const { password } = parsePasswordBody(input)
+  if (!password || !verifyFolderPassword(password, lock)) {
+    recordFailedFolderAttempt(userId, id)
+    throw new AppError('Senha incorreta', 403)
+  }
+  clearFailedFolderAttempts(userId, id)
+  markFolderUnlocked(userId, id)
+  return { unlocked: true, folderId: id }
+}
+
+export function relockFolder(id: string, userId: string) {
+  requirePage(id, userId)
+  markFolderLocked(userId, id)
+  return { unlocked: false, folderId: id }
+}
+
+export function setFolderPassword(id: string, userId: string, input: unknown) {
+  const page = requirePage(id, userId)
+  const existingLock = extractFolderLockFromJson(page.content_json)
+  const { password, currentPassword } = parsePasswordBody(input)
+
+  if (existingLock) {
+    assertFolderAttemptAllowed(userId, id)
+    if (!currentPassword || !verifyFolderPassword(currentPassword, existingLock)) {
+      recordFailedFolderAttempt(userId, id)
+      throw new AppError('Senha atual incorreta', 403)
+    }
+    clearFailedFolderAttempts(userId, id)
+  }
+  if (password.length < 4 || password.length > 128) {
+    throw new AppError('A senha deve ter entre 4 e 128 caracteres', 400)
+  }
+
+  const nextLock = hashFolderPassword(password)
+  const nextDoc = withFolderLockOnDoc(JSON.parse(page.content_json), nextLock)
+  const updated = {
+    ...page,
+    content_json: JSON.stringify(nextDoc),
+    updated_at: now()
+  }
+  updatePageRow(updated)
+  markFolderUnlocked(userId, id)
+  return { ok: true, locked: true, unlocked: true, folderId: id }
+}
+
+export function removeFolderPassword(id: string, userId: string, input: unknown) {
+  const page = requirePage(id, userId)
+  const existingLock = extractFolderLockFromJson(page.content_json)
+  if (!existingLock) {
+    return { ok: true, locked: false, unlocked: false, folderId: id }
+  }
+  assertFolderAttemptAllowed(userId, id)
+  const { currentPassword, password } = parsePasswordBody(input)
+  const candidate = currentPassword || password
+  if (!candidate || !verifyFolderPassword(candidate, existingLock)) {
+    recordFailedFolderAttempt(userId, id)
+    throw new AppError('Senha atual incorreta', 403)
+  }
+  clearFailedFolderAttempts(userId, id)
+
+  const nextDoc = withFolderLockOnDoc(JSON.parse(page.content_json), null)
+  const updated = {
+    ...page,
+    content_json: JSON.stringify(nextDoc),
+    updated_at: now()
+  }
+  updatePageRow(updated)
+  markFolderLocked(userId, id)
+  return { ok: true, locked: false, unlocked: false, folderId: id }
 }

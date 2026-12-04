@@ -14,22 +14,37 @@ import {
   listTrash,
   pageBacklinks,
   purgeTrashItem,
+  relockFolder,
+  removeFolderPassword,
   removePage,
   requirePage,
+  requireUnlockedPage,
   restorePageRevision,
   restoreTrashItem,
   searchPages,
+  setFolderPassword,
+  unlockFolder,
   libraryTags,
   libraryStats
 } from './service.js'
 import { toMarkdown } from '../../content.js'
 import { workspaceServiceFor } from '../local-workspace/routes.js'
 
+const pageEtag = (version: number) => `"v${version}"`
+
 export function libraryRoutes() {
   const routes = new Hono<AppEnv>()
-  routes.get('/pages', (c) =>
-    c.json({ pages: searchPages(c.get('userId'), c.req.query('search'), c.req.query('tag')) })
-  )
+  routes.get('/pages', (c) => {
+    const all = searchPages(c.get('userId'), c.req.query('search'), c.req.query('tag'))
+    const rawLimit = c.req.query('limit')
+    if (rawLimit !== undefined && rawLimit !== '') {
+      const limit = Math.max(1, Math.min(500, Math.floor(Number(rawLimit) || 100)))
+      const offset = Math.max(0, Math.floor(Number(c.req.query('offset') || 0)))
+      const pages = all.slice(offset, offset + limit)
+      return c.json({ pages, total: all.length, hasMore: offset + pages.length < all.length })
+    }
+    return c.json({ pages: all })
+  })
   routes.post('/pages/batch', async (c) => {
     const uid = c.get('userId')
     const body = await c.req.json().catch(() => null)
@@ -57,6 +72,7 @@ export function libraryRoutes() {
     if (restoredMeta) {
       await workspaceServiceFor(uid).library(restoredMeta)
     }
+    c.header('ETag', pageEtag(page.version))
     return c.json({ page })
   })
   routes.delete('/trash/:id', (c) => c.json(purgeTrashItem(c.req.param('id'), c.get('userId'))))
@@ -72,20 +88,36 @@ export function libraryRoutes() {
       revision: getPageRevision(c.req.param('id'), c.req.param('revId'), c.get('userId'))
     })
   )
-  routes.post('/pages/:id/revisions/:revId/restore', (c) =>
-    c.json({
-      page: restorePageRevision(c.req.param('id'), c.req.param('revId'), c.get('userId'))
-    })
-  )
+  routes.post('/pages/:id/revisions/:revId/restore', (c) => {
+    const page = restorePageRevision(c.req.param('id'), c.req.param('revId'), c.get('userId'))
+    c.header('ETag', pageEtag(page.version))
+    return c.json({ page })
+  })
   routes.get('/pages/:id/backlinks', (c) =>
     c.json(pageBacklinks(c.req.param('id'), c.get('userId')))
   )
-  routes.get('/pages/:id', (c) =>
-    c.json({ page: parsePage(requirePage(c.req.param('id'), c.get('userId'))) })
+  routes.get('/pages/:id', (c) => {
+    const page = parsePage(requireUnlockedPage(c.req.param('id'), c.get('userId')))
+    c.header('ETag', pageEtag(page.version))
+    return c.json({ page })
+  })
+  routes.post('/pages/:id/unlock', async (c) =>
+    c.json(unlockFolder(c.req.param('id'), c.get('userId'), await c.req.json().catch(() => null)))
   )
-  routes.post('/pages', async (c) =>
-    c.json({ page: addPage(c.get('userId'), await c.req.json().catch(() => null)) }, 201)
+  routes.post('/pages/:id/lock-session', (c) =>
+    c.json(relockFolder(c.req.param('id'), c.get('userId')))
   )
+  routes.post('/pages/:id/password', async (c) =>
+    c.json(setFolderPassword(c.req.param('id'), c.get('userId'), await c.req.json().catch(() => null)))
+  )
+  routes.delete('/pages/:id/password', async (c) =>
+    c.json(removeFolderPassword(c.req.param('id'), c.get('userId'), await c.req.json().catch(() => null)))
+  )
+  routes.post('/pages', async (c) => {
+    const page = addPage(c.get('userId'), await c.req.json().catch(() => null))
+    c.header('ETag', pageEtag(page.version))
+    return c.json({ page }, 201)
+  })
   routes.post('/pages/:id/duplicate', async (c) => {
     const uid = c.get('userId')
     const id = c.req.param('id')
@@ -93,13 +125,19 @@ export function libraryRoutes() {
     const result = duplicatePages(uid, [id], recursive)
     if (result.copies.length) await workspaceServiceFor(uid).copyLibraryMetadata(result.copies)
     const page = parsePage(requirePage(result.ids[0], uid))
+    c.header('ETag', pageEtag(page.version))
     return c.json({ page, ids: result.ids, copies: result.copies }, 201)
   })
-  routes.patch('/pages/:id', async (c) =>
-    c.json({
-      page: editPage(c.req.param('id'), c.get('userId'), await c.req.json().catch(() => null))
-    })
-  )
+  routes.patch('/pages/:id', async (c) => {
+    const page = editPage(
+      c.req.param('id'),
+      c.get('userId'),
+      await c.req.json().catch(() => null),
+      c.req.header('if-match')
+    )
+    c.header('ETag', pageEtag(page.version))
+    return c.json({ page })
+  })
   routes.delete('/pages/:id', async (c) => {
     const uid = c.get('userId')
     const recursive = c.req.query('recursive') === 'true'
@@ -112,7 +150,7 @@ export function libraryRoutes() {
   routes.get('/tags', (c) => c.json({ tags: libraryTags(c.get('userId')) }))
   routes.get('/stats', (c) => c.json(libraryStats(c.get('userId'))))
   routes.get('/pages/:id/markdown', (c) => {
-    const p = requirePage(c.req.param('id'), c.get('userId'))
+    const p = requireUnlockedPage(c.req.param('id'), c.get('userId'))
     const title = p.title.replace(/[\\/*?:"<>|\r\n]/g, '-').slice(0, 75)
     c.header('Content-Type', 'text/markdown; charset=utf-8')
     c.header('Content-Disposition', `attachment; filename*=UTF-8''${encodeURIComponent(title)}.md`)

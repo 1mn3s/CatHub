@@ -47,6 +47,7 @@ const validMarkTypes = new Set([
 ])
 const validAttrs = new Set([
   'documentView',
+  'folderLock',
   'level',
   'start',
   'language',
@@ -95,6 +96,23 @@ function sanitizeNode(node: unknown, depth = 0, state = { count: 0 }): RichNode 
       if (!validAttrs.has(key)) continue
       if (key === 'documentView' && n.type === 'doc' && isDocumentView(value)) {
         attrs.documentView = value
+      } else if (
+        key === 'folderLock' &&
+        n.type === 'doc' &&
+        value &&
+        typeof value === 'object' &&
+        !Array.isArray(value)
+      ) {
+        const rec = value as Record<string, unknown>
+        if (
+          rec.alg === 'scrypt-v1' &&
+          typeof rec.salt === 'string' &&
+          /^[0-9a-f]{32}$/i.test(rec.salt) &&
+          typeof rec.hash === 'string' &&
+          /^[0-9a-f]{128}$/i.test(rec.hash)
+        ) {
+          attrs.folderLock = { alg: 'scrypt-v1', salt: rec.salt, hash: rec.hash }
+        }
       } else if (key === 'src') {
         if (typeof value === 'string' && /^\/api\/uploads\/[0-9a-f-]{36}$/i.test(value))
           attrs.src = value

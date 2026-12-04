@@ -1,6 +1,7 @@
 import { randomBytes } from 'node:crypto'
 import { db } from '../../persistence/connection.js'
 import { AppError } from '../../http/errors.js'
+import { readResponseTextWithLimit } from '../../http/stream-limits.js'
 import { sealClientPassword, unsealClientPassword } from '../sync/crypto.js'
 import { createEncryptedVault, decryptAndRestoreVault } from './vault.js'
 
@@ -462,7 +463,11 @@ export async function restoreFromDriveFile(
   if (!res.ok) {
     throw new AppError(`Não foi possível baixar o cofre do Google Drive (HTTP ${res.status}).`, 502)
   }
-  const rawVault = await res.text()
+  const rawVault = await readResponseTextWithLimit(
+    res,
+    65 * 1024 * 1024,
+    'Arquivo do cofre excede o limite seguro de 65 MB.'
+  )
   return decryptAndRestoreVault(userId, rawVault, passphrase)
 }
 

@@ -5,6 +5,7 @@ import { config, DATA_DIR } from '../config.js'
 import { getSession } from '../modules/auth/repository.js'
 import { isDynamicLocalLockEnabled } from '../modules/auth/local-lock.js'
 import { SESSION_COOKIE } from '../modules/auth/session.js'
+import { runWithFolderLockScope, sessionScopeKey } from '../modules/library/folder-lock.js'
 import { allowedOrigin } from './origin.js'
 import { collectTailscaleAllowedOrigins } from './tailscale.js'
 
@@ -18,6 +19,7 @@ export const apiMiddleware: MiddlewareHandler<AppEnv> = async (c, next) => {
     if (Number(c.req.header('content-length') || 0) > 65 * 1024 * 1024)
       return c.json({ error: 'Requisição muito grande' }, 413)
     const lockRequired = config.localPasswordOnly || isDynamicLocalLockEnabled(c.get('userId'))
+    const token = getCookie(c, SESSION_COOKIE)
     if (
       lockRequired &&
       ![
@@ -27,12 +29,12 @@ export const apiMiddleware: MiddlewareHandler<AppEnv> = async (c, next) => {
         '/api/drive-vault/oauth/callback'
       ].includes(c.req.path)
     ) {
-      const token = getCookie(c, SESSION_COOKIE)
       const session = token ? getSession(token) : null
       if (!session || session.id !== c.get('userId'))
         return c.json({ error: 'Desbloqueie sua biblioteca com a senha de acesso.' }, 401)
     }
-    return next()
+    const scopeKey = token ? sessionScopeKey(token) : `local:${c.get('userId')}`
+    return runWithFolderLockScope(scopeKey, () => next())
   }
   if (!['GET', 'HEAD', 'OPTIONS'].includes(c.req.method)) {
     const origin = c.req.header('origin')
@@ -83,5 +85,6 @@ export const apiMiddleware: MiddlewareHandler<AppEnv> = async (c, next) => {
   if (!session) return c.json({ error: 'Entre para acessar seus estudos' }, 401)
   c.set('userId', session.id)
   c.set('username', session.username)
-  return next()
+  const scopeKey = token ? sessionScopeKey(token) : `local:${session.id}`
+  return runWithFolderLockScope(scopeKey, () => next())
 }

@@ -1,4 +1,10 @@
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { existsSync, readFileSync } from 'node:fs'
+import {
+  isSealedSecretEnvelope,
+  sealSecretPayload,
+  unsealSecretPayload,
+  writeFileAtomic
+} from '../../persistence/secret-store.js'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { AppError } from '../../http/errors.js'
@@ -123,26 +129,39 @@ function keysFilePath(dataDir?: string) {
 }
 
 function readAllStoredKeys(dataDir?: string): StoredKeysFile {
-  const path = keysFilePath(dataDir)
+  const targetDir = resolveDataDir(dataDir)
+  const path = keysFilePath(targetDir)
   if (!existsSync(path)) return {}
   try {
     const parsed = JSON.parse(readFileSync(path, 'utf8'))
+    if (isSealedSecretEnvelope(parsed)) {
+      const plain = unsealSecretPayload(parsed, targetDir, 'ai-cloud-keys')
+      const inner = JSON.parse(plain)
+      if (inner && typeof inner === 'object' && !Array.isArray(inner)) {
+        return inner as StoredKeysFile
+      }
+      return {}
+    }
     if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
-      return parsed as StoredKeysFile
+      const legacy = parsed as StoredKeysFile
+      // Best-effort transparent upgrade of legacy plaintext key files to sealed storage
+      try {
+        writeAllStoredKeys(legacy, targetDir)
+      } catch {
+        // ignore migration write failure on read-only paths
+      }
+      return legacy
     }
   } catch {
-    // Ignore corrupted key file
+    // Ignore corrupted or undecryptable key file (e.g. restored on another OS user)
   }
   return {}
 }
 
 function writeAllStoredKeys(data: StoredKeysFile, dataDir?: string) {
   const targetDir = resolveDataDir(dataDir)
-  mkdirSync(targetDir, { recursive: true })
-  writeFileSync(keysFilePath(targetDir), JSON.stringify(data, null, 2) + '\n', {
-    encoding: 'utf8',
-    mode: 0o600
-  })
+  const envelope = sealSecretPayload(JSON.stringify(data), targetDir, 'ai-cloud-keys')
+  writeFileAtomic(keysFilePath(targetDir), JSON.stringify(envelope, null, 2) + '\n', 0o600)
 }
 
 export function readStoredCloudKey(

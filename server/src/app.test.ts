@@ -256,7 +256,7 @@ test('contratos V1 após modularização, com SQLite e arquivos temporários', a
     })
     await t.test('isolamento por usuário e exclusão preserva filhas', async () => {
       db.prepare('INSERT INTO users VALUES(?,?,?,?)').run('other', 'other', 'fixture', '2026-01-01')
-      db.prepare('INSERT INTO pages VALUES(?,?,?,?,?,?,?,?,?,?)').run(
+      db.prepare('INSERT INTO pages (id,user_id,parent_id,title,content_json,plain_text,tags_json,pinned,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?)').run(
         'private',
         'other',
         null,

@@ -11,6 +11,7 @@ import {
   isDynamicLocalLockEnabled
 } from './local-lock.js'
 import { SESSION_COOKIE } from './session.js'
+import { clearUnlockedFolders, sessionScopeKey } from '../library/folder-lock.js'
 
 export function authRoutes() {
   const routes = new Hono<AppEnv>()
@@ -76,6 +77,8 @@ export function authRoutes() {
         409
       )
     }
+    const prevToken = getCookie(c, SESSION_COOKIE)
+    clearUnlockedFolders(prevToken ? sessionScopeKey(prevToken) : `local:${c.get('userId')}`)
     const result = await configureLocalLock(c.get('userId'), await c.req.json().catch(() => null))
     if (result.token) {
       authCookie(c, result.token)
@@ -107,7 +110,12 @@ export function authRoutes() {
   })
   routes.post('/auth/logout', (c) => {
     const token = getCookie(c, SESSION_COOKIE)
-    if (token) deleteSession(token)
+    if (token) {
+      clearUnlockedFolders(sessionScopeKey(token))
+      deleteSession(token)
+    } else if (c.get('userId')) {
+      clearUnlockedFolders(`local:${c.get('userId')}`)
+    }
     deleteCookie(c, SESSION_COOKIE, { path: '/', secure: config.cookieSecure })
     return c.json({ ok: true })
   })

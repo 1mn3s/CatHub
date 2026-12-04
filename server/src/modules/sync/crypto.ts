@@ -6,6 +6,12 @@ import {
   scryptSync,
   timingSafeEqual
 } from 'node:crypto'
+import { DATA_DIR } from '../../config.js'
+import {
+  isSealedSecretEnvelope,
+  sealSecretPayload,
+  unsealSecretPayload
+} from '../../persistence/secret-store.js'
 
 export type EncryptedEnvelope = {
   v: 1
@@ -67,38 +73,51 @@ export function decryptWithPassphrase(envelope: EncryptedEnvelope, passphrase: s
   return decrypted.toString('utf8')
 }
 
-// Local device key derived deterministically from userId + deviceId so saved client sync password is not stored in plain text in SQLite.
-function localSecretKey(userId: string, deviceId: string): Buffer {
+// Legacy v1 key derivation kept only to decrypt older saved sync passwords transparently.
+function legacyLocalSecretKey(userId: string, deviceId: string): Buffer {
   return createHash('sha256').update(`cathub-sync-secret:${userId}:${deviceId}`).digest()
 }
 
-export function sealClientPassword(password: string, userId: string, deviceId: string): string {
+export function sealClientPassword(
+  password: string,
+  userId: string,
+  deviceId: string,
+  dataDir = DATA_DIR
+): string {
   if (!password) return ''
-  const key = localSecretKey(userId, deviceId)
-  const iv = randomBytes(12)
-  const cipher = createCipheriv('aes-256-gcm', key, iv)
-  const enc = Buffer.concat([cipher.update(password, 'utf8'), cipher.final()])
-  const tag = cipher.getAuthTag()
-  return JSON.stringify({
-    v: 1,
-    iv: iv.toString('base64'),
-    tag: tag.toString('base64'),
-    data: enc.toString('base64')
-  })
+  const envelope = sealSecretPayload(password, dataDir, `sync-client:${userId}:${deviceId}`)
+  return JSON.stringify(envelope)
 }
 
-export function unsealClientPassword(sealed: string, userId: string, deviceId: string): string {
+export function unsealClientPassword(
+  sealed: string,
+  userId: string,
+  deviceId: string,
+  dataDir = DATA_DIR
+): string {
   if (!sealed) return ''
   try {
-    const parsed = JSON.parse(sealed) as { v: number; iv: string; tag: string; data: string }
-    const key = localSecretKey(userId, deviceId)
-    const decipher = createDecipheriv('aes-256-gcm', key, Buffer.from(parsed.iv, 'base64'))
-    decipher.setAuthTag(Buffer.from(parsed.tag, 'base64'))
-    const dec = Buffer.concat([
-      decipher.update(Buffer.from(parsed.data, 'base64')),
-      decipher.final()
-    ])
-    return dec.toString('utf8')
+    const parsed = JSON.parse(sealed) as Record<string, unknown>
+    if (isSealedSecretEnvelope(parsed)) {
+      return unsealSecretPayload(parsed, dataDir, `sync-client:${userId}:${deviceId}`)
+    }
+    if (
+      parsed &&
+      parsed.v === 1 &&
+      typeof parsed.iv === 'string' &&
+      typeof parsed.tag === 'string' &&
+      typeof parsed.data === 'string'
+    ) {
+      const key = legacyLocalSecretKey(userId, deviceId)
+      const decipher = createDecipheriv('aes-256-gcm', key, Buffer.from(parsed.iv, 'base64'))
+      decipher.setAuthTag(Buffer.from(parsed.tag, 'base64'))
+      const dec = Buffer.concat([
+        decipher.update(Buffer.from(parsed.data, 'base64')),
+        decipher.final()
+      ])
+      return dec.toString('utf8')
+    }
+    return ''
   } catch {
     return ''
   }

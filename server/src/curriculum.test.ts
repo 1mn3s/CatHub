@@ -372,7 +372,7 @@ test('currículo completo: contratos, segurança, movimentos, progresso e recupe
           ).status,
           404
         )
-        db.prepare('INSERT INTO pages VALUES(?,?,?,?,?,?,?,?,?,?)').run(
+        db.prepare('INSERT INTO pages (id,user_id,parent_id,title,content_json,plain_text,tags_json,pinned,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?)').run(
           'foreign-note',
           'other',
           null,

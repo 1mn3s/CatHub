@@ -38,7 +38,12 @@ import {
 import type { CSSProperties } from 'react'
 import { useEditorPreferences } from './features/library/editorPreferences'
 import { DocumentTabs } from './features/library/DocumentTabs'
-import { api, download } from './api'
+import { useDocumentTabs } from './features/library/useDocumentTabs'
+import { usePageCache } from './features/library/usePageCache'
+import { useQuickSync } from './features/sync/useQuickSync'
+import { ApiError, api, download } from './api'
+import { PageConflictDialog, extractDocText } from './features/library/PageConflictDialog'
+import type { PageConflictState } from './features/library/PageConflictDialog'
 import type { NoteDoc, Page, PageMeta, User } from './api'
 import { EditorPane } from './EditorPane'
 import type { EditorControls, EditorMetrics } from './EditorPane'
@@ -49,7 +54,9 @@ import { TreeItem } from './features/library/PageTree'
 import { LearningProvider, LearningIndicator, useLearning } from './features/learning/LearningContext'
 import { LibraryHome, libraryIcon } from './features/library/LibraryHome'
 import type { LibraryMetadata } from './features/library/LibraryHome'
+import type { FolderPasswordMode } from './features/library/FolderPasswordDialog'
 import { SaveQueue } from './features/library/saveQueue'
+import { createIndexedDbDraftStore } from './features/library/draftStore'
 import { NOTE_TEMPLATES, todayIsoLocal } from './features/library/templates'
 import type { NoteTemplate } from './features/library/templates'
 import { changeDocumentView, documentView, DOCUMENT_VIEW_LABELS } from './features/library/documentViews'
@@ -120,6 +127,11 @@ const OcrStudioDialog = lazy(() =>
 )
 const ScratchpadDrawer = lazy(() =>
   import('./components/ScratchpadDrawer').then((m) => ({ default: m.ScratchpadDrawer }))
+)
+const FolderPasswordDialog = lazy(() =>
+  import('./features/library/FolderPasswordDialog').then((m) => ({
+    default: m.FolderPasswordDialog
+  }))
 )
 
 const loadDashboard = () =>
@@ -249,7 +261,6 @@ function PaletteHost(
 
 export default function App() {
   const [editorPreferences, setEditorPreferences] = useEditorPreferences()
-  const [openTabs, setOpenTabs] = useState<string[]>([])
   const [showFullDashboard, setShowFullDashboard] = useState(false)
   const [curriculumInitialId, setCurriculumInitialId] = useState<string | undefined>()
   const [curriculumView, setCurriculumView] = useState<PlanView>('overview')
@@ -311,15 +322,15 @@ export default function App() {
   const [alert, setAlert] = useState(''),
     [toastAction, setToastAction] = useState<{ label: string; run: () => void } | null>(null),
     [scratchpadOpen, setScratchpadOpen] = useState(false),
-    [syncMeta, setSyncMeta] = useState<{ role: 'off' | 'client' | 'server'; autoSyncMinutes: number }>({
-      role: 'off',
-      autoSyncMinutes: 0
-    }),
-    [syncBusy, setSyncBusy] = useState(false),
     [loadingPage, setLoadingPage] = useState(false)
   const [libraryMetadata, setLibraryMetadata] = useState<LibraryMetadata>({})
   const [libraryLoading, setLibraryLoading] = useState(true)
   const [libraryFolder, setLibraryFolder] = useState<string | null>(null)
+  const [folderPwdDialog, setFolderPwdDialog] = useState<{
+    folder: PageMeta
+    mode: FolderPasswordMode
+    afterUnlock?: () => void
+  } | null>(null)
   const [settings, setSettings] = useState(false),
     [settingsSection, setSettingsSection] = useState<SettingsSectionId>('general'),
     [autoCheckUpdates, setAutoCheckUpdates] = useState(false),
@@ -388,11 +399,19 @@ export default function App() {
   const activeId = useRef<string | null>(null)
   const pageRequest = useRef(0)
   const alertTimer = useRef<number | undefined>(undefined)
+  const draftStoreRef = useRef(createIndexedDbDraftStore<Page>())
+  const [pageConflict, setPageConflict] = useState<PageConflictState | null>(null)
+  const [conflictBusy, setConflictBusy] = useState(false)
   const saves = useRef<SaveQueue<Page, Page> | null>(null)
-  // In-memory SWR page cache for instant 0ms tab switching & hover prefetch.
-  const pageCache = useRef<Map<string, Page>>(new Map())
-  const prefetching = useRef<Set<string>>(new Set())
-  const tabsLoadedFor = useRef<string | null>(null)
+  const { openTabs, setOpenTabs, ensureTab, pruneTabs } = useDocumentTabs(auth?.user?.id)
+  const {
+    pageCache,
+    pageVersionsRef,
+    setCachedPage,
+    pruneCache,
+    syncListVersions,
+    prefetchPage: prefetchPageFromCache
+  } = usePageCache()
   const readProgressBarRef = useRef<HTMLDivElement>(null)
   const readProgressRaf = useRef<number | null>(null)
   const noteTitleRef = useRef<HTMLTextAreaElement>(null)
@@ -431,24 +450,7 @@ export default function App() {
     }
   }, [selected])
 
-  useEffect(() => {
-    if (!auth?.user) return
-    let alive = true
-    void api<{ role: 'off' | 'client' | 'server'; autoSyncMinutes: number }>('/sync/status')
-      .then((res) => {
-        if (alive) setSyncMeta({ role: res.role, autoSyncMinutes: res.autoSyncMinutes || 0 })
-      })
-      .catch(() => {})
-    const onChanged = (e: Event) => {
-      const detail = (e as CustomEvent<{ role: 'off' | 'client' | 'server'; autoSyncMinutes: number }>).detail
-      if (detail) setSyncMeta({ role: detail.role, autoSyncMinutes: detail.autoSyncMinutes || 0 })
-    }
-    window.addEventListener('cathub:sync-config-changed', onChanged)
-    return () => {
-      alive = false
-      window.removeEventListener('cathub:sync-config-changed', onChanged)
-    }
-  }, [auth?.user])
+  // Quick sync status & auto-sync live in useQuickSync below.
 
   useEffect(() => {
     const onOpenPalette = () => setPaletteOpen(true)
@@ -492,58 +494,41 @@ export default function App() {
         api<LibraryMetadata>('/workspace/library')
       ])
       setPages(list.pages)
+      syncListVersions(list.pages, (id) => Boolean(saves.current?.getPending(id)))
       setLibraryMetadata(metadata)
-      // Drop deleted page entries from cache & restored openTabs.
       const existingIds = new Set(list.pages.map((p) => p.id))
-      for (const cachedId of pageCache.current.keys()) {
-        if (!existingIds.has(cachedId)) pageCache.current.delete(cachedId)
-      }
-      setOpenTabs((tabs) => {
-        const next = tabs.filter((id) => existingIds.has(id))
-        return next.length === tabs.length ? tabs : next
-      })
+      pruneCache(existingIds)
+      pruneTabs(existingIds)
     } finally {
       setLibraryLoading(false)
     }
+  }, [syncListVersions, pruneCache, pruneTabs])
+
+  const flushAllForSync = useCallback(async () => {
+    if (!saves.current) return true
+    return saves.current.flushAll()
   }, [])
-
-  const triggerQuickSync = useCallback(
-    async (silent = false) => {
-      if (syncBusy) return
-      setSyncBusy(true)
-      try {
-        if (saves.current) await saves.current.flushAll()
-        const res = await api<{ ok: boolean; summary: string }>('/sync/now', { method: 'POST' })
-        pageCache.current.clear()
-        await refreshList()
-        if (activeId.current) {
-          const refreshed = await api<{ page: Page }>(`/pages/${activeId.current}`).catch(() => null)
-          if (refreshed?.page && activeId.current === refreshed.page.id) {
-            pageCache.current.set(refreshed.page.id, refreshed.page)
-            setCurrent(refreshed.page)
-            setDocMetrics(computeDocMetrics(refreshed.page.content))
-          }
-        }
-        if (!silent) message(`Sincronizado: ${res.summary}`)
-      } catch (err) {
-        if (!silent) message(err instanceof Error ? err.message : 'Falha ao sincronizar notas.')
-      } finally {
-        setSyncBusy(false)
-      }
+  const clearCacheForSync = useCallback(() => {
+    pageCache.current.clear()
+  }, [pageCache])
+  const handleRefreshedActivePage = useCallback(
+    (page: Page) => {
+      setCachedPage(page)
+      setCurrent(page)
+      setDocMetrics(computeDocMetrics(page.content))
     },
-    [syncBusy, refreshList, message]
+    [setCachedPage]
   )
-
-  useEffect(() => {
-    if (!auth?.user || syncMeta.role !== 'client' || syncMeta.autoSyncMinutes <= 0) return
-    const ms = syncMeta.autoSyncMinutes * 60_000
-    const timer = window.setInterval(() => {
-      if (document.visibilityState === 'visible' && saveState !== 'saving') {
-        void triggerQuickSync(true)
-      }
-    }, ms)
-    return () => window.clearInterval(timer)
-  }, [auth?.user, syncMeta.role, syncMeta.autoSyncMinutes, saveState, triggerQuickSync])
+  const { syncMeta, syncBusy, triggerQuickSync } = useQuickSync({
+    userId: auth?.user?.id,
+    saveState,
+    flushAll: flushAllForSync,
+    clearCache: clearCacheForSync,
+    refreshList,
+    activeIdRef: activeId,
+    onRefreshedActivePage: handleRefreshedActivePage,
+    message
+  })
 
   useEffect(() => {
     let cancelled = false
@@ -590,27 +575,8 @@ export default function App() {
   useEffect(() => {
     const uid = auth?.user?.id
     if (!uid) return
-    if (tabsLoadedFor.current !== uid) {
-      tabsLoadedFor.current = uid
-      try {
-        const raw = localStorage.getItem(`cathub.tabs.v1.${uid}`)
-        if (raw) {
-          const parsed = JSON.parse(raw)
-          if (Array.isArray(parsed))
-            setOpenTabs(parsed.filter((x): x is string => typeof x === 'string').slice(0, 20))
-        }
-      } catch {}
-    }
     void refreshList().catch((e) => message(e.message))
   }, [auth?.user?.id, refreshList, message])
-
-  useEffect(() => {
-    const uid = auth?.user?.id
-    if (!uid || tabsLoadedFor.current !== uid) return
-    try {
-      localStorage.setItem(`cathub.tabs.v1.${uid}`, JSON.stringify(openTabs))
-    } catch {}
-  }, [openTabs, auth?.user?.id])
 
   useEffect(() => {
     if (!auth?.user || !query.trim()) {
@@ -681,13 +647,21 @@ export default function App() {
 
   if (!saves.current)
     saves.current = new SaveQueue<Page, Page>({
-      persist: async (id, partial) =>
-        (
-          await api<{ page: Page }>(`/pages/${id}`, {
-            method: 'PATCH',
-            body: JSON.stringify(partial)
-          })
-        ).page,
+      persist: async (id, partial) => {
+        const expectedVersion = pageVersionsRef.current.get(id) ?? pageCache.current.get(id)?.version
+        const payload = expectedVersion !== undefined ? { ...partial, expectedVersion } : partial
+        const headers: Record<string, string> = {}
+        if (expectedVersion !== undefined) headers['If-Match'] = `"v${expectedVersion}"`
+        const res = await api<{ page: Page }>(`/pages/${id}`, {
+          method: 'PATCH',
+          headers,
+          body: JSON.stringify(payload)
+        })
+        if (typeof res.page.version === 'number') {
+          pageVersionsRef.current.set(id, res.page.version)
+        }
+        return res.page
+      },
       saved: (id, result, newer) => {
         const merged: Page = {
           ...result,
@@ -704,6 +678,7 @@ export default function App() {
                   pinned: newer?.pinned ?? result.pinned,
                   tags: newer?.tags ?? result.tags,
                   updatedAt: result.updatedAt,
+                  version: result.version,
                   preview: result.plainText.slice(0, 180),
                   documentView: documentView(newer?.content ?? result.content)
                 }
@@ -714,7 +689,43 @@ export default function App() {
       state: (id, state) => {
         if (activeId.current === id) setSaveState(state)
       },
-      error: (_id, error) => message(error instanceof Error ? error.message : 'Falha ao salvar')
+      error: (id, error) => {
+        if (
+          error instanceof ApiError &&
+          error.status === 409 &&
+          error.data?.code === 'PAGE_CONFLICT' &&
+          error.data.serverPage &&
+          typeof error.data.serverPage === 'object'
+        ) {
+          const serverPage = error.data.serverPage as Page
+          const pending = saves.current?.getPending(id) || {}
+          const cached = pageCache.current.get(id)
+          const localTitle =
+            typeof pending.title === 'string'
+              ? pending.title
+              : cached?.title ?? serverPage.title
+          const localText = pending.content
+            ? extractDocText(pending.content)
+            : cached?.plainText ?? ''
+          setPageConflict({
+            pageId: id,
+            expectedVersion:
+              typeof error.data.expectedVersion === 'number' ? error.data.expectedVersion : null,
+            currentVersion:
+              typeof error.data.currentVersion === 'number'
+                ? error.data.currentVersion
+                : serverPage.version ?? null,
+            localTitle,
+            localText,
+            localPatch: pending,
+            serverPage
+          })
+          message('Conflito de edição detectado: compare as versões antes de salvar.')
+          return
+        }
+        message(error instanceof Error ? error.message : 'Falha ao salvar')
+      },
+      draftStore: draftStoreRef.current
     })
   const flush = useCallback((id: string) => saves.current!.flush(id), [])
   const queueSave = useCallback(
@@ -729,9 +740,16 @@ export default function App() {
   useEffect(() => {
     const handle = (e: BeforeUnloadEvent) => {
       if (saves.current?.hasUnsaved()) {
+        saves.current.persistDraftsNow()
         e.preventDefault()
         e.returnValue = ''
       }
+    }
+    const persistOnHide = () => {
+      if (saves.current?.hasUnsaved()) saves.current.persistDraftsNow()
+    }
+    const onVisibility = () => {
+      if (document.visibilityState === 'hidden') persistOnHide()
     }
     const keyboard = (e: KeyboardEvent) => {
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
@@ -740,30 +758,100 @@ export default function App() {
       }
     }
     window.addEventListener('beforeunload', handle)
+    window.addEventListener('pagehide', persistOnHide)
+    document.addEventListener('visibilitychange', onVisibility)
     window.addEventListener('keydown', keyboard)
     return () => {
       window.removeEventListener('beforeunload', handle)
+      window.removeEventListener('pagehide', persistOnHide)
+      document.removeEventListener('visibilitychange', onVisibility)
       window.removeEventListener('keydown', keyboard)
     }
   }, [flush])
 
   const pageById = useMemo(() => new Map(pages.map((p) => [p.id, p])), [pages])
 
-  const prefetchPage = useCallback(
-    (id: string) => {
-      if (pageCache.current.has(id) || prefetching.current.has(id)) return
-      if (libraryMetadata[id]?.kind === 'folder') return
-      prefetching.current.add(id)
-      void api<{ page: Page }>(`/pages/${id}`)
-        .then((res) => {
-          pageCache.current.set(id, res.page)
-        })
-        .catch(() => {})
-        .finally(() => {
-          prefetching.current.delete(id)
-        })
+  const findBlockingLockedFolder = useCallback(
+    (id: string | null): PageMeta | null => {
+      let cursor = id
+      const seen = new Set<string>()
+      while (cursor && !seen.has(cursor)) {
+        seen.add(cursor)
+        const node = pageById.get(cursor)
+        if (!node) break
+        if (node.locked && !node.unlocked) return node
+        cursor = node.parentId
+      }
+      return null
     },
-    [libraryMetadata]
+    [pageById]
+  )
+
+  const openFolderSafe = useCallback(
+    (id: string | null) => {
+      if (!id) {
+        setLibraryFolder(null)
+        return
+      }
+      const blocking = findBlockingLockedFolder(id)
+      if (blocking) {
+        setFolderPwdDialog({
+          folder: blocking,
+          mode: 'unlock',
+          afterUnlock: () => setLibraryFolder(id)
+        })
+        return
+      }
+      setLibraryFolder(id)
+    },
+    [findBlockingLockedFolder]
+  )
+
+  const handleManageFolderLock = useCallback(
+    (page: PageMeta, mode: 'set' | 'change' | 'remove' | 'relock') => {
+      if (mode === 'relock') {
+        void api(`/pages/${encodeURIComponent(page.id)}/lock-session`, { method: 'POST' })
+          .then(async () => {
+            pageCache.current.clear()
+            setLibraryFolder((curr) => {
+              if (!curr) return null
+              let cursor: string | null = curr
+              const seen = new Set<string>()
+              while (cursor && !seen.has(cursor)) {
+                if (cursor === page.id) return null
+                seen.add(cursor)
+                cursor = pageById.get(cursor)?.parentId ?? null
+              }
+              return curr
+            })
+            if (activeId.current) {
+              let cursor: string | null = activeId.current
+              const seen = new Set<string>()
+              while (cursor && !seen.has(cursor)) {
+                if (cursor === page.id) {
+                  activeId.current = null
+                  setSelected(null)
+                  setCurrent(null)
+                  break
+                }
+                seen.add(cursor)
+                cursor = pageById.get(cursor)?.parentId ?? null
+              }
+            }
+            await refreshList()
+            message(`Pasta "${page.title}" trancada novamente.`)
+          })
+          .catch((err) => message(err instanceof Error ? err.message : 'Falha ao trancar pasta.'))
+        return
+      }
+      setFolderPwdDialog({ folder: page, mode })
+    },
+    [pageById, refreshList, message]
+  )
+
+  const prefetchPage = useCallback(
+    (id: string) => prefetchPageFromCache(id, libraryMetadata[id]?.kind === 'folder'),
+    [libraryMetadata, prefetchPageFromCache]
   )
 
   const showLibrary = useCallback(() => {
@@ -777,7 +865,18 @@ export default function App() {
   }, [])
 
   const openPage = useCallback(
-    async (id: string) => {
+    async (id: string, bypassLockCheck = false) => {
+      if (!bypassLockCheck) {
+        const blocking = findBlockingLockedFolder(id)
+        if (blocking) {
+          setFolderPwdDialog({
+            folder: blocking,
+            mode: 'unlock',
+            afterUnlock: () => void openPage(id, true)
+          })
+          return
+        }
+      }
       const request = ++pageRequest.current
       if (activeId.current && !(await flush(activeId.current))) return
       if (request !== pageRequest.current) return
@@ -787,7 +886,7 @@ export default function App() {
       setMobileSidebar(false)
       setMobileDetails(false)
       setSaveState('saved')
-      setOpenTabs((tabs) => (tabs.includes(id) ? tabs : [...tabs, id]))
+      ensureTab(id)
       const cached = pageCache.current.get(id)
       if (cached) {
         setCurrent(cached)
@@ -797,6 +896,7 @@ export default function App() {
         void api<{ page: Page }>(`/pages/${id}`)
           .then((p) => {
             pageCache.current.set(id, p.page)
+        if (typeof p.page.version === 'number') pageVersionsRef.current.set(id, p.page.version)
             if (request === pageRequest.current && !saves.current?.hasUnsaved()) {
               setCurrent((prev) =>
                 prev && prev.id === p.page.id && prev.updatedAt === p.page.updatedAt ? prev : p.page
@@ -813,8 +913,22 @@ export default function App() {
         const p = await api<{ page: Page }>(`/pages/${id}`)
         if (request !== pageRequest.current) return
         pageCache.current.set(id, p.page)
+        if (typeof p.page.version === 'number') pageVersionsRef.current.set(id, p.page.version)
         setCurrent(p.page)
         setDocMetrics(computeDocMetrics(p.page.content))
+        void draftStoreRef.current.loadDraft(id).then((draft) => {
+          if (!draft || request !== pageRequest.current) return
+          message('Rascunho não salvo recuperado do navegador para esta nota.', {
+            label: 'Restaurar rascunho',
+            run: () => {
+              const merged: Page = { ...p.page, ...draft.patch }
+              setCurrent(merged)
+              if (merged.content) setDocMetrics(computeDocMetrics(merged.content))
+              saves.current?.enqueue(id, draft.patch)
+              void saves.current?.flush(id)
+            }
+          })
+        })
       } catch (e) {
         if (request !== pageRequest.current) return
         message(e instanceof Error ? e.message : 'Página não carregada')
@@ -1315,7 +1429,7 @@ export default function App() {
       }
       void (async () => {
         await goHome()
-        setLibraryFolder(id)
+        openFolderSafe(id)
       })()
     },
     [toggleTreeSelection, treeSelectMode, treeSelected.size, libraryMetadata, openPage, goHome]
@@ -3036,7 +3150,7 @@ export default function App() {
               metadata={libraryMetadata}
               folder={libraryFolder}
               loading={libraryLoading}
-              onFolder={setLibraryFolder}
+              onFolder={openFolderSafe}
               query={query}
               onQuery={setQuery}
               searchResults={searchResults}
@@ -3047,6 +3161,7 @@ export default function App() {
               onError={message}
               onBatch={organizePages}
               onChangeView={(id, view) => void setDocumentView(id, view)}
+              onManageFolderLock={handleManageFolderLock}
             />
           ) : (
             <div className={`editor-layout ${splitId || splitAsset ? 'has-split-pane' : ''}`}>
@@ -3564,6 +3679,53 @@ export default function App() {
                 >
                   {treeMenu.page.pinned ? 'Desfavoritar' : 'Favoritar'}
                 </button>
+                {treeMenu.page.locked ? (
+                  <>
+                    {treeMenu.page.unlocked && (
+                      <button
+                        role="menuitem"
+                        onClick={() => {
+                          const page = treeMenu.page
+                          setTreeMenu(null)
+                          handleManageFolderLock(page, 'relock')
+                        }}
+                      >
+                        Trancar pasta agora
+                      </button>
+                    )}
+                    <button
+                      role="menuitem"
+                      onClick={() => {
+                        const page = treeMenu.page
+                        setTreeMenu(null)
+                        handleManageFolderLock(page, 'change')
+                      }}
+                    >
+                      Alterar senha
+                    </button>
+                    <button
+                      role="menuitem"
+                      onClick={() => {
+                        const page = treeMenu.page
+                        setTreeMenu(null)
+                        handleManageFolderLock(page, 'remove')
+                      }}
+                    >
+                      Remover senha
+                    </button>
+                  </>
+                ) : (
+                  <button
+                    role="menuitem"
+                    onClick={() => {
+                      const page = treeMenu.page
+                      setTreeMenu(null)
+                      handleManageFolderLock(page, 'set')
+                    }}
+                  >
+                    Proteger com senha
+                  </button>
+                )}
                 {libraryMetadata[treeMenu.page.id]?.kind !== 'folder' && (
                   <button
                     role="menuitem"
@@ -4088,6 +4250,125 @@ export default function App() {
                 setShowGraph(false)
                 await openPage(res.page.id)
                 message(`Rascunho salvo como nota "${res.page.title}".`)
+              }}
+            />
+          </Suspense>
+        )}
+        {pageConflict && (
+          <PageConflictDialog
+            conflict={pageConflict}
+            busy={conflictBusy}
+            onClose={() => {
+              if (!conflictBusy) setPageConflict(null)
+            }}
+            onKeepServer={() => {
+              const { pageId, serverPage } = pageConflict
+              saves.current?.forget(pageId)
+              pageCache.current.set(pageId, serverPage)
+              if (typeof serverPage.version === 'number') {
+                pageVersionsRef.current.set(pageId, serverPage.version)
+              }
+              setPages((prev) =>
+                prev.map((p) =>
+                  p.id === pageId
+                    ? {
+                        ...p,
+                        title: serverPage.title,
+                        parentId: serverPage.parentId,
+                        pinned: serverPage.pinned,
+                        tags: serverPage.tags,
+                        updatedAt: serverPage.updatedAt,
+                        version: serverPage.version,
+                        preview: serverPage.plainText.slice(0, 180)
+                      }
+                    : p
+                )
+              )
+              if (activeId.current === pageId) {
+                setCurrent(serverPage)
+                setDocMetrics(computeDocMetrics(serverPage.content))
+                setSaveState('saved')
+              }
+              setPageConflict(null)
+              message('Versão do servidor carregada.')
+            }}
+            onOverwriteServer={async () => {
+              const { pageId, serverPage } = pageConflict
+              setConflictBusy(true)
+              try {
+                if (typeof serverPage.version === 'number') {
+                  pageVersionsRef.current.set(pageId, serverPage.version)
+                }
+                const ok = await saves.current?.flush(pageId)
+                if (ok) {
+                  setPageConflict(null)
+                  message('Sua versão foi salva (a versão anterior foi preservada no histórico).')
+                }
+              } finally {
+                setConflictBusy(false)
+              }
+            }}
+            onSaveAsCopy={async () => {
+              const { pageId, localTitle, localPatch, serverPage } = pageConflict
+              setConflictBusy(true)
+              try {
+                const copyTitle = `${(localTitle || serverPage.title).trim()} (conflito)`
+                const copyContent =
+                  localPatch.content ?? pageCache.current.get(pageId)?.content ?? serverPage.content
+                const created = await api<{ page: Page }>('/pages', {
+                  method: 'POST',
+                  body: JSON.stringify({
+                    title: copyTitle,
+                    parentId: serverPage.parentId,
+                    content: copyContent
+                  })
+                })
+                pageCache.current.set(created.page.id, created.page)
+                if (typeof created.page.version === 'number') {
+                  pageVersionsRef.current.set(created.page.id, created.page.version)
+                }
+                saves.current?.forget(pageId)
+                pageCache.current.set(pageId, serverPage)
+                if (typeof serverPage.version === 'number') {
+                  pageVersionsRef.current.set(pageId, serverPage.version)
+                }
+                if (activeId.current === pageId) {
+                  setCurrent(serverPage)
+                  setDocMetrics(computeDocMetrics(serverPage.content))
+                  setSaveState('saved')
+                }
+                await refreshList()
+                setPageConflict(null)
+                message(`Cópia salva como "${created.page.title}" e página original atualizada.`)
+              } catch (err) {
+                message(err instanceof Error ? err.message : 'Falha ao salvar cópia.')
+              } finally {
+                setConflictBusy(false)
+              }
+            }}
+          />
+        )}
+        {folderPwdDialog && (
+          <Suspense fallback={null}>
+            <FolderPasswordDialog
+              folder={folderPwdDialog.folder}
+              mode={folderPwdDialog.mode}
+              onClose={() => setFolderPwdDialog(null)}
+              onSuccess={async () => {
+                const { mode, folder, afterUnlock } = folderPwdDialog
+                setFolderPwdDialog(null)
+                pageCache.current.clear()
+                await refreshList()
+                if (mode === 'unlock') {
+                  message(`Pasta "${folder.title}" desbloqueada.`)
+                  afterUnlock?.()
+                } else if (mode === 'set') {
+                  message(`Senha definida em "${folder.title}". A proteção será sincronizada com outros dispositivos.`)
+                } else if (mode === 'change') {
+                  message(`Senha de "${folder.title}" atualizada.`)
+                } else {
+                  message(`Senha removida de "${folder.title}".`)
+                }
               }}
             />
           </Suspense>

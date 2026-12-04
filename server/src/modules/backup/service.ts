@@ -8,6 +8,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync, unlinkSync } from '
 import { UPLOAD_DIR } from '../../config.js'
 import { AppError } from '../../http/errors.js'
 import { listPages, now } from '../library/repository.js'
+import { assertNoLockedFoldersForBackup } from '../library/service.js'
 import { listUploads } from '../uploads/repository.js'
 import { cleanTitle, cleanTags, normalizeDoc } from '../../content.js'
 import { validImage, extFromMime } from '../uploads/validation.js'
@@ -19,7 +20,29 @@ import { exportFinance, importFinance } from '../finance/backup.js'
 import { exportCalendar, importCalendar } from '../calendar/backup.js'
 import { exportPlugins, importPlugins } from '../plugins/backup.js'
 
+export const BACKUP_INVENTORY = {
+  included: [
+    'pages (incluindo hashes de proteção de pastas)',
+    'uploads (imagens/anexos referenciados)',
+    'curriculum, exercises, learning, dashboard, curriculumImport',
+    'flashcards, finance, calendar, plugins'
+  ],
+  excluded: [
+    'ai-cloud-keys.json (chaves de API de IA protegidas pelo cofre do sistema)',
+    '.cathub-master.dpapi / .cathub-master.key (chave mestra local do dispositivo)',
+    'sync_config.client_password_enc (senha de sincronização vinculada ao dispositivo)',
+    'sessions e sessões de desbloqueio de pastas em memória',
+    'logs de diagnóstico'
+  ],
+  requiresReentryAfterRestore: [
+    'Chaves de API de IA em nuvem (Configurações → IA)',
+    'Senha do cliente de sincronização (Configurações → Sincronização)',
+    'Credenciais de login / desbloqueio de pastas protegidas na nova sessão'
+  ]
+} as const
+
 export function exportBackupWithJson(uid: string) {
+  assertNoLockedFoldersForBackup(uid)
   const pages = listPages(uid).map((p) => ({
     id: p.id,
     parentId: p.parent_id,
@@ -64,7 +87,8 @@ export function exportBackupWithJson(uid: string) {
     flashcards: exportFlashcards(uid),
     finance: exportFinance(uid),
     calendar: exportCalendar(uid),
-    plugins: exportPlugins(uid)
+    plugins: exportPlugins(uid),
+    inventory: BACKUP_INVENTORY
   }
   const json = JSON.stringify(payload, null, 2)
   if (Buffer.byteLength(json) > 60 * 1024 * 1024)

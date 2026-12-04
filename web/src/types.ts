@@ -13,10 +13,13 @@ export type PageMeta = {
   parentId: string | null
   tags: string[]
   pinned: boolean
+  version?: number
   createdAt: string
   updatedAt: string
   preview: string
   documentView?: DocumentView
+  locked?: boolean
+  unlocked?: boolean
 }
 export type Page = Omit<PageMeta, 'preview'> & { content: NoteDoc; plainText: string }
 export type Stats = { pages: number; tags: number; updatedThisWeek: number; attachments: number }

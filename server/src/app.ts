@@ -3,6 +3,7 @@ import { dashboardRoutes } from './modules/dashboard/routes.js'
 import { exerciseRoutes } from './modules/exercises/routes.js'
 import { assessmentRoutes } from './modules/assessment/routes.js'
 import { Hono } from 'hono'
+import { bodyLimit } from 'hono/body-limit'
 import { compress } from 'hono/compress'
 import { serveStatic } from '@hono/node-server/serve-static'
 import { join } from 'node:path'
@@ -72,7 +73,7 @@ export function createApp() {
       } else if (err.status >= 400 && c.req.path !== '/api/auth/me') {
         logWarn('http.appError', `${c.req.method} ${c.req.path} -> ${err.status}: ${err.message}`)
       }
-      return c.json({ error: err.message }, err.status)
+      return c.json({ error: err.message, ...(err.details || {}) }, err.status)
     }
     logError('http.unhandled', `${c.req.method} ${c.req.path} -> 500: ${err.message}`, err)
     console.error('[api]', c.req.method, c.req.path, err)
@@ -99,6 +100,13 @@ export function createApp() {
       })
     }
   })
+  app.use(
+    '/api/*',
+    bodyLimit({
+      maxSize: 65 * 1024 * 1024,
+      onError: (c) => c.json({ error: 'Requisição muito grande' }, 413)
+    })
+  )
   app.use('/api/*', apiMiddleware)
   app.options('/api/health', (c) => {
     if (!config.personalLocal) {

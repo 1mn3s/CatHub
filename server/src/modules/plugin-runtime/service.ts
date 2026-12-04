@@ -4,6 +4,8 @@ import { promises as dns } from 'node:dns'
 import { createConnection, isIP } from 'node:net'
 import { networkInterfaces, platform, arch, release } from 'node:os'
 import { AppError } from '../../http/errors.js'
+import { safeOutboundFetch } from '../../http/outbound-policy.js'
+import { readResponseBytesWithLimit } from '../../http/stream-limits.js'
 import { getPlugin } from '../plugins/service.js'
 import { isPrivateOrMetadataHost } from '../resources/security.js'
 
@@ -64,31 +66,19 @@ const BLOCKED_REQUEST_HEADERS = new Set(['host', 'cookie', 'connection', 'conten
 
 export async function executeSafeProxy(
   rawBody: unknown,
-  options?: { allowLocalhost?: boolean; fetchFn?: typeof fetch }
+  options?: {
+    allowLocalhost?: boolean
+    allowPrivateNetwork?: boolean
+    resolveDns?: boolean
+    lookupFn?: (hostname: string) => Promise<Array<{ address: string }>>
+    fetchFn?: typeof fetch
+  }
 ) {
   const body = rawBody && typeof rawBody === 'object' ? (rawBody as Record<string, unknown>) : {}
   const rawUrl = typeof body.url === 'string' ? body.url.trim() : ''
   const method = typeof body.method === 'string' ? body.method.toUpperCase() : 'GET'
   if (!ALLOWED_PROXY_METHODS.has(method)) {
     throw new AppError(`Método HTTP não suportado: ${method}`, 400)
-  }
-
-  let parsed: URL
-  try {
-    parsed = new URL(rawUrl)
-  } catch {
-    throw new AppError('URL inválida', 400)
-  }
-  if (!['http:', 'https:'].includes(parsed.protocol)) {
-    throw new AppError('Apenas protocolos http e https são permitidos', 400)
-  }
-  const host = parsed.hostname.toLowerCase()
-  if (isPrivateOrMetadataHost(host)) {
-    throw new AppError('Endereço bloqueado pela política anti-SSRF', 403)
-  }
-  const isLocal = host === 'localhost' || host === '127.0.0.1' || host === '::1'
-  if (isLocal && !options?.allowLocalhost) {
-    throw new AppError('Requisições para localhost desabilitadas nas configurações', 403)
   }
 
   const reqHeaders = new Headers()
@@ -110,19 +100,28 @@ export async function executeSafeProxy(
   const controller = new AbortController()
   const timeout = setTimeout(() => controller.abort(), 15_000)
   try {
-    const fetchImpl = options?.fetchFn ?? fetch
-    const res = await fetchImpl(parsed.toString(), {
-      method,
-      headers: reqHeaders,
-      body: reqBody,
-      signal: controller.signal,
-      redirect: 'follow'
-    })
-    const arrayBuf = await res.arrayBuffer()
-    if (arrayBuf.byteLength > 3 * 1024 * 1024) {
-      throw new AppError('Resposta excede o limite seguro de 3 MB', 413)
-    }
-    const text = new TextDecoder('utf-8', { fatal: false }).decode(arrayBuf)
+    const { response: res } = await safeOutboundFetch(
+      rawUrl,
+      {
+        method,
+        headers: reqHeaders,
+        body: reqBody,
+        signal: controller.signal
+      },
+      {
+        allowLocalhost: Boolean(options?.allowLocalhost),
+        allowPrivateNetwork: Boolean(options?.allowPrivateNetwork),
+        resolveDns: options?.resolveDns,
+        lookupFn: options?.lookupFn,
+        fetchFn: options?.fetchFn
+      }
+    )
+    const bytes = await readResponseBytesWithLimit(
+      res,
+      3 * 1024 * 1024,
+      'Resposta excede o limite seguro de 3 MB'
+    )
+    const text = new TextDecoder('utf-8', { fatal: false }).decode(bytes)
     const responseHeaders: Record<string, string> = {}
     res.headers.forEach((val, key) => {
       if (key.toLowerCase() !== 'set-cookie') responseHeaders[key] = val
@@ -132,7 +131,7 @@ export async function executeSafeProxy(
       status: res.status,
       statusText: res.statusText,
       durationMs: Date.now() - startedAt,
-      sizeBytes: arrayBuf.byteLength,
+      sizeBytes: bytes.byteLength,
       contentType: res.headers.get('content-type') || '',
       headers: responseHeaders,
       body: text

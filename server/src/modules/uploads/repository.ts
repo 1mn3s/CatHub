@@ -33,6 +33,27 @@ export function listReferencedUploadStrings(userId: string): string[] {
   collect('SELECT content_json AS t FROM pages WHERE user_id=?', userId)
   collect('SELECT content_json AS t FROM trashed_pages WHERE user_id=?', userId)
   collect('SELECT content_json AS t FROM note_snapshots WHERE user_id=?', userId)
+  collect('SELECT snapshot_json AS t FROM page_revisions WHERE user_id=?', userId)
+  collect(
+    'SELECT url AS t FROM knowledge_documents WHERE user_id=? AND deleted_at IS NULL',
+    userId
+  )
+  collect(
+    'SELECT canonical_url AS t FROM knowledge_documents WHERE user_id=? AND deleted_at IS NULL',
+    userId
+  )
+  collect(
+    'SELECT description AS t FROM knowledge_documents WHERE user_id=? AND deleted_at IS NULL',
+    userId
+  )
+  collect(
+    'SELECT extracted_text AS t FROM knowledge_documents WHERE user_id=? AND deleted_at IS NULL',
+    userId
+  )
+  collect('SELECT front AS t FROM flashcards WHERE user_id=?', userId)
+  collect('SELECT back AS t FROM flashcards WHERE user_id=?', userId)
+  collect('SELECT content AS t FROM chat_messages WHERE user_id=?', userId)
+  collect('SELECT sources_json AS t FROM chat_message_sources WHERE user_id=?', userId)
   collect(
     'SELECT l.content_json AS t FROM curriculum_lessons l JOIN curriculum_items i ON i.id=l.item_id WHERE i.user_id=?',
     userId

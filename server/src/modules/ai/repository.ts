@@ -1,5 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import { db, stmt } from '../../persistence/connection.js'
+import { findBlockingLockedFolder, getUnlockedFolderIds } from '../library/folder-lock.js'
+import { buildUserLockMap } from '../library/service.js'
 import { defaultModelProfile } from './types.js'
 import type {
   AISettings,
@@ -369,8 +371,11 @@ export function readPagesForContext(uid: string, pageIds: string[], maxTotalChar
   const sources: ChatSource[] = []
   let budget = maxTotalChars
   const unique = [...new Set(pageIds)].slice(0, 6)
+  const lockMap = buildUserLockMap(uid)
+  const unlockedIds = getUnlockedFolderIds(uid)
   for (const id of unique) {
     if (budget <= 100) break
+    if (findBlockingLockedFolder(id, lockMap, unlockedIds) !== null) continue
     const row = stmt('SELECT id,title,plain_text FROM pages WHERE id=? AND user_id=?').get(
       id,
       uid
@@ -411,7 +416,7 @@ export function searchNotesForRag(
          WHERE knowledge_fts MATCH ? AND knowledge_fts.kind='note' AND p.user_id=? AND length(trim(p.plain_text)) > 0
          ORDER BY bm25(knowledge_fts, 0, 0, 0, 5.0, 1.0, 2.0), p.updated_at DESC
          LIMIT ?`
-      ).all(ftsExpr, uid, limit + excludeIds.size) as Array<{
+      ).all(ftsExpr, uid, Math.max((limit + excludeIds.size) * 3, 20)) as Array<{
         id: string
         title: string
         snippet: string
@@ -443,18 +448,21 @@ export function searchNotesForRag(
        WHERE user_id=? AND length(trim(plain_text)) > 0 AND (lower(title) LIKE ? ESCAPE '\\' OR lower(plain_text) LIKE ? ESCAPE '\\')
        ORDER BY updated_at DESC
        LIMIT ?`
-    ).all(uid, pattern, pattern, limit + excludeIds.size) as Array<{
+    ).all(uid, pattern, pattern, Math.max((limit + excludeIds.size) * 3, 20)) as Array<{
       id: string
       title: string
       snippet: string
     }>
   }
 
+  const lockMap = buildUserLockMap(uid)
+  const unlockedIds = getUnlockedFolderIds(uid)
   const sources: ChatSource[] = []
   let budget = maxTotalChars
   for (const row of rows) {
     if (sources.length >= limit || budget <= 120) break
     if (excludeIds.has(row.id)) continue
+    if (findBlockingLockedFolder(row.id, lockMap, unlockedIds) !== null) continue
     const snippet = row.snippet.trim().slice(0, Math.min(1100, budget))
     if (!snippet) continue
     budget -= snippet.length

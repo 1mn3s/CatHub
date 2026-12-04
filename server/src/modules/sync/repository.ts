@@ -119,12 +119,12 @@ export function recordTombstone(userId: string, entityType: string, entityId: st
   ).run(userId, entityType, entityId, deletedAt)
 }
 
-export function upsertPageExact(row: PageRow) {
+export function upsertPageExact(row: Omit<PageRow, 'version'> & { version?: number }) {
   const exists = stmt('SELECT 1 FROM pages WHERE id=? AND user_id=?').get(row.id, row.user_id)
   if (exists) {
     stmt(
       `UPDATE pages
-       SET parent_id=?, title=?, content_json=?, plain_text=?, tags_json=?, pinned=?, updated_at=?
+       SET parent_id=?, title=?, content_json=?, plain_text=?, tags_json=?, pinned=?, updated_at=?, version=version+1
        WHERE id=? AND user_id=?`
     ).run(
       row.parent_id,

@@ -1,7 +1,7 @@
 {
   "name": "lm-study-hub",
   "private": true,
-  "version": "1.5.0",
+  "version": "1.6.0",
   "description": "Base pessoal de conhecimento e estudos, self-hosted.",
   "workspaces": [
     "server",
@@ -29,6 +29,7 @@
     "test:access": "npm run build && node scripts/verify-local-access.mjs",
     "test:browser": "npm run build && node scripts/verify-ai-responsiveness.mjs && node scripts/verify-navigation.mjs && node scripts/verify-curriculum.mjs && node scripts/verify-personal-local.mjs && node scripts/verify-model-manager.mjs && node scripts/verify-local-workspace.mjs && node scripts/verify-full-workspace.mjs && node scripts/verify-editor-blocks.mjs && node scripts/verify-hybrid.mjs && node scripts/verify-planner.mjs && node scripts/verify-local-access.mjs && node scripts/verify-library-organization.mjs && node scripts/verify-chat-workspace.mjs && node scripts/verify-hub-plugins.mjs && node scripts/verify-document-views.mjs && node scripts/verify-visual-tools.mjs",
     "backup:local": "node scripts/backup-local.mjs",
+    "bench:library": "node --import tsx scripts/bench-large-library.mjs",
     "db:migrate": "npm run db:migrate -w server",
     "test:document-views": "npm run build && node scripts/verify-document-views.mjs",
     "test:visual-tools": "npm run build && node scripts/verify-visual-tools.mjs",

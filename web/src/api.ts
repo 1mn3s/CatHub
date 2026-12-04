@@ -1,6 +1,17 @@
 export type { NoteDoc, User, PageMeta, Page, Stats } from './types'
 import { reportClientLog } from './diagnostics/clientLogger'
 
+export class ApiError extends Error {
+  readonly status: number
+  readonly data?: Record<string, unknown>
+  constructor(message: string, status: number, data?: Record<string, unknown>) {
+    super(message)
+    this.name = 'ApiError'
+    this.status = status
+    this.data = data
+  }
+}
+
 const inflightGets = new Map<string, Promise<unknown>>()
 
 export async function api<T>(path: string, options: RequestInit = {}): Promise<T> {
@@ -38,7 +49,7 @@ export async function api<T>(path: string, options: RequestInit = {}): Promise<T
           message: `${method} /api${path} -> HTTP ${response.status}: ${msg}`
         })
       }
-      throw new Error(msg)
+      throw new ApiError(msg, response.status, data && typeof data === 'object' ? data : undefined)
     }
     return (await response.json()) as T
   })()

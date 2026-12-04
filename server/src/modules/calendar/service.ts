@@ -1,6 +1,8 @@
 import { randomUUID } from 'node:crypto'
 import { db } from '../../persistence/connection.js'
 import { AppError } from '../../http/errors.js'
+import { safeOutboundFetch, validateOutboundUrlSync } from '../../http/outbound-policy.js'
+import { readResponseTextWithLimit } from '../../http/stream-limits.js'
 import { parseIcsCalendar } from './ics.js'
 
 export type CalendarProvider = 'google' | 'outlook' | 'apple' | 'ical'
@@ -76,15 +78,10 @@ function normalizeFeedUrl(raw: string): string {
   const trimmed = raw.trim()
   if (!trimmed) throw new AppError('Informe o link iCal (.ics) da agenda.', 400)
   const normalized = trimmed.replace(/^webcals?:\/\//i, 'https://')
-  let parsed: URL
-  try {
-    parsed = new URL(normalized)
-  } catch {
-    throw new AppError('Link de agenda inválido. Use um endereço https:// ou webcal:// válido.', 400)
-  }
-  if (!['http:', 'https:'].includes(parsed.protocol)) {
-    throw new AppError('Apenas links HTTP, HTTPS ou WebCal são suportados.', 400)
-  }
+  const parsed = validateOutboundUrlSync(normalized, {
+    allowLocalhost: false,
+    allowPrivateNetwork: false
+  })
   return parsed.toString()
 }
 
@@ -200,21 +197,30 @@ export async function syncFeed(
     const timer = setTimeout(() => controller.abort(), 15_000)
     let rawText = ''
     try {
-      const response = await fetcher(existing.url, {
-        method: 'GET',
-        headers: {
-          Accept: 'text/calendar, text/plain;q=0.9, */*;q=0.1',
-          'User-Agent': 'CatHub-Calendar-Sync/1.0'
+      const { response } = await safeOutboundFetch(
+        existing.url,
+        {
+          method: 'GET',
+          headers: {
+            Accept: 'text/calendar, text/plain;q=0.9, */*;q=0.1',
+            'User-Agent': 'CatHub-Calendar-Sync/1.0'
+          },
+          signal: controller.signal
         },
-        signal: controller.signal
-      })
+        {
+          allowLocalhost: false,
+          allowPrivateNetwork: false,
+          fetchFn: fetcher
+        }
+      )
       if (!response.ok) {
         throw new Error(`Servidor da agenda respondeu HTTP ${response.status}.`)
       }
-      rawText = await response.text()
-      if (rawText.length > 5 * 1024 * 1024) {
-        throw new Error('Arquivo iCal excede o limite de 5 MB.')
-      }
+      rawText = await readResponseTextWithLimit(
+        response,
+        5 * 1024 * 1024,
+        'Arquivo iCal excede o limite de 5 MB.'
+      )
     } finally {
       clearTimeout(timer)
     }

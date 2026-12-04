@@ -90,13 +90,28 @@ try {
         },
         uploads: before,
         localWorkspace: workspaceBefore,
+        inventory: {
+          included: ['study-hub.sqlite', 'uploads/*', '.cathub/*'],
+          excluded: [
+            'ai-cloud-keys.json (chaves de API de IA protegidas pelo cofre do sistema)',
+            '.cathub-master.dpapi / .cathub-master.key (chave mestra vinculada ao dispositivo)',
+            'logs/* (logs de diagnóstico)'
+          ],
+          requiresReentryAfterRestore: [
+            'Chaves de API de IA em nuvem (Configurações → IA)',
+            'Senha de cliente de sincronização (Configurações → Sincronização)',
+            'Sessões de desbloqueio de pastas protegidas'
+          ]
+        },
         integrity: 'ok'
       },
       null,
       2
     )
   )
-  console.info(`Verified backup: ${target} (${before.length} uploads)`)
+  console.info(
+    `Verified backup: ${target} (${before.length} uploads). Credenciais locais (chaves de IA e chave mestra do dispositivo) são excluídas intencionalmente e devem ser recadastradas ao restaurar em outro dispositivo.`
+  )
 } finally {
   db.close()
 }

@@ -21,7 +21,7 @@ test('local password: no registration, existing owner preserved, APIs locked, se
     'unchanged-hash',
     'date'
   )
-  db.prepare('INSERT INTO pages VALUES(?,?,?,?,?,?,?,?,?,?)').run(
+  db.prepare('INSERT INTO pages (id,user_id,parent_id,title,content_json,plain_text,tags_json,pinned,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?)').run(
     'note',
     'owner',
     null,

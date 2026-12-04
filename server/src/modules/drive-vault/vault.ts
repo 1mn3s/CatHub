@@ -1,5 +1,6 @@
-import { gunzipSync, gzipSync } from 'node:zlib'
+import { gzipSync } from 'node:zlib'
 import { AppError } from '../../http/errors.js'
+import { gunzipWithLimit } from '../../http/stream-limits.js'
 import { exportBackupWithJson, importBackup } from '../backup/service.js'
 import { decryptWithPassphrase, encryptWithPassphrase } from '../sync/crypto.js'
 import type { EncryptedEnvelope } from '../sync/crypto.js'
@@ -61,8 +62,18 @@ export function createEncryptedVault(userId: string, rawPassphrase: unknown) {
   }
 }
 
-export function decryptVaultPayload(rawVaultText: string, rawPassphrase: unknown): unknown {
+export const MAX_VAULT_TEXT_BYTES = 65 * 1024 * 1024
+export const MAX_VAULT_DECOMPRESSED_BYTES = 65 * 1024 * 1024
+
+export function decryptVaultPayload(
+  rawVaultText: string,
+  rawPassphrase: unknown,
+  maxDecompressedBytes = MAX_VAULT_DECOMPRESSED_BYTES
+): unknown {
   const passphrase = validateVaultPassphrase(rawPassphrase)
+  if (Buffer.byteLength(rawVaultText, 'utf8') > MAX_VAULT_TEXT_BYTES) {
+    throw new AppError('Arquivo do cofre excede o limite seguro de 65 MB.', 413)
+  }
   let parsed: Partial<EncryptedVaultFile>
   try {
     parsed = JSON.parse(rawVaultText) as Partial<EncryptedVaultFile>
@@ -88,9 +99,14 @@ export function decryptVaultPayload(rawVaultText: string, rawPassphrase: unknown
   }
 
   try {
-    const plainJson = gunzipSync(Buffer.from(compressedBase64, 'base64')).toString('utf8')
+    const plainJson = gunzipWithLimit(
+      Buffer.from(compressedBase64, 'base64'),
+      maxDecompressedBytes,
+      'Conteúdo descomprimido do cofre excede o limite seguro.'
+    ).toString('utf8')
     return JSON.parse(plainJson)
-  } catch {
+  } catch (err) {
+    if (err instanceof AppError) throw err
     throw new AppError('Conteúdo interno do cofre corrompido.', 400)
   }
 }

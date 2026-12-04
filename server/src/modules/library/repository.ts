@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto'
 import { db, stmt } from '../../persistence/connection.js'
 import { normalizeDoc, plainText } from '../../content.js'
 import { isDocumentView } from '../../document-views.js'
+import { extractFolderLockFromDoc, stripFolderLockFromDoc } from './folder-lock.js'
 
 export type PageRow = {
   id: string
@@ -12,17 +13,20 @@ export type PageRow = {
   plain_text: string
   tags_json: string
   pinned: number
+  version: number
   created_at: string
   updated_at: string
 }
 export type PageMetaRow = {
   document_view?: string
+  locked?: number
   id: string
   parent_id: string | null
   title: string
   preview: string
   tags_json: string
   pinned: number
+  version: number
   created_at: string
   updated_at: string
 }
@@ -37,25 +41,33 @@ export type UploadRow = {
 }
 export const now = () => new Date().toISOString()
 export const emptyDoc = () => ({ type: 'doc', content: [{ type: 'paragraph' }] })
-export const parsePage = (p: PageRow) => ({
-  id: p.id,
-  parentId: p.parent_id,
-  title: p.title,
-  content: JSON.parse(p.content_json),
-  plainText: p.plain_text,
-  tags: JSON.parse(p.tags_json) as string[],
-  pinned: !!p.pinned,
-  createdAt: p.created_at,
-  updatedAt: p.updated_at
-})
+export const parsePage = (p: PageRow) => {
+  const rawContent = JSON.parse(p.content_json)
+  const locked = extractFolderLockFromDoc(rawContent) !== null
+  return {
+    id: p.id,
+    parentId: p.parent_id,
+    title: p.title,
+    content: stripFolderLockFromDoc(rawContent),
+    plainText: p.plain_text,
+    tags: JSON.parse(p.tags_json) as string[],
+    pinned: !!p.pinned,
+    version: p.version ?? 1,
+    locked,
+    createdAt: p.created_at,
+    updatedAt: p.updated_at
+  }
+}
 export const parsePageMeta = (p: PageMetaRow) => ({
   documentView: isDocumentView(p.document_view) ? p.document_view : 'note',
+  locked: Boolean(p.locked),
   id: p.id,
   parentId: p.parent_id,
   title: p.title,
   preview: p.preview,
   tags: JSON.parse(p.tags_json) as string[],
   pinned: !!p.pinned,
+  version: p.version ?? 1,
   createdAt: p.created_at,
   updatedAt: p.updated_at
 })
@@ -69,16 +81,18 @@ export const listPages = (userId: string) =>
   ) as PageRow[]
 export const listPagesMeta = (userId: string) =>
   stmt(
-    `SELECT id,parent_id,title,substr(plain_text,1,180) AS preview,tags_json,pinned,created_at,updated_at,
-      json_extract(content_json,'$.attrs.documentView') AS document_view
+    `SELECT id,parent_id,title,substr(plain_text,1,180) AS preview,tags_json,pinned,version,created_at,updated_at,
+      json_extract(content_json,'$.attrs.documentView') AS document_view,
+      CASE WHEN json_extract(content_json,'$.attrs.folderLock.hash') IS NOT NULL THEN 1 ELSE 0 END AS locked
      FROM pages WHERE user_id=? ORDER BY pinned DESC, updated_at DESC`
   ).all(userId) as PageMetaRow[]
 export const searchPagesFts = (userId: string, ftsQuery: string) =>
   stmt(
     `SELECT p.id,p.parent_id,p.title,
       COALESCE(NULLIF(snippet(knowledge_fts,4,'','','…',24),''), substr(p.plain_text,1,180)) AS preview,
-      p.tags_json,p.pinned,p.created_at,p.updated_at,
-      json_extract(p.content_json,'$.attrs.documentView') AS document_view
+      p.tags_json,p.pinned,p.version,p.created_at,p.updated_at,
+      json_extract(p.content_json,'$.attrs.documentView') AS document_view,
+      CASE WHEN json_extract(p.content_json,'$.attrs.folderLock.hash') IS NOT NULL THEN 1 ELSE 0 END AS locked
      FROM knowledge_fts
      JOIN pages p ON p.id=knowledge_fts.entity_id
      WHERE knowledge_fts MATCH ? AND knowledge_fts.kind='note' AND p.user_id=?
@@ -86,8 +100,9 @@ export const searchPagesFts = (userId: string, ftsQuery: string) =>
   ).all(ftsQuery, userId) as PageMetaRow[]
 export const searchPagesLike = (userId: string, pattern: string) =>
   stmt(
-    `SELECT id,parent_id,title,substr(plain_text,1,180) AS preview,tags_json,pinned,created_at,updated_at,
-      json_extract(content_json,'$.attrs.documentView') AS document_view
+    `SELECT id,parent_id,title,substr(plain_text,1,180) AS preview,tags_json,pinned,version,created_at,updated_at,
+      json_extract(content_json,'$.attrs.documentView') AS document_view,
+      CASE WHEN json_extract(content_json,'$.attrs.folderLock.hash') IS NOT NULL THEN 1 ELSE 0 END AS locked
      FROM pages
      WHERE user_id=? AND (lower(title) LIKE ? ESCAPE '\\' OR lower(plain_text) LIKE ? ESCAPE '\\' OR lower(tags_json) LIKE ? ESCAPE '\\')
      ORDER BY pinned DESC, updated_at DESC`
@@ -97,20 +112,26 @@ export const listPageParents = (userId: string) =>
     id: string
     parent_id: string | null
   }>
+export const listPageLockNodes = (userId: string) =>
+  stmt(
+    `SELECT id, parent_id,
+      CASE WHEN json_extract(content_json,'$.attrs.folderLock.hash') IS NOT NULL THEN 1 ELSE 0 END AS locked
+     FROM pages WHERE user_id=?`
+  ).all(userId) as Array<{ id: string; parent_id: string | null; locked: number }>
 export const listPageStatsRows = (userId: string) =>
   stmt('SELECT tags_json,updated_at FROM pages WHERE user_id=?').all(userId) as Array<{
     tags_json: string
     updated_at: string
   }>
 export const movePageParent = (id: string, userId: string, parentId: string | null, date: string) =>
-  stmt('UPDATE pages SET parent_id=?,updated_at=? WHERE id=? AND user_id=?').run(
+  stmt('UPDATE pages SET parent_id=?,updated_at=?,version=version+1 WHERE id=? AND user_id=?').run(
     parentId,
     date,
     id,
     userId
   )
 export const setPagePinned = (id: string, userId: string, pinned: boolean, date: string) =>
-  stmt('UPDATE pages SET pinned=?,updated_at=? WHERE id=? AND user_id=?').run(
+  stmt('UPDATE pages SET pinned=?,updated_at=?,version=version+1 WHERE id=? AND user_id=?').run(
     pinned ? 1 : 0,
     date,
     id,
@@ -199,9 +220,9 @@ export const createPage = (
   return getPage(id, userId)!
 }
 
-export function updatePageRow(page: PageRow) {
+export function updatePageRow(page: Omit<PageRow, 'version'> & { version?: number }) {
   stmt(
-    `UPDATE pages SET parent_id=?,title=?,content_json=?,plain_text=?,tags_json=?,pinned=?,updated_at=? WHERE id=? AND user_id=?`
+    `UPDATE pages SET parent_id=?,title=?,content_json=?,plain_text=?,tags_json=?,pinned=?,updated_at=?,version=version+1 WHERE id=? AND user_id=?`
   ).run(
     page.parent_id,
     page.title,
@@ -213,6 +234,23 @@ export function updatePageRow(page: PageRow) {
     page.id,
     page.user_id
   )
+}
+export function updatePageRowExpectedVersion(page: PageRow, expectedVersion: number): boolean {
+  const res = stmt(
+    `UPDATE pages SET parent_id=?,title=?,content_json=?,plain_text=?,tags_json=?,pinned=?,updated_at=?,version=version+1 WHERE id=? AND user_id=? AND version=?`
+  ).run(
+    page.parent_id,
+    page.title,
+    page.content_json,
+    page.plain_text,
+    page.tags_json,
+    page.pinned,
+    page.updated_at,
+    page.id,
+    page.user_id,
+    expectedVersion
+  )
+  return res.changes > 0
 }
 export function deletePageRow(id: string, userId: string) {
   db.transaction(() => {
@@ -345,6 +383,7 @@ export function listGraphSources(userId: string) {
     title: string
     content_json: string
     pinned: number
+  version: number
     updated_at: string
   }>
   const lessonLinks = stmt(

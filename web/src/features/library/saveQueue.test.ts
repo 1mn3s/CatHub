@@ -108,3 +108,58 @@ test('enqueueLazy serializa conteúdo apenas no flush e notifica estado uma vez'
     queue.dispose()
   }
 })
+
+
+test('persiste rascunhos duráveis em falha/pagehide e limpa após flush bem-sucedido', async () => {
+  const stored = new Map<string, { id: string; patch: Partial<Draft>; savedAt: number }>()
+  const draftStore = {
+    saveDraft(id: string, patch: Partial<Draft>) {
+      const prev = stored.get(id)
+      stored.set(id, { id, patch: { ...(prev?.patch || {}), ...patch }, savedAt: Date.now() })
+    },
+    async loadDraft(id: string) {
+      return stored.get(id) ?? null
+    },
+    async listDrafts() {
+      return [...stored.values()]
+    },
+    deleteDraft(id: string) {
+      stored.delete(id)
+    }
+  }
+
+  let failNext = true
+  const queue = new SaveQueue<Draft, void>({
+    delay: 10000,
+    draftDelay: 10000,
+    draftStore,
+    persist: async () => {
+      if (failNext) throw new Error('network down')
+    },
+    saved: () => {},
+    state: () => {},
+    error: () => {}
+  })
+
+  try {
+    // Lazy edit persisted immediately on pagehide/visibilitychange
+    queue.enqueueLazy('p1', () => ({ content: 'Conteúdo em rascunho' }))
+    queue.persistDraftsNow()
+    assert.deepEqual(stored.get('p1')?.patch, { content: 'Conteúdo em rascunho' })
+
+    // Failed flush keeps merged draft durably stored and flushAll returns false
+    queue.enqueue('p1', { title: 'Título novo' })
+    assert.equal(await queue.flushAll(), false)
+    assert.deepEqual(stored.get('p1')?.patch, {
+      content: 'Conteúdo em rascunho',
+      title: 'Título novo'
+    })
+
+    // Successful flush clears durable draft
+    failNext = false
+    assert.equal(await queue.flushAll(), true)
+    assert.equal(stored.has('p1'), false)
+  } finally {
+    queue.dispose()
+  }
+})

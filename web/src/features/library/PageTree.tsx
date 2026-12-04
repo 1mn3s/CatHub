@@ -1,5 +1,5 @@
 import { memo, useEffect, useMemo, useRef, useState } from 'react'
-import { ChevronRight, ChevronDown, MoreHorizontal, Pin, Plus } from 'lucide-react'
+import { ChevronRight, ChevronDown, Lock, LockOpen, MoreHorizontal, Pin, Plus } from 'lucide-react'
 import type { PageMeta } from '../../api'
 import { libraryIcon } from './LibraryHome'
 import type { LibraryMetadata } from './LibraryHome'
@@ -52,7 +52,8 @@ export const TreeItem = memo(function TreeItem({
       .filter((p) => p.parentId === page.id)
       .sort((a, b) => Number(b.pinned) - Number(a.pinned) || a.title.localeCompare(b.title))
   }, [childrenMap, pages, page.id])
-  const folded = collapsed.has(page.id),
+  const isSealed = Boolean(page.locked && !page.unlocked)
+  const folded = isSealed || collapsed.has(page.id),
     Icon = libraryIcon(page, metadata)
 
   useEffect(() => () => window.clearTimeout(expandTimer.current), [])
@@ -139,13 +140,17 @@ export const TreeItem = memo(function TreeItem({
       >
         <button
           className="fold-btn"
-          aria-label={folded ? 'Expandir' : 'Recolher'}
+          aria-label={isSealed ? 'Pasta protegida por senha' : folded ? 'Expandir' : 'Recolher'}
           onClick={() => {
+            if (isSealed) {
+              onSelect(page.id)
+              return
+            }
             const next = new Set(collapsed)
             next.has(page.id) ? next.delete(page.id) : next.add(page.id)
             setCollapsed(next)
           }}
-          disabled={!children.length}
+          disabled={!children.length && !isSealed}
         >
           {children.length ? (
             folded ? (
@@ -172,10 +177,17 @@ export const TreeItem = memo(function TreeItem({
         <button
           className="tree-select"
           onClick={(event) => onSelect(page.id, event)}
-          onMouseEnter={() => onPrefetch?.(page.id)}
+          onMouseEnter={() => { if (!isSealed) onPrefetch?.(page.id) }}
         >
           <Icon size={16} strokeWidth={1.8} />
           <span>{page.title}</span>
+          {page.locked && (
+            page.unlocked ? (
+              <LockOpen size={12} className="pin-icon" style={{ color: '#10b981' }} aria-label="Desbloqueada" />
+            ) : (
+              <Lock size={12} className="pin-icon" style={{ color: 'var(--orange, #d97706)' }} aria-label="Protegida por senha" />
+            )
+          )}
           {page.pinned && <Pin size={12} className="pin-icon" />}
         </button>
         <div className="tree-item-actions">

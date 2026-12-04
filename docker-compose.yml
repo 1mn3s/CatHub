@@ -5,6 +5,7 @@ services:
     restart: unless-stopped
     environment:
       NODE_ENV: production
+      CATSTUDY_MODE: '${CATSTUDY_MODE:-AUTHENTICATED}'
       PORT: '8787'
       HOST: '0.0.0.0'
       DATA_DIR: '/app/data'
@@ -19,3 +20,15 @@ services:
       - ./data:/app/data
     security_opt:
       - no-new-privileges:true
+    healthcheck:
+      test:
+        [
+          'CMD',
+          'node',
+          '-e',
+          "fetch('http://127.0.0.1:'+(process.env.PORT||8787)+'/api/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"
+        ]
+      interval: 30s
+      timeout: 5s
+      start_period: 15s
+      retries: 3

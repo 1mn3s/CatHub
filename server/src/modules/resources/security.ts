@@ -1,6 +1,6 @@
 import { resolve, sep } from 'node:path'
-import { isIP } from 'node:net'
 import { AppError } from '../../http/errors.js'
+import { classifyHost } from '../../http/outbound-policy.js'
 
 const TRUSTED_RESOURCE_HOSTS = new Set([
   'download.kiwix.org',
@@ -18,17 +18,8 @@ const TRUSTED_RESOURCE_HOSTS = new Set([
 ])
 
 export function isPrivateOrMetadataHost(hostname: string): boolean {
-  const lower = hostname.toLowerCase().replace(/^\[|\]$/g, '')
-  if (lower === 'metadata.google.internal' || lower === '169.254.169.254' || lower === '0.0.0.0') {
-    return true
-  }
-  const ipVersion = isIP(lower)
-  if (ipVersion === 4) {
-    const parts = lower.split('.').map(Number)
-    if (parts[0] === 169 && parts[1] === 254) return true
-    if (parts[0] === 0) return true
-  }
-  return false
+  const kind = classifyHost(hostname)
+  return kind === 'metadata' || kind === 'private'
 }
 
 export function validateResourceDownloadUrl(rawUrl: string): URL {

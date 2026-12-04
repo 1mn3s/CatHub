@@ -19,7 +19,7 @@ test('007 aditiva: banco V6 existente e banco novo, sem alteração de conteúdo
       if (existing) migrate(db, migrations.slice(0, 6))
       if (existing) {
         db.prepare('INSERT INTO users VALUES(?,?,?,?)').run('owner', 'migration', 'hash', 'date')
-        db.prepare('INSERT INTO pages VALUES(?,?,?,?,?,?,?,?,?,?)').run(
+        db.prepare('INSERT INTO pages (id,user_id,parent_id,title,content_json,plain_text,tags_json,pinned,created_at,updated_at) VALUES(?,?,?,?,?,?,?,?,?,?)').run(
           'note',
           'owner',
           null,

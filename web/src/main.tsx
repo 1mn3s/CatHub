@@ -5,13 +5,7 @@ import { AppearanceProvider } from './features/appearance/AppearanceContext'
 import { applyAppearanceToDom, loadAppearance } from './features/appearance/appearance'
 import { AppErrorBoundary } from './components/AppErrorBoundary'
 import { installGlobalClientLogger } from './diagnostics/clientLogger'
-import './tokens.css'
-import './styles.css'
-import './clean.css'
-import './enhancements.css'
-import './hub-plugins.css'
-import './ux.css'
-import './polish.css'
+import './styles/index.css'
 
 installGlobalClientLogger()
 applyAppearanceToDom(loadAppearance())
