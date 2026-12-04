@@ -929,3 +929,116 @@
     grid-template-columns: 1fr;
   }
 }
+
+
+/* ===== CatHub Plugin Ecosystem Workspace Utilities ===== */
+.eco-split {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: 16px;
+  align-items: start;
+}
+
+.eco-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.eco-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+
+.eco-mono {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 0.85rem;
+}
+
+.eco-pre {
+  margin: 0;
+  padding: 12px 14px;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background: var(--surface2);
+  color: var(--text);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 0.82rem;
+  line-height: 1.5;
+  overflow: auto;
+  max-height: 420px;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.eco-table-wrap {
+  width: 100%;
+  overflow-x: auto;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+}
+
+.eco-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.84rem;
+}
+
+.eco-table th,
+.eco-table td {
+  padding: 8px 11px;
+  border-bottom: 1px solid var(--border);
+  text-align: left;
+  vertical-align: top;
+}
+
+.eco-table th {
+  background: var(--surface2);
+  font-weight: 700;
+  color: var(--muted);
+  font-size: 0.78rem;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+}
+
+.eco-table tr:last-child td {
+  border-bottom: 0;
+}
+
+.eco-periodic-grid {
+  display: grid;
+  grid-template-columns: repeat(18, minmax(42px, 1fr));
+  gap: 4px;
+  overflow-x: auto;
+  padding-bottom: 6px;
+}
+
+.eco-el-cell {
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  padding: 4px 3px;
+  background: var(--surface2);
+  color: var(--text);
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  min-height: 52px;
+  transition: transform 120ms ease, border-color 120ms ease;
+}
+
+.eco-el-cell:hover,
+.eco-el-cell.active {
+  border-color: var(--accent);
+  background: var(--accent-dim);
+  transform: translateY(-1px);
+}
+
+@media (max-width: 900px) {
+  .eco-split {
+    grid-template-columns: 1fr;
+  }
+}

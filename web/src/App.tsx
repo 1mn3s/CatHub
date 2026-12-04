@@ -155,6 +155,11 @@ const loadPlugins = () =>
     default: module.PluginsWorkspace
   }))
 
+const loadPluginHost = () =>
+  import('./plugins/PluginHostWorkspace').then((module) => ({
+    default: module.PluginHostWorkspace
+  }))
+
 const loadCalendar = () =>
   import('./features/calendar/CalendarWorkspace').then((module) => ({
     default: module.CalendarWorkspace
@@ -253,6 +258,7 @@ export default function App() {
   const [showFlashcards, setShowFlashcards] = useState(false)
   const [showGraph, setShowGraph] = useState(false)
   const [hubSection, setHubSection] = useState<HubSectionId | null>(null)
+  const [activePluginRoute, setActivePluginRoute] = useState<{ id: string; query?: string } | null>(null)
   const [studiesTab, setStudiesTab] = useState<'dashboard' | 'plan' | 'flashcards'>('dashboard')
   const [aiAdminTab, setAiAdminTab] = useState<AIAdminTab | null>(null)
   const [splitEditMode, setSplitEditMode] = useState(false)
@@ -1509,6 +1515,15 @@ export default function App() {
         setShowFlashcards(false)
         setHubSection(null)
         setShowGraph(true)
+      } else if (route.section === 'plugin') {
+        setShowCurriculum(false)
+        setShowFullDashboard(false)
+        setShowChat(false)
+        setShowFlashcards(false)
+        setShowGraph(false)
+        setAiAdminTab(null)
+        setHubSection(null)
+        setActivePluginRoute({ id: route.pluginId, query: route.query })
       } else if (
         route.section === 'plugins' ||
         route.section === 'calendar' ||
@@ -1522,6 +1537,7 @@ export default function App() {
         setShowFlashcards(false)
         setShowGraph(false)
         setAiAdminTab(null)
+        setActivePluginRoute(null)
         setHubSection(route.section)
       } else {
         setShowCurriculum(false)
@@ -1530,6 +1546,7 @@ export default function App() {
         setShowFlashcards(false)
         setShowGraph(false)
         setHubSection(null)
+        setActivePluginRoute(null)
         if (route.pageId) {
           await openPage(route.pageId)
         } else {
@@ -1569,7 +1586,9 @@ export default function App() {
   useEffect(() => {
     if (!auth?.user || !initialHashApplied.current) return
     const nextRoute: AppRoute =
-      hubSection === 'studies'
+      activePluginRoute
+        ? { section: 'plugin', pluginId: activePluginRoute.id, query: activePluginRoute.query }
+        : hubSection === 'studies'
         ? {
             section: 'studies',
             tab: studiesTab,
@@ -1603,7 +1622,9 @@ export default function App() {
     }
     const brand = appearanceSettings.brandName.trim() || 'CatHub'
     document.title =
-      hubSection === 'studies'
+      activePluginRoute
+        ? `${activePluginRoute.id} · ${brand}`
+        : hubSection === 'studies'
         ? `Estudos · ${brand}`
         : hubSection === 'plugins'
           ? `Central de Plugins · ${brand}`
@@ -1631,6 +1652,7 @@ export default function App() {
   }, [
     auth?.user,
     appearanceSettings.brandName,
+    activePluginRoute,
     hubSection,
     studiesTab,
     showFlashcards,
@@ -1745,7 +1767,27 @@ export default function App() {
         setShowFlashcards(false)
         setShowGraph(false)
         setAiAdminTab(null)
+        setActivePluginRoute(null)
         setHubSection(section)
+        setMobileSidebar(false)
+      })()
+    },
+    [flush]
+  )
+
+  const openEcosystemPlugin = useCallback(
+    (pluginId: string, query?: string) => {
+      void (async () => {
+        if (activeId.current && !(await flush(activeId.current))) return
+        pageRequest.current++
+        setShowCurriculum(false)
+        setShowFullDashboard(false)
+        setShowChat(false)
+        setShowFlashcards(false)
+        setShowGraph(false)
+        setAiAdminTab(null)
+        setHubSection(null)
+        setActivePluginRoute({ id: pluginId, query })
         setMobileSidebar(false)
       })()
     },
@@ -1940,6 +1982,66 @@ export default function App() {
           )}
         </AsyncFeature>
       )
+    if (activePluginRoute)
+      return (
+        <AsyncFeature
+          loader={loadPluginHost}
+          label={activePluginRoute.id}
+          onExit={() => {
+            setActivePluginRoute(null)
+            openHubSection('plugins')
+          }}
+        >
+          {(PluginHostWorkspace) => (
+            <PluginHostWorkspace
+              pluginId={activePluginRoute.id}
+              initialQuery={activePluginRoute.query}
+              theme={theme}
+              onTheme={toggleLightDark}
+              onSettings={() => openSettings('general')}
+              onBackToHub={() => {
+                setActivePluginRoute(null)
+                openHubSection('plugins')
+              }}
+              onOpenPlugin={openEcosystemPlugin}
+              onOpenNote={(id) => {
+                setActivePluginRoute(null)
+                setHubSection(null)
+                void openPage(id)
+              }}
+              onNoteCreated={() => {
+                void refreshList()
+              }}
+              onLibrary={() => {
+                setActivePluginRoute(null)
+                void goHome()
+              }}
+              onCurriculum={() => {
+                setActivePluginRoute(null)
+                openCurriculumView()
+              }}
+              onDashboard={() => {
+                setActivePluginRoute(null)
+                openDashboardView()
+              }}
+              onChat={() => {
+                setActivePluginRoute(null)
+                openChatView()
+              }}
+              onFlashcards={() => {
+                setActivePluginRoute(null)
+                openFlashcardsView()
+              }}
+              onGraph={() => {
+                setActivePluginRoute(null)
+                openGraphView()
+              }}
+              onCalendar={() => openHubSection('calendar')}
+              onFinance={() => openHubSection('finance')}
+            />
+          )}
+        </AsyncFeature>
+      )
     if (hubSection === 'plugins')
       return (
         <AsyncFeature
@@ -1965,6 +2067,7 @@ export default function App() {
               onFinance={() => openHubSection('finance')}
               onDriveVault={() => openHubSection('drive-vault')}
               onStudies={() => openHubSection('studies')}
+              onOpenPlugin={openEcosystemPlugin}
             />
           )}
         </AsyncFeature>
@@ -3718,7 +3821,11 @@ export default function App() {
       documentId={selected}
       documentTitle={current?.title || ''}
     >
-      <PluginsProvider enabled={Boolean(user)} onOpenSection={openHubSection}>
+      <PluginsProvider
+        enabled={Boolean(user)}
+        onOpenSection={openHubSection}
+        onOpenPlugin={openEcosystemPlugin}
+      >
         <AIProvider
           key={user.id}
           hidePanel={focused}

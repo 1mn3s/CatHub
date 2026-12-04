@@ -9,12 +9,14 @@ export type AppRoute =
   | { section: 'flashcards' }
   | { section: 'graph' }
   | { section: 'plugins' }
+  | { section: 'plugin'; pluginId: string; query?: string }
   | { section: 'calendar' }
   | { section: 'finance' }
   | { section: 'drive-vault' }
   | { section: 'studio' }
 
 const VALID_ID = /^[a-zA-Z0-9_-]{1,100}$/
+const VALID_PLUGIN_SLUG = /^[a-z][a-z0-9-]{1,48}$/
 const PLAN_VIEWS = new Set<PlanView>(['overview', 'learning', 'exercises', 'import'])
 
 function safeDecode(segment: string): string | null {
@@ -72,11 +74,22 @@ export function parseHash(rawHash: string): AppRoute {
     }
   }
 
+  if (head === 'plugins') {
+    if (parts.length >= 2) {
+      const slug = parts[1].toLowerCase()
+      if (VALID_PLUGIN_SLUG.test(slug)) {
+        const params = new URLSearchParams(rawQuery)
+        const q = params.get('q')?.trim() || undefined
+        return q ? { section: 'plugin', pluginId: slug, query: q } : { section: 'plugin', pluginId: slug }
+      }
+    }
+    return { section: 'plugins' }
+  }
+
   if (head === 'dashboard') return { section: 'dashboard' }
   if (head === 'chat') return { section: 'chat' }
   if (head === 'flashcards') return { section: 'flashcards' }
   if (head === 'graph') return { section: 'graph' }
-  if (head === 'plugins') return { section: 'plugins' }
   if (head === 'calendar') return { section: 'calendar' }
   if (head === 'finance') return { section: 'finance' }
   if (head === 'drive-vault') return { section: 'drive-vault' }
@@ -110,6 +123,10 @@ export function formatHash(route: AppRoute): string {
       return '#/graph'
     case 'plugins':
       return '#/plugins'
+    case 'plugin':
+      return route.query
+        ? `#/plugins/${encodeURIComponent(route.pluginId)}?q=${encodeURIComponent(route.query)}`
+        : `#/plugins/${encodeURIComponent(route.pluginId)}`
     case 'calendar':
       return '#/calendar'
     case 'finance':

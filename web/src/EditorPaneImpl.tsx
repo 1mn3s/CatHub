@@ -28,10 +28,13 @@ import {
 } from './features/library/editorKeyboardFlow'
 import { SearchHighlight, searchHighlightKey } from './features/library/searchHighlight'
 import { EditorBlockHandle } from './features/library/EditorBlockHandle'
+import { usePlugins } from './features/plugins/PluginsContext'
 import type { EditorHeading, EditorMetrics, EditorPaneProps } from './EditorPane'
 import {
   Bold,
+  BookA,
   Italic,
+  Languages,
   Underline,
   Strikethrough,
   Code,
@@ -164,6 +167,7 @@ export function EditorPane({
   onReady
 }: EditorPaneProps) {
   const ai = useAIActions()
+  const { openPlugin } = usePlugins()
   const hintId = useId()
   const wrapRef = useRef<HTMLDivElement>(null)
   const uploadRef = useRef<HTMLInputElement>(null)
@@ -1980,6 +1984,30 @@ export function EditorPane({
             onClick={() => onCreateFlashcard(selectedText.trim())}
           >
             <Layers size={13} /> Card
+          </button>
+        )}
+        {selectedText.trim() && selectedText.trim().length <= 80 && (
+          <button
+            type="button"
+            className="bubble-fc-btn"
+            title="Consultar no CatDictionary"
+            aria-label="Consultar seleção no dicionário"
+            onMouseDown={(event) => event.preventDefault()}
+            onClick={() => openPlugin('catdictionary', selectedText.trim())}
+          >
+            <BookA size={13} /> Dict
+          </button>
+        )}
+        {selectedText.trim() && (
+          <button
+            type="button"
+            className="bubble-fc-btn"
+            title="Traduzir no CatTranslate"
+            aria-label="Traduzir seleção"
+            onMouseDown={(event) => event.preventDefault()}
+            onClick={() => openPlugin('cattranslate', selectedText.trim().slice(0, 600))}
+          >
+            <Languages size={13} /> Traduzir
           </button>
         )}
       </BubbleMenu>

@@ -28,6 +28,7 @@ import {
 } from 'lucide-react'
 import { Dialog } from './Dialog'
 import { api } from '../api'
+import { usePlugins } from '../features/plugins/PluginsContext'
 import type { PageMeta } from '../types'
 
 type CurriculumItemLite = {
@@ -44,7 +45,7 @@ type ConversationLite = {
 
 type PaletteEntry = {
   id: string
-  group: 'Ações' | 'Páginas' | 'Currículo' | 'Chat IA'
+  group: 'Ações' | 'Páginas' | 'Currículo' | 'Chat IA' | 'Plugins'
   label: string
   subtitle?: string
   icon: typeof FileText
@@ -113,6 +114,7 @@ export function CommandPalette({
   onToggleFocus?: () => void
 }) {
   const [query, setQuery] = useState('')
+  const { plugins, openPlugin } = usePlugins()
   const [index, setIndex] = useState(0)
   const [remotePages, setRemotePages] = useState<PageMeta[] | null>(null)
   const [conversations, setConversations] = useState<ConversationLite[]>([])
@@ -416,13 +418,32 @@ export function CommandPalette({
           }))
         : []
 
-    return [...matchedPages, ...matchedCurriculum, ...matchedChats, ...matchedActions]
+    const matchedPlugins: PaletteEntry[] = q
+      ? plugins
+          .filter((p) => {
+            const hay = `${p.name} ${p.id} ${p.tagline} ${p.category}`.toLocaleLowerCase('pt-BR')
+            return hay.includes(q)
+          })
+          .slice(0, 8)
+          .map((p) => ({
+            id: `plugin-${p.id}`,
+            group: 'Plugins',
+            label: p.name,
+            subtitle: p.tagline,
+            icon: Sparkles,
+            run: wrap(() => openPlugin(p.id))
+          }))
+      : []
+
+    return [...matchedPages, ...matchedPlugins, ...matchedCurriculum, ...matchedChats, ...matchedActions]
   }, [
     query,
     remotePages,
     pages,
     curriculum,
     conversations,
+    plugins,
+    openPlugin,
     theme,
     onClose,
     onNewPage,
