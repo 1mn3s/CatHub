@@ -1,4 +1,5 @@
 import { ECOSYSTEM_PLUGINS } from './catalog.js'
+import { MODULE_TO_SUITE, SUITE_PLUGINS, getSuiteMemberIds } from './suites.js'
 import { validatePluginManifest } from './types.js'
 import type { PluginCategory, PluginManifest, PluginPlatformMatrix } from './types.js'
 
@@ -15,10 +16,14 @@ export type {
   PluginPlatformMatrix,
   PluginSettingField,
   PluginStatusNotes,
+  PluginSubmoduleRef,
+  PluginTier,
   PlatformSupport
 } from './types.js'
 
 export { PLUGIN_CATEGORIES, validatePluginManifest } from './types.js'
+export { ECOSYSTEM_PLUGINS } from './catalog.js'
+export { MODULE_TO_SUITE, SUITE_PLUGINS, getSuiteMemberIds } from './suites.js'
 
 const CORE_PLATFORMS: PluginPlatformMatrix = {
   windows: 'full',
@@ -38,6 +43,7 @@ export const CORE_PLUGINS: readonly PluginManifest[] = [
     category: 'productivity',
     version: '1.0.0',
     lifecycle: 'core',
+    tier: 'core',
     icon: 'graduation',
     route: '#/studies',
     defaultEnabled: true,
@@ -81,6 +87,7 @@ export const CORE_PLUGINS: readonly PluginManifest[] = [
     category: 'integrations',
     version: '1.0.0',
     lifecycle: 'core',
+    tier: 'core',
     icon: 'calendar',
     route: '#/calendar',
     defaultEnabled: true,
@@ -125,6 +132,7 @@ export const CORE_PLUGINS: readonly PluginManifest[] = [
     category: 'finance',
     version: '1.0.0',
     lifecycle: 'core',
+    tier: 'core',
     icon: 'wallet',
     route: '#/finance',
     defaultEnabled: true,
@@ -168,6 +176,7 @@ export const CORE_PLUGINS: readonly PluginManifest[] = [
     category: 'integrations',
     version: '1.0.0',
     lifecycle: 'core',
+    tier: 'core',
     icon: 'cloud-lock',
     route: '#/drive-vault',
     defaultEnabled: true,
@@ -203,15 +212,26 @@ export const CORE_PLUGINS: readonly PluginManifest[] = [
   }
 ] as const
 
+// Top-level Hub list: 4 Core + 12 Unified Suites (7 Destaques + 5 Especializadas)
 export const BUILTIN_PLUGINS: readonly PluginManifest[] = [
   ...CORE_PLUGINS,
-  ...ECOSYSTEM_PLUGINS
+  ...SUITE_PLUGINS
 ] as const
 
-const manifestById = new Map<string, PluginManifest>(BUILTIN_PLUGINS.map((p) => [p.id, p]))
+// Full registry including all 39 underlying modules (resolvable individually for settings, routes & future extraction)
+export const ALL_MODULES: readonly PluginManifest[] = ECOSYSTEM_PLUGINS.map((m) => ({
+  ...m,
+  tier: 'module',
+  suiteId: MODULE_TO_SUITE[m.id]
+}))
+
+const manifestById = new Map<string, PluginManifest>([
+  ...BUILTIN_PLUGINS.map((p) => [p.id, p] as const),
+  ...ALL_MODULES.map((m) => [m.id, m] as const)
+])
 
 // Valida todos os manifestos no bootstrap para garantir integridade estrutural.
-for (const manifest of BUILTIN_PLUGINS) {
+for (const manifest of manifestById.values()) {
   const check = validatePluginManifest(manifest)
   if (!check.valid) {
     throw new Error(`Manifesto inválido para plugin ${manifest.id}: ${check.errors.join('; ')}`)
@@ -228,13 +248,24 @@ export function listPluginsByCategory(category: PluginCategory): PluginManifest[
 
 export function getDistributionCatalog() {
   return {
-    schemaVersion: 1,
+    schemaVersion: 2,
     coreVersion: '1.3.0',
     generatedAt: new Date().toISOString(),
     remoteCatalogSupported: true,
-    packages: BUILTIN_PLUGINS.map((p) => ({
+    suites: SUITE_PLUGINS.map((s) => ({
+      id: s.id,
+      name: s.name,
+      tier: s.tier,
+      version: s.version,
+      category: s.category,
+      modules: s.modules?.map((m) => m.id) ?? [],
+      distribution: s.distribution
+    })),
+    packages: [...BUILTIN_PLUGINS, ...ALL_MODULES].map((p) => ({
       id: p.id,
       name: p.name,
+      tier: p.tier,
+      suiteId: p.suiteId ?? null,
       version: p.version,
       category: p.category,
       lifecycle: p.lifecycle,

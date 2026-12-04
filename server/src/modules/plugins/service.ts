@@ -1,6 +1,6 @@
 import { db } from '../../persistence/connection.js'
 import { AppError } from '../../http/errors.js'
-import { BUILTIN_PLUGINS, getPluginManifest, validatePluginManifest } from './registry.js'
+import { ALL_MODULES, BUILTIN_PLUGINS, getPluginManifest, validatePluginManifest } from './registry.js'
 import type { PluginManifest } from './registry.js'
 
 export type PluginRecord = PluginManifest & {
@@ -80,6 +80,23 @@ export function listPlugins(userId: string): PluginRecord[] {
   const byId = new Map(rows.map((r) => [r.plugin_id, r]))
 
   return BUILTIN_PLUGINS.map((manifest) => {
+    const saved = byId.get(manifest.id)
+    return {
+      ...manifest,
+      enabled: saved ? saved.enabled === 1 : manifest.defaultEnabled,
+      config: { ...defaultConfigFor(manifest), ...parseConfig(saved?.config_json) },
+      updatedAt: saved?.updated_at ?? null
+    }
+  })
+}
+
+export function listAllSubmodules(userId: string): PluginRecord[] {
+  const rows = db
+    .prepare('SELECT plugin_id, enabled, config_json, updated_at FROM plugin_states WHERE user_id = ?')
+    .all(userId) as StateRow[]
+  const byId = new Map(rows.map((r) => [r.plugin_id, r]))
+
+  return ALL_MODULES.map((manifest) => {
     const saved = byId.get(manifest.id)
     return {
       ...manifest,

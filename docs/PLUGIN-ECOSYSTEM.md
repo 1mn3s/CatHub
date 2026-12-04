@@ -1,6 +1,26 @@
-# CatHub — Arquitetura do Ecossistema Embrionário de Plugins
+# CatHub — Arquitetura do Ecossistema de Plugins (12 Suítes Consolidadas)
 
-Este documento descreve a arquitetura modular implementada no CatHub (v1.3.0+) para suportar o ecossistema embrionário de **39 plugins open source** em conjunto com os **4 plugins core** (`studies`, `calendar`, `finance`, `drive-vault`), preservando integralmente funcionalidades e dados existentes.
+Este documento descreve a arquitetura modular implementada no CatHub (v1.3.0+), consolidando os **39 módulos open source** em **12 Suítes temáticas** (**Top 7 Destaques** + **5 Especializadas**) ao lado dos **4 plugins núcleo** (`studies`, `calendar`, `finance`, `drive-vault`), preservando integralmente funcionalidades, dados e a capacidade de extração individual futura.
+
+## Suítes Consolidadas
+
+### Top 7 Destaques
+1. **CatKnowledge** (`#/plugins/catknowledge`): `CatPedia` + `CatBooks` + `CatResearch`
+2. **CatLingua** (`#/plugins/catlingua`): `CatDictionary` + `CatTranslate` + `CatLanguages` + `CatGrammar`
+3. **CatDocs** (`#/plugins/catdocs`): `CatPDF` + `CatOCR` + `CatReader`
+4. **CatSTEM** (`#/plugins/catstem`): `CatCalculator` + `CatMath` + `CatStatistics` + `CatConverter`
+5. **CatScienceLab** (`#/plugins/catsciencelab`): `CatChemistry` + `CatPhysics`
+6. **CatDataStudio** (`#/plugins/catdatastudio`): `CatData` + `CatDatabase` + `CatCharts` (com fluxo integrado `SQL → ECharts`)
+7. **CatDevTools** (`#/plugins/catdevtools`): `CatDev` + `CatIT` + `CatRegex` + `CatAPI` + `CatGit` + `CatTerminal`
+
+### 5 Suítes Especializadas
+8. **CatSecNet** (`#/plugins/catsecnet`): `CatCyber` + `CatNetwork`
+9. **CatMediaStudio** (`#/plugins/catmediastudio`): `CatAudio` + `CatVoice` + `CatImage` + `CatMedia`
+10. **CatAtlas** (`#/plugins/catatlas`): `CatMaps` + `CatNavigation` + `CatCountries` + `CatWeather`
+11. **CatCosmos** (`#/plugins/catcosmos`): `CatAstronomy` + `CatSpace`
+12. **CatMarkets** (`#/plugins/catmarkets`): `CatEconomy` + `CatCurrency`
+
+> Rotas individuais (ex.: `#/plugins/catdictionary?q=algoritmo`) continuam válidas e abrem automaticamente a suíte correspondente na aba exata (`#/plugins/catlingua?tab=catdictionary&q=algoritmo`).
 
 ## 1. Visão Geral da Arquitetura
 

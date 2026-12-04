@@ -17,7 +17,13 @@ export default function CatChartsView({ config, host }: PluginViewProps) {
   const chartInstanceRef = useRef<echarts.ECharts | null>(null)
   const [title, setTitle] = useState('Horas de Estudo por Matéria')
   const [kind, setKind] = useState<ChartKind>((config.defaultChartType as ChartKind) || 'bar')
-  const [csv, setCsv] = useState(DEFAULT_CHART_CSV)
+  const [csv, setCsv] = useState(host.initialQuery && host.initialQuery.includes(',') ? host.initialQuery : DEFAULT_CHART_CSV)
+
+  useEffect(() => {
+    if (host.initialQuery && host.initialQuery.includes(',')) {
+      setCsv(host.initialQuery)
+    }
+  }, [host.initialQuery])
 
   const parsed = useMemo(() => {
     try {

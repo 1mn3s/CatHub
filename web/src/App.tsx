@@ -258,7 +258,7 @@ export default function App() {
   const [showFlashcards, setShowFlashcards] = useState(false)
   const [showGraph, setShowGraph] = useState(false)
   const [hubSection, setHubSection] = useState<HubSectionId | null>(null)
-  const [activePluginRoute, setActivePluginRoute] = useState<{ id: string; query?: string } | null>(null)
+  const [activePluginRoute, setActivePluginRoute] = useState<{ id: string; tab?: string; query?: string } | null>(null)
   const [studiesTab, setStudiesTab] = useState<'dashboard' | 'plan' | 'flashcards'>('dashboard')
   const [aiAdminTab, setAiAdminTab] = useState<AIAdminTab | null>(null)
   const [splitEditMode, setSplitEditMode] = useState(false)
@@ -1523,7 +1523,7 @@ export default function App() {
         setShowGraph(false)
         setAiAdminTab(null)
         setHubSection(null)
-        setActivePluginRoute({ id: route.pluginId, query: route.query })
+        setActivePluginRoute({ id: route.pluginId, tab: route.tab, query: route.query })
       } else if (
         route.section === 'plugins' ||
         route.section === 'calendar' ||
@@ -1587,7 +1587,7 @@ export default function App() {
     if (!auth?.user || !initialHashApplied.current) return
     const nextRoute: AppRoute =
       activePluginRoute
-        ? { section: 'plugin', pluginId: activePluginRoute.id, query: activePluginRoute.query }
+        ? { section: 'plugin', pluginId: activePluginRoute.id, tab: activePluginRoute.tab, query: activePluginRoute.query }
         : hubSection === 'studies'
         ? {
             section: 'studies',
@@ -1776,7 +1776,7 @@ export default function App() {
   )
 
   const openEcosystemPlugin = useCallback(
-    (pluginId: string, query?: string) => {
+    (pluginId: string, query?: string, tab?: string) => {
       void (async () => {
         if (activeId.current && !(await flush(activeId.current))) return
         pageRequest.current++
@@ -1787,7 +1787,7 @@ export default function App() {
         setShowGraph(false)
         setAiAdminTab(null)
         setHubSection(null)
-        setActivePluginRoute({ id: pluginId, query })
+        setActivePluginRoute({ id: pluginId, tab, query })
         setMobileSidebar(false)
       })()
     },
@@ -1995,7 +1995,11 @@ export default function App() {
           {(PluginHostWorkspace) => (
             <PluginHostWorkspace
               pluginId={activePluginRoute.id}
+              initialTab={activePluginRoute.tab}
               initialQuery={activePluginRoute.query}
+              onTabChange={(nextTab) =>
+                setActivePluginRoute((curr) => (curr ? { ...curr, tab: nextTab } : curr))
+              }
               theme={theme}
               onTheme={toggleLightDark}
               onSettings={() => openSettings('general')}

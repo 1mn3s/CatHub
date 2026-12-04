@@ -9,13 +9,14 @@ export type HubSectionId = 'plugins' | 'studies' | 'calendar' | 'finance' | 'dri
 
 type PluginsContextValue = {
   plugins: PluginRecord[]
+  modules: PluginRecord[]
   loading: boolean
   isEnabled: (id: string) => boolean
   togglePlugin: (id: string, enabled: boolean) => Promise<void>
   updatePluginConfig: (id: string, configPatch: Record<string, unknown>) => Promise<void>
   refreshPlugins: () => Promise<void>
   openHubSection: (section: HubSectionId) => void
-  openPlugin: (pluginId: string, query?: string) => void
+  openPlugin: (pluginId: string, query?: string, tab?: string) => void
 }
 
 const CORE_PLATFORMS = {
@@ -36,6 +37,7 @@ const DEFAULT_PLUGINS: PluginRecord[] = [
     category: 'productivity',
     version: '1.0.0',
     lifecycle: 'core',
+    tier: 'core',
     icon: 'graduation',
     route: '#/studies',
     defaultEnabled: true,
@@ -70,6 +72,7 @@ const DEFAULT_PLUGINS: PluginRecord[] = [
     category: 'integrations',
     version: '1.0.0',
     lifecycle: 'core',
+    tier: 'core',
     icon: 'calendar',
     route: '#/calendar',
     defaultEnabled: true,
@@ -104,6 +107,7 @@ const DEFAULT_PLUGINS: PluginRecord[] = [
     category: 'finance',
     version: '1.0.0',
     lifecycle: 'core',
+    tier: 'core',
     icon: 'wallet',
     route: '#/finance',
     defaultEnabled: true,
@@ -137,6 +141,7 @@ const DEFAULT_PLUGINS: PluginRecord[] = [
     category: 'integrations',
     version: '1.0.0',
     lifecycle: 'core',
+    tier: 'core',
     icon: 'cloud-lock',
     route: '#/drive-vault',
     defaultEnabled: true,
@@ -165,6 +170,7 @@ const DEFAULT_PLUGINS: PluginRecord[] = [
 
 const PluginsContext = createContext<PluginsContextValue>({
   plugins: DEFAULT_PLUGINS,
+  modules: [],
   loading: false,
   isEnabled: (id) => DEFAULT_PLUGINS.some((p) => p.id === id && p.enabled),
   togglePlugin: async () => {},
@@ -173,9 +179,13 @@ const PluginsContext = createContext<PluginsContextValue>({
   openHubSection: (section) => {
     window.location.hash = `#/${section}`
   },
-  openPlugin: (pluginId, query) => {
-    window.location.hash = query
-      ? `#/plugins/${encodeURIComponent(pluginId)}?q=${encodeURIComponent(query)}`
+  openPlugin: (pluginId, query, tab) => {
+    const qs = new URLSearchParams()
+    if (tab) qs.set('tab', tab)
+    if (query) qs.set('q', query)
+    const suffix = qs.toString()
+    window.location.hash = suffix
+      ? `#/plugins/${encodeURIComponent(pluginId)}?${suffix}`
       : `#/plugins/${encodeURIComponent(pluginId)}`
   }
 })
@@ -188,19 +198,23 @@ export function PluginsProvider({
 }: {
   enabled?: boolean
   onOpenSection: (section: HubSectionId) => void
-  onOpenPlugin?: (pluginId: string, query?: string) => void
+  onOpenPlugin?: (pluginId: string, query?: string, tab?: string) => void
   children: ReactNode
 }) {
   const [plugins, setPlugins] = useState<PluginRecord[]>(DEFAULT_PLUGINS)
+  const [modules, setModules] = useState<PluginRecord[]>([])
   const [loading, setLoading] = useState(false)
 
   const refreshPlugins = useCallback(async () => {
     if (!enabled) return
     setLoading(true)
     try {
-      const res = await api<{ plugins: PluginRecord[] }>('/plugins')
+      const res = await api<{ plugins: PluginRecord[]; modules?: PluginRecord[] }>('/plugins')
       if (Array.isArray(res.plugins) && res.plugins.length > 0) {
         setPlugins(res.plugins)
+      }
+      if (Array.isArray(res.modules)) {
+        setModules(res.modules)
       }
     } catch {
       // Keep defaults when offline or unauthenticated
@@ -215,14 +229,17 @@ export function PluginsProvider({
 
   const togglePlugin = useCallback(async (id: string, nextEnabled: boolean) => {
     setPlugins((prev) => prev.map((p) => (p.id === id ? { ...p, enabled: nextEnabled } : p)))
+    setModules((prev) => prev.map((m) => (m.id === id ? { ...m, enabled: nextEnabled } : m)))
     try {
       const res = await api<{ plugin: PluginRecord }>(`/plugins/${encodeURIComponent(id)}`, {
         method: 'PATCH',
         body: JSON.stringify({ enabled: nextEnabled })
       })
       setPlugins((prev) => prev.map((p) => (p.id === id ? res.plugin : p)))
+      setModules((prev) => prev.map((m) => (m.id === id ? res.plugin : m)))
     } catch (err) {
       setPlugins((prev) => prev.map((p) => (p.id === id ? { ...p, enabled: !nextEnabled } : p)))
+      setModules((prev) => prev.map((m) => (m.id === id ? { ...m, enabled: !nextEnabled } : m)))
       throw err
     }
   }, [])
@@ -234,35 +251,48 @@ export function PluginsProvider({
         body: JSON.stringify({ config: configPatch })
       })
       setPlugins((prev) => prev.map((p) => (p.id === id ? res.plugin : p)))
+      setModules((prev) => prev.map((m) => (m.id === id ? res.plugin : m)))
     },
     []
   )
 
   const isEnabled = useCallback(
-    (id: string) => plugins.some((p) => p.id === id && p.enabled),
-    [plugins]
+    (id: string) =>
+      plugins.some((p) => p.id === id && p.enabled) ||
+      modules.some((m) => m.id === id && m.enabled),
+    [plugins, modules]
   )
 
   const openPlugin = useCallback(
-    (pluginId: string, query?: string) => {
+    (pluginId: string, query?: string, tab?: string) => {
       if (pluginId === 'studies' || pluginId === 'calendar' || pluginId === 'finance' || pluginId === 'drive-vault') {
         onOpenSection(pluginId)
         return
       }
+      // Redireciona automaticamente submódulo individual para sua Suíte na aba correta
+      const subMod = modules.find((m) => m.id === pluginId)
+      const targetId = subMod?.suiteId ?? pluginId
+      const targetTab = subMod?.suiteId ? (tab ?? pluginId) : tab
+
       if (onOpenPlugin) {
-        onOpenPlugin(pluginId, query)
+        onOpenPlugin(targetId, query, targetTab)
       } else {
-        window.location.hash = query
-          ? `#/plugins/${encodeURIComponent(pluginId)}?q=${encodeURIComponent(query)}`
-          : `#/plugins/${encodeURIComponent(pluginId)}`
+        const qs = new URLSearchParams()
+        if (targetTab) qs.set('tab', targetTab)
+        if (query) qs.set('q', query)
+        const suffix = qs.toString()
+        window.location.hash = suffix
+          ? `#/plugins/${encodeURIComponent(targetId)}?${suffix}`
+          : `#/plugins/${encodeURIComponent(targetId)}`
       }
     },
-    [onOpenSection, onOpenPlugin]
+    [modules, onOpenSection, onOpenPlugin]
   )
 
   const value = useMemo<PluginsContextValue>(
     () => ({
       plugins,
+      modules,
       loading,
       isEnabled,
       togglePlugin,
@@ -271,7 +301,7 @@ export function PluginsProvider({
       openHubSection: onOpenSection,
       openPlugin
     }),
-    [plugins, loading, isEnabled, togglePlugin, updatePluginConfig, refreshPlugins, onOpenSection, openPlugin]
+    [plugins, modules, loading, isEnabled, togglePlugin, updatePluginConfig, refreshPlugins, onOpenSection, openPlugin]
   )
 
   return <PluginsContext.Provider value={value}>{children}</PluginsContext.Provider>

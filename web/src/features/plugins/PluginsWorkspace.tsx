@@ -3,12 +3,12 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import {
   ArrowRight,
   Blocks,
-  CheckCircle2,
   Cpu,
   Download,
   Eye,
   FolderOpen,
   HardDrive,
+  Layers,
   Moon,
   Pause,
   Puzzle,
@@ -16,6 +16,7 @@ import {
   Search,
   Settings2,
   Sparkles,
+  Star,
   Sun,
   Trash2,
   Upload,
@@ -56,10 +57,10 @@ type Props = {
   onFinance: () => void
   onDriveVault: () => void
   onStudies?: () => void
-  onOpenPlugin?: (pluginId: string) => void
+  onOpenPlugin?: (pluginId: string, query?: string, tab?: string) => void
 }
 
-type HubTab = 'all' | 'active' | 'experimental' | 'available' | 'resources'
+type HubTab = 'all' | 'featured' | 'specialized' | 'core' | 'active' | 'resources'
 
 export function PluginsWorkspace({
   theme,
@@ -77,7 +78,7 @@ export function PluginsWorkspace({
   onStudies,
   onOpenPlugin
 }: Props) {
-  const { plugins, togglePlugin, updatePluginConfig, openPlugin } = usePlugins()
+  const { plugins, modules, togglePlugin, updatePluginConfig, openPlugin } = usePlugins()
   const [tab, setTab] = useState<HubTab>('all')
   const [category, setCategory] = useState<'all' | PluginCategory>('all')
   const [search, setSearch] = useState('')
@@ -87,7 +88,6 @@ export function PluginsWorkspace({
   const [notice, setNotice] = useState('')
   const [configPluginId, setConfigPluginId] = useState<string | null>(null)
 
-  // Resource Manager state
   const [resources, setResources] = useState<ResourceView[]>([])
   const [storage, setStorage] = useState<ResourceStorageInfo | null>(null)
   const [resourceSearch, setResourceSearch] = useState('')
@@ -117,29 +117,43 @@ export function PluginsWorkspace({
   }, [resources, refreshResources])
 
   const activeCount = plugins.filter((p) => p.enabled).length
-  const experimentalCount = plugins.filter((p) => p.lifecycle === 'experimental').length
-  const offlineCapableCount = plugins.filter((p) => p.connectivity !== 'online').length
+  const featuredCount = plugins.filter((p) => p.tier === 'featured').length
+  const specializedCount = plugins.filter((p) => p.tier === 'specialized').length
+  const coreCount = plugins.filter((p) => p.tier === 'core' || p.lifecycle === 'core').length
+  const totalToolsCount = modules.length || 39
 
+  // Map resources to both their individual module AND parent Suite
   const resourcesByPlugin = useMemo(() => {
     const map = new Map<string, ResourceView[]>()
-    for (const r of resources) {
-      const list = map.get(r.pluginId) ?? []
-      list.push(r)
-      map.set(r.pluginId, list)
+    for (const p of plugins) {
+      const memberIds = new Set([p.id, ...(p.modules?.map((m) => m.id) ?? [])])
+      const matched = resources.filter((r) => memberIds.has(r.pluginId))
+      map.set(p.id, matched)
     }
     return map
-  }, [resources])
+  }, [plugins, resources])
+
+  const diskBytesForPlugin = useCallback(
+    (p: PluginRecord) => {
+      if (!storage) return 0
+      const ids = [p.id, ...(p.modules?.map((m) => m.id) ?? [])]
+      return ids.reduce((acc, id) => acc + (storage.byPlugin[id] ?? 0), 0)
+    },
+    [storage]
+  )
 
   const filteredPlugins = useMemo(() => {
     const q = search.trim().toLowerCase()
     return plugins.filter((p) => {
       if (tab === 'active' && !p.enabled) return false
-      if (tab === 'experimental' && p.lifecycle !== 'experimental') return false
-      if (tab === 'available' && p.enabled) return false
+      if (tab === 'featured' && p.tier !== 'featured') return false
+      if (tab === 'specialized' && p.tier !== 'specialized') return false
+      if (tab === 'core' && p.tier !== 'core' && p.lifecycle !== 'core') return false
       if (category !== 'all' && p.category !== category) return false
       if (offlineOnly && p.connectivity === 'online') return false
       if (q) {
-        const hay = `${p.name} ${p.id} ${p.tagline} ${p.description} ${p.dependencies.map((d) => d.name).join(' ')}`.toLowerCase()
+        const modsText = (p.modules ?? []).map((m) => `${m.id} ${m.name} ${m.tagline}`).join(' ')
+        const hay = `${p.name} ${p.id} ${p.tagline} ${p.description} ${modsText} ${p.dependencies.map((d) => d.name).join(' ')}`.toLowerCase()
         if (!hay.includes(q)) return false
       }
       return true
@@ -166,7 +180,7 @@ export function PluginsWorkspace({
     }
   }
 
-  const handleLaunchPlugin = async (plugin: PluginRecord) => {
+  const handleLaunchPlugin = async (plugin: PluginRecord, subTab?: string) => {
     if (!plugin.enabled) {
       try {
         await togglePlugin(plugin.id, true)
@@ -178,8 +192,8 @@ export function PluginsWorkspace({
     else if (plugin.id === 'calendar') onCalendar()
     else if (plugin.id === 'finance') onFinance()
     else if (plugin.id === 'drive-vault') onDriveVault()
-    else if (onOpenPlugin) onOpenPlugin(plugin.id)
-    else openPlugin(plugin.id)
+    else if (onOpenPlugin) onOpenPlugin(plugin.id, undefined, subTab)
+    else openPlugin(plugin.id, undefined, subTab)
   }
 
   const handleResourceAction = async (id: string, action: 'download' | 'pause' | 'cancel' | 'delete') => {
@@ -232,6 +246,140 @@ export function PluginsWorkspace({
 
   const configPlugin = configPluginId ? plugins.find((p) => p.id === configPluginId) ?? null : null
 
+  const renderCard = (plugin: PluginRecord) => {
+    const pluginResources = resourcesByPlugin.get(plugin.id) ?? []
+    const installedResCount = pluginResources.filter((r) => r.installed).length
+    const pluginDiskBytes = diskBytesForPlugin(plugin)
+
+    return (
+      <article
+        key={plugin.id}
+        className={`hub-card plugin-card ${plugin.enabled ? 'enabled' : ''}`}
+      >
+        <div className="plugin-card-top">
+          <div className="plugin-title-group">
+            <div className="plugin-icon-box">
+              <PluginIconGlyph icon={plugin.icon} size={23} />
+            </div>
+            <div>
+              <h2 style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                {plugin.name}
+                {plugin.tier === 'featured' && (
+                  <span className="hub-badge accent" style={{ fontSize: 10.5 }}>
+                    <Star size={10} /> Destaque
+                  </span>
+                )}
+              </h2>
+              <p>{plugin.tagline}</p>
+            </div>
+          </div>
+          <button
+            type="button"
+            role="switch"
+            aria-checked={plugin.enabled}
+            aria-label={`${plugin.enabled ? 'Desativar' : 'Ativar'} ${plugin.name}`}
+            disabled={busyId === plugin.id}
+            className={`hub-switch ${plugin.enabled ? 'on' : ''}`}
+            onClick={() => void handleToggle(plugin)}
+          />
+        </div>
+
+        <div className="hub-actions">
+          <span className="hub-badge">{CATEGORY_META[plugin.category]?.label ?? plugin.category}</span>
+          <span className="hub-badge">v{plugin.version}</span>
+          {plugin.modules && plugin.modules.length > 0 && (
+            <span className="hub-badge accent">
+              <Layers size={11} /> {plugin.modules.length} ferramentas
+            </span>
+          )}
+          <span className={`hub-badge ${plugin.connectivity === 'offline' ? 'ok' : 'accent'}`}>
+            {plugin.connectivity === 'offline' ? <WifiOff size={11} /> : <Wifi size={11} />}
+            {plugin.connectivity === 'offline'
+              ? 'Offline'
+              : plugin.connectivity === 'hybrid'
+                ? 'Híbrido'
+                : 'Online'}
+          </span>
+          {plugin.readOnly && (
+            <span className="hub-badge accent">
+              <Eye size={12} /> Somente leitura
+            </span>
+          )}
+        </div>
+
+        <p className="plugin-desc">{plugin.description}</p>
+
+        {plugin.modules && plugin.modules.length > 0 && (
+          <div className="hub-actions" aria-label={`Ferramentas incluídas em ${plugin.name}`}>
+            {plugin.modules.map((mod) => (
+              <button
+                key={mod.id}
+                type="button"
+                className="hub-btn sm"
+                title={`Abrir diretamente ${mod.name}: ${mod.tagline}`}
+                onClick={() => void handleLaunchPlugin(plugin, mod.id)}
+              >
+                <PluginIconGlyph icon={mod.icon} size={13} /> {mod.name}
+              </button>
+            ))}
+          </div>
+        )}
+
+        <div className="hub-actions" style={{ fontSize: '0.76rem' }}>
+          <span className="hub-badge" title="Compatibilidade Windows / Linux / Web / Android">
+            Win:{plugin.platforms.windows[0].toUpperCase()} · Lin:{plugin.platforms.linux[0].toUpperCase()} · Web:{plugin.platforms.web[0].toUpperCase()} · And:{plugin.platforms.android[0].toUpperCase()}
+          </span>
+          <span className="hub-badge">{plugin.license.spdx}</span>
+          {plugin.dependencies.length > 0 && (
+            <span className="hub-badge">
+              <Cpu size={11} /> {plugin.dependencies.length} dep.
+            </span>
+          )}
+          {pluginResources.length > 0 && (
+            <span className="hub-badge">
+              <HardDrive size={11} /> {installedResCount}/{pluginResources.length} rec.
+              {pluginDiskBytes > 0 ? ` (${formatBytesShort(pluginDiskBytes)})` : ''}
+            </span>
+          )}
+        </div>
+
+        <div className="plugin-card-footer">
+          <div className="hub-actions">
+            <button
+              type="button"
+              className="hub-btn sm"
+              disabled={busyId === plugin.id}
+              onClick={() => void handleToggle(plugin)}
+            >
+              {plugin.enabled ? 'Desativar' : 'Ativar'}
+            </button>
+            {plugin.settingsSchema.length > 0 && (
+              <button
+                type="button"
+                className="hub-btn sm"
+                aria-label={`Configurar ${plugin.name}`}
+                onClick={() => setConfigPluginId(configPluginId === plugin.id ? null : plugin.id)}
+              >
+                <Settings2 size={13} />
+              </button>
+            )}
+          </div>
+          <button
+            type="button"
+            className="hub-btn primary sm"
+            onClick={() => void handleLaunchPlugin(plugin)}
+          >
+            Abrir {plugin.shortName} <ArrowRight size={14} />
+          </button>
+        </div>
+      </article>
+    )
+  }
+
+  const featuredList = filteredPlugins.filter((p) => p.tier === 'featured')
+  const specializedList = filteredPlugins.filter((p) => p.tier === 'specialized')
+  const coreList = filteredPlugins.filter((p) => p.tier === 'core' || p.lifecycle === 'core')
+
   return (
     <div className="hub-shell">
       <header className="hub-topbar">
@@ -278,20 +426,20 @@ export function PluginsWorkspace({
           <section className="hub-hero">
             <div>
               <span className="hub-eyebrow">
-                <Blocks size={14} /> Arquitetura Modular · Ecossistema CatHub
+                <Blocks size={14} /> Arquitetura Modular · Suítes Curadas do CatHub
               </span>
               <h1>Central de Plugins do Hub</h1>
               <p>
-                Explore os módulos nativos e o ecossistema embrionário de 39 plugins open source. Todos são
-                carregados sob demanda (lazy loading) e preparados para distribuição independente futura.
+                {totalToolsCount} ferramentas open source consolidadas em <strong>12 suítes temáticas</strong>{' '}
+                (Top 7 Destaques + 5 Especializadas) ao lado dos {coreCount} módulos núcleo. Cada aba carrega sob demanda.
               </p>
             </div>
             <div className="hub-actions">
               <span className="hub-badge accent">
-                <Puzzle size={13} /> {activeCount} de {plugins.length} ativos
+                <Star size={13} /> Top {featuredCount} Destaques
               </span>
-              <span className="hub-badge ok">
-                <WifiOff size={13} /> {offlineCapableCount} offline/híbridos
+              <span className="hub-badge">
+                <Puzzle size={13} /> {activeCount} de {plugins.length} ativos
               </span>
               <span className="hub-badge">
                 <HardDrive size={13} /> {formatBytesShort(storage?.usedBytes ?? 0)} em recursos
@@ -301,19 +449,19 @@ export function PluginsWorkspace({
 
           <section className="hub-kpi-grid" aria-label="Resumo do ecossistema">
             <div className="hub-kpi">
-              <div className="hub-kpi-label">Total de Plugins</div>
+              <div className="hub-kpi-label">Suítes + Núcleo</div>
               <div className="hub-kpi-value">{plugins.length}</div>
-              <div className="hub-kpi-sub">4 núcleo + {experimentalCount} experimentais</div>
+              <div className="hub-kpi-sub">{featuredCount} destaques · {specializedCount} especializadas · {coreCount} núcleo</div>
             </div>
             <div className="hub-kpi">
-              <div className="hub-kpi-label">Ativos agora</div>
-              <div className="hub-kpi-value">{activeCount}</div>
-              <div className="hub-kpi-sub">Carregados sob demanda</div>
+              <div className="hub-kpi-label">Ferramentas Integradas</div>
+              <div className="hub-kpi-value">{totalToolsCount}</div>
+              <div className="hub-kpi-sub">Carregamento lazy por aba</div>
             </div>
             <div className="hub-kpi">
               <div className="hub-kpi-label">Recursos Instalados</div>
               <div className="hub-kpi-value">{storage?.installedCount ?? 0}</div>
-              <div className="hub-kpi-sub">De {resources.length} no catálogo local</div>
+              <div className="hub-kpi-sub">De {resources.length} bases/modelos no catálogo</div>
             </div>
             <div className="hub-kpi">
               <div className="hub-kpi-label">Espaço em Disco</div>
@@ -322,31 +470,28 @@ export function PluginsWorkspace({
             </div>
           </section>
 
-          <div style={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: 12, alignItems: 'center' }}>
-            <div className="hub-tabs" role="tablist" aria-label="Visões da Central">
-              <button type="button" role="tab" aria-selected={tab === 'all'} className={`hub-tab ${tab === 'all' ? 'active' : ''}`} onClick={() => setTab('all')}>
-                Todos ({plugins.length})
-              </button>
-              <button type="button" role="tab" aria-selected={tab === 'active'} className={`hub-tab ${tab === 'active' ? 'active' : ''}`} onClick={() => setTab('active')}>
-                Ativos ({activeCount})
-              </button>
-              <button type="button" role="tab" aria-selected={tab === 'experimental'} className={`hub-tab ${tab === 'experimental' ? 'active' : ''}`} onClick={() => setTab('experimental')}>
-                Experimentais ({experimentalCount})
-              </button>
-              <button type="button" role="tab" aria-selected={tab === 'available'} className={`hub-tab ${tab === 'available' ? 'active' : ''}`} onClick={() => setTab('available')}>
-                Disponíveis ({plugins.length - activeCount})
-              </button>
-              <button type="button" role="tab" aria-selected={tab === 'resources'} className={`hub-tab ${tab === 'resources' ? 'active' : ''}`} onClick={() => setTab('resources')}>
-                <HardDrive size={14} /> Recursos ({storage?.installedCount ?? 0})
-              </button>
-            </div>
+          <div className="hub-tabs" role="tablist" aria-label="Visões da Central">
+            <button type="button" role="tab" aria-selected={tab === 'all'} className={`hub-tab ${tab === 'all' ? 'active' : ''}`} onClick={() => setTab('all')}>
+              Todos ({plugins.length})
+            </button>
+            <button type="button" role="tab" aria-selected={tab === 'featured'} className={`hub-tab ${tab === 'featured' ? 'active' : ''}`} onClick={() => setTab('featured')}>
+              <Star size={13} /> Destaques ({featuredCount})
+            </button>
+            <button type="button" role="tab" aria-selected={tab === 'specialized'} className={`hub-tab ${tab === 'specialized' ? 'active' : ''}`} onClick={() => setTab('specialized')}>
+              Especializadas ({specializedCount})
+            </button>
+            <button type="button" role="tab" aria-selected={tab === 'core'} className={`hub-tab ${tab === 'core' ? 'active' : ''}`} onClick={() => setTab('core')}>
+              Núcleo ({coreCount})
+            </button>
+            <button type="button" role="tab" aria-selected={tab === 'active'} className={`hub-tab ${tab === 'active' ? 'active' : ''}`} onClick={() => setTab('active')}>
+              Ativos ({activeCount})
+            </button>
+            <button type="button" role="tab" aria-selected={tab === 'resources'} className={`hub-tab ${tab === 'resources' ? 'active' : ''}`} onClick={() => setTab('resources')}>
+              <HardDrive size={14} /> Recursos ({storage?.installedCount ?? 0})
+            </button>
           </div>
 
-          {error && (
-            <div className="hub-alert" role="alert">
-              {error}
-            </div>
-          )}
+          {error && <div className="hub-alert" role="alert">{error}</div>}
           {notice && (
             <div className="hub-card" style={{ padding: '10px 14px', borderColor: 'rgba(16,185,129,0.45)' }} role="status">
               {notice}
@@ -363,7 +508,7 @@ export function PluginsWorkspace({
                       type="search"
                       className="fin-input"
                       style={{ width: '100%', paddingLeft: 34 }}
-                      placeholder="Pesquisar plugin, biblioteca, tecnologia (ex.: Kiwix, Math.js, ECharts, SQL)…"
+                      placeholder="Pesquisar suíte, ferramenta ou tecnologia (ex.: Kiwix, PDF, Math.js, ECharts, Regex, SQL)…"
                       value={search}
                       onChange={(e) => setSearch(e.target.value)}
                     />
@@ -386,11 +531,7 @@ export function PluginsWorkspace({
                     })}
                   </select>
                   <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: '0.84rem', cursor: 'pointer' }}>
-                    <input
-                      type="checkbox"
-                      checked={offlineOnly}
-                      onChange={(e) => setOfflineOnly(e.target.checked)}
-                    />
+                    <input type="checkbox" checked={offlineOnly} onChange={(e) => setOfflineOnly(e.target.checked)} />
                     <span>Somente Offline / Híbridos</span>
                   </label>
                 </div>
@@ -399,192 +540,105 @@ export function PluginsWorkspace({
               {configPlugin && (
                 <section className="hub-card" aria-label={`Configurações de ${configPlugin.name}`}>
                   <div className="hub-card-head">
-                    <h3>
-                      <Settings2 size={16} /> Configurações — {configPlugin.name}
-                    </h3>
+                    <h3><Settings2 size={16} /> Configurações — {configPlugin.name}</h3>
                     <button type="button" className="hub-btn sm" onClick={() => setConfigPluginId(null)}>
                       <X size={14} /> Fechar
                     </button>
                   </div>
-                  {configPlugin.settingsSchema.length === 0 ? (
-                    <p className="plugin-desc">Este plugin utiliza apenas o estado ativo/inativo sem opções extras.</p>
-                  ) : (
-                    <div className="hub-form-grid">
-                      {configPlugin.settingsSchema.map((field) => {
-                        const val = configPlugin.config[field.key] ?? field.defaultValue
-                        if (field.type === 'boolean') {
-                          return (
-                            <label key={field.key} style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: '0.88rem' }}>
-                              <input
-                                type="checkbox"
-                                checked={Boolean(val)}
-                                onChange={(e) => void updatePluginConfig(configPlugin.id, { [field.key]: e.target.checked })}
-                              />
-                              <span>{field.label}</span>
-                            </label>
-                          )
-                        }
-                        if (field.type === 'select' && field.options) {
-                          return (
-                            <label key={field.key} className="hub-field">
-                              <span>{field.label}</span>
-                              <select
-                                value={String(val)}
-                                onChange={(e) => void updatePluginConfig(configPlugin.id, { [field.key]: e.target.value })}
-                              >
-                                {field.options.map((opt) => (
-                                  <option key={opt.value} value={opt.value}>{opt.label}</option>
-                                ))}
-                              </select>
-                            </label>
-                          )
-                        }
+                  <div className="hub-form-grid">
+                    {configPlugin.settingsSchema.map((field) => {
+                      const val = configPlugin.config[field.key] ?? field.defaultValue
+                      if (field.type === 'boolean') {
+                        return (
+                          <label key={field.key} style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: '0.88rem' }}>
+                            <input
+                              type="checkbox"
+                              checked={Boolean(val)}
+                              onChange={(e) => void updatePluginConfig(configPlugin.id, { [field.key]: e.target.checked })}
+                            />
+                            <span>{field.label}</span>
+                          </label>
+                        )
+                      }
+                      if (field.type === 'select' && field.options) {
                         return (
                           <label key={field.key} className="hub-field">
                             <span>{field.label}</span>
-                            <input
-                              type={field.type === 'number' ? 'number' : 'text'}
+                            <select
                               value={String(val)}
-                              onChange={(e) =>
-                                void updatePluginConfig(configPlugin.id, {
-                                  [field.key]: field.type === 'number' ? Number(e.target.value) : e.target.value
-                                })
-                              }
-                            />
+                              onChange={(e) => void updatePluginConfig(configPlugin.id, { [field.key]: e.target.value })}
+                            >
+                              {field.options.map((opt) => (
+                                <option key={opt.value} value={opt.value}>{opt.label}</option>
+                              ))}
+                            </select>
                           </label>
                         )
-                      })}
-                    </div>
-                  )}
+                      }
+                      return (
+                        <label key={field.key} className="hub-field">
+                          <span>{field.label}</span>
+                          <input
+                            type={field.type === 'number' ? 'number' : 'text'}
+                            value={String(val)}
+                            onChange={(e) =>
+                              void updatePluginConfig(configPlugin.id, {
+                                [field.key]: field.type === 'number' ? Number(e.target.value) : e.target.value
+                              })
+                            }
+                          />
+                        </label>
+                      )
+                    })}
+                  </div>
                 </section>
               )}
 
-              <section className="plugins-grid" aria-label="Plugins instalados">
-                {filteredPlugins.map((plugin) => {
-                  const pluginResources = resourcesByPlugin.get(plugin.id) ?? []
-                  const installedResCount = pluginResources.filter((r) => r.installed).length
-                  const pluginDiskBytes = storage?.byPlugin[plugin.id] ?? 0
-                  return (
-                    <article
-                      key={plugin.id}
-                      className={`hub-card plugin-card ${plugin.enabled ? 'enabled' : ''}`}
-                    >
-                      <div className="plugin-card-top">
-                        <div className="plugin-title-group">
-                          <div className="plugin-icon-box">
-                            <PluginIconGlyph icon={plugin.icon} size={23} />
-                          </div>
-                          <div>
-                            <h2>{plugin.name}</h2>
-                            <p>{plugin.tagline}</p>
-                          </div>
-                        </div>
-                        <button
-                          type="button"
-                          role="switch"
-                          aria-checked={plugin.enabled}
-                          aria-label={`${plugin.enabled ? 'Desativar' : 'Ativar'} ${plugin.name}`}
-                          disabled={busyId === plugin.id}
-                          className={`hub-switch ${plugin.enabled ? 'on' : ''}`}
-                          onClick={() => void handleToggle(plugin)}
-                        />
+              {tab === 'all' ? (
+                <div className="eco-stack">
+                  {featuredList.length > 0 && (
+                    <section className="eco-stack" aria-label="Destaques principais">
+                      <div className="hub-card-head" style={{ marginBottom: 0 }}>
+                        <h2 style={{ display: 'flex', alignItems: 'center', gap: 8, margin: 0, fontSize: '1.12rem' }}>
+                          <Star size={17} style={{ color: 'var(--accent)' }} /> Destaques — Top {featuredList.length} Suítes Recomendadas
+                        </h2>
+                        <span className="hub-badge accent">Maior impacto para estudos & produtividade</span>
                       </div>
+                      <div className="plugins-grid">{featuredList.map(renderCard)}</div>
+                    </section>
+                  )}
 
-                      <div className="hub-actions">
-                        <span className="hub-badge">{CATEGORY_META[plugin.category]?.label ?? plugin.category}</span>
-                        <span className="hub-badge">v{plugin.version}</span>
-                        {plugin.lifecycle === 'experimental' && (
-                          <span className="hub-badge warn">Experimental</span>
-                        )}
-                        <span className={`hub-badge ${plugin.connectivity === 'offline' ? 'ok' : 'accent'}`}>
-                          {plugin.connectivity === 'offline' ? <WifiOff size={11} /> : <Wifi size={11} />}
-                          {plugin.connectivity === 'offline'
-                            ? 'Offline'
-                            : plugin.connectivity === 'hybrid'
-                              ? 'Híbrido'
-                              : 'Online'}
-                        </span>
-                        {plugin.readOnly && (
-                          <span className="hub-badge accent">
-                            <Eye size={12} /> Somente leitura
-                          </span>
-                        )}
+                  {specializedList.length > 0 && (
+                    <section className="eco-stack" aria-label="Suítes especializadas">
+                      <div className="hub-card-head" style={{ marginBottom: 0 }}>
+                        <h2 style={{ margin: 0, fontSize: '1.08rem' }}>Suítes Especializadas ({specializedList.length})</h2>
+                        <span className="hub-badge">Segurança, Multimídia, Geografia, Astronomia e Economia</span>
                       </div>
+                      <div className="plugins-grid">{specializedList.map(renderCard)}</div>
+                    </section>
+                  )}
 
-                      <p className="plugin-desc">{plugin.description}</p>
-
-                      {plugin.capabilities.length > 0 && (
-                        <ul className="plugin-caps">
-                          {plugin.capabilities.slice(0, 3).map((cap) => (
-                            <li key={cap}>
-                              <CheckCircle2 size={14} />
-                              <span>{cap}</span>
-                            </li>
-                          ))}
-                        </ul>
-                      )}
-
-                      <div className="hub-actions" style={{ fontSize: '0.76rem' }}>
-                        <span className="hub-badge" title="Compatibilidade Windows / Linux / Web / Android">
-                          Win:{plugin.platforms.windows[0].toUpperCase()} · Lin:{plugin.platforms.linux[0].toUpperCase()} · Web:{plugin.platforms.web[0].toUpperCase()} · And:{plugin.platforms.android[0].toUpperCase()}
-                        </span>
-                        <span className="hub-badge" title="Licença">
-                          {plugin.license.spdx}
-                        </span>
-                        {plugin.dependencies.length > 0 && (
-                          <span className="hub-badge">
-                            <Cpu size={11} /> {plugin.dependencies.length} dep.
-                          </span>
-                        )}
-                        {pluginResources.length > 0 && (
-                          <span className="hub-badge">
-                            <HardDrive size={11} /> {installedResCount}/{pluginResources.length} rec.
-                            {pluginDiskBytes > 0 ? ` (${formatBytesShort(pluginDiskBytes)})` : ''}
-                          </span>
-                        )}
+                  {coreList.length > 0 && (
+                    <section className="eco-stack" aria-label="Módulos núcleo do CatHub">
+                      <div className="hub-card-head" style={{ marginBottom: 0 }}>
+                        <h2 style={{ margin: 0, fontSize: '1.08rem' }}>Núcleo do CatHub ({coreList.length})</h2>
+                        <span className="hub-badge ok">Módulos integrados ao header</span>
                       </div>
-
-                      <div className="plugin-card-footer">
-                        <div className="hub-actions">
-                          <button
-                            type="button"
-                            className="hub-btn sm"
-                            disabled={busyId === plugin.id}
-                            onClick={() => void handleToggle(plugin)}
-                          >
-                            {plugin.enabled ? 'Desativar' : 'Ativar'}
-                          </button>
-                          {plugin.settingsSchema.length > 0 && (
-                            <button
-                              type="button"
-                              className="hub-btn sm"
-                              aria-label={`Configurar ${plugin.name}`}
-                              onClick={() => setConfigPluginId(configPluginId === plugin.id ? null : plugin.id)}
-                            >
-                              <Settings2 size={13} />
-                            </button>
-                          )}
-                        </div>
-                        <button
-                          type="button"
-                          className="hub-btn primary sm"
-                          onClick={() => void handleLaunchPlugin(plugin)}
-                        >
-                          Abrir {plugin.shortName} <ArrowRight size={14} />
-                        </button>
-                      </div>
-                    </article>
-                  )
-                })}
-              </section>
+                      <div className="plugins-grid">{coreList.map(renderCard)}</div>
+                    </section>
+                  )}
+                </div>
+              ) : (
+                <section className="plugins-grid" aria-label="Plugins filtrados">
+                  {filteredPlugins.map(renderCard)}
+                </section>
+              )}
             </>
           ) : (
             <section style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
               <div className="hub-card">
                 <div className="hub-card-head">
-                  <h3>
-                    <FolderOpen size={17} /> Diretório e Armazenamento de Recursos
-                  </h3>
+                  <h3><FolderOpen size={17} /> Diretório e Armazenamento de Recursos</h3>
                   <button type="button" className="hub-btn sm" onClick={() => void refreshResources()}>
                     <RefreshCw size={14} /> Atualizar
                   </button>
@@ -612,9 +666,7 @@ export function PluginsWorkspace({
 
               <div className="hub-card">
                 <div className="hub-card-head">
-                  <h3>
-                    <HardDrive size={17} /> Catálogo Centralizado de Recursos ({filteredResources.length})
-                  </h3>
+                  <h3><HardDrive size={17} /> Catálogo Centralizado de Recursos ({filteredResources.length})</h3>
                   <input
                     type="search"
                     className="fin-input"
@@ -649,30 +701,21 @@ export function PluginsWorkspace({
                           {res.updateAvailable && <span className="hub-badge warn">Atualização disponível</span>}
                         </div>
                         <p className="plugin-desc" style={{ marginTop: 4, fontSize: '0.84rem' }}>
-                          {res.description} · Tamanho:{' '}
-                          {formatBytesShort(res.installed ? res.installedSizeBytes : res.estimatedSizeBytes)}
+                          {res.description} · Tamanho: {formatBytesShort(res.installed ? res.installedSizeBytes : res.estimatedSizeBytes)}
                           {res.notes ? ` · ${res.notes}` : ''}
                         </p>
                         {res.transfer && (res.transfer.status === 'downloading' || res.transfer.status === 'paused') && (
                           <div style={{ marginTop: 8 }}>
                             <div className="fin-progress-meta">
-                              <span>
-                                {res.transfer.status === 'paused' ? 'Pausado' : 'Baixando'} · {res.transfer.percent}%
-                              </span>
-                              <span>
-                                {formatBytesShort(res.transfer.downloadedBytes)} / {formatBytesShort(res.transfer.totalBytes)}
-                              </span>
+                              <span>{res.transfer.status === 'paused' ? 'Pausado' : 'Baixando'} · {res.transfer.percent}%</span>
+                              <span>{formatBytesShort(res.transfer.downloadedBytes)} / {formatBytesShort(res.transfer.totalBytes)}</span>
                             </div>
                             <div className="fin-track">
                               <div className="fin-fill" style={{ width: `${res.transfer.percent}%`, background: 'var(--accent)' }} />
                             </div>
                           </div>
                         )}
-                        {res.transfer?.error && (
-                          <div className="hub-alert" style={{ marginTop: 8 }}>
-                            {res.transfer.error}
-                          </div>
-                        )}
+                        {res.transfer?.error && <div className="hub-alert" style={{ marginTop: 8 }}>{res.transfer.error}</div>}
                       </div>
 
                       <div className="hub-actions">
@@ -711,20 +754,10 @@ export function PluginsWorkspace({
                             )}
                             <label className="hub-btn sm" style={{ cursor: 'pointer' }}>
                               <Upload size={14} /> Importar manual
-                              <input
-                                type="file"
-                                hidden
-                                onChange={(e) => void handleManualImport(res.pluginId, e.target.files?.[0], res.id)}
-                              />
+                              <input type="file" hidden onChange={(e) => void handleManualImport(res.pluginId, e.target.files?.[0], res.id)} />
                             </label>
                             {res.homepageUrl && (
-                              <a
-                                href={res.homepageUrl}
-                                target="_blank"
-                                rel="noreferrer"
-                                className="hub-btn sm"
-                                style={{ textDecoration: 'none' }}
-                              >
+                              <a href={res.homepageUrl} target="_blank" rel="noreferrer" className="hub-btn sm" style={{ textDecoration: 'none' }}>
                                 Fonte
                               </a>
                             )}
@@ -740,15 +773,12 @@ export function PluginsWorkspace({
 
           <section className="hub-card">
             <div className="hub-card-head">
-              <h3>
-                <Sparkles size={17} /> CatHub como plataforma extensível e pronta para distribuição
-              </h3>
-              <span className="hub-badge">CatHub Core v1.3.0 · Manifesto v1</span>
+              <h3><Sparkles size={17} /> Suítes Modulares Prontas para Extração Individual</h3>
+              <span className="hub-badge">CatHub Core v1.3.0 · Manifesto v2</span>
             </div>
             <p className="plugin-desc">
-              Cada plugin possui manifesto validado, rota independente (<code>#/plugins/&lt;id&gt;</code>),
-              configurações isoladas no SQLite, permissões declaradas, carregamento sob demanda e separação
-              completa dos recursos baixáveis — pronto para futura extração em pacotes individuais no site oficial do CatHub.
+              Cada suíte agrupa ferramentas complementares em abas carregadas sob demanda, mantendo cada submódulo isolado
+              e com rotas compatíveis (<code>#/plugins/&lt;suite&gt;?tab=&lt;ferramenta&gt;</code>) para distribuição individual futura no site do CatHub.
             </p>
           </section>
         </div>

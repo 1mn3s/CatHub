@@ -69,7 +69,7 @@ export function createPluginHost(params: {
   onNotify: (msg: string, tone?: 'info' | 'ok' | 'error') => void
   onNoteCreated?: (pageId: string) => void
   onOpenNote: (pageId: string) => void
-  onOpenPlugin: (pluginId: string, query?: string) => void
+  onOpenPlugin: (pluginId: string, query?: string, tab?: string) => void
   onOpenResourceManager: () => void
 }): CatHubPluginHost {
   return {

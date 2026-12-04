@@ -4,6 +4,7 @@ import { usePlugins } from '../features/plugins/PluginsContext'
 import { LoadingState } from '../components/LoadingState'
 import { PLUGIN_LOADERS } from './registry'
 import { createPluginHost, fetchResourcesApi } from './sdk/host'
+import { PluginIconGlyph } from './sdk/icons'
 import { PluginFrame } from './sdk/PluginFrame'
 import type { PluginViewProps, ResourceView } from './sdk/types'
 
@@ -21,12 +22,14 @@ function getLazyPluginComponent(pluginId: string): ComponentType<PluginViewProps
 
 type Props = {
   pluginId: string
+  initialTab?: string
   initialQuery?: string
   theme: 'light' | 'dark'
   onTheme: () => void
   onSettings: () => void
   onBackToHub: () => void
-  onOpenPlugin: (id: string, query?: string) => void
+  onOpenPlugin: (id: string, query?: string, tab?: string) => void
+  onTabChange?: (tab: string) => void
   onOpenNote: (pageId: string) => void
   onNoteCreated?: (pageId: string) => void
   onLibrary: () => void
@@ -41,12 +44,14 @@ type Props = {
 
 export function PluginHostWorkspace({
   pluginId,
+  initialTab,
   initialQuery = '',
   theme,
   onTheme,
   onSettings,
   onBackToHub,
   onOpenPlugin,
+  onTabChange,
   onOpenNote,
   onNoteCreated,
   onLibrary,
@@ -58,25 +63,52 @@ export function PluginHostWorkspace({
   onCalendar,
   onFinance
 }: Props) {
-  const { plugins, updatePluginConfig } = usePlugins()
-  const plugin = useMemo(() => plugins.find((p) => p.id === pluginId) ?? null, [plugins, pluginId])
+  const { plugins, modules, updatePluginConfig } = usePlugins()
+
+  // Resolve either a Suite directly OR a legacy/sub-module ID redirected into its Suite
+  const resolved = useMemo(() => {
+    const directSuite = plugins.find((p) => p.id === pluginId)
+    if (directSuite) {
+      const firstModId = directSuite.modules?.[0]?.id
+      const validTab =
+        initialTab && directSuite.modules?.some((m) => m.id === initialTab)
+          ? initialTab
+          : firstModId
+      return { suite: directSuite, defaultTab: validTab }
+    }
+    const subMod = modules.find((m) => m.id === pluginId)
+    if (subMod?.suiteId) {
+      const parentSuite = plugins.find((p) => p.id === subMod.suiteId) ?? null
+      if (parentSuite) return { suite: parentSuite, defaultTab: subMod.id }
+    }
+    if (subMod) return { suite: subMod, defaultTab: subMod.id }
+    return { suite: null, defaultTab: undefined }
+  }, [plugins, modules, pluginId, initialTab])
+
+  const suite = resolved.suite
+  const [activeTab, setActiveTab] = useState<string | undefined>(resolved.defaultTab)
   const [resources, setResources] = useState<ResourceView[]>([])
   const [toast, setToast] = useState<{ text: string; tone: 'info' | 'ok' | 'error' } | null>(null)
 
+  useEffect(() => {
+    setActiveTab(resolved.defaultTab)
+  }, [resolved.suite?.id, resolved.defaultTab])
+
+  const targetPluginId = suite?.id ?? pluginId
+
   const refreshResources = useCallback(async () => {
     try {
-      const res = await fetchResourcesApi(pluginId)
+      const res = await fetchResourcesApi(targetPluginId)
       setResources(res.resources)
     } catch {
       // Offline or unauthenticated fallback
     }
-  }, [pluginId])
+  }, [targetPluginId])
 
   useEffect(() => {
     void refreshResources()
   }, [refreshResources])
 
-  // Poll while any resource for this plugin is actively downloading
   useEffect(() => {
     const downloading = resources.some((r) => r.transfer?.status === 'downloading')
     if (!downloading) return
@@ -105,9 +137,18 @@ export function PluginHostWorkspace({
     [theme, initialQuery, notify, onNoteCreated, onOpenNote, onOpenPlugin, onBackToHub]
   )
 
-  const PluginComponent = getLazyPluginComponent(pluginId)
+  const currentModuleId = suite?.modules?.length
+    ? (activeTab && suite.modules.some((m) => m.id === activeTab) ? activeTab : suite.modules[0].id)
+    : suite?.id ?? pluginId
 
-  if (!plugin || !PluginComponent) {
+  const currentModuleRecord = useMemo(
+    () => modules.find((m) => m.id === currentModuleId) ?? suite,
+    [modules, currentModuleId, suite]
+  )
+
+  const PluginComponent = getLazyPluginComponent(currentModuleId)
+
+  if (!suite || !PluginComponent || !currentModuleRecord) {
     return (
       <div className="hub-shell">
         <main className="hub-body" id="main-content">
@@ -127,11 +168,49 @@ export function PluginHostWorkspace({
     )
   }
 
+  // Merge Suite namespaced settings (`<modId>.<key>`) into the active child module's config
+  const mergedChildConfig = useMemo(() => {
+    const base = { ...(currentModuleRecord.config || {}) }
+    const prefix = `${currentModuleRecord.id}.`
+    for (const [k, v] of Object.entries(suite.config || {})) {
+      if (k.startsWith(prefix)) {
+        base[k.slice(prefix.length)] = v
+      }
+    }
+    return base
+  }, [currentModuleRecord, suite.config])
+
+  const handleSaveSuiteConfig = async (patch: Record<string, unknown>) => {
+    await updatePluginConfig(suite.id, patch)
+    // Also mirror `<modId>.<key>` settings onto the underlying module record for backend runtime compatibility (e.g. catterminal, catapi)
+    const byMod = new Map<string, Record<string, unknown>>()
+    for (const [k, v] of Object.entries(patch)) {
+      const dot = k.indexOf('.')
+      if (dot > 0) {
+        const modId = k.slice(0, dot)
+        const key = k.slice(dot + 1)
+        const bucket = byMod.get(modId) ?? {}
+        bucket[key] = v
+        byMod.set(modId, bucket)
+      }
+    }
+    for (const [modId, modPatch] of byMod) {
+      await updatePluginConfig(modId, modPatch).catch(() => {})
+    }
+  }
+
+  const handleSelectTab = (modId: string) => {
+    setActiveTab(modId)
+    onTabChange?.(modId)
+  }
+
+  const childResources = resources.filter((r) => r.pluginId === currentModuleRecord.id)
+
   return (
     <PluginFrame
-      plugin={plugin}
-      config={plugin.config}
-      onSaveConfig={(patch) => updatePluginConfig(plugin.id, patch)}
+      plugin={suite}
+      config={suite.config}
+      onSaveConfig={handleSaveSuiteConfig}
       resources={resources}
       onRefreshResources={refreshResources}
       toast={toast}
@@ -148,12 +227,32 @@ export function PluginHostWorkspace({
       onCalendar={onCalendar}
       onFinance={onFinance}
     >
-      <Suspense fallback={<LoadingState label={`Carregando ${plugin.name}…`} />}>
+      {suite.modules && suite.modules.length > 1 && (
+        <div className="hub-tabs" role="tablist" aria-label={`Ferramentas em ${suite.name}`}>
+          {suite.modules.map((mod) => (
+            <button
+              key={mod.id}
+              type="button"
+              role="tab"
+              aria-selected={currentModuleId === mod.id}
+              className={`hub-tab ${currentModuleId === mod.id ? 'active' : ''}`}
+              onClick={() => handleSelectTab(mod.id)}
+              title={mod.tagline}
+            >
+              <PluginIconGlyph icon={mod.icon} size={14} />
+              <span>{mod.name}</span>
+            </button>
+          ))}
+        </div>
+      )}
+
+      <Suspense fallback={<LoadingState label={`Carregando ${currentModuleRecord.name}…`} />}>
         <PluginComponent
-          plugin={plugin}
-          config={plugin.config}
-          saveConfig={(patch) => updatePluginConfig(plugin.id, patch)}
-          resources={resources}
+          key={currentModuleRecord.id}
+          plugin={currentModuleRecord}
+          config={mergedChildConfig}
+          saveConfig={(patch) => updatePluginConfig(currentModuleRecord.id, patch)}
+          resources={childResources}
           host={host}
         />
       </Suspense>

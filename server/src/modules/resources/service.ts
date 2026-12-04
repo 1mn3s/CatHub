@@ -13,7 +13,7 @@ import { join, basename } from 'node:path'
 import { db } from '../../persistence/connection.js'
 import { DATA_DIR } from '../../config.js'
 import { AppError } from '../../http/errors.js'
-import { getPluginManifest } from '../plugins/registry.js'
+import { getPluginManifest, getSuiteMemberIds } from '../plugins/registry.js'
 import { RESOURCE_CATALOG, getCatalogResource } from './catalog.js'
 import type { ResourceCatalogItem } from './catalog.js'
 import {
@@ -181,8 +181,10 @@ export function listResources(userId: string, pluginFilter?: string): {
   const seen = new Set<string>()
   const resources: ResourceView[] = []
 
+  const allowedPluginIds = pluginFilter ? new Set(getSuiteMemberIds(pluginFilter)) : null
+
   for (const item of RESOURCE_CATALOG) {
-    if (pluginFilter && item.pluginId !== pluginFilter) continue
+    if (allowedPluginIds && !allowedPluginIds.has(item.pluginId)) continue
     seen.add(item.id)
     const inst = installedById.get(item.id)
     const live = activeDownloads.get(transferKey(userId, item.id))?.state ?? null
@@ -219,7 +221,7 @@ export function listResources(userId: string, pluginFilter?: string): {
   // Include custom manually-imported resources not in catalog
   for (const inst of rows) {
     if (seen.has(inst.id)) continue
-    if (pluginFilter && inst.plugin_id !== pluginFilter) continue
+    if (allowedPluginIds && !allowedPluginIds.has(inst.plugin_id)) continue
     const fileExists = existsSync(inst.file_path)
     const actualSize = fileExists ? statSync(inst.file_path).size : 0
     resources.push({

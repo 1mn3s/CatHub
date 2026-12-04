@@ -46,20 +46,32 @@ async function apiJson<T = Record<string, unknown>>(path: string, init?: Request
   return { status: res.status, body }
 }
 
-test('Plugin Registry exposes 4 core + 39 embryonic plugins with valid manifests and settings persistence', async () => {
-  const res = await apiJson<{ plugins: Array<{ id: string; lifecycle: string; enabled: boolean; config: Record<string, unknown> }> }>('/api/plugins')
+test('Plugin Registry exposes 4 core + 12 curated suites (7 featured + 5 specialized) wrapping 39 modules', async () => {
+  const res = await apiJson<{
+    plugins: Array<{ id: string; lifecycle: string; tier?: string; enabled: boolean; modules?: unknown[] }>
+    modules: Array<{ id: string; suiteId?: string; enabled: boolean }>
+  }>('/api/plugins')
   assert.equal(res.status, 200)
-  assert.equal(res.body.plugins.length, 43)
+  assert.equal(res.body.plugins.length, 16)
+  assert.equal(res.body.modules.length, 39)
 
   const coreCount = res.body.plugins.filter((p) => p.lifecycle === 'core').length
-  const experimentalCount = res.body.plugins.filter((p) => p.lifecycle === 'experimental').length
+  const featuredCount = res.body.plugins.filter((p) => p.tier === 'featured').length
+  const specializedCount = res.body.plugins.filter((p) => p.tier === 'specialized').length
   assert.equal(coreCount, 4)
-  assert.equal(experimentalCount, 39)
+  assert.equal(featuredCount, 7)
+  assert.equal(specializedCount, 5)
 
-  // All 39 experimental plugins start disabled by default so startup remains lightweight
+  // All 12 experimental suites start disabled by default so startup remains lightweight
   assert.ok(res.body.plugins.filter((p) => p.lifecycle === 'experimental').every((p) => p.enabled === false))
 
-  // Toggle and save plugin-specific settings
+  // Suite-scoped resource listing aggregates member module resources (e.g., CatLingua)
+  const linguaResources = await apiJson<{ resources: Array<{ pluginId: string }> }>('/api/resources?pluginId=catlingua')
+  assert.equal(linguaResources.status, 200)
+  assert.ok(linguaResources.body.resources.some((r) => r.pluginId === 'catdictionary'))
+  assert.ok(linguaResources.body.resources.some((r) => r.pluginId === 'catgrammar'))
+
+  // Toggle and save settings on both suites and underlying modules
   const updated = await apiJson<{ plugin: { id: string; enabled: boolean; config: { defaultLanguage?: string } } }>(
     '/api/plugins/catpedia',
     { method: 'PATCH', body: JSON.stringify({ enabled: true, config: { defaultLanguage: 'en' } }) }
@@ -68,11 +80,19 @@ test('Plugin Registry exposes 4 core + 39 embryonic plugins with valid manifests
   assert.equal(updated.body.plugin.enabled, true)
   assert.equal(updated.body.plugin.config.defaultLanguage, 'en')
 
+  const updatedSuite = await apiJson<{ plugin: { id: string; enabled: boolean } }>(
+    '/api/plugins/catdatastudio',
+    { method: 'PATCH', body: JSON.stringify({ enabled: true }) }
+  )
+  assert.equal(updatedSuite.status, 200)
+  assert.equal(updatedSuite.body.plugin.enabled, true)
+
   // Distribution catalog metadata ready for future standalone site
-  const catalog = await apiJson<{ schemaVersion: number; packages: unknown[] }>('/api/plugins/catalog')
+  const catalog = await apiJson<{ schemaVersion: number; suites: unknown[]; packages: unknown[] }>('/api/plugins/catalog')
   assert.equal(catalog.status, 200)
-  assert.equal(catalog.body.schemaVersion, 1)
-  assert.equal(catalog.body.packages.length, 43)
+  assert.equal(catalog.body.schemaVersion, 2)
+  assert.equal(catalog.body.suites.length, 12)
+  assert.equal(catalog.body.packages.length, 55)
 })
 
 test('Manifest validator rejects unsafe routes, invalid IDs, and unknown permissions', async () => {

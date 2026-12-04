@@ -9,7 +9,7 @@ export type AppRoute =
   | { section: 'flashcards' }
   | { section: 'graph' }
   | { section: 'plugins' }
-  | { section: 'plugin'; pluginId: string; query?: string }
+  | { section: 'plugin'; pluginId: string; tab?: string; query?: string }
   | { section: 'calendar' }
   | { section: 'finance' }
   | { section: 'drive-vault' }
@@ -79,8 +79,15 @@ export function parseHash(rawHash: string): AppRoute {
       const slug = parts[1].toLowerCase()
       if (VALID_PLUGIN_SLUG.test(slug)) {
         const params = new URLSearchParams(rawQuery)
+        const rawTab = params.get('tab')?.trim().toLowerCase()
+        const tab = rawTab && VALID_PLUGIN_SLUG.test(rawTab) ? rawTab : undefined
         const q = params.get('q')?.trim() || undefined
-        return q ? { section: 'plugin', pluginId: slug, query: q } : { section: 'plugin', pluginId: slug }
+        return {
+          section: 'plugin',
+          pluginId: slug,
+          ...(tab ? { tab } : {}),
+          ...(q ? { query: q } : {})
+        }
       }
     }
     return { section: 'plugins' }
@@ -123,10 +130,15 @@ export function formatHash(route: AppRoute): string {
       return '#/graph'
     case 'plugins':
       return '#/plugins'
-    case 'plugin':
-      return route.query
-        ? `#/plugins/${encodeURIComponent(route.pluginId)}?q=${encodeURIComponent(route.query)}`
+    case 'plugin': {
+      const qs = new URLSearchParams()
+      if (route.tab) qs.set('tab', route.tab)
+      if (route.query) qs.set('q', route.query)
+      const suffix = qs.toString()
+      return suffix
+        ? `#/plugins/${encodeURIComponent(route.pluginId)}?${suffix}`
         : `#/plugins/${encodeURIComponent(route.pluginId)}`
+    }
     case 'calendar':
       return '#/calendar'
     case 'finance':

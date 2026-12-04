@@ -89,6 +89,17 @@ export type PluginStatusNotes = {
   blockers?: string[]
 }
 
+export type PluginTier = 'core' | 'featured' | 'specialized' | 'module'
+
+export type PluginSubmoduleRef = {
+  id: string
+  name: string
+  shortName: string
+  icon: string
+  tagline: string
+  connectivity: PluginConnectivity
+}
+
 export type PluginManifest = {
   id: string
   name: string
@@ -98,6 +109,9 @@ export type PluginManifest = {
   category: PluginCategory
   version: string
   lifecycle: PluginLifecycle
+  tier?: PluginTier
+  suiteId?: string
+  modules?: PluginSubmoduleRef[]
   icon: string
   route: string
   defaultEnabled: boolean

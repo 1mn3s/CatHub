@@ -5,7 +5,13 @@ import { getDistributionCatalog } from './registry.js'
 
 export function pluginRoutes() {
   const routes = new Hono<AppEnv>()
-  routes.get('/plugins', (c) => c.json({ plugins: service.listPlugins(c.get('userId')) }))
+  routes.get('/plugins', (c) =>
+    c.json({
+      plugins: service.listPlugins(c.get('userId')),
+      modules: service.listAllSubmodules(c.get('userId'))
+    })
+  )
+  routes.get('/plugins/modules', (c) => c.json({ modules: service.listAllSubmodules(c.get('userId')) }))
   routes.get('/plugins/catalog', (c) => c.json(getDistributionCatalog()))
   routes.post('/plugins/validate-manifest', async (c) => {
     const body = await c.req.json().catch(() => null)

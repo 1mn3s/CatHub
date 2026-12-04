@@ -114,7 +114,7 @@ export function CommandPalette({
   onToggleFocus?: () => void
 }) {
   const [query, setQuery] = useState('')
-  const { plugins, openPlugin } = usePlugins()
+  const { plugins, modules, openPlugin } = usePlugins()
   const [index, setIndex] = useState(0)
   const [remotePages, setRemotePages] = useState<PageMeta[] | null>(null)
   const [conversations, setConversations] = useState<ConversationLite[]>([])
@@ -419,16 +419,16 @@ export function CommandPalette({
         : []
 
     const matchedPlugins: PaletteEntry[] = q
-      ? plugins
+      ? [...plugins, ...modules]
           .filter((p) => {
             const hay = `${p.name} ${p.id} ${p.tagline} ${p.category}`.toLocaleLowerCase('pt-BR')
             return hay.includes(q)
           })
-          .slice(0, 8)
+          .slice(0, 10)
           .map((p) => ({
             id: `plugin-${p.id}`,
             group: 'Plugins',
-            label: p.name,
+            label: p.suiteId ? `${p.name} (${p.suiteId})` : p.name,
             subtitle: p.tagline,
             icon: Sparkles,
             run: wrap(() => openPlugin(p.id))
@@ -443,6 +443,7 @@ export function CommandPalette({
     curriculum,
     conversations,
     plugins,
+    modules,
     openPlugin,
     theme,
     onClose,

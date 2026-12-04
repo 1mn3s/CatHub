@@ -48,51 +48,54 @@ try {
   const pageErrors = []
   page.on('pageerror', (err) => pageErrors.push(err.message))
 
-  // 1. Central de Plugins + Gerenciador de Recursos
+  // 1. Central de Plugins refinada (16 top-level: 7 Destaques + 5 Especializadas + 4 Núcleo)
   await page.goto(base + '/#/plugins')
   await page.getByRole('heading', { name: 'Central de Plugins do Hub', exact: true }).waitFor()
-  await page.getByRole('tab', { name: /Todos \(43\)/ }).waitFor()
+  await page.getByRole('tab', { name: /Todos \(16\)/ }).waitFor()
+  await page.getByRole('tab', { name: /Destaques \(7\)/ }).waitFor()
+  await page.getByRole('tab', { name: /Especializadas \(5\)/ }).waitFor()
   await page.getByRole('tab', { name: /Recursos/ }).click()
   await page.getByText(/Catálogo Centralizado de Recursos/).waitFor()
 
-  // 2. Rotas independentes em todas as 7 categorias (lazy loaded)
-  const samples = [
-    ['catpedia', 'CatPedia'],
-    ['catdictionary', 'CatDictionary'],
-    ['catastronomy', 'CatAstronomy'],
-    ['catcalculator', 'CatCalculator'],
-    ['catchemistry', 'CatChemistry'],
-    ['catphysics', 'CatPhysics'],
-    ['catcyber', 'CatCyber'],
-    ['catdatabase', 'CatDatabase'],
-    ['catgit', 'CatGit'],
-    ['catterminal', 'CatTerminal'],
-    ['catpdf', 'CatPDF'],
-    ['catdata', 'CatData'],
-    ['catcharts', 'CatCharts']
+  // 2. Todas as 12 Suítes carregam sob demanda sem erros
+  const suites = [
+    ['catknowledge', 'CatKnowledge'],
+    ['catlingua', 'CatLingua'],
+    ['catdocs', 'CatDocs'],
+    ['catstem', 'CatSTEM'],
+    ['catsciencelab', 'CatScienceLab'],
+    ['catdatastudio', 'CatDataStudio'],
+    ['catdevtools', 'CatDevTools'],
+    ['catsecnet', 'CatSecNet'],
+    ['catmediastudio', 'CatMediaStudio'],
+    ['catatlas', 'CatAtlas'],
+    ['catcosmos', 'CatCosmos'],
+    ['catmarkets', 'CatMarkets']
   ]
-
-  for (const [slug, heading] of samples) {
+  for (const [slug, heading] of suites) {
     await page.goto(`${base}/#/plugins/${slug}`)
     await page.getByRole('heading', { name: heading, exact: true }).waitFor({ timeout: 15000 })
   }
 
-  // Test real E2E interaction in CatCalculator (Math.js)
+  // 3. Redirecionamento compatível de rota antiga (#/plugins/catcalculator → CatSTEM aba CatCalculator)
   await page.goto(`${base}/#/plugins/catcalculator`)
+  await page.getByRole('heading', { name: 'CatSTEM', exact: true }).waitFor()
   await page.getByRole('button', { name: '= Calcular' }).click()
   await page.getByText('= 1').first().waitFor()
 
-  // Test real E2E interaction in CatData (SQL WASM)
-  await page.goto(`${base}/#/plugins/catdata`)
+  // 4. Fluxo integrado entre abas no CatDataStudio: SQL (CatData) -> Gráfico (CatCharts)
+  await page.goto(`${base}/#/plugins/catdatastudio`)
   await page.getByRole('button', { name: /Executar Consulta Analítica/ }).click()
   await page.getByText('Computacao').first().waitFor({ timeout: 15000 })
+  await page.getByRole('button', { name: /Plotar no CatCharts/ }).click()
+  await page.getByText(/Estúdio de Gráficos/).waitFor({ timeout: 15000 })
 
   mkdirSync('artifacts', { recursive: true })
   await page.goto(base + '/#/plugins')
-  await page.screenshot({ path: 'artifacts/plugin-ecosystem-hub.png' })
+  await page.screenshot({ path: 'artifacts/plugin-ecosystem-suites.png' })
 
   assert.deepEqual(pageErrors, [])
-  console.log(`Plugin ecosystem E2E OK: 43 plugins, Resource Manager, and ${samples.length} lazy plugin routes verified with zero page errors.`)
+  console.log('Plugin suites E2E OK: 12 curated suites (Top 7 + 5 specialized), legacy route redirect, and CatData->CatCharts handoff verified with zero page errors.')
 } finally {
   if (browser) await browser.close()
   server.kill()

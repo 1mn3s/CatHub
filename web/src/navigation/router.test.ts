@@ -26,6 +26,16 @@ test('router parses and formats all application routes safely', () => {
     pluginId: 'catdictionary',
     query: 'algoritmo'
   })
+  assert.deepEqual(parseHash('#/plugins/catlingua?tab=catdictionary&q=algoritmo'), {
+    section: 'plugin',
+    pluginId: 'catlingua',
+    tab: 'catdictionary',
+    query: 'algoritmo'
+  })
+  assert.equal(
+    formatHash({ section: 'plugin', pluginId: 'catlingua', tab: 'catdictionary', query: 'algoritmo' }),
+    '#/plugins/catlingua?tab=catdictionary&q=algoritmo'
+  )
   assert.deepEqual(parseHash('#/plugins/../../evil'), { section: 'plugins' })
   assert.deepEqual(parseHash('#/calendar'), { section: 'calendar' })
   assert.deepEqual(parseHash('#/finance'), { section: 'finance' })

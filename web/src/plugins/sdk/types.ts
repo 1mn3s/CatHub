@@ -11,8 +11,18 @@ export type PluginCategory =
   | 'data'
 
 export type PluginLifecycle = 'core' | 'stable' | 'experimental'
+export type PluginTier = 'core' | 'featured' | 'specialized' | 'module'
 export type PluginConnectivity = 'offline' | 'online' | 'hybrid'
 export type PlatformSupport = 'full' | 'partial' | 'limited' | 'unsupported'
+
+export type PluginSubmoduleRef = {
+  id: string
+  name: string
+  shortName: string
+  icon: string
+  tagline: string
+  connectivity: PluginConnectivity
+}
 
 export type PluginPlatformMatrix = {
   windows: PlatformSupport
@@ -71,6 +81,9 @@ export type PluginRecord = {
   category: PluginCategory
   version: string
   lifecycle: PluginLifecycle
+  tier?: PluginTier
+  suiteId?: string
+  modules?: PluginSubmoduleRef[]
   icon: string
   route: string
   defaultEnabled: boolean
@@ -173,7 +186,7 @@ export type CatHubPluginHost = {
     body?: string
   }) => Promise<ProxyResponse>
   getCapabilities: () => Promise<RuntimeCapabilities>
-  openPlugin: (pluginId: string, query?: string) => void
+  openPlugin: (pluginId: string, query?: string, tab?: string) => void
   openNote: (pageId: string) => void
   openResourceManager: () => void
   loadInstalledResourceText: (resourceId: string) => Promise<string>

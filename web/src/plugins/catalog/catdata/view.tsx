@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { FilePlus2, Play, Table2, Upload } from 'lucide-react'
+import { BarChart3, FilePlus2, Play, Table2, Upload } from 'lucide-react'
 import type { PluginViewProps } from '../../sdk/types'
 import { getSqlJs } from '../catdatabase/service'
 import { inspectColumnarBinaryHeader, parseCsvTable, tableToMarkdown } from './service'
@@ -95,6 +95,21 @@ export default function CatDataView({ config, host }: PluginViewProps) {
           <button type="button" className="hub-btn primary sm" disabled={busy} onClick={() => void runAnalyticalSql()}>
             <Play size={14} /> {busy ? 'Executando…' : 'Executar Consulta Analítica'}
           </button>
+          {columns.length >= 2 && rows.length > 0 && (
+            <button
+              type="button"
+              className="hub-btn sm"
+              onClick={() => {
+                const csvForChart = [
+                  `${columns[0]},${columns[columns.length - 1]}`,
+                  ...rows.slice(0, 30).map((r) => `${String(r[0] ?? '').replace(/,/g, ' ')},${Number(r[r.length - 1]) || 0}`)
+                ].join('\n')
+                host.openPlugin('catdatastudio', csvForChart, 'catcharts')
+              }}
+            >
+              <BarChart3 size={14} /> Plotar no CatCharts
+            </button>
+          )}
           {columns.length > 0 && (
             <button
               type="button"
