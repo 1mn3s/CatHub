@@ -1,5 +1,6 @@
 import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import {
+  Blocks,
   Bot,
   ChevronRight,
   Cloud,
@@ -26,6 +27,7 @@ import { LoadingState } from '../../components/LoadingState'
 import { describeActiveProvider, useAI } from '../ai/AIContext'
 import { useLearning } from '../learning/LearningContext'
 import { useAppearance } from '../appearance/AppearanceContext'
+import { usePlugins } from '../plugins/PluginsContext'
 import { THEME_PRESETS } from '../appearance/appearance'
 import { formatBytes } from '../library/docMetrics'
 import type { Preferences } from '../../../../server/src/modules/local-workspace/model'
@@ -49,9 +51,13 @@ const FolderMirrorPanel = lazy(() =>
 const LocalLockPanel = lazy(() =>
   import('./LocalLockPanel').then((m) => ({ default: m.LocalLockPanel }))
 )
+const PluginsCatalogView = lazy(() =>
+  import('../plugins/PluginsCatalogView').then((m) => ({ default: m.PluginsCatalogView }))
+)
 
 export type SettingsSectionId =
   | 'general'
+  | 'plugins'
   | 'security'
   | 'appearance'
   | 'colors'
@@ -124,6 +130,12 @@ const NAV_GROUPS: Array<{ title: string; items: NavItem[] }> = [
         label: 'Estudo & Timer',
         subtitle: 'Ciclos Pomodoro, mapa de calor, fuso horário e registro de tempo.',
         Icon: Timer
+      },
+      {
+        id: 'plugins',
+        label: 'Plugins',
+        subtitle: 'Baixe novas suítes, gerencie os plugins instalados no header e recursos offline.',
+        Icon: Blocks
       }
     ]
   },
@@ -235,6 +247,9 @@ export function UnifiedSettingsModal({
   const appearance = useAppearance()
   const learning = useLearning()
   const ai = useAI()
+  const { plugins, openPlugin } = usePlugins()
+  const installedPluginsCount = plugins.filter((p) => p.installed && p.installKind === 'installed').length
+  const downloadablePluginsCount = plugins.filter((p) => !p.installed).length
 
   const importBackupRef = useRef<HTMLInputElement>(null)
   const [editorPrefs, setEditorPrefs] = useState(readEditorPrefs)
@@ -318,6 +333,11 @@ export function UnifiedSettingsModal({
                         title={activeAI.active ? `${activeAI.label} ativo` : 'IA desligada'}
                         aria-hidden="true"
                       />
+                    )}
+                    {id === 'plugins' && (installedPluginsCount > 0 || downloadablePluginsCount > 0) && (
+                      <span className="usm-nav-badge" aria-hidden="true">
+                        {installedPluginsCount > 0 ? installedPluginsCount : downloadablePluginsCount}
+                      </span>
                     )}
                   </button>
                 ))}
@@ -433,6 +453,30 @@ export function UnifiedSettingsModal({
                     </small>
                     <span className="usm-overview-link">
                       Configurar <ChevronRight size={13} />
+                    </span>
+                  </button>
+
+                  <button
+                    type="button"
+                    className="usm-overview-card is-wide"
+                    onClick={() => setSection('plugins')}
+                  >
+                    <div className="usm-overview-top">
+                      <span className="usm-overview-icon">
+                        <Blocks size={16} />
+                      </span>
+                      <span className={`usm-pill ${installedPluginsCount > 0 ? 'is-live' : ''}`}>
+                        {installedPluginsCount} instalados
+                      </span>
+                    </div>
+                    <strong>Plugins do Hub</strong>
+                    <small>
+                      {downloadablePluginsCount > 0
+                        ? `${downloadablePluginsCount} plugins disponíveis para baixar · Os instalados aparecem com ícone no header`
+                        : 'Gerencie, configure e importe novos plugins do hub'}
+                    </small>
+                    <span className="usm-overview-link">
+                      Explorar e gerenciar <ChevronRight size={13} />
                     </span>
                   </button>
 
@@ -571,6 +615,18 @@ export function UnifiedSettingsModal({
                   </div>
                 </section>
               </div>
+            )}
+
+            {section === 'plugins' && (
+              <Suspense fallback={<LoadingState label="Carregando plugins…" />}>
+                <PluginsCatalogView
+                  embedded
+                  onLaunchPlugin={(plugin, subTab) => {
+                    onClose()
+                    openPlugin(plugin.id, undefined, subTab)
+                  }}
+                />
+              </Suspense>
             )}
 
             {(section === 'appearance' || section === 'colors' || section === 'brand') && (

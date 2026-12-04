@@ -1,7 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import type { CSSProperties, ReactNode } from 'react'
 import {
-  Blocks,
   BotMessageSquare,
   CalendarDays,
   FolderLock,
@@ -19,6 +18,7 @@ import { Logo } from './Logo'
 import { useMobileDrawer } from './useMobileDrawer'
 import { PanelResize, usePanelWidth } from './PanelResize'
 import { usePlugins } from '../features/plugins/PluginsContext'
+import { PluginIconGlyph } from '../plugins/sdk/icons'
 import { prefetchSection } from '../navigation/prefetch'
 
 type SectionId =
@@ -67,12 +67,12 @@ export function HeaderNav({
   onChat,
   onFlashcards: _onFlashcards,
   onGraph,
-  onPlugins,
+  onPlugins: _onPlugins,
   onCalendar,
   onFinance,
   onDriveVault
 }: NavProps) {
-  const { plugins, isEnabled, openHubSection, openPlugin } = usePlugins()
+  const { plugins, activePluginId, isEnabled, openHubSection, openPlugin } = usePlugins()
   const mobile = useCompactHeader()
   const normalizedActive =
     active === 'curriculum' || active === 'dashboard' || active === 'flashcards' ? 'studies' : active
@@ -179,36 +179,25 @@ export function HeaderNav({
             isHub: false
           }
         ]
-      : []),
-    {
-      id: 'plugins' as const,
-      label: 'Central de Plugins',
-      shortLabel: 'Plugins',
-      tooltip: 'Central de Plugins do Hub (Alt+Shift+9)',
-      Icon: Blocks,
-      onClick: onPlugins ?? (() => openHubSection('plugins')),
-      isHub: true
-    }
+      : [])
   ]
 
   const links = [...coreLinks, ...pluginLinks]
-  const pluginsLink = pluginLinks.find((link) => link.id === 'plugins')!
   const primary = links.filter((link) =>
     mobile
-      ? link.id === normalizedActive && link.id !== 'plugins'
+      ? link.id === normalizedActive
       : ['library', 'chat', 'studies'].includes(link.id)
   )
-  const secondary = links.filter((link) => !primary.includes(link) && link.id !== 'plugins')
+  const secondary = links.filter((link) => !primary.includes(link))
+  const headerPlugins = mobile ? [] : installedExternal.slice(0, 6)
+  const menuPlugins = mobile ? installedExternal : installedExternal.slice(6)
   const renderLink = ({ id, label, shortLabel, tooltip, Icon, onClick }: typeof links[number]) => (
     <button key={id} type="button" title={tooltip} aria-label={label}
-      className={`header-nav-btn ${id === 'plugins' ? 'header-nav-hub' : ''} ${normalizedActive === id ? 'active' : ''}`}
+      className={`header-nav-btn ${normalizedActive === id ? 'active' : ''}`}
       aria-current={normalizedActive === id ? 'page' : undefined}
       onMouseEnter={() => prefetchSection(id)} onFocus={() => prefetchSection(id)} onClick={onClick}>
       <Icon size={19} strokeWidth={1.9} aria-hidden="true" />
       <span className="header-nav-label">{shortLabel}</span>
-      {id === 'plugins' && installedExternal.length > 0 && (
-        <span className="header-nav-badge" aria-hidden="true">{installedExternal.length}</span>
-      )}
     </button>
   )
   return (
@@ -216,27 +205,50 @@ export function HeaderNav({
       {primary.map(renderLink)}
       <span className="header-nav-divider" aria-hidden="true" />
       <ActionMenu label="Mais" className="navigation-more"
-        active={secondary.some(link => link.id === normalizedActive)}>
+        active={secondary.some(link => link.id === normalizedActive) || menuPlugins.some(ext => ext.id === activePluginId)}>
         {secondary.map(link => <div key={link.id}>{renderLink({ ...link, shortLabel: link.label })}</div>)}
-        {installedExternal.length > 0 && (
+        {menuPlugins.length > 0 && (
           <div className="header-nav-installed-group">
             <span className="header-nav-installed-title">Plugins instalados</span>
-            {installedExternal.map((ext) => (
+            {menuPlugins.map((ext) => (
               <button
                 key={ext.id}
                 type="button"
-                className="header-nav-btn"
+                className={`header-nav-btn ${activePluginId === ext.id ? 'active' : ''}`}
                 title={ext.tagline || ext.description}
+                aria-current={activePluginId === ext.id ? 'page' : undefined}
                 onClick={() => openPlugin(ext.id)}
               >
-                <Blocks size={16} strokeWidth={1.9} aria-hidden="true" />
+                <PluginIconGlyph icon={ext.icon} size={17} />
                 <span className="header-nav-label">{ext.shortName || ext.name}</span>
               </button>
             ))}
           </div>
         )}
       </ActionMenu>
-      {renderLink(pluginsLink)}
+      {headerPlugins.length > 0 && (
+        <>
+          <span className="header-nav-divider" aria-hidden="true" />
+          <div className="header-nav-plugins" role="group" aria-label="Plugins instalados">
+            {headerPlugins.map((ext) => {
+              const isActive = activePluginId === ext.id
+              return (
+                <button
+                  key={ext.id}
+                  type="button"
+                  className={`header-nav-btn header-nav-plugin-icon ${isActive ? 'active' : ''}`}
+                  title={ext.tagline ? `${ext.name} — ${ext.tagline}` : ext.name}
+                  aria-label={ext.name}
+                  aria-current={isActive ? 'page' : undefined}
+                  onClick={() => openPlugin(ext.id)}
+                >
+                  <PluginIconGlyph icon={ext.icon} size={18} />
+                </button>
+              )
+            })}
+          </div>
+        </>
+      )}
     </nav>
   )
 }
@@ -257,7 +269,7 @@ export function AppSidebar({
   children,
   footer
 }: Props) {
-  const { openHubSection } = usePlugins()
+  const { openHubSection, openPluginsSettings } = usePlugins()
   const { ref, mobile } = useMobileDrawer(open, onClose)
   const [width, setWidth] = usePanelWidth('cathub.sidebar.width.v1', 274, 220, 420)
   const [collapsed, setCollapsed] = useState(() => {
@@ -281,7 +293,7 @@ export function AppSidebar({
     onChat,
     onFlashcards,
     onGraph,
-    onPlugins: onPlugins ?? (() => openHubSection('plugins')),
+    onPlugins: onPlugins ?? openPluginsSettings,
     onCalendar: onCalendar ?? (() => openHubSection('calendar')),
     onFinance: onFinance ?? (() => openHubSection('finance')),
     onOpen
@@ -293,7 +305,7 @@ export function AppSidebar({
     onChat,
     onFlashcards,
     onGraph,
-    onPlugins: onPlugins ?? (() => openHubSection('plugins')),
+    onPlugins: onPlugins ?? openPluginsSettings,
     onCalendar: onCalendar ?? (() => openHubSection('calendar')),
     onFinance: onFinance ?? (() => openHubSection('finance')),
     onOpen

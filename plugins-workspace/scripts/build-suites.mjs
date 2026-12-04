@@ -31,8 +31,37 @@ export async function buildOfficialSuites() {
       }}]
     })
     for (const output of result.outputFiles) writeFileSync(output.path, output.contents)
-    const css = readFileSync(resolve(root, '../web/src/tokens.css'), 'utf8') + '\n' + readFileSync(resolve(root, '../web/src/hub-plugins.css'), 'utf8') + `
-      *{box-sizing:border-box}body{margin:0;padding:12px;background:var(--bg);color:var(--text);font:14px/1.5 system-ui,sans-serif}button,input,select,textarea{font:inherit}input,select,textarea{max-width:100%;background:var(--surface);color:var(--text);border:1px solid var(--border);border-radius:6px;padding:8px}button{cursor:pointer}a{color:var(--accent)}pre{overflow:auto}.plugin-suite-tabs{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:12px}.eco-split{grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr))}.eco-stack{min-width:0}.hub-card{min-width:0}svg{flex-shrink:0}@media(max-width:600px){body{padding:6px}.hub-actions{flex-wrap:wrap}}`
+    const css = readFileSync(resolve(root, '../web/src/tokens.css'), 'utf8') + '\n' + readFileSync(resolve(root, '../web/src/hub-plugins.css'), 'utf8') + '\n' + readFileSync(resolve(root, '../web/src/polish.css'), 'utf8') + `
+      *{box-sizing:border-box}
+      body{margin:0;padding:16px;background:var(--bg);color:var(--text);font:14px/1.55 system-ui,-apple-system,Segoe UI,Roboto,sans-serif}
+      button,input,select,textarea{font:inherit}
+      input,select,textarea{max-width:100%;background:var(--surface);color:var(--text);border:1px solid var(--border);border-radius:10px;padding:8px 11px;transition:border-color 140ms ease,box-shadow 140ms ease}
+      input:focus,select:focus,textarea:focus{outline:none;border-color:var(--accent);box-shadow:0 0 0 3px var(--accent-dim)}
+      button{cursor:pointer}
+      a{color:var(--accent)}
+      pre{overflow:auto}
+      .plugin-suite-runtime{display:flex;flex-direction:column;gap:14px;min-width:0}
+      .plugin-suite-tabs{display:flex;flex-wrap:wrap;gap:5px;padding:5px;border-radius:12px;background:var(--surface2);border:1px solid var(--border)}
+      .plugin-suite-tab{display:inline-flex;align-items:center;gap:7px;height:34px;padding:0 12px;border-radius:8px;border:1px solid transparent;background:transparent;color:var(--muted);font-size:0.83rem;font-weight:620;transition:all 140ms ease}
+      .plugin-suite-tab:hover{color:var(--text);background:color-mix(in srgb,var(--surface) 70%,transparent)}
+      .plugin-suite-tab.active{background:var(--surface);color:var(--accent);border-color:color-mix(in srgb,var(--accent) 36%,var(--border));box-shadow:0 1px 4px rgba(0,0,0,0.08)}
+      .plugin-suite-kbd{font-size:0.66rem;font-family:ui-monospace,SFMono-Regular,Consolas,monospace;padding:1px 5px;border-radius:5px;background:var(--surface2);color:var(--muted);border:1px solid var(--border);opacity:0.75}
+      .plugin-suite-tab.active .plugin-suite-kbd{background:var(--accent-dim);color:var(--accent);border-color:transparent;opacity:1}
+      .plugin-suite-toolhead{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px;padding:10px 14px;border-radius:12px;border:1px solid var(--border);background:color-mix(in srgb,var(--surface) 80%,var(--surface2))}
+      .plugin-suite-toolhead-info{display:flex;align-items:baseline;flex-wrap:wrap;gap:6px 10px;min-width:0}
+      .plugin-suite-toolhead-info strong{font-size:0.9rem;color:var(--text)}
+      .plugin-suite-toolhead-info span{font-size:0.8rem;color:var(--muted)}
+      .plugin-suite-alert{display:flex;align-items:center;justify-content:space-between;gap:10px}
+      .plugin-suite-view{min-width:0;animation:pmDialogIn 150ms ease}
+      .plugin-suite-skeleton{display:flex;flex-direction:column;gap:14px;padding:20px 8px;align-items:center}
+      .plugin-suite-error-card{padding:24px;border-radius:14px;border:1px solid rgba(239,68,68,0.35);background:rgba(239,68,68,0.08);display:flex;flex-direction:column;gap:10px;align-items:flex-start}
+      .plugin-suite-error-card h2{margin:0;font-size:1rem}
+      .plugin-suite-error-card p{margin:0;font-size:0.86rem;color:var(--muted)}
+      .eco-split{grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr))}
+      .eco-stack{min-width:0}
+      .hub-card{min-width:0}
+      svg{flex-shrink:0}
+      @media(max-width:600px){body{padding:8px}.hub-actions{flex-wrap:wrap}.plugin-suite-kbd{display:none}}`
     writeFileSync(join(dir, 'theme.css'), css)
     writeFileSync(join(dir, 'manifest.json'), JSON.stringify({ ...suite, entry: 'index.html', defaultEnabled: true }, null, 2))
     writeFileSync(join(dir, 'index.html'), `<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><link rel="stylesheet" href="theme.css">${result.outputFiles.some(file => file.path.endsWith('.css')) ? '<link rel="stylesheet" href="main.css">' : ''}</head><body><div id="root"></div><script src="cathub-bridge.js"></script><script src="main.js"></script></body></html>`)

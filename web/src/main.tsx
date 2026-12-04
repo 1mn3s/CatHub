@@ -11,6 +11,7 @@ import './clean.css'
 import './enhancements.css'
 import './hub-plugins.css'
 import './ux.css'
+import './polish.css'
 
 installGlobalClientLogger()
 applyAppearanceToDom(loadAppearance())

@@ -85,6 +85,26 @@
   font-weight: 650;
 }
 
+.usm-nav-badge {
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 20px;
+  height: 18px;
+  padding: 0 6px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 700;
+  background: var(--surface2);
+  color: var(--muted);
+}
+
+.usm-nav-item.active .usm-nav-badge {
+  background: var(--accent);
+  color: var(--accent-fg, #fff);
+}
+
 .usm-aside-footer {
   padding-top: 10px;
   border-top: 1px solid var(--border);
@@ -1142,6 +1162,16 @@
 .usm-overview-card.is-highlight {
   border-color: color-mix(in srgb, var(--accent) 45%, var(--border));
   background: color-mix(in srgb, var(--accent) 6%, var(--bg));
+}
+
+.usm-overview-card.is-wide {
+  grid-column: 1 / -1;
+  border-color: color-mix(in srgb, var(--accent) 32%, var(--border));
+  background: linear-gradient(
+    135deg,
+    color-mix(in srgb, var(--accent) 7%, var(--bg)) 0%,
+    var(--bg) 65%
+  );
 }
 
 .usm-overview-top {

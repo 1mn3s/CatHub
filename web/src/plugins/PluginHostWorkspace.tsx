@@ -1,8 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { Download, ShieldCheck, Trash2, Upload } from 'lucide-react'
+import { AlertTriangle, Download, Puzzle, RefreshCw, ShieldCheck, Trash2, Upload, X } from 'lucide-react'
 import { api } from '../api'
+import { Dialog } from '../components/Dialog'
 import { usePlugins } from '../features/plugins/PluginsContext'
 import { createPluginHost, fetchResourcesApi } from './sdk/host'
+import { PluginIconGlyph } from './sdk/icons'
 import { PluginFrame } from './sdk/PluginFrame'
 import type { ResourceView } from './sdk/types'
 
@@ -105,6 +107,8 @@ export function PluginHostWorkspace({
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [toast, setToast] = useState<{ text: string; tone: 'info' | 'ok' | 'error' } | null>(null)
+  const [reloadNonce, setReloadNonce] = useState(0)
+  const [confirmUninstall, setConfirmUninstall] = useState(false)
 
   const plugin = useMemo(() => {
     const direct = plugins.find((p) => p.id === pluginId)
@@ -151,7 +155,7 @@ export function PluginHostWorkspace({
     return () => {
       cancelled = true
     }
-  }, [plugin?.id, plugin?.installed, plugin?.enabled, plugin?.entryUrl])
+  }, [plugin?.id, plugin?.installed, plugin?.enabled, plugin?.entryUrl, reloadNonce])
 
   useEffect(() => {
     return () => {
@@ -433,14 +437,23 @@ export function PluginHostWorkspace({
       <div className="hub-shell">
         <main className="hub-body" id="main-content">
           <div className="hub-container">
-            <div className="hub-card">
+            <div className="pm-empty-state">
+              <div className="pm-empty-icon">
+                <Puzzle size={26} />
+              </div>
               <h2>Plugin não encontrado: {pluginId}</h2>
-              <p className="plugin-desc">
-                Este plugin ainda não está instalado ou registrado no catálogo. Baixe-o ou importe o pacote na Central de Plugins.
+              <p>
+                Este plugin ainda não está instalado ou registrado no catálogo. Baixe-o ou importe o
+                pacote em Configurações → Plugins.
               </p>
-              <button type="button" className="hub-btn primary sm" onClick={onBackToHub}>
-                Ir para Central de Plugins
-              </button>
+              <div className="hub-actions" style={{ justifyContent: 'center' }}>
+                <button type="button" className="hub-btn sm" onClick={onLibrary}>
+                  Voltar às Notas
+                </button>
+                <button type="button" className="hub-btn primary sm" onClick={onBackToHub}>
+                  Abrir Plugins
+                </button>
+              </div>
             </div>
           </div>
         </main>
@@ -513,15 +526,19 @@ export function PluginHostWorkspace({
       {error && <div className="hub-alert" role="alert">{error}</div>}
 
       {plugin.installed && !plugin.enabled ? (
-        <section className="hub-card eco-stack">
-          <h3 style={{ margin: 0 }}>Plugin desativado</h3>
-          <p className="plugin-desc">
-            Este plugin está instalado neste dispositivo, mas foi desativado na Central de Plugins. Ative-o para voltar a executá-lo em sandbox.
+        <section className="pm-empty-state">
+          <div className="pm-empty-icon">
+            <PluginIconGlyph icon={plugin.icon} size={26} />
+          </div>
+          <h3>Plugin pausado</h3>
+          <p>
+            <strong>{plugin.name}</strong> está instalado neste dispositivo, mas foi desativado.
+            Ative-o novamente para voltar a executá-lo no sandbox.
           </p>
-          <div className="hub-actions">
+          <div className="hub-actions" style={{ justifyContent: 'center' }}>
             <button
               type="button"
-              className="hub-btn primary"
+              className="hub-btn primary sm"
               disabled={busy}
               onClick={async () => {
                 setBusy(true)
@@ -537,63 +554,158 @@ export function PluginHostWorkspace({
             >
               Ativar plugin
             </button>
-            <button type="button" className="hub-btn sm danger-ghost" disabled={busy} onClick={() => void handleUninstall()}>
+            <button
+              type="button"
+              className="hub-btn sm danger-ghost"
+              disabled={busy}
+              onClick={() => setConfirmUninstall(true)}
+            >
               <Trash2 size={14} /> Desinstalar
             </button>
           </div>
         </section>
       ) : plugin.installed && plugin.entryUrl ? (
-        <section className="hub-card eco-stack" style={{ padding: 12 }}>
-          <div className="hub-card-head" style={{ marginBottom: 4 }}>
-            <div className="hub-actions">
-              <span className="hub-badge ok">
-                <ShieldCheck size={12} /> Executando em Sandbox Isolado
+        <section className="pm-stage">
+          <div className="pm-stage-bar">
+            <div className="pm-stage-status">
+              <span className="pm-status-dot is-on" title={plugin.installedSha256 ? `SHA-256: ${plugin.installedSha256}` : 'Sandbox isolado'}>
+                <i aria-hidden="true" /> Sandbox verificado
               </span>
               {plugin.installedSha256 && (
-                <span className="hub-badge eco-mono">SHA-256: {plugin.installedSha256.slice(0, 12)}…</span>
+                <span className="pm-stage-hash" title={`SHA-256: ${plugin.installedSha256}`}>
+                  <ShieldCheck size={12} /> {plugin.installedSha256.slice(0, 10)}
+                </span>
               )}
             </div>
-            <button type="button" className="hub-btn sm danger-ghost" disabled={busy} onClick={() => void handleUninstall()}>
-              <Trash2 size={14} /> Desinstalar
-            </button>
+            <div className="pm-stage-actions">
+              <button
+                type="button"
+                className="pm-icon-action"
+                title="Recarregar plugin"
+                aria-label="Recarregar plugin"
+                disabled={busy}
+                onClick={() => setReloadNonce((n) => n + 1)}
+              >
+                <RefreshCw size={14} />
+              </button>
+              <button
+                type="button"
+                className="pm-icon-action danger"
+                title="Desinstalar plugin"
+                aria-label="Desinstalar plugin"
+                disabled={busy}
+                onClick={() => setConfirmUninstall(true)}
+              >
+                <Trash2 size={14} />
+              </button>
+            </div>
           </div>
           {srcDocHtml ? (
             <iframe
+              key={`${plugin.id}-${reloadNonce}`}
               ref={iframeRef}
               title={plugin.name}
               srcDoc={srcDocHtml}
               sandbox="allow-scripts allow-forms allow-downloads"
-              style={{
-                width: '100%',
-                height: frameHeight,
-                minHeight: 460,
-                border: '1px solid var(--border)',
-                borderRadius: 12,
-                background: 'var(--bg)',
-                transition: 'height 140ms ease'
-              }}
+              className="pm-stage-iframe"
+              style={{ height: frameHeight }}
             />
           ) : (
-            <p className="plugin-desc" style={{ padding: 20 }}>Carregando ambiente sandbox do plugin…</p>
+            <div className="pm-stage-loading" role="status">
+              <div className="pm-skeleton-line wide" />
+              <div className="pm-skeleton-grid">
+                <div className="pm-skeleton-box" />
+                <div className="pm-skeleton-box" />
+              </div>
+              <span>Inicializando sandbox isolado de {plugin.name}…</span>
+            </div>
           )}
         </section>
       ) : (
-        <section className="hub-card eco-stack">
-          <h3 style={{ margin: 0 }}>Plugin ainda não baixado neste dispositivo</h3>
-          <p className="plugin-desc">
-            Os plugins opcionais do CatHub ficam separados do núcleo para manter o app leve. Baixe o pacote oficial
-            ou importe um arquivo <code>.cathub-plugin.json</code> gerado no ambiente <code>plugins-workspace/</code>.
+        <section className="pm-empty-state">
+          <div className="pm-empty-icon">
+            <PluginIconGlyph icon={plugin.icon} size={26} />
+          </div>
+          <h3>Plugin ainda não baixado</h3>
+          <p>
+            Baixe o pacote oficial de <strong>{plugin.name}</strong> ou importe um arquivo{' '}
+            <code>.cathub-plugin.json</code> para começar a usá-lo neste dispositivo.
           </p>
-          <div className="hub-actions">
-            <button type="button" className="hub-btn primary" disabled={busy} onClick={() => void handleDownload()}>
-              <Download size={15} /> {busy ? 'Baixando…' : `Baixar ${plugin.name}`}
+          <div className="hub-actions" style={{ justifyContent: 'center' }}>
+            <button
+              type="button"
+              className="hub-btn primary sm"
+              disabled={busy}
+              onClick={() => void handleDownload()}
+            >
+              <Download size={14} /> {busy ? 'Baixando…' : `Baixar ${plugin.name}`}
             </button>
-            <label className="hub-btn" style={{ cursor: 'pointer' }}>
-              <Upload size={15} /> Importar pacote (.cathub-plugin.json)
-              <input type="file" accept=".json" hidden disabled={busy} onChange={(e) => void handleImport(e.target.files?.[0])} />
+            <label className="hub-btn sm" style={{ cursor: 'pointer' }}>
+              <Upload size={14} /> Importar pacote
+              <input
+                type="file"
+                accept=".json"
+                hidden
+                disabled={busy}
+                onChange={(e) => void handleImport(e.target.files?.[0])}
+              />
             </label>
           </div>
         </section>
+      )}
+
+      {confirmUninstall && (
+        <Dialog
+          className="pm-dialog pm-dialog-sm"
+          labelledBy="plugin-host-uninstall-title"
+          busy={busy}
+          onClose={() => setConfirmUninstall(false)}
+        >
+          <header className="pm-dialog-header is-danger">
+            <div className="pm-dialog-title-wrap">
+              <div className="pm-dialog-icon is-danger">
+                <AlertTriangle size={21} />
+              </div>
+              <div className="pm-dialog-title-text">
+                <h2 id="plugin-host-uninstall-title">Desinstalar {plugin.name}?</h2>
+                <p>O ícone será removido do header imediatamente.</p>
+              </div>
+            </div>
+            <button
+              type="button"
+              className="pm-dialog-close"
+              aria-label="Fechar"
+              disabled={busy}
+              onClick={() => setConfirmUninstall(false)}
+            >
+              <X size={17} />
+            </button>
+          </header>
+          <div className="pm-dialog-body">
+            <p style={{ margin: 0, fontSize: '0.86rem', lineHeight: 1.55, color: 'var(--muted)' }}>
+              Suas notas, flashcards e anexos criados continuam salvos na biblioteca. Você poderá
+              reinstalar este plugin em Configurações → Plugins quando quiser.
+            </p>
+          </div>
+          <footer className="pm-dialog-footer">
+            <div className="pm-dialog-footer-actions">
+              <button type="button" className="hub-btn sm" onClick={() => setConfirmUninstall(false)}>
+                Cancelar
+              </button>
+              <button
+                type="button"
+                className="hub-btn sm pm-danger-btn"
+                disabled={busy}
+                onClick={async () => {
+                  setConfirmUninstall(false)
+                  await handleUninstall()
+                }}
+              >
+                <Trash2 size={14} /> Desinstalar
+              </button>
+            </div>
+          </footer>
+        </Dialog>
       )}
     </PluginFrame>
   )

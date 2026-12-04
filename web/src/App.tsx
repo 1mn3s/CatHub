@@ -2003,10 +2003,7 @@ export default function App() {
               theme={theme}
               onTheme={toggleLightDark}
               onSettings={() => openSettings('general')}
-              onBackToHub={() => {
-                setActivePluginRoute(null)
-                openHubSection('plugins')
-              }}
+              onBackToHub={() => openSettings('plugins')}
               onOpenPlugin={openEcosystemPlugin}
               onOpenNote={(id) => {
                 setActivePluginRoute(null)
@@ -3827,8 +3824,10 @@ export default function App() {
     >
       <PluginsProvider
         enabled={Boolean(user)}
+        activePluginId={activePluginRoute?.id ?? null}
         onOpenSection={openHubSection}
         onOpenPlugin={openEcosystemPlugin}
+        onOpenPluginsSettings={() => openSettings('plugins')}
       >
         <AIProvider
           key={user.id}

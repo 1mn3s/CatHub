@@ -229,9 +229,162 @@
 }
 
 /* 3. Geomapa */
+.studio-geomap-controls {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
+.studio-geomap-search {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex: 1 1 260px;
+  min-width: 0;
+}
+
+.studio-geomap-search-ico {
+  position: absolute;
+  left: 10px;
+  top: 50%;
+  transform: translateY(-50%);
+  color: var(--muted, #64748b);
+  pointer-events: none;
+}
+
+.studio-geomap-search-input {
+  flex: 1;
+  min-width: 0;
+  padding-left: 30px !important;
+  padding-right: 26px !important;
+}
+
+.studio-geomap-clear {
+  position: absolute;
+  right: 72px;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 22px;
+  height: 22px;
+  border-radius: 6px;
+  border: 0;
+  background: transparent;
+  color: var(--muted, #64748b);
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+}
+
+.studio-geomap-clear:hover {
+  background: var(--surface2, #e2e8f0);
+  color: var(--text, #0f172a);
+}
+
+.studio-geomap-results {
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 0;
+  right: 0;
+  z-index: 600;
+  background: var(--surface, #ffffff);
+  border: 1px solid var(--border, #e2e8f0);
+  border-radius: 11px;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.2);
+  padding: 6px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  max-height: 240px;
+  overflow-y: auto;
+}
+
+.studio-geomap-result-empty {
+  padding: 8px 10px;
+  font-size: 0.8rem;
+  color: var(--muted, #64748b);
+}
+
+.studio-geomap-result-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 6px;
+  border-radius: 8px;
+}
+
+.studio-geomap-result-row:hover {
+  background: var(--surface2, #f1f5f9);
+}
+
+.studio-geomap-result-go {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  border: 0;
+  background: transparent;
+  color: var(--text, #0f172a);
+  font-size: 0.79rem;
+  text-align: left;
+  cursor: pointer;
+  padding: 3px 2px;
+}
+
+.studio-geomap-result-go svg {
+  flex-shrink: 0;
+  color: var(--accent, #2563eb);
+}
+
+.studio-geomap-result-go span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.studio-geomap-layers {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 3px;
+  border-radius: 9px;
+  background: var(--surface2, #f1f5f9);
+  border: 1px solid var(--border, #e2e8f0);
+}
+
+.studio-geomap-layer-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 9px;
+  border-radius: 6px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--muted, #64748b);
+  font-size: 0.75rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 130ms ease;
+}
+
+.studio-geomap-layer-btn:hover {
+  color: var(--text, #0f172a);
+}
+
+.studio-geomap-layer-btn.active {
+  background: var(--surface, #ffffff);
+  color: var(--accent, #2563eb);
+  border-color: var(--border, #e2e8f0);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.08);
+}
+
 .studio-geomap-layout {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 230px;
+  grid-template-columns: minmax(0, 1fr) 250px;
   gap: 10px;
 }
 
@@ -243,10 +396,126 @@
 
 .studio-geomap-stage {
   border: 1px solid var(--border, #e2e8f0);
-  border-radius: 10px;
+  border-radius: 12px;
   overflow: hidden;
-  background: #e0f2fe;
+  background: var(--surface2, #0f172a);
   position: relative;
+  min-height: 400px;
+}
+
+.studio-geomap-stage.is-adding .studio-leaflet-canvas,
+.studio-geomap-stage.is-adding .leaflet-grab {
+  cursor: crosshair !important;
+}
+
+.studio-leaflet-canvas {
+  width: 100%;
+  height: 420px;
+  min-height: 400px;
+  z-index: 1;
+}
+
+.studio-geomap-banner {
+  position: absolute;
+  top: 10px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 500;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 12px;
+  border-radius: 999px;
+  background: var(--accent, #2563eb);
+  color: var(--accent-fg, #ffffff);
+  font-size: 0.78rem;
+  font-weight: 650;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.25);
+  pointer-events: none;
+  white-space: nowrap;
+}
+
+.studio-geomap-coords {
+  position: absolute;
+  left: 10px;
+  bottom: 10px;
+  z-index: 450;
+  padding: 3px 8px;
+  border-radius: 7px;
+  background: color-mix(in srgb, var(--surface, #0f172a) 84%, transparent);
+  backdrop-filter: blur(6px);
+  border: 1px solid var(--border, rgba(255, 255, 255, 0.14));
+  color: var(--text, #f8fafc);
+  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+  font-size: 0.72rem;
+  pointer-events: none;
+}
+
+.studio-leaflet-pin-wrap {
+  background: transparent;
+  border: 0;
+}
+
+.studio-leaflet-pin {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border-radius: 50%;
+  background: var(--pin-color, #2563eb);
+  border: 3px solid #ffffff;
+  box-shadow: 0 3px 10px rgba(0, 0, 0, 0.35);
+  transition: transform 140ms ease, box-shadow 140ms ease;
+}
+
+.studio-leaflet-pin-wrap.is-selected .studio-leaflet-pin {
+  box-shadow: 0 0 0 4px color-mix(in srgb, var(--pin-color, #2563eb) 35%, transparent),
+    0 4px 14px rgba(0, 0, 0, 0.4);
+  transform: scale(1.08);
+}
+
+.studio-leaflet-tooltip {
+  background: var(--surface, #0f172a) !important;
+  color: var(--text, #f8fafc) !important;
+  border: 1px solid var(--border, #334155) !important;
+  border-radius: 7px !important;
+  padding: 3px 8px !important;
+  font-size: 0.76rem !important;
+  font-weight: 600 !important;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.2) !important;
+}
+
+.studio-leaflet-tooltip::before {
+  border-top-color: var(--border, #334155) !important;
+}
+
+.studio-leaflet-popup-shell .leaflet-popup-content-wrapper,
+.studio-leaflet-popup-shell .leaflet-popup-tip {
+  background: var(--surface, #ffffff);
+  color: var(--text, #0f172a);
+  border: 1px solid var(--border, #e2e8f0);
+}
+
+.studio-leaflet-popup {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 130px;
+}
+
+.studio-leaflet-popup strong {
+  font-size: 0.86rem;
+}
+
+.studio-leaflet-popup p {
+  margin: 0;
+  font-size: 0.78rem;
+  color: var(--muted, #64748b);
+}
+
+.studio-leaflet-popup small {
+  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+  font-size: 0.7rem;
+  color: var(--muted, #64748b);
 }
 
 .studio-geomap-svg {
@@ -260,19 +529,20 @@
   display: flex;
   flex-direction: column;
   gap: 8px;
-  max-height: 310px;
+  max-height: 420px;
   overflow-y: auto;
 }
 
 .studio-pin-item {
   border: 1px solid var(--border, #e2e8f0);
-  border-radius: 8px;
-  padding: 7px;
-  background: var(--surface-2, #f8fafc);
+  border-radius: 10px;
+  padding: 8px;
+  background: var(--surface-2, var(--surface2, #f8fafc));
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: 5px;
   cursor: pointer;
+  transition: border-color 130ms ease, box-shadow 130ms ease;
 }
 
 .studio-pin-item.selected {

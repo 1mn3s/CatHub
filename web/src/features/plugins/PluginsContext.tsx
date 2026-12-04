@@ -10,6 +10,7 @@ export type HubSectionId = 'plugins' | 'studies' | 'calendar' | 'finance' | 'dri
 type PluginsContextValue = {
   plugins: PluginRecord[]
   modules: PluginRecord[]
+  activePluginId: string | null
   catalogUrl: string | null
   loading: boolean
   error: string
@@ -24,6 +25,7 @@ type PluginsContextValue = {
   refreshPlugins: () => Promise<void>
   openHubSection: (section: HubSectionId) => void
   openPlugin: (pluginId: string, query?: string, tab?: string) => void
+  openPluginsSettings: () => void
 }
 
 const CORE_PLATFORMS = {
@@ -186,6 +188,7 @@ const DEFAULT_PLUGINS: PluginRecord[] = [
 const PluginsContext = createContext<PluginsContextValue>({
   plugins: DEFAULT_PLUGINS,
   modules: [],
+  activePluginId: null,
   catalogUrl: null,
   loading: false,
   error: '',
@@ -209,18 +212,25 @@ const PluginsContext = createContext<PluginsContextValue>({
     window.location.hash = suffix
       ? `#/plugins/${encodeURIComponent(pluginId)}?${suffix}`
       : `#/plugins/${encodeURIComponent(pluginId)}`
+  },
+  openPluginsSettings: () => {
+    window.location.hash = '#/plugins'
   }
 })
 
 export function PluginsProvider({
   enabled = true,
+  activePluginId = null,
   onOpenSection,
   onOpenPlugin,
+  onOpenPluginsSettings,
   children
 }: {
   enabled?: boolean
+  activePluginId?: string | null
   onOpenSection: (section: HubSectionId) => void
   onOpenPlugin?: (pluginId: string, query?: string, tab?: string) => void
+  onOpenPluginsSettings?: () => void
   children: ReactNode
 }) {
   const [plugins, setPlugins] = useState<PluginRecord[]>(DEFAULT_PLUGINS)
@@ -387,10 +397,19 @@ export function PluginsProvider({
     [modules, onOpenSection, onOpenPlugin]
   )
 
+  const openPluginsSettings = useCallback(() => {
+    if (onOpenPluginsSettings) {
+      onOpenPluginsSettings()
+    } else {
+      onOpenSection('plugins')
+    }
+  }, [onOpenPluginsSettings, onOpenSection])
+
   const value = useMemo<PluginsContextValue>(
     () => ({
       plugins,
       modules,
+      activePluginId,
       catalogUrl,
       loading,
       error,
@@ -404,11 +423,13 @@ export function PluginsProvider({
       updateCatalogUrl,
       refreshPlugins,
       openHubSection: onOpenSection,
-      openPlugin
+      openPlugin,
+      openPluginsSettings
     }),
     [
       plugins,
       modules,
+      activePluginId,
       catalogUrl,
       loading,
       error,
@@ -422,7 +443,8 @@ export function PluginsProvider({
       updateCatalogUrl,
       refreshPlugins,
       onOpenSection,
-      openPlugin
+      openPlugin,
+      openPluginsSettings
     ]
   )
 
