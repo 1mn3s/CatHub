@@ -6,12 +6,18 @@ import {
   scryptSync,
   timingSafeEqual
 } from 'node:crypto'
-import { DATA_DIR } from '../../config.js'
+import { dirname, resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import {
   isSealedSecretEnvelope,
   sealSecretPayload,
   unsealSecretPayload
 } from '../../persistence/secret-store.js'
+
+const PROJECT_DIR = resolve(dirname(fileURLToPath(import.meta.url)), '../../../..')
+function resolveDefaultDataDir(): string {
+  return resolve(PROJECT_DIR, process.env.DATA_DIR || './data')
+}
 
 export type EncryptedEnvelope = {
   v: 1
@@ -82,10 +88,14 @@ export function sealClientPassword(
   password: string,
   userId: string,
   deviceId: string,
-  dataDir = DATA_DIR
+  dataDir?: string
 ): string {
   if (!password) return ''
-  const envelope = sealSecretPayload(password, dataDir, `sync-client:${userId}:${deviceId}`)
+  const envelope = sealSecretPayload(
+    password,
+    dataDir || resolveDefaultDataDir(),
+    `sync-client:${userId}:${deviceId}`
+  )
   return JSON.stringify(envelope)
 }
 
@@ -93,13 +103,17 @@ export function unsealClientPassword(
   sealed: string,
   userId: string,
   deviceId: string,
-  dataDir = DATA_DIR
+  dataDir?: string
 ): string {
   if (!sealed) return ''
   try {
     const parsed = JSON.parse(sealed) as Record<string, unknown>
     if (isSealedSecretEnvelope(parsed)) {
-      return unsealSecretPayload(parsed, dataDir, `sync-client:${userId}:${deviceId}`)
+      return unsealSecretPayload(
+        parsed,
+        dataDir || resolveDefaultDataDir(),
+        `sync-client:${userId}:${deviceId}`
+      )
     }
     if (
       parsed &&
