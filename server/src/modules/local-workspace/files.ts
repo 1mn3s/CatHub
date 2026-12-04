@@ -195,18 +195,22 @@ export class FileWorkspace implements WorkspaceStore {
   async binaryStream(path: string, source: ReadableStream<Uint8Array>) {
     const target = this.path(path, true)
     const temporary = `${target}.${randomUUID()}.tmp`
+    const input = Readable.fromWeb(source as import('node:stream/web').ReadableStream<Uint8Array>)
+    const output = createWriteStream(temporary, { flags: 'wx', mode: 0o600 })
+    const closed = new Promise<void>(resolve => output.once('close', resolve))
     let size = 0
     try {
       await pipeline(
-        Readable.fromWeb(source as import('node:stream/web').ReadableStream<Uint8Array>),
+        input,
         async function* (chunks) {
           for await (const chunk of chunks) {
             size += chunk.length
             yield chunk
           }
         },
-        createWriteStream(temporary, { flags: 'wx', mode: 0o600 })
+        output
       )
+      await closed
       const handle = openSync(temporary, 'r+')
       try { fsyncSync(handle) } finally { closeSync(handle) }
       this.path(path)
@@ -219,6 +223,10 @@ export class FileWorkspace implements WorkspaceStore {
       }
       return size
     } finally {
+      // pipeline can reject before fs.open completes. Wait for the writer's
+      // close event so it cannot create an orphan after our cleanup check.
+      output.destroy()
+      await closed
       if (existsSync(temporary)) unlinkSync(temporary)
     }
   }

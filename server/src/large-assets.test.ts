@@ -123,6 +123,13 @@ test('interrupted book uploads leave no partial file or registered attachment', 
     await assert.rejects(service.saveAssetStream(source, 'book.pdf'), /upload interrupted/)
     assert.deepEqual(store.read('assets/index.json', {}), {})
     assert.deepEqual(readdirSync(join(store.root, 'assets')), [])
+    for (let attempt = 0; attempt < 10; attempt++) {
+      const immediatelyAborted = new ReadableStream<Uint8Array>({
+        start(controller) { controller.error(new Error('aborted before open')) }
+      })
+      await assert.rejects(service.saveAssetStream(immediatelyAborted, 'book.pdf'), /aborted before open/)
+      assert.deepEqual(readdirSync(join(store.root, 'assets')), [])
+    }
   } finally {
     assert.ok(resolve(directory).startsWith(resolve(tmpdir()) + sep + 'cathub-interrupted-asset-'))
     rmSync(directory, { recursive: true, force: true })
