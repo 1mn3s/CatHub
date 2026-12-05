@@ -71,7 +71,7 @@
     }
   })
 
-  function callHost(method, params) {
+  function callHost(method, params, timeoutMs) {
     return new Promise((resolve, reject) => {
       const id = `req_${++seq}_${Date.now()}`
       pending.set(id, { resolve, reject })
@@ -84,7 +84,7 @@
           pending.delete(id)
           reject(new Error(`Timeout na chamada CatHub.${method}`))
         }
-      }, 30000)
+      }, timeoutMs || 30000)
     })
   }
 
@@ -128,7 +128,11 @@
     proxyFetch: ({ url, method = 'GET', headers = {}, body }) =>
       callHost('proxyFetch', { url, method, headers, body }),
     runtimeRequest: (path, method = 'GET', body) =>
-      callHost('runtimeRequest', { path, method, body }),
+      callHost(
+        'runtimeRequest',
+        { path, method, body },
+        typeof path === 'string' && path.startsWith('/plugin-runtime/video/download') ? 600000 : 30000
+      ),
     getCapabilities: () => callHost('getCapabilities', {}),
     loadInstalledResourceText: (resourceId) =>
       callHost('loadInstalledResourceText', { resourceId }),
@@ -141,6 +145,21 @@
       })
     },
     openNote: (pageId) => callHost('openNote', { pageId }),
+    insertVideoInNote: (pageId, video) => callHost('insertVideoInNote', { pageId, video }),
+    createNoteWithVideo: (title, video) => callHost('createNoteWithVideo', { title, video }),
+    uploadVideoAsset: async (file, title) => {
+      const base64 = await fileToBase64(file)
+      return callHost(
+        'uploadVideoAsset',
+        {
+          name: file.name || 'video.mp4',
+          type: file.type || 'video/mp4',
+          title: title || '',
+          base64
+        },
+        180000
+      )
+    },
     openResourceManager: () => callHost('openResourceManager', {}),
     setActiveTab: (tab) => callHost('setActiveTab', { tab }),
     saveConfig: (patch) => callHost('saveConfig', { patch }),

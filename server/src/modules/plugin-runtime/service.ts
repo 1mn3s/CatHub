@@ -26,8 +26,9 @@ async function probeBinary(cmd: string, args: string[]): Promise<{ available: bo
 }
 
 export async function getRuntimeCapabilities() {
-  const [ffmpeg, python, git, whisper, piper] = await Promise.all([
+  const [ffmpeg, ytDlp, python, git, whisper, piper] = await Promise.all([
     probeBinary('ffmpeg', ['-version']),
+    probeBinary('yt-dlp', ['--version']),
     probeBinary(platform() === 'win32' ? 'python' : 'python3', ['--version']),
     probeBinary('git', ['--version']),
     probeBinary('whisper-cli', ['--help']),
@@ -52,6 +53,7 @@ export async function getRuntimeCapabilities() {
     },
     binaries: {
       ffmpeg,
+      ytDlp,
       python,
       sympy: { available: sympyAvailable, version: null },
       git,

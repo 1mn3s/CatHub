@@ -103,7 +103,7 @@ try {
     return response.json()
   }
   const catalog = (await api('/plugins')).plugins.filter(plugin => plugin.modules?.length)
-  assert.equal(catalog.length, 12)
+  assert.equal(catalog.length, 13)
   let tools = 0
   for (const suite of catalog) {
     console.log(`Checking suite ${suite.id}`)
@@ -122,7 +122,7 @@ try {
       tools++
     }
   }
-  assert.equal(tools, 39)
+  assert.equal(tools, 40)
 
   // Embedded WASM assets must run inside the actual opaque sandbox, not just in Node tests.
   await page.goto(base + '/#/plugins/catdatastudio?tab=catdatabase')

@@ -46,20 +46,20 @@ async function apiJson<T = Record<string, unknown>>(path: string, init?: Request
   return { status: res.status, body }
 }
 
-test('Plugin Registry exposes 4 core + 12 curated suites (7 featured + 5 specialized) wrapping 39 modules', async () => {
+test('Plugin Registry exposes 4 core + 13 curated suites (8 featured + 5 specialized) wrapping 40 modules', async () => {
   const res = await apiJson<{
     plugins: Array<{ id: string; lifecycle: string; tier?: string; enabled: boolean; modules?: unknown[] }>
     modules: Array<{ id: string; suiteId?: string; enabled: boolean }>
   }>('/api/plugins')
   assert.equal(res.status, 200)
-  assert.ok(res.body.plugins.length >= 16)
-  assert.equal(res.body.modules.length, 39)
+  assert.ok(res.body.plugins.length >= 17)
+  assert.equal(res.body.modules.length, 40)
 
   const coreCount = res.body.plugins.filter((p) => p.lifecycle === 'core').length
   const featuredCount = res.body.plugins.filter((p) => p.tier === 'featured').length
   const specializedCount = res.body.plugins.filter((p) => p.tier === 'specialized').length
   assert.equal(coreCount, 4)
-  assert.equal(featuredCount, 7)
+  assert.equal(featuredCount, 8)
   assert.ok(specializedCount >= 5)
 
   // All 12 experimental suites start disabled by default so startup remains lightweight
@@ -91,8 +91,8 @@ test('Plugin Registry exposes 4 core + 12 curated suites (7 featured + 5 special
   const catalog = await apiJson<{ schemaVersion: number; suites: unknown[]; packages: unknown[] }>('/api/plugins/catalog')
   assert.equal(catalog.status, 200)
   assert.equal(catalog.body.schemaVersion, 2)
-  assert.equal(catalog.body.suites.length, 12)
-  assert.equal(catalog.body.packages.length, 55)
+  assert.equal(catalog.body.suites.length, 13)
+  assert.equal(catalog.body.packages.length, 57)
 })
 
 test('Manifest validator rejects unsafe routes, invalid IDs, and unknown permissions', async () => {

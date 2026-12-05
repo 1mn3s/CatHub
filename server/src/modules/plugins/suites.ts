@@ -137,6 +137,18 @@ const SUITE_DEFINITIONS: readonly SuiteDefinition[] = [
     memberIds: ['cataudio', 'catvoice', 'catimage', 'catmedia']
   },
   {
+    id: 'catvideo',
+    name: 'CatVideo',
+    shortName: 'Vídeos',
+    tagline: 'Baixe vídeos de pesquisa (yt-dlp, links diretos e upload local) e embuta o player no meio do texto das notas',
+    description:
+      'Plugin dedicado para pesquisa com vídeos: baixe vídeos do YouTube/Vimeo via yt-dlp ou links diretos (.mp4/.webm), mantenha sua biblioteca offline no CatHub e insira o player de vídeo exatamente onde quiser no texto da nota via /video, barra do editor ou pela própria tela do plugin.',
+    category: 'media',
+    tier: 'featured',
+    icon: 'film',
+    memberIds: ['catvideo']
+  },
+  {
     id: 'catatlas',
     name: 'CatAtlas',
     shortName: 'Atlas & Clima',

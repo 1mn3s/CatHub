@@ -188,7 +188,12 @@ export function workspaceRoutes() {
       jpg: 'image/jpeg',
       jpeg: 'image/jpeg',
       webp: 'image/webp',
-      gif: 'image/gif'
+      gif: 'image/gif',
+      mp4: 'video/mp4',
+      webm: 'video/webm',
+      m4v: 'video/mp4',
+      mov: 'video/quicktime',
+      ogv: 'video/ogg'
     }
     const inlineMime = wantInline ? safeInlineTypes[ext] : undefined
     if (inlineMime) {

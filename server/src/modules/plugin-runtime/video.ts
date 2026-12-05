@@ -1,0 +1,542 @@
+import { execFile } from 'node:child_process'
+import { createReadStream, mkdtempSync, readdirSync, rmSync, statSync } from 'node:fs'
+import { tmpdir, platform } from 'node:os'
+import { extname, join } from 'node:path'
+import { Readable } from 'node:stream'
+import { promisify } from 'node:util'
+import { AppError } from '../../http/errors.js'
+import { assertOutboundUrlAllowed, safeOutboundFetch } from '../../http/outbound-policy.js'
+import { workspaceServiceFor, workspaceStoreFor } from '../local-workspace/routes.js'
+import { getPlugin } from '../plugins/service.js'
+
+const execFileAsync = promisify(execFile)
+
+const VIDEO_EXT_TO_MIME: Record<string, string> = {
+  mp4: 'video/mp4',
+  webm: 'video/webm',
+  m4v: 'video/mp4',
+  mov: 'video/quicktime',
+  ogv: 'video/ogg'
+}
+
+const MIME_TO_EXT: Record<string, string> = {
+  'video/mp4': 'mp4',
+  'video/webm': 'webm',
+  'video/quicktime': 'mov',
+  'video/x-m4v': 'm4v',
+  'video/ogg': 'ogv'
+}
+
+const MAX_VIDEO_BYTES = 1536 * 1024 * 1024 // 1.5 GB safety cap
+
+export type VideoQuality = '480' | '720' | '1080' | 'best'
+
+export type VideoRecord = {
+  id: string
+  title: string
+  fileName: string
+  mimeType: string
+  size: number
+  src: string
+  sourceUrl: string | null
+  duration: number | null
+  uploader: string | null
+  createdAt: string
+}
+
+type StoredVideoMeta = {
+  title: string
+  fileName: string
+  mimeType: string
+  sourceUrl: string | null
+  duration: number | null
+  uploader: string | null
+  createdAt: string
+}
+
+export function requireCatVideoEnabled(userId: string): void {
+  const plugin = getPlugin(userId, 'catvideo')
+  if (!plugin.installed || !plugin.enabled) {
+    throw new AppError(
+      'Instale e ative o plugin CatVideo na Central de Plugins para baixar e gerenciar vídeos.',
+      403
+    )
+  }
+}
+
+async function probeBinary(
+  cmd: string,
+  args: string[]
+): Promise<{ available: boolean; version: string | null }> {
+  try {
+    const { stdout, stderr } = await execFileAsync(cmd, args, {
+      timeout: 3000,
+      windowsHide: true,
+      maxBuffer: 128 * 1024
+    })
+    const firstLine =
+      (stdout || stderr || '')
+        .split(/\r?\n/)
+        .find((l) => l.trim())
+        ?.trim() ?? null
+    return { available: true, version: firstLine ? firstLine.slice(0, 140) : 'detected' }
+  } catch {
+    return { available: false, version: null }
+  }
+}
+
+export async function probeVideoCapabilities() {
+  const [ytDlp, ffmpeg] = await Promise.all([
+    probeBinary('yt-dlp', ['--version']),
+    probeBinary('ffmpeg', ['-version'])
+  ])
+  const os = platform()
+  const installHint =
+    os === 'win32'
+      ? 'winget install yt-dlp.yt-dlp'
+      : os === 'darwin'
+        ? 'brew install yt-dlp'
+        : 'sudo pacman -S yt-dlp  # ou: pip install -U yt-dlp'
+  return {
+    ytDlp,
+    ffmpeg,
+    platform: os,
+    installHint,
+    supportedDirectExtensions: Object.keys(VIDEO_EXT_TO_MIME)
+  }
+}
+
+function sanitizeTitle(raw: unknown, fallback: string): string {
+  const cleaned =
+    typeof raw === 'string'
+      ? raw
+          .replace(/[\r\n\t]+/g, ' ')
+          .trim()
+          .slice(0, 200)
+      : ''
+  return cleaned || fallback
+}
+
+function sanitizeFileName(base: string, ext: string): string {
+  const safeBase = base
+    .replace(/[\\/*?:"<>|\r\n]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, 140)
+  const cleanExt = ext.replace(/^\./, '').toLowerCase()
+  const finalExt = VIDEO_EXT_TO_MIME[cleanExt] ? cleanExt : 'mp4'
+  return `${safeBase || 'video'}.${finalExt}`
+}
+
+function normalizeSourceUrl(raw: unknown): string | null {
+  if (typeof raw !== 'string') return null
+  const trimmed = raw.trim()
+  if (!trimmed || trimmed.length > 1800) return null
+  try {
+    const parsed = new URL(trimmed)
+    if (parsed.protocol === 'http:' || parsed.protocol === 'https:') return parsed.toString()
+  } catch {}
+  return null
+}
+
+function normalizeQuality(raw: unknown): VideoQuality {
+  if (raw === '480' || raw === '720' || raw === '1080' || raw === 'best') return raw
+  return '720'
+}
+
+function looksLikeDirectVideoUrl(url: URL): string | null {
+  const ext = extname(url.pathname).replace(/^\./, '').toLowerCase()
+  return VIDEO_EXT_TO_MIME[ext] ? ext : null
+}
+
+async function saveVideoMetadata(
+  userId: string,
+  id: string,
+  meta: StoredVideoMeta
+): Promise<void> {
+  const store = workspaceStoreFor(userId)
+  await store.transaction(() => {
+    const index = store.read<Record<string, StoredVideoMeta>>('videos/index.json', {})
+    index[id] = meta
+    store.write('videos/index.json', index)
+  })
+}
+
+export function listVideos(userId: string): VideoRecord[] {
+  const store = workspaceStoreFor(userId)
+  const videoIndex = store.read<Record<string, StoredVideoMeta>>('videos/index.json', {})
+  const assetIndex = store.read<Record<string, { name: string; size: number }>>(
+    'assets/index.json',
+    {}
+  )
+
+  const out: VideoRecord[] = []
+  const seen = new Set<string>()
+
+  for (const [id, meta] of Object.entries(videoIndex)) {
+    const asset = assetIndex[id]
+    if (!asset) continue
+    seen.add(id)
+    out.push({
+      id,
+      title: meta.title || asset.name,
+      fileName: meta.fileName || asset.name,
+      mimeType: meta.mimeType || 'video/mp4',
+      size: asset.size,
+      src: `/api/workspace/assets/${encodeURIComponent(id)}?inline=1`,
+      sourceUrl: meta.sourceUrl || null,
+      duration: typeof meta.duration === 'number' && Number.isFinite(meta.duration) ? meta.duration : null,
+      uploader: meta.uploader || null,
+      createdAt: meta.createdAt || new Date(0).toISOString()
+    })
+  }
+
+  for (const [id, asset] of Object.entries(assetIndex)) {
+    if (seen.has(id)) continue
+    const ext = extname(asset.name).replace(/^\./, '').toLowerCase()
+    const mimeType = VIDEO_EXT_TO_MIME[ext]
+    if (!mimeType) continue
+    out.push({
+      id,
+      title: asset.name.replace(/\.[^.]+$/, '') || asset.name,
+      fileName: asset.name,
+      mimeType,
+      size: asset.size,
+      src: `/api/workspace/assets/${encodeURIComponent(id)}?inline=1`,
+      sourceUrl: null,
+      duration: null,
+      uploader: null,
+      createdAt: new Date(0).toISOString()
+    })
+  }
+
+  out.sort((a, b) => b.createdAt.localeCompare(a.createdAt))
+  return out
+}
+
+export async function registerUploadedVideo(
+  userId: string,
+  rawBody: unknown
+): Promise<VideoRecord> {
+  const body =
+    rawBody && typeof rawBody === 'object' && !Array.isArray(rawBody)
+      ? (rawBody as Record<string, unknown>)
+      : {}
+  const assetId = typeof body.assetId === 'string' ? body.assetId.trim() : ''
+  if (!assetId || !/^[a-zA-Z0-9_-]{1,100}$/.test(assetId)) {
+    throw new AppError('ID de anexo de vídeo inválido', 400)
+  }
+
+  const asset = await workspaceServiceFor(userId).assetInfo(assetId)
+  const ext = extname(asset.name).replace(/^\./, '').toLowerCase()
+  const mimeType =
+    typeof body.mimeType === 'string' && /^video\/[a-z0-9.+-]{1,40}$/i.test(body.mimeType)
+      ? body.mimeType.toLowerCase()
+      : VIDEO_EXT_TO_MIME[ext] || 'video/mp4'
+
+  const meta: StoredVideoMeta = {
+    title: sanitizeTitle(body.title, asset.name.replace(/\.[^.]+$/, '') || 'Vídeo local'),
+    fileName: asset.name,
+    mimeType,
+    sourceUrl: normalizeSourceUrl(body.sourceUrl),
+    duration:
+      typeof body.duration === 'number' && Number.isFinite(body.duration) && body.duration >= 0
+        ? Math.round(body.duration)
+        : null,
+    uploader: typeof body.uploader === 'string' ? body.uploader.trim().slice(0, 120) || null : null,
+    createdAt: new Date().toISOString()
+  }
+
+  await saveVideoMetadata(userId, assetId, meta)
+  return {
+    id: assetId,
+    title: meta.title,
+    fileName: meta.fileName,
+    mimeType: meta.mimeType,
+    size: asset.size,
+    src: `/api/workspace/assets/${encodeURIComponent(assetId)}?inline=1`,
+    sourceUrl: meta.sourceUrl,
+    duration: meta.duration,
+    uploader: meta.uploader,
+    createdAt: meta.createdAt
+  }
+}
+
+export async function deleteVideo(userId: string, id: string) {
+  if (!/^[a-zA-Z0-9_-]{1,100}$/.test(id)) throw new AppError('ID de vídeo inválido', 400)
+  const store = workspaceStoreFor(userId)
+  await store.transaction(() => {
+    const index = store.read<Record<string, StoredVideoMeta>>('videos/index.json', {})
+    if (Object.hasOwn(index, id)) {
+      delete index[id]
+      store.write('videos/index.json', index)
+    }
+  })
+  return workspaceServiceFor(userId).deleteAsset(id)
+}
+
+function limitByteStream(
+  source: ReadableStream<Uint8Array>,
+  maxBytes: number
+): ReadableStream<Uint8Array> {
+  let seen = 0
+  return source.pipeThrough(
+    new TransformStream<Uint8Array, Uint8Array>({
+      transform(chunk, controller) {
+        seen += chunk.byteLength
+        if (seen > maxBytes) {
+          controller.error(
+            new AppError(`Vídeo excede o limite de ${Math.round(maxBytes / (1024 * 1024))} MB`, 413)
+          )
+          return
+        }
+        controller.enqueue(chunk)
+      }
+    })
+  )
+}
+
+async function downloadDirectVideo(
+  userId: string,
+  url: string,
+  customTitle: string | null,
+  options?: { allowLocalhost?: boolean; resolveDns?: boolean; fetchFn?: typeof fetch }
+): Promise<VideoRecord | null> {
+  const controller = new AbortController()
+  const timer = setTimeout(() => controller.abort(), 5 * 60 * 1000)
+  try {
+    const { response, finalUrl } = await safeOutboundFetch(
+      url,
+      {
+        method: 'GET',
+        headers: { 'user-agent': 'CatHub-CatVideo/1.0' },
+        signal: controller.signal
+      },
+      {
+        allowLocalhost: options?.allowLocalhost,
+        resolveDns: options?.resolveDns,
+        fetchFn: options?.fetchFn
+      }
+    )
+
+    if (!response.ok || !response.body) {
+      return null
+    }
+
+    const rawMime = (response.headers.get('content-type') || '').split(';')[0].trim().toLowerCase()
+    const urlExt = looksLikeDirectVideoUrl(new URL(finalUrl))
+    const mimeExt = MIME_TO_EXT[rawMime]
+    const isVideoResponse = Boolean(mimeExt || (urlExt && (rawMime === '' || rawMime === 'application/octet-stream' || rawMime.startsWith('video/'))))
+
+    if (!isVideoResponse) {
+      await response.body.cancel().catch(() => {})
+      return null
+    }
+
+    const contentLength = Number(response.headers.get('content-length') || 0)
+    if (Number.isFinite(contentLength) && contentLength > MAX_VIDEO_BYTES) {
+      await response.body.cancel().catch(() => {})
+      throw new AppError('O vídeo ultrapassa o limite de 1,5 GB.', 413)
+    }
+
+    const ext = mimeExt || urlExt || 'mp4'
+    const mimeType = VIDEO_EXT_TO_MIME[ext] || 'video/mp4'
+    const urlPathName = decodeURIComponent(new URL(finalUrl).pathname.split('/').pop() || '')
+    const fallbackTitle = urlPathName.replace(/\.[^.]+$/, '') || 'Vídeo baixado'
+    const title = sanitizeTitle(customTitle, fallbackTitle)
+    const fileName = sanitizeFileName(title, ext)
+
+    const saved = await workspaceServiceFor(userId).saveAssetStream(
+      limitByteStream(response.body, MAX_VIDEO_BYTES),
+      fileName
+    )
+    const info = await workspaceServiceFor(userId).assetInfo(saved.id)
+    const meta: StoredVideoMeta = {
+      title,
+      fileName,
+      mimeType,
+      sourceUrl: url,
+      duration: null,
+      uploader: new URL(finalUrl).hostname,
+      createdAt: new Date().toISOString()
+    }
+    await saveVideoMetadata(userId, saved.id, meta)
+    return {
+      id: saved.id,
+      title: meta.title,
+      fileName: meta.fileName,
+      mimeType: meta.mimeType,
+      size: info.size,
+      src: `/api/workspace/assets/${encodeURIComponent(saved.id)}?inline=1`,
+      sourceUrl: meta.sourceUrl,
+      duration: null,
+      uploader: meta.uploader,
+      createdAt: meta.createdAt
+    }
+  } finally {
+    clearTimeout(timer)
+  }
+}
+
+function buildYtDlpFormat(quality: VideoQuality, hasFfmpeg: boolean): string {
+  const cap = quality === 'best' ? '' : `[height<=${quality}]`
+  if (hasFfmpeg) {
+    return `bestvideo[ext=mp4]${cap}+bestaudio[ext=m4a]/best[ext=mp4]${cap}/bestvideo${cap}+bestaudio/best${cap}/best`
+  }
+  return `best[ext=mp4]${cap}/best[ext=webm]${cap}/best${cap}/best`
+}
+
+export async function downloadVideoFromUrl(
+  userId: string,
+  rawBody: unknown,
+  options?: { allowLocalhost?: boolean; resolveDns?: boolean; fetchFn?: typeof fetch }
+): Promise<VideoRecord> {
+  const body =
+    rawBody && typeof rawBody === 'object' && !Array.isArray(rawBody)
+      ? (rawBody as Record<string, unknown>)
+      : {}
+  const rawUrl = typeof body.url === 'string' ? body.url.trim() : ''
+  if (!rawUrl) throw new AppError('Informe a URL do vídeo para baixar.', 400)
+
+  await assertOutboundUrlAllowed(rawUrl, {
+    allowLocalhost: options?.allowLocalhost,
+    resolveDns: options?.resolveDns
+  })
+
+  const customTitle = typeof body.title === 'string' ? body.title.trim() || null : null
+  const quality = normalizeQuality(body.quality)
+  const parsedUrl = new URL(rawUrl)
+
+  // 1. Direct video file (.mp4/.webm/.mov/.m4v/.ogv or video/* response) works without yt-dlp
+  if (looksLikeDirectVideoUrl(parsedUrl)) {
+    const direct = await downloadDirectVideo(userId, rawUrl, customTitle, options)
+    if (direct) return direct
+  }
+
+  // 2. Check yt-dlp availability for YouTube, Vimeo, social/research video pages
+  const caps = await probeVideoCapabilities()
+  if (!caps.ytDlp.available) {
+    // One last try in case the URL redirects to a direct video/* stream without an extension
+    const directFallback = await downloadDirectVideo(userId, rawUrl, customTitle, options)
+    if (directFallback) return directFallback
+
+    throw new AppError(
+      `yt-dlp não encontrado neste computador. Instale com "${caps.installHint}" para baixar vídeos de sites como YouTube/Vimeo, ou use links diretos (.mp4/.webm) e upload local.`,
+      400
+    )
+  }
+
+  const tmpDir = mkdtempSync(join(tmpdir(), 'cathub-video-'))
+  try {
+    const args = [
+      '--no-playlist',
+      '--no-warnings',
+      '--restrict-filenames',
+      '--print-json',
+      '-f',
+      buildYtDlpFormat(quality, caps.ffmpeg.available),
+      ...(caps.ffmpeg.available ? ['--merge-output-format', 'mp4'] : []),
+      '-o',
+      join(tmpDir, 'video.%(ext)s'),
+      '--',
+      rawUrl
+    ]
+
+    let stdout = ''
+    try {
+      const result = await execFileAsync('yt-dlp', args, {
+        timeout: 10 * 60 * 1000,
+        windowsHide: true,
+        maxBuffer: 16 * 1024 * 1024
+      })
+      stdout = result.stdout
+    } catch (error) {
+      const err = error as { stderr?: string; message?: string }
+      const detail = (err.stderr || err.message || 'Falha ao executar yt-dlp')
+        .split(/\r?\n/)
+        .filter((l) => l.trim())
+        .slice(-3)
+        .join(' ')
+        .slice(0, 320)
+      throw new AppError(`Não foi possível baixar o vídeo: ${detail}`, 502)
+    }
+
+    let infoJson: Record<string, unknown> = {}
+    const lines = stdout
+      .split(/\r?\n/)
+      .map((l) => l.trim())
+      .filter(Boolean)
+    for (let i = lines.length - 1; i >= 0; i--) {
+      try {
+        const parsed = JSON.parse(lines[i])
+        if (parsed && typeof parsed === 'object') {
+          infoJson = parsed as Record<string, unknown>
+          break
+        }
+      } catch {}
+    }
+
+    const downloadedFiles = readdirSync(tmpDir)
+      .filter((name) => !name.endsWith('.part') && !name.endsWith('.ytdl') && !name.endsWith('.json'))
+      .map((name) => ({ name, full: join(tmpDir, name), size: statSync(join(tmpDir, name)).size }))
+      .filter((entry) => entry.size > 0)
+      .sort((a, b) => b.size - a.size)
+
+    const picked = downloadedFiles[0]
+    if (!picked) {
+      throw new AppError('O yt-dlp concluiu sem gerar um arquivo de vídeo reproduzível.', 502)
+    }
+    if (picked.size > MAX_VIDEO_BYTES) {
+      throw new AppError('O vídeo baixado ultrapassa o limite de 1,5 GB.', 413)
+    }
+
+    const ext = extname(picked.name).replace(/^\./, '').toLowerCase()
+    const mimeType = VIDEO_EXT_TO_MIME[ext] || 'video/mp4'
+    const title = sanitizeTitle(
+      customTitle || infoJson.title,
+      picked.name.replace(/\.[^.]+$/, '') || 'Vídeo baixado'
+    )
+    const fileName = sanitizeFileName(title, ext)
+    const duration =
+      typeof infoJson.duration === 'number' && Number.isFinite(infoJson.duration)
+        ? Math.round(infoJson.duration)
+        : null
+    const uploader =
+      typeof infoJson.uploader === 'string'
+        ? infoJson.uploader.trim().slice(0, 120) || null
+        : typeof infoJson.channel === 'string'
+          ? infoJson.channel.trim().slice(0, 120) || null
+          : null
+    const sourceUrl = normalizeSourceUrl(infoJson.webpage_url) || rawUrl
+
+    const webStream = Readable.toWeb(createReadStream(picked.full)) as ReadableStream<Uint8Array>
+    const saved = await workspaceServiceFor(userId).saveAssetStream(webStream, fileName)
+    const assetInfo = await workspaceServiceFor(userId).assetInfo(saved.id)
+
+    const meta: StoredVideoMeta = {
+      title,
+      fileName,
+      mimeType,
+      sourceUrl,
+      duration,
+      uploader,
+      createdAt: new Date().toISOString()
+    }
+    await saveVideoMetadata(userId, saved.id, meta)
+
+    return {
+      id: saved.id,
+      title: meta.title,
+      fileName: meta.fileName,
+      mimeType: meta.mimeType,
+      size: assetInfo.size,
+      src: `/api/workspace/assets/${encodeURIComponent(saved.id)}?inline=1`,
+      sourceUrl: meta.sourceUrl,
+      duration: meta.duration,
+      uploader: meta.uploader,
+      createdAt: meta.createdAt
+    }
+  } finally {
+    rmSync(tmpDir, { recursive: true, force: true })
+  }
+}

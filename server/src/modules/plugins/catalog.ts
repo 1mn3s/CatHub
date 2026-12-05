@@ -1586,6 +1586,69 @@ export const ECOSYSTEM_PLUGINS: readonly PluginManifest[] = [
       pending: ['Loop de regiões A-B e espectrograma de frequências']
     }
   },
+  {
+    id: 'catvideo',
+    name: 'CatVideo',
+    shortName: 'Vídeos',
+    tagline: 'Baixe vídeos de pesquisa (YouTube, Vimeo, links diretos e arquivos locais) e embuta no meio do texto',
+    description:
+      'Central de vídeos para pesquisa: baixe vídeos via yt-dlp ou links diretos (.mp4/.webm), envie arquivos locais para o armazenamento offline do CatHub e insira o player de vídeo diretamente onde quiser no texto das notas (via barra do editor, comando /video ou pela tela do plugin).',
+    category: 'media',
+    version: '1.0.0',
+    lifecycle: 'experimental',
+    icon: 'film',
+    route: '#/plugins/catvideo',
+    defaultEnabled: false,
+    connectivity: 'hybrid',
+    platforms: {
+      windows: 'full',
+      linux: 'full',
+      web: 'partial',
+      android: 'partial'
+    },
+    license: {
+      spdx: 'MIT',
+      name: 'CatHub MIT · yt-dlp Unlicense (binário opcional do usuário)',
+      redistributionNotes:
+        'Links diretos (.mp4/.webm) e upload local funcionam sem dependências externas. Para sites como YouTube/Vimeo, utiliza yt-dlp instalado pelo usuário no sistema.'
+    },
+    dependencies: [
+      { name: 'yt-dlp (sistema)', version: 'opcional', kind: 'binary', license: 'Unlicense', optional: true, status: 'external' },
+      { name: 'ffmpeg (sistema)', version: 'opcional', kind: 'binary', license: 'LGPL/GPL', optional: true, status: 'external' }
+    ],
+    permissions: ['network', 'process', 'storage', 'attachments:write', 'notes:read', 'notes:write'],
+    capabilities: [
+      'Download de vídeos por URL via yt-dlp (YouTube, Vimeo e centenas de sites) com escolha de qualidade (480p/720p/1080p)',
+      'Download direto de links .mp4/.webm/.mov e upload local com streaming HTTP Range',
+      'Desbloqueia botão de vídeo e comando /video no editor de notas para embutir o player exatamente onde está o cursor',
+      'Biblioteca local de vídeos pesquisável com opção de inserir em qualquer nota existente ou criar nova nota com o vídeo'
+    ],
+    integrations: ['notes', 'attachments'],
+    settingsSchema: [
+      {
+        key: 'defaultQuality',
+        label: 'Qualidade padrão de download',
+        type: 'select',
+        defaultValue: '720',
+        options: [
+          { value: '480', label: '480p (leve)' },
+          { value: '720', label: '720p (HD)' },
+          { value: '1080', label: '1080p (Full HD)' },
+          { value: 'best', label: 'Melhor disponível' }
+        ]
+      }
+    ],
+    resourceIds: [],
+    distribution: makeDist('catvideo'),
+    statusNotes: {
+      implemented: [
+        'Download via yt-dlp e links diretos (.mp4/.webm/.mov) com armazenamento local em streaming',
+        'Upload de vídeos locais e biblioteca pesquisável com preview',
+        'Player de vídeo inline nas notas (barra do editor, /video e inserção a partir do plugin)'
+      ],
+      pending: ['Transcrição automática de áudio do vídeo para notas via Whisper']
+    }
+  },
 
   // ======================== 7. DADOS E ECONOMIA ========================
   {

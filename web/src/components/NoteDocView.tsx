@@ -73,6 +73,7 @@ function safeSrc(raw: unknown): string | null {
   if (typeof raw !== 'string') return null
   const src = raw.trim()
   if (src.startsWith('/api/uploads/')) return src
+  if (/^\/api\/workspace\/assets\/[a-z0-9_-]{1,100}(\?inline=1)?$/i.test(src)) return src
   try {
     const url = new URL(src)
     if (['http:', 'https:'].includes(url.protocol)) return src
@@ -201,6 +202,34 @@ function renderNode(node: RichNode, key: string): ReactNode {
           alt={typeof node.attrs?.alt === 'string' ? node.attrs.alt : ''}
           loading="lazy"
         />
+      )
+    }
+    case 'video': {
+      const rawSrc = safeSrc(node.attrs?.src)
+      if (!rawSrc || !rawSrc.startsWith('/api/workspace/assets/')) return null
+      const src = rawSrc.includes('?') ? rawSrc : `${rawSrc}?inline=1`
+      const title = typeof node.attrs?.title === 'string' && node.attrs.title.trim() ? node.attrs.title : 'Vídeo'
+      const caption = typeof node.attrs?.caption === 'string' ? node.attrs.caption.trim() : ''
+      const sourceUrl = safeHref(node.attrs?.sourceUrl)
+      const width =
+        typeof node.attrs?.width === 'number' && node.attrs.width >= 25 && node.attrs.width <= 100
+          ? node.attrs.width
+          : 100
+      return (
+        <figure key={key} className="cathub-video-block" style={{ maxWidth: `${width}%` }}>
+          <div className="cathub-video-head">
+            <span className="cathub-video-title">{title}</span>
+            {sourceUrl && (
+              <a className="cathub-video-btn" href={sourceUrl} target="_blank" rel="noopener noreferrer">
+                Fonte
+              </a>
+            )}
+          </div>
+          <div className="cathub-video-stage">
+            <video className="cathub-video-player" controls preload="metadata" playsInline src={src} />
+          </div>
+          {caption && <figcaption className="cathub-video-caption-static">{caption}</figcaption>}
+        </figure>
       )
     }
     case 'table':

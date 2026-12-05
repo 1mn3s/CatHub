@@ -2,12 +2,45 @@ import { Hono } from 'hono'
 import type { AppEnv } from '../../http/types.js'
 import { getPlugin } from '../plugins/service.js'
 import * as service from './service.js'
+import * as video from './video.js'
 
 export function pluginRuntimeRoutes() {
   const routes = new Hono<AppEnv>()
 
   routes.get('/plugin-runtime/capabilities', async (c) => {
     return c.json(await service.getRuntimeCapabilities())
+  })
+
+  routes.get('/plugin-runtime/video/capabilities', async (c) => {
+    video.requireCatVideoEnabled(c.get('userId'))
+    return c.json(await video.probeVideoCapabilities())
+  })
+
+  routes.get('/plugin-runtime/video/library', (c) => {
+    video.requireCatVideoEnabled(c.get('userId'))
+    return c.json({ videos: video.listVideos(c.get('userId')) })
+  })
+
+  routes.post('/plugin-runtime/video/download', async (c) => {
+    const uid = c.get('userId')
+    video.requireCatVideoEnabled(uid)
+    const body = await c.req.json().catch(() => null)
+    const item = await video.downloadVideoFromUrl(uid, body)
+    return c.json({ video: item }, 201)
+  })
+
+  routes.post('/plugin-runtime/video/register', async (c) => {
+    const uid = c.get('userId')
+    video.requireCatVideoEnabled(uid)
+    const body = await c.req.json().catch(() => null)
+    const item = await video.registerUploadedVideo(uid, body)
+    return c.json({ video: item }, 201)
+  })
+
+  routes.delete('/plugin-runtime/video/:id', async (c) => {
+    const uid = c.get('userId')
+    video.requireCatVideoEnabled(uid)
+    return c.json(await video.deleteVideo(uid, c.req.param('id')))
   })
 
   routes.post('/plugin-runtime/proxy', async (c) => {

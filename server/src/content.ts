@@ -32,7 +32,8 @@ const validNodeTypes = new Set([
   'column',
   'callout',
   'inlineMath',
-  'image'
+  'image',
+  'video'
 ])
 const validMarkTypes = new Set([
   'bold',
@@ -66,7 +67,10 @@ const validAttrs = new Set([
   'height',
   'variant',
   'formula',
-  'color'
+  'color',
+  'sourceUrl',
+  'caption',
+  'mimeType'
 ])
 const validCalloutVariants = new Set(['note', 'tip', 'warning', 'important', 'definition'])
 const validHighlightColors = new Set(['yellow', 'green', 'blue', 'pink', 'purple'])
@@ -113,8 +117,21 @@ function sanitizeNode(node: unknown, depth = 0): RichNode {
           attrs.folderLock = { alg: 'scrypt-v1', salt: rec.salt, hash: rec.hash }
         }
       } else if (key === 'src') {
-        if (typeof value === 'string' && /^\/api\/uploads\/[0-9a-f-]{36}$/i.test(value))
+        if (
+          typeof value === 'string' &&
+          (n.type === 'video'
+            ? /^\/api\/workspace\/assets\/[a-z0-9_-]{1,100}(\?inline=1)?$/i.test(value)
+            : /^\/api\/uploads\/[0-9a-f-]{36}$/i.test(value))
+        )
           attrs.src = value
+      } else if (key === 'sourceUrl' && n.type === 'video') {
+        if (typeof value === 'string' && value.length < 1800 && /^https?:\/\//i.test(value))
+          attrs.sourceUrl = value
+      } else if (key === 'caption' && n.type === 'video') {
+        if (typeof value === 'string' && value.length <= 500) attrs.caption = value
+      } else if (key === 'mimeType' && n.type === 'video') {
+        if (typeof value === 'string' && /^video\/[a-z0-9.+-]{1,40}$/i.test(value))
+          attrs.mimeType = value
       } else if (key === 'href') {
         if (typeof value === 'string' && value.length < 1800 && safeLink(value)) attrs.href = value
       } else if (
@@ -146,6 +163,14 @@ function sanitizeNode(node: unknown, depth = 0): RichNode {
         Number(value) <= 4096
       )
         attrs[key] = value
+      else if (
+        key === 'width' &&
+        n.type === 'video' &&
+        Number.isInteger(value) &&
+        Number(value) >= 25 &&
+        Number(value) <= 100
+      )
+        attrs.width = value
       else if (
         ['colspan', 'rowspan'].includes(key) &&
         ['tableCell', 'tableHeader'].includes(n.type) &&
@@ -219,6 +244,10 @@ export function plainText(node: RichNode): string {
     if (current.text) parts.push(current.text)
     if (current.type === 'inlineMath' && typeof current.attrs?.formula === 'string' && current.attrs.formula)
       parts.push(current.attrs.formula)
+    if (current.type === 'video') {
+      if (typeof current.attrs?.title === 'string' && current.attrs.title) parts.push(current.attrs.title)
+      if (typeof current.attrs?.caption === 'string' && current.attrs.caption) parts.push(current.attrs.caption)
+    }
     const children = current.content || []
     for (let i = children.length - 1; i >= 0; i--) pending.push(children[i])
   }
@@ -311,6 +340,16 @@ export function toMarkdown(node: RichNode, depth = 0): string {
   }
   if (node.type === 'horizontalRule') return '---\n\n'
   if (node.type === 'image') return inline(node) + '\n\n'
+  if (node.type === 'video') {
+    const title = escapeMd(String(node.attrs?.title || 'Vídeo'))
+    const src = String(node.attrs?.src || '')
+    const sourceUrl = typeof node.attrs?.sourceUrl === 'string' ? node.attrs.sourceUrl : ''
+    const caption = typeof node.attrs?.caption === 'string' ? node.attrs.caption.trim() : ''
+    const parts = [`[Vídeo: ${title}](${src})`]
+    if (sourceUrl) parts.push(`([fonte](${sourceUrl}))`)
+    if (caption) parts.push(`— ${escapeMd(caption)}`)
+    return parts.join(' ') + '\n\n'
+  }
   if (node.type === 'bulletList' || node.type === 'orderedList') {
     return (
       children

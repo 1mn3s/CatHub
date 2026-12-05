@@ -18,6 +18,9 @@ import {
   TextHighlight,
   InlineMath
 } from './features/library/AdvancedBlocks'
+import { VideoBlock } from './features/library/VideoBlock'
+import { VideoInsertDialog } from './features/library/VideoInsertDialog'
+import type { VideoLibraryItem } from './features/library/VideoInsertDialog'
 import { defaultSourceForStudio } from './features/library/studio/types'
 import { DocumentViewAttribute } from './features/library/DocumentViewAttribute'
 import {
@@ -82,7 +85,8 @@ import {
   FileSpreadsheet,
   Frame,
   PenTool,
-  Network
+  Network,
+  Film
 } from 'lucide-react'
 import { download, uploadImage } from './api'
 import { textToNoteDoc, uploadWorkspaceAsset } from './features/library/fileImport'
@@ -216,6 +220,7 @@ export function EditorPane({
 }: EditorPaneProps) {
   const ai = useAIActions()
   const { openPlugin, isEnabled } = usePlugins()
+  const catVideoEnabled = isEnabled('catvideo')
   const hintId = useId()
   const wrapRef = useRef<HTMLDivElement>(null)
   const uploadRef = useRef<HTMLInputElement>(null)
@@ -223,6 +228,7 @@ export function EditorPane({
   const linkInputRef = useRef<HTMLInputElement>(null)
   const findInputRef = useRef<HTMLInputElement>(null)
   const [uploading, setUploading] = useState(false)
+  const [videoDialogOpen, setVideoDialogOpen] = useState(false)
   const [fileDropActive, setFileDropActive] = useState(false)
   const [slashHidden, setSlashHidden] = useState(false)
   const [slashIndex, setSlashIndex] = useState(0)
@@ -342,6 +348,7 @@ export function EditorPane({
       TextHighlight,
       InlineMath,
       HighlightedCode,
+      VideoBlock,
       SearchHighlight,
       EditorKeyboardFlow.configure({
         onFocusTitle: () => onFocusTitleRef.current?.()
@@ -676,6 +683,20 @@ export function EditorPane({
       editor.chain().focus('end').insertContent(detail.nodes).run()
     }
     window.addEventListener('cathub:editor-insert', handleInsert)
+    try {
+      const pending = window.sessionStorage.getItem('cathub.pending-editor-insert')
+      if (pending) {
+        window.sessionStorage.removeItem('cathub.pending-editor-insert')
+        const parsed = JSON.parse(pending) as { nodes?: unknown[] }
+        if (parsed?.nodes?.length && !editor.isDestroyed) {
+          window.setTimeout(() => {
+            if (!editor.isDestroyed) {
+              editor.chain().focus('end').insertContent(parsed.nodes!).run()
+            }
+          }, 80)
+        }
+      }
+    } catch {}
     return () => window.removeEventListener('cathub:editor-insert', handleInsert)
   }, [editor])
 
@@ -1017,9 +1038,46 @@ export function EditorPane({
           requestAnimationFrame(() => uploadRef.current?.click())
           return chain
         }
-      }
+      },
+      ...(catVideoEnabled
+        ? [
+            {
+              label: 'Vídeo',
+              description: 'Baixar vídeo por URL, enviar arquivo ou escolher da biblioteca',
+              keywords: ['video', 'youtube', 'vimeo', 'mp4', 'webm', 'baixar', 'filme', 'midia'],
+              Icon: Film,
+              inSelect: true,
+              run: (chain: ChainedCommands) => {
+                requestAnimationFrame(() => setVideoDialogOpen(true))
+                return chain
+              }
+            }
+          ]
+        : [])
     ]
-  }, [])
+  }, [catVideoEnabled])
+
+  const insertVideoBlock = (video: VideoLibraryItem) => {
+    if (!editor || editor.isDestroyed) return
+    editor
+      .chain()
+      .focus()
+      .insertContent([
+        {
+          type: 'video',
+          attrs: {
+            src: video.src,
+            title: video.title,
+            sourceUrl: video.sourceUrl || null,
+            caption: '',
+            mimeType: video.mimeType || 'video/mp4',
+            width: 100
+          }
+        },
+        { type: 'paragraph' }
+      ])
+      .run()
+  }
 
   const imageUpload = async (file: File) => {
     if (!editor) return
@@ -1432,6 +1490,14 @@ export function EditorPane({
             undefined,
             uploading
           )}
+          {catVideoEnabled &&
+            item(
+              'Inserir ou baixar vídeo (CatVideo)',
+              Film,
+              () => setVideoDialogOpen(true),
+              videoDialogOpen,
+              uploading
+            )}
           {item(
             'Limpar formatação',
             RemoveFormatting,
@@ -2111,6 +2177,13 @@ export function EditorPane({
       <div className="sr-only" id={hintId}>
         Ctrl+B negrito, Ctrl+I itálico, Tab para recuar, Ctrl+Enter para sair de blocos, barra para blocos e colchetes duplos para vincular notas.
       </div>
+      {catVideoEnabled && (
+        <VideoInsertDialog
+          open={videoDialogOpen}
+          onClose={() => setVideoDialogOpen(false)}
+          onInsert={insertVideoBlock}
+        />
+      )}
     </div>
   )
 }

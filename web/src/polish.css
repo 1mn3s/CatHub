@@ -188,3 +188,245 @@ a:focus-visible,
     scroll-behavior: auto !important;
   }
 }
+
+
+/* Inline Video Block (CatVideo) */
+.cathub-video-block {
+  margin: 14px auto;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--surface);
+  overflow: hidden;
+  transition: border-color 140ms ease, box-shadow 140ms ease;
+}
+
+.cathub-video-block.is-selected {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 2px var(--accent-dim);
+}
+
+.cathub-video-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 12px;
+  border-bottom: 1px solid var(--border);
+  background: var(--surface2);
+  flex-wrap: wrap;
+}
+
+.cathub-video-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 0.85rem;
+  font-weight: 600;
+  color: var(--text);
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cathub-video-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex-wrap: wrap;
+}
+
+.cathub-video-widths {
+  display: inline-flex;
+  align-items: center;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  overflow: hidden;
+  background: var(--surface);
+}
+
+.cathub-video-widths .cathub-video-btn {
+  border: none;
+  border-radius: 0;
+  padding: 2px 7px;
+  font-size: 0.72rem;
+}
+
+.cathub-video-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 8px;
+  border-radius: 7px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--muted);
+  font-size: 0.76rem;
+  text-decoration: none;
+  cursor: pointer;
+  transition: color 120ms ease, background-color 120ms ease, border-color 120ms ease;
+}
+
+.cathub-video-btn:hover {
+  color: var(--text);
+  border-color: var(--accent);
+}
+
+.cathub-video-btn.active {
+  background: var(--accent-dim);
+  color: var(--accent);
+}
+
+.cathub-video-btn.danger:hover {
+  color: var(--danger);
+  border-color: var(--danger);
+}
+
+.cathub-video-stage {
+  background: #0b0d12;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+}
+
+.cathub-video-player {
+  display: block;
+  width: 100%;
+  max-height: 540px;
+  background: #000;
+}
+
+.cathub-video-foot {
+  padding: 6px 12px;
+  border-top: 1px solid var(--border);
+  background: var(--surface);
+}
+
+.cathub-video-caption-btn {
+  width: 100%;
+  text-align: left;
+  border: none;
+  background: transparent;
+  padding: 3px 0;
+  font-size: 0.8rem;
+  color: var(--muted);
+  cursor: text;
+}
+
+.cathub-video-caption-btn.has-text {
+  color: var(--text);
+}
+
+.cathub-video-caption-input {
+  width: 100%;
+  font-size: 0.82rem;
+  padding: 5px 8px;
+  border-radius: 7px;
+  border: 1px solid var(--accent);
+  background: var(--bg);
+  color: var(--text);
+}
+
+.cathub-video-caption-static {
+  padding: 8px 12px;
+  font-size: 0.82rem;
+  color: var(--muted);
+  border-top: 1px solid var(--border);
+}
+
+/* Video Insert Dialog */
+.video-insert-tabs {
+  display: flex;
+  gap: 6px;
+  margin-bottom: 14px;
+  padding: 4px;
+  border-radius: 10px;
+  background: var(--surface2);
+  border: 1px solid var(--border);
+}
+
+.video-insert-tab {
+  flex: 1;
+  padding: 7px 10px;
+  border: none;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--muted);
+  font-size: 0.84rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.video-insert-tab.active {
+  background: var(--surface);
+  color: var(--accent);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.08);
+}
+
+.video-insert-form {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.video-insert-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 0.84rem;
+}
+
+.video-insert-field label {
+  font-weight: 600;
+  color: var(--text);
+}
+
+.video-insert-row {
+  display: grid;
+  grid-template-columns: 1fr 140px;
+  gap: 10px;
+}
+
+.video-insert-hint {
+  font-size: 0.78rem;
+  color: var(--muted);
+  margin: 0;
+}
+
+.video-insert-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-height: 320px;
+  overflow: auto;
+}
+
+.video-insert-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background: var(--surface2);
+}
+
+.video-insert-item-meta {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.video-insert-item-meta strong {
+  font-size: 0.86rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.video-insert-item-meta span {
+  font-size: 0.76rem;
+  color: var(--muted);
+}

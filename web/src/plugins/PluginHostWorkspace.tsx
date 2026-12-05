@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { AlertTriangle, Download, Puzzle, RefreshCw, ShieldCheck, Trash2, Upload, X } from 'lucide-react'
 import { api } from '../api'
 import { Dialog } from '../components/Dialog'
+import { uploadWorkspaceAsset } from '../features/library/fileImport'
 import { usePlugins } from '../features/plugins/PluginsContext'
 import { createPluginHost, fetchResourcesApi } from './sdk/host'
 import { PluginIconGlyph } from './sdk/icons'
@@ -321,6 +322,13 @@ export function PluginHostWorkspace({
             if (rawPath.startsWith('/plugin-runtime/terminal/') && !allowedPerms.has('process')) {
               throw new Error('Permissão process não declarada no manifesto')
             }
+            if (
+              rawPath.startsWith('/plugin-runtime/video/') &&
+              !allowedPerms.has('network') &&
+              !allowedPerms.has('attachments:write')
+            ) {
+              throw new Error('Permissão network/attachments:write não declarada no manifesto')
+            }
             reply(
               await api(rawPath, {
                 method,
@@ -354,6 +362,100 @@ export function PluginHostWorkspace({
             host.openNote(String(p.pageId || ''))
             reply({ ok: true })
             break
+          case 'insertVideoInNote': {
+            if (!allowedPerms.has('notes:write')) {
+              throw new Error('Permissão notes:write não declarada no manifesto')
+            }
+            const pageId = String(p.pageId || '').trim()
+            const video = (p.video && typeof p.video === 'object' ? p.video : {}) as Record<string, unknown>
+            const src = typeof video.src === 'string' ? video.src.trim() : ''
+            if (!pageId || !/^\/api\/workspace\/assets\/[a-z0-9_-]{1,100}(\?inline=1)?$/i.test(src)) {
+              throw new Error('Nota ou vídeo inválido para inserção')
+            }
+            const nodes = [
+              {
+                type: 'video',
+                attrs: {
+                  src,
+                  title: typeof video.title === 'string' ? video.title.slice(0, 200) : 'Vídeo',
+                  sourceUrl: typeof video.sourceUrl === 'string' ? video.sourceUrl : null,
+                  caption: '',
+                  mimeType: typeof video.mimeType === 'string' ? video.mimeType : 'video/mp4',
+                  width: 100
+                }
+              },
+              { type: 'paragraph' }
+            ]
+            try {
+              window.sessionStorage.setItem('cathub.pending-editor-insert', JSON.stringify({ nodes }))
+            } catch {}
+            host.openNote(pageId)
+            reply({ ok: true, pageId })
+            break
+          }
+          case 'createNoteWithVideo': {
+            if (!allowedPerms.has('notes:write')) {
+              throw new Error('Permissão notes:write não declarada no manifesto')
+            }
+            const video = (p.video && typeof p.video === 'object' ? p.video : {}) as Record<string, unknown>
+            const src = typeof video.src === 'string' ? video.src.trim() : ''
+            if (!/^\/api\/workspace\/assets\/[a-z0-9_-]{1,100}(\?inline=1)?$/i.test(src)) {
+              throw new Error('Vídeo inválido para criação de nota')
+            }
+            const title =
+              (typeof p.title === 'string' && p.title.trim()) ||
+              (typeof video.title === 'string' && video.title.trim()) ||
+              'Nota com vídeo'
+            const created = await api<{ page: { id: string; title: string } }>('/pages', {
+              method: 'POST',
+              body: JSON.stringify({
+                title: title.slice(0, 160),
+                content: {
+                  type: 'doc',
+                  content: [
+                    {
+                      type: 'video',
+                      attrs: {
+                        src,
+                        title: typeof video.title === 'string' ? video.title.slice(0, 200) : title.slice(0, 200),
+                        sourceUrl: typeof video.sourceUrl === 'string' ? video.sourceUrl : null,
+                        caption: '',
+                        mimeType: typeof video.mimeType === 'string' ? video.mimeType : 'video/mp4',
+                        width: 100
+                      }
+                    },
+                    { type: 'paragraph' }
+                  ]
+                }
+              })
+            })
+            onNoteCreated?.(created.page.id)
+            host.openNote(created.page.id)
+            reply({ id: created.page.id, title: created.page.title })
+            break
+          }
+          case 'uploadVideoAsset': {
+            if (!allowedPerms.has('attachments:write')) {
+              throw new Error('Permissão attachments:write não declarada no manifesto')
+            }
+            const file = base64ToFile(
+              String(p.base64 || ''),
+              String(p.name || 'video.mp4'),
+              String(p.type || 'video/mp4')
+            )
+            const attachment = await uploadWorkspaceAsset(file)
+            const assetId = attachment.href.split('/').pop() || ''
+            const reg = await api<{ video: unknown }>('/plugin-runtime/video/register', {
+              method: 'POST',
+              body: JSON.stringify({
+                assetId,
+                title: typeof p.title === 'string' && p.title.trim() ? p.title.trim() : file.name.replace(/\.[^.]+$/, ''),
+                mimeType: file.type || undefined
+              })
+            })
+            reply(reg)
+            break
+          }
           case 'openResourceManager':
             host.openResourceManager()
             reply({ ok: true })
