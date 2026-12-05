@@ -1,23 +1,28 @@
 import { memo, useMemo } from 'react'
 import { X } from 'lucide-react'
 import type { PageMeta } from '../../types'
+import { PAGE_DRAG_TYPE } from './organization'
 
 export const DocumentTabs = memo(function DocumentTabs({
   ids,
   pages,
   selected,
+  splitId,
   dirtyId,
   onSelect,
   onPrefetch,
-  onClose
+  onClose,
+  onContextMenu
 }: {
   ids: string[]
   pages: PageMeta[]
   selected: string | null
+  splitId?: string | null
   dirtyId?: string | null
   onSelect: (id: string) => void
   onPrefetch?: (id: string) => void
   onClose: (id: string) => void
+  onContextMenu?: (id: string, x: number, y: number) => void
 }) {
   const titleById = useMemo(() => new Map(pages.map((p) => [p.id, p.title])), [pages])
   return (
@@ -25,8 +30,23 @@ export const DocumentTabs = memo(function DocumentTabs({
       {ids.map((id) => {
         const title = titleById.get(id) || 'Documento'
         const isDirty = dirtyId === id
+        const isSplit = splitId === id && selected !== id
         return (
-          <div key={id} className={`document-tab ${selected === id ? 'active' : ''}`}>
+          <div
+            key={id}
+            className={`document-tab ${selected === id ? 'active' : ''} ${isSplit ? 'is-split' : ''}`}
+            draggable
+            onDragStart={(event) => {
+              event.dataTransfer.effectAllowed = 'move'
+              event.dataTransfer.setData(PAGE_DRAG_TYPE, JSON.stringify([id]))
+            }}
+            onContextMenu={(event) => {
+              if (!onContextMenu) return
+              event.preventDefault()
+              event.stopPropagation()
+              onContextMenu(id, event.clientX, event.clientY)
+            }}
+          >
             <button
               type="button"
               role="tab"
@@ -61,6 +81,7 @@ export const DocumentTabs = memo(function DocumentTabs({
               }}
             >
               {isDirty && <span className="tab-dirty-dot" aria-hidden="true" title="Alterações pendentes" />}
+              {isSplit && <span className="tab-split-dot" aria-hidden="true" title="Aberta ao lado" />}
               {title}
             </button>
             <button

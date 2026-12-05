@@ -72,6 +72,7 @@ import {
   countDescendants,
   folderPath,
   hasExternalFiles,
+  PAGE_DRAG_TYPE,
   readDraggedPages
 } from './features/library/organization'
 import type { LibraryBatch } from './features/library/organization'
@@ -272,8 +273,24 @@ export default function App() {
   const [activePluginRoute, setActivePluginRoute] = useState<{ id: string; tab?: string; query?: string } | null>(null)
   const [studiesTab, setStudiesTab] = useState<'dashboard' | 'plan' | 'flashcards'>('dashboard')
   const [aiAdminTab, setAiAdminTab] = useState<AIAdminTab | null>(null)
-  const [splitEditMode, setSplitEditMode] = useState(false)
+  const [splitEditMode, setSplitEditMode] = useState(true)
   const [splitAsset, setSplitAsset] = useState<{ href: string; name: string } | null>(null)
+  const [splitSaveState, setSplitSaveState] = useState<SaveStatus>('saved')
+  const [splitRatio, setSplitRatio] = useState<number>(() => {
+    try {
+      const saved = Number(localStorage.getItem('cathub.splitRatio.v1'))
+      return Number.isFinite(saved) && saved >= 25 && saved <= 75 ? saved : 50
+    } catch {
+      return 50
+    }
+  })
+  const [splitDragging, setSplitDragging] = useState(false)
+  const [splitDropActive, setSplitDropActive] = useState(false)
+  const [tabMenu, setTabMenu] = useState<{ id: string; x: number; y: number } | null>(null)
+  const splitIdRef = useRef<string | null>(null)
+  const editorLayoutRef = useRef<HTMLDivElement | null>(null)
+  const splitTitleRef = useRef<HTMLTextAreaElement | null>(null)
+  const splitEditorControlsRef = useRef<EditorControls | null>(null)
   const [templateOpen, setTemplateOpen] = useState(false)
   const [changingDocumentView, setChangingDocumentView] = useState(false)
   const [trashOpen, setTrashOpen] = useState(false)
@@ -625,6 +642,8 @@ export default function App() {
 
   // Load split reference page when splitId changes.
   useEffect(() => {
+    splitIdRef.current = splitId
+    setSplitSaveState('saved')
     if (!splitId) {
       setSplitPage(null)
       return
@@ -635,15 +654,37 @@ export default function App() {
     void api<{ page: Page }>(`/pages/${splitId}`, { signal: controller.signal })
       .then((res) => {
         if (!controller.signal.aborted) {
-          setCachedPage(res.page)
-          setSplitPage(res.page)
+          if (!saves.current?.hasUnsaved()) {
+            setCachedPage(res.page)
+            setSplitPage(res.page)
+          }
         }
       })
       .catch(() => {
         if (!controller.signal.aborted) setSplitId(null)
       })
     return () => controller.abort()
-  }, [splitId])
+  }, [splitId, setCachedPage])
+
+  useEffect(() => {
+    if (!splitDragging) return
+    const onMove = (event: PointerEvent) => {
+      const box = editorLayoutRef.current?.getBoundingClientRect()
+      if (!box || box.width <= 0) return
+      const pct = Math.max(25, Math.min(75, Math.round(((event.clientX - box.left) / box.width) * 100)))
+      setSplitRatio(pct)
+      try {
+        localStorage.setItem('cathub.splitRatio.v1', String(pct))
+      } catch {}
+    }
+    const onUp = () => setSplitDragging(false)
+    window.addEventListener('pointermove', onMove)
+    window.addEventListener('pointerup', onUp)
+    return () => {
+      window.removeEventListener('pointermove', onMove)
+      window.removeEventListener('pointerup', onUp)
+    }
+  }, [splitDragging])
 
   if (!saves.current)
     saves.current = new SaveQueue<Page, Page>({
@@ -688,6 +729,7 @@ export default function App() {
       },
       state: (id, state) => {
         if (activeId.current === id) setSaveState(state)
+        if (splitIdRef.current === id) setSplitSaveState(state)
       },
       error: (id, error) => {
         if (
@@ -755,6 +797,7 @@ export default function App() {
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
         e.preventDefault()
         if (activeId.current) void flush(activeId.current)
+        if (splitIdRef.current) void flush(splitIdRef.current)
       }
     }
     window.addEventListener('beforeunload', handle)
@@ -940,6 +983,71 @@ export default function App() {
     [flush, message, showLibrary, setCachedPage]
   )
 
+  const closeSplit = useCallback(async () => {
+    if (splitIdRef.current) await flush(splitIdRef.current)
+    setSplitId(null)
+    setSplitAsset(null)
+  }, [flush])
+
+  const openInSplit = useCallback(
+    async (id: string, bypassLockCheck = false) => {
+      if (libraryMetadata[id]?.kind === 'folder') {
+        message('Selecione uma nota para abrir lado a lado.')
+        return
+      }
+      if (!bypassLockCheck) {
+        const blocked = findBlockingLockedFolder(id)
+        if (blocked) {
+          setFolderPwdDialog({
+            folder: blocked,
+            mode: 'unlock',
+            afterUnlock: () => void openInSplit(id, true)
+          })
+          return
+        }
+      }
+      if (!selected || selected === id) {
+        await openPage(id)
+        return
+      }
+      if (splitIdRef.current && splitIdRef.current !== id) {
+        await flush(splitIdRef.current)
+      }
+      showLibrary()
+      setSplitAsset(null)
+      setSplitEditMode(true)
+      setSplitId(id)
+      ensureTab(id)
+    },
+    [libraryMetadata, findBlockingLockedFolder, selected, openPage, flush, showLibrary, ensureTab, message]
+  )
+
+  const updateSplitPage = useCallback(
+    (partial: Partial<Page>) => {
+      const targetId = splitIdRef.current
+      if (!targetId) return
+      setSplitPage((prev) => (prev && prev.id === targetId ? { ...prev, ...partial } : prev))
+      const cached = pageCache.current.get(targetId)
+      if (cached) pageCache.current.set(targetId, { ...cached, ...partial })
+      if ('title' in partial || 'pinned' in partial || 'tags' in partial) {
+        setPages((prev) =>
+          prev.map((p) =>
+            p.id === targetId
+              ? {
+                  ...p,
+                  ...(partial.title !== undefined ? { title: partial.title } : {}),
+                  ...(partial.pinned !== undefined ? { pinned: partial.pinned } : {}),
+                  ...(partial.tags !== undefined ? { tags: partial.tags } : {})
+                }
+              : p
+          )
+        )
+      }
+      queueSave(targetId, partial)
+    },
+    [pageCache, queueSave]
+  )
+
   const goHome = useCallback(async () => {
     if (!(await saves.current!.flushAll())) return
     showLibrary()
@@ -1083,6 +1191,10 @@ export default function App() {
         setCurrent(result.page)
         setDocMetrics(computeDocMetrics(result.page.content))
         setSaveState('saved')
+      }
+      if (splitIdRef.current === id) {
+        setSplitPage(result.page)
+        setSplitSaveState('saved')
       }
     } catch (error) {
       message(error instanceof Error ? error.message : 'Não foi possível mudar o tipo do documento.')
@@ -3076,15 +3188,14 @@ export default function App() {
                           return
                         }
                         if (splitId) {
-                          setSplitId(null)
-                          setSplitEditMode(false)
+                          void closeSplit()
                           return
                         }
                         const candidate =
                           openTabs.find((id) => id !== selected) ||
                           nonFolderPages.find((p) => p.id !== selected)?.id ||
                           null
-                        setSplitId(candidate)
+                        if (candidate) void openInSplit(candidate)
                       }}
                     >
                       <Columns2 size={18} />
@@ -3144,10 +3255,12 @@ export default function App() {
               ids={openTabs}
               pages={pages}
               selected={selected}
-              dirtyId={saveState === 'saving' ? selected : null}
+              splitId={splitId}
+              dirtyId={saveState === 'saving' ? selected : splitSaveState === 'saving' ? splitId : null}
               onSelect={(id) => void openPage(id)}
               onPrefetch={prefetchPage}
               onClose={(id) => void closeTab(id)}
+              onContextMenu={(id, x, y) => setTabMenu({ id, x, y })}
             />
           )}
           {!selected ? (
@@ -3170,7 +3283,43 @@ export default function App() {
               onManageFolderLock={handleManageFolderLock}
             />
           ) : (
-            <div className={`editor-layout ${splitId || splitAsset ? 'has-split-pane' : ''}`}>
+            <div
+              ref={editorLayoutRef}
+              className={`editor-layout ${splitId || splitAsset ? 'has-split-pane' : ''}`}
+              style={
+                splitId || splitAsset
+                  ? ({ '--split-left-pct': `${splitRatio}%` } as CSSProperties)
+                  : undefined
+              }
+              onDragOver={(event) => {
+                if (!event.dataTransfer.types.includes(PAGE_DRAG_TYPE)) return
+                event.preventDefault()
+                event.dataTransfer.dropEffect = 'move'
+                if (!splitDropActive) setSplitDropActive(true)
+              }}
+              onDragLeave={(event) => {
+                if (!event.currentTarget.contains(event.relatedTarget as Node | null)) {
+                  setSplitDropActive(false)
+                }
+              }}
+              onDrop={(event) => {
+                if (!event.dataTransfer.types.includes(PAGE_DRAG_TYPE)) return
+                setSplitDropActive(false)
+                const ids = readDraggedPages(event.dataTransfer)
+                const targetId = ids.find((id) => libraryMetadata[id]?.kind !== 'folder')
+                if (!targetId) return
+                event.preventDefault()
+                event.stopPropagation()
+                void openInSplit(targetId)
+              }}
+            >
+              {splitDropActive && (
+                <div className="split-drop-overlay" aria-hidden="true">
+                  <Columns2 size={28} />
+                  <div>Solte aqui para abrir ao lado</div>
+                  <span>Ambas as notas ficam abertas com edição completa</span>
+                </div>
+              )}
               <main
                 id="main-content"
                 tabIndex={-1}
@@ -3332,91 +3481,211 @@ export default function App() {
                 </aside>
               )}
               {splitId && !splitAsset && !focused && (
-                <aside className="split-reference-pane" aria-label="Nota de referência lado a lado">
-                  <div className="split-pane-header">
-                    <select
-                      aria-label="Escolher nota de referência"
-                      value={splitId}
-                      onChange={(e) => setSplitId(e.target.value)}
-                    >
-                      {nonFolderPages
-                        .filter((p) => p.id !== selected)
-                        .map((p) => (
-                          <option key={p.id} value={p.id}>
-                            {p.title}
-                          </option>
-                        ))}
-                    </select>
-                    <button
-                      type="button"
-                      className={`btn sm ${splitEditMode ? 'primary' : 'quiet'}`}
-                      title={splitEditMode ? 'Voltar para modo leitura' : 'Editar nota dividida'}
-                      onClick={() => setSplitEditMode((v) => !v)}
-                    >
-                      {splitEditMode ? <Eye size={14} /> : <Edit3 size={14} />}{' '}
-                      {splitEditMode ? 'Leitura' : 'Editar'}
-                    </button>
-                    <button
-                      type="button"
-                      className="btn quiet sm"
-                      onClick={() => {
-                        const target = splitId
-                        setSplitId(selected)
-                        void openPage(target)
-                      }}
-                    >
-                      Focar esta
-                    </button>
-                    <button
-                      type="button"
-                      className="icon-btn"
-                      aria-label="Fechar visualização dividida"
-                      onClick={() => {
-                        setSplitId(null)
-                        setSplitEditMode(false)
-                      }}
-                    >
-                      <X size={16} />
-                    </button>
-                  </div>
-                  <div className="split-pane-body">
-                    {splitPage ? (
-                      splitEditMode ? (
-                        <>
-                          <h2 className="split-pane-title">{splitPage.title}</h2>
-                          <EditorPane
-                            key={`split-edit-${splitPage.id}`}
-                            content={splitPage.content}
-                            documents={pages}
-                            onOpenDocument={(id) => setSplitId(id)}
-                            onError={message}
-                            onChange={(doc) => {
-                              const cached = pageCache.current.get(splitPage.id)
-                              if (cached) pageCache.current.set(splitPage.id, { ...cached, content: doc })
-                              queueSave(splitPage.id, { content: doc })
-                            }}
-                            onChangeLazy={(getDoc) => {
-                              const targetId = splitPage.id
-                              queueSaveLazy(targetId, () => {
-                                const doc = getDoc()
-                                const cached = pageCache.current.get(targetId)
-                                if (cached) pageCache.current.set(targetId, { ...cached, content: doc })
-                                return { content: doc }
-                              })
-                            }}
-                          />
-                        </>
+                <>
+                  <div
+                    className={`split-resizer ${splitDragging ? 'is-dragging' : ''}`}
+                    role="separator"
+                    aria-orientation="vertical"
+                    aria-label="Redimensionar divisão entre notas"
+                    title="Arraste para redimensionar (duplo clique restaura 50/50)"
+                    onPointerDown={(event) => {
+                      event.preventDefault()
+                      setSplitDragging(true)
+                    }}
+                    onDoubleClick={() => {
+                      setSplitRatio(50)
+                      try {
+                        localStorage.setItem('cathub.splitRatio.v1', '50')
+                      } catch {}
+                    }}
+                  />
+                  <aside className="split-reference-pane" aria-label="Nota lado a lado">
+                    <div className="split-pane-header">
+                      <select
+                        aria-label="Escolher nota ao lado"
+                        value={splitId}
+                        onChange={(e) => void openInSplit(e.target.value)}
+                      >
+                        {nonFolderPages
+                          .filter((p) => p.id !== selected)
+                          .map((p) => (
+                            <option key={p.id} value={p.id}>
+                              {p.title}
+                            </option>
+                          ))}
+                      </select>
+                      <span
+                        className={`split-save-pill ${splitSaveState === 'error' ? 'is-error' : ''}`}
+                        role="status"
+                      >
+                        {splitSaveState === 'saving'
+                          ? 'Salvando…'
+                          : splitSaveState === 'error'
+                            ? 'Erro ao salvar'
+                            : 'Salvo'}
+                      </span>
+                      <button
+                        type="button"
+                        className={`btn sm ${splitEditMode ? 'quiet' : 'primary'}`}
+                        title={splitEditMode ? 'Alternar para somente leitura' : 'Ativar edição completa'}
+                        onClick={() => setSplitEditMode((v) => !v)}
+                      >
+                        {splitEditMode ? <Eye size={14} /> : <Edit3 size={14} />}{' '}
+                        {splitEditMode ? 'Leitura' : 'Editar'}
+                      </button>
+                      <button
+                        type="button"
+                        className="btn quiet sm"
+                        title="Trocar notas de lado (esquerda ↔ direita)"
+                        onClick={() => {
+                          const rightId = splitId
+                          const leftId = selected
+                          void (async () => {
+                            if (rightId) await flush(rightId)
+                            if (leftId) await flush(leftId)
+                            setSplitId(leftId)
+                            await openPage(rightId)
+                          })()
+                        }}
+                      >
+                        Trocar lados
+                      </button>
+                      <button
+                        type="button"
+                        className="icon-btn"
+                        aria-label="Fechar visualização dividida"
+                        onClick={() => void closeSplit()}
+                      >
+                        <X size={16} />
+                      </button>
+                    </div>
+                    <div className="split-pane-body">
+                      {splitPage ? (
+                        splitEditMode ? (
+                          <div className="note-inner" inert={changingDocumentView}>
+                            <div className="document-heading-toolbar">
+                              <DocumentViewSelect
+                                value={documentView(splitPage.content)}
+                                disabled={changingDocumentView}
+                                onChange={(view) => void setDocumentView(splitPage.id, view)}
+                              />
+                              <button
+                                type="button"
+                                className="btn secondary"
+                                onClick={() => void addPage(splitPage.id)}
+                              >
+                                <Plus size={16} /> Nova subnota
+                              </button>
+                            </div>
+                            <textarea
+                              ref={splitTitleRef}
+                              rows={1}
+                              className="note-title"
+                              aria-label="Título da nota ao lado"
+                              value={splitPage.title}
+                              maxLength={160}
+                              onChange={(e) => {
+                                const clean = e.target.value.replace(/[\r\n]+/g, ' ')
+                                e.currentTarget.style.height = 'auto'
+                                e.currentTarget.style.height = `${e.currentTarget.scrollHeight}px`
+                                updateSplitPage({ title: clean })
+                              }}
+                              onKeyDown={(e) => {
+                                if (e.key === 'Enter' || (e.key === 'Tab' && !e.shiftKey)) {
+                                  e.preventDefault()
+                                  splitEditorControlsRef.current?.focusStart()
+                                }
+                              }}
+                              placeholder="Título da página"
+                            />
+                            {pages.some((page) => page.parentId === splitPage.id) && (
+                              <nav className="document-children" aria-label="Documentos filhos da nota ao lado">
+                                {pages
+                                  .filter((page) => page.parentId === splitPage.id)
+                                  .map((page) => {
+                                    const Icon = libraryIcon(page, libraryMetadata)
+                                    return (
+                                      <button
+                                        key={page.id}
+                                        type="button"
+                                        onClick={() => void openInSplit(page.id)}
+                                        aria-label={page.title}
+                                      >
+                                        <Icon size={16} aria-hidden="true" />
+                                        <span>
+                                          {page.title}
+                                          <small>{DOCUMENT_VIEW_LABELS[page.documentView || 'note']}</small>
+                                        </span>
+                                      </button>
+                                    )
+                                  })}
+                              </nav>
+                            )}
+                            {documentView(splitPage.content) === 'note' ? (
+                              <EditorPane
+                                key={`split-edit-${splitPage.id}:note`}
+                                content={splitPage.content}
+                                documents={pages}
+                                onOpenDocument={(id) => void openInSplit(id)}
+                                onError={message}
+                                onFocusTitle={() => splitTitleRef.current?.focus()}
+                                onReady={(controls) => {
+                                  splitEditorControlsRef.current = controls
+                                }}
+                                onCreateFlashcard={(text) => setQuickFlashcardText(text)}
+                                onOpenAssetPreview={(asset) => {
+                                  setSplitId(null)
+                                  setSplitAsset(asset)
+                                }}
+                                onChange={(doc) => {
+                                  const cached = pageCache.current.get(splitPage.id)
+                                  if (cached) pageCache.current.set(splitPage.id, { ...cached, content: doc })
+                                  queueSave(splitPage.id, { content: doc })
+                                }}
+                                onChangeLazy={(getDoc) => {
+                                  const targetId = splitPage.id
+                                  queueSaveLazy(targetId, () => {
+                                    const doc = getDoc()
+                                    const cached = pageCache.current.get(targetId)
+                                    if (cached) pageCache.current.set(targetId, { ...cached, content: doc })
+                                    return { content: doc }
+                                  })
+                                }}
+                              />
+                            ) : (
+                              <AsyncFeature
+                                key={`split-edit-${splitPage.id}:${documentView(splitPage.content)}`}
+                                loader={loadVisualDocument}
+                                label="documento visual"
+                                exitLabel="Abrir como nota"
+                                onExit={() => void setDocumentView(splitPage.id, 'note')}
+                              >
+                                {(VisualDocument) => (
+                                  <VisualDocument
+                                    content={splitPage.content}
+                                    view={documentView(splitPage.content)}
+                                    onChange={(doc) => {
+                                      const cached = pageCache.current.get(splitPage.id)
+                                      if (cached) pageCache.current.set(splitPage.id, { ...cached, content: doc })
+                                      queueSave(splitPage.id, { content: doc })
+                                    }}
+                                  />
+                                )}
+                              </AsyncFeature>
+                            )}
+                          </div>
+                        ) : (
+                          <>
+                            <h2 className="split-pane-title">{splitPage.title}</h2>
+                            <NoteDocView doc={splitPage.content} />
+                          </>
+                        )
                       ) : (
-                        <>
-                          <h2 className="split-pane-title">{splitPage.title}</h2>
-                          <NoteDocView doc={splitPage.content} />
-                        </>
-                      )
-                    ) : (
-                      <LoadingState label="Carregando referência…" />
-                    )}
-                  </div>
-                </aside>
+                        <LoadingState label="Carregando nota…" />
+                      )}
+                    </div>
+                  </aside>
+                </>
               )}
               {current && showRight && !focused && (
                 <NoteDetailsContent
@@ -3607,6 +3876,18 @@ export default function App() {
                 >
                   Abrir
                 </button>
+                {libraryMetadata[treeMenu.page.id]?.kind !== 'folder' && (
+                  <button
+                    role="menuitem"
+                    onClick={() => {
+                      const id = treeMenu.page.id
+                      setTreeMenu(null)
+                      void openInSplit(id)
+                    }}
+                  >
+                    <Columns2 size={14} aria-hidden="true" /> Abrir ao lado
+                  </button>
+                )}
                 <button
                   role="menuitem"
                   onClick={() => {
@@ -3767,6 +4048,51 @@ export default function App() {
                 </button>
               </>
             )}
+          </ContextMenu>
+        )}
+        {tabMenu && (
+          <ContextMenu
+            x={tabMenu.x}
+            y={tabMenu.y}
+            label="Ações da aba"
+            onClose={() => setTabMenu(null)}
+          >
+            {tabMenu.id !== selected && (
+              <button
+                type="button"
+                role="menuitem"
+                onClick={() => {
+                  const id = tabMenu.id
+                  setTabMenu(null)
+                  void openInSplit(id)
+                }}
+              >
+                <Columns2 size={14} aria-hidden="true" /> Abrir ao lado
+              </button>
+            )}
+            {splitId === tabMenu.id && (
+              <button
+                type="button"
+                role="menuitem"
+                onClick={() => {
+                  setTabMenu(null)
+                  void closeSplit()
+                }}
+              >
+                <X size={14} aria-hidden="true" /> Fechar divisão
+              </button>
+            )}
+            <button
+              type="button"
+              role="menuitem"
+              onClick={() => {
+                const id = tabMenu.id
+                setTabMenu(null)
+                void closeTab(id)
+              }}
+            >
+              Fechar aba
+            </button>
           </ContextMenu>
         )}
         {treeMoveDialog && (
@@ -4096,9 +4422,7 @@ export default function App() {
             setShowChat(false)
             setShowFlashcards(false)
             setShowGraph(false)
-            setSplitAsset(null)
-            if (selected && selected !== id) setSplitId(id)
-            else void openPage(id)
+            void openInSplit(id)
           }}
           onNewPage={() => {
             setShowCurriculum(false)
