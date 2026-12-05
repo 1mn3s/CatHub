@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
 import { useEditor, useEditorState, EditorContent } from '@tiptap/react'
 import StarterKit from '@tiptap/starter-kit'
 import Image from '@tiptap/extension-image'
@@ -19,8 +19,12 @@ import {
   InlineMath
 } from './features/library/AdvancedBlocks'
 import { VideoBlock } from './features/library/VideoBlock'
-import { VideoInsertDialog } from './features/library/VideoInsertDialog'
-import type { VideoLibraryItem } from './features/library/VideoInsertDialog'
+import type { VideoInsertResult } from './features/library/VideoInsertDialog'
+import { ContextMenu } from './components/ContextMenu'
+
+const VideoInsertDialog = lazy(() =>
+  import('./features/library/VideoInsertDialog').then((m) => ({ default: m.VideoInsertDialog }))
+)
 import { defaultSourceForStudio } from './features/library/studio/types'
 import { DocumentViewAttribute } from './features/library/DocumentViewAttribute'
 import {
@@ -86,7 +90,8 @@ import {
   Frame,
   PenTool,
   Network,
-  Film
+  Film,
+  Download
 } from 'lucide-react'
 import { download, uploadImage } from './api'
 import { textToNoteDoc, uploadWorkspaceAsset } from './features/library/fileImport'
@@ -95,6 +100,21 @@ import { useAI, useAIActions } from './features/ai/AIContext'
 import type { Action } from './features/ai/AIContext'
 
 const allowedLink = (url: string) => /^https?:\/\//i.test(url) || /^mailto:/i.test(url)
+const isHttpUrl = (url: string) => /^https?:\/\//i.test(url)
+
+function findPlainUrlAtOffset(text: string, offset: number): string | null {
+  const re = /https?:\/\/[^\s<>()[\]"']+/gi
+  let match: RegExpExecArray | null
+  while ((match = re.exec(text))) {
+    const start = match.index
+    const raw = match[0].replace(/[.,;:!?]+$/, '')
+    const end = start + raw.length
+    if (offset >= start && offset <= end && isHttpUrl(raw)) {
+      return raw
+    }
+  }
+  return null
+}
 
 function computeMetrics(editor: Editor): EditorMetrics {
   const parts: string[] = []
@@ -221,6 +241,8 @@ export function EditorPane({
   const ai = useAIActions()
   const { openPlugin, isEnabled } = usePlugins()
   const catVideoEnabled = isEnabled('catvideo')
+  const catVideoEnabledRef = useRef(catVideoEnabled)
+  catVideoEnabledRef.current = catVideoEnabled
   const hintId = useId()
   const wrapRef = useRef<HTMLDivElement>(null)
   const uploadRef = useRef<HTMLInputElement>(null)
@@ -228,7 +250,17 @@ export function EditorPane({
   const linkInputRef = useRef<HTMLInputElement>(null)
   const findInputRef = useRef<HTMLInputElement>(null)
   const [uploading, setUploading] = useState(false)
-  const [videoDialogOpen, setVideoDialogOpen] = useState(false)
+  const [videoDialog, setVideoDialog] = useState<{
+    open: boolean
+    initialUrl: string
+    insertAfterPos: number | null
+  }>({ open: false, initialUrl: '', insertAfterPos: null })
+  const [linkContextMenu, setLinkContextMenu] = useState<{
+    x: number
+    y: number
+    href: string
+    insertAfterPos: number
+  } | null>(null)
   const [fileDropActive, setFileDropActive] = useState(false)
   const [slashHidden, setSlashHidden] = useState(false)
   const [slashIndex, setSlashIndex] = useState(0)
@@ -385,6 +417,48 @@ export function EditorPane({
           return true
         }
         return false
+      },
+      handleDOMEvents: {
+        contextmenu(view, event) {
+          if (!catVideoEnabledRef.current) return false
+          const target = event.target as HTMLElement | null
+          if (!target) return false
+          const anchor = target.closest('a[href]') as HTMLAnchorElement | null
+          const anchorHref = anchor?.getAttribute('href')?.trim() || ''
+          const coordsPos = view.posAtCoords({ left: event.clientX, top: event.clientY })
+          let href = isHttpUrl(anchorHref) ? anchorHref : ''
+          let resolvedPos: number | null = coordsPos?.pos ?? null
+
+          if (!href && coordsPos) {
+            const $pos = view.state.doc.resolve(coordsPos.pos)
+            if ($pos.parent.isTextblock && $pos.parent.type.name !== 'codeBlock') {
+              const found = findPlainUrlAtOffset($pos.parent.textContent, $pos.parentOffset)
+              if (found) href = found
+            }
+          }
+          if (!href) return false
+
+          if (resolvedPos === null && anchor) {
+            try {
+              resolvedPos = view.posAtDOM(anchor, 0)
+            } catch {
+              resolvedPos = view.state.selection.to
+            }
+          }
+          const safePos = Math.max(0, Math.min(resolvedPos ?? view.state.doc.content.size, view.state.doc.content.size))
+          const $pos = view.state.doc.resolve(safePos)
+          const insertAfterPos = $pos.depth >= 1 ? $pos.after(1) : view.state.doc.content.size
+
+          event.preventDefault()
+          setLinkCard(null)
+          setLinkContextMenu({
+            x: event.clientX,
+            y: event.clientY,
+            href,
+            insertAfterPos
+          })
+          return true
+        }
       },
       handleClick(_view, _position, event) {
         const attachment = (event.target as HTMLElement).closest(
@@ -1048,7 +1122,9 @@ export function EditorPane({
               Icon: Film,
               inSelect: true,
               run: (chain: ChainedCommands) => {
-                requestAnimationFrame(() => setVideoDialogOpen(true))
+                requestAnimationFrame(() =>
+                  setVideoDialog({ open: true, initialUrl: '', insertAfterPos: null })
+                )
                 return chain
               }
             }
@@ -1057,26 +1133,28 @@ export function EditorPane({
     ]
   }, [catVideoEnabled])
 
-  const insertVideoBlock = (video: VideoLibraryItem) => {
+  const insertVideoBlock = ({ video, width, caption }: VideoInsertResult) => {
     if (!editor || editor.isDestroyed) return
-    editor
-      .chain()
-      .focus()
-      .insertContent([
-        {
-          type: 'video',
-          attrs: {
-            src: video.src,
-            title: video.title,
-            sourceUrl: video.sourceUrl || null,
-            caption: '',
-            mimeType: video.mimeType || 'video/mp4',
-            width: 100
-          }
-        },
-        { type: 'paragraph' }
-      ])
-      .run()
+    const nodes = [
+      {
+        type: 'video',
+        attrs: {
+          src: video.src,
+          title: video.title,
+          sourceUrl: video.sourceUrl || null,
+          caption,
+          mimeType: video.mimeType || 'video/mp4',
+          width
+        }
+      },
+      { type: 'paragraph' }
+    ]
+    if (videoDialog.insertAfterPos !== null) {
+      const targetPos = Math.max(0, Math.min(videoDialog.insertAfterPos, editor.state.doc.content.size))
+      editor.chain().focus().insertContentAt(targetPos, nodes).run()
+      return
+    }
+    editor.chain().focus().insertContent(nodes).run()
   }
 
   const imageUpload = async (file: File) => {
@@ -1494,8 +1572,8 @@ export function EditorPane({
             item(
               'Inserir ou baixar vídeo (CatVideo)',
               Film,
-              () => setVideoDialogOpen(true),
-              videoDialogOpen,
+              () => setVideoDialog({ open: true, initialUrl: '', insertAfterPos: null }),
+              videoDialog.open,
               uploading
             )}
           {item(
@@ -2177,12 +2255,66 @@ export function EditorPane({
       <div className="sr-only" id={hintId}>
         Ctrl+B negrito, Ctrl+I itálico, Tab para recuar, Ctrl+Enter para sair de blocos, barra para blocos e colchetes duplos para vincular notas.
       </div>
-      {catVideoEnabled && (
-        <VideoInsertDialog
-          open={videoDialogOpen}
-          onClose={() => setVideoDialogOpen(false)}
-          onInsert={insertVideoBlock}
-        />
+      {catVideoEnabled && linkContextMenu && (
+        <ContextMenu
+          x={linkContextMenu.x}
+          y={linkContextMenu.y}
+          label="Opções do link"
+          onClose={() => setLinkContextMenu(null)}
+        >
+          <button
+            type="button"
+            role="menuitem"
+            onClick={() => {
+              const target = linkContextMenu
+              setLinkContextMenu(null)
+              setVideoDialog({
+                open: true,
+                initialUrl: target.href,
+                insertAfterPos: target.insertAfterPos
+              })
+            }}
+          >
+            <Download size={14} aria-hidden="true" /> Baixar vídeo e colocar abaixo
+          </button>
+          <button
+            type="button"
+            role="menuitem"
+            onClick={() => {
+              const href = linkContextMenu.href
+              setLinkContextMenu(null)
+              window.open(href, '_blank', 'noopener,noreferrer')
+            }}
+          >
+            <ExternalLink size={14} aria-hidden="true" /> Abrir link em nova aba
+          </button>
+          <button
+            type="button"
+            role="menuitem"
+            onClick={() => {
+              const href = linkContextMenu.href
+              setLinkContextMenu(null)
+              void navigator.clipboard?.writeText(href).catch(() => {})
+            }}
+          >
+            <Copy size={14} aria-hidden="true" /> Copiar link
+          </button>
+        </ContextMenu>
+      )}
+      {catVideoEnabled && videoDialog.open && (
+        <Suspense fallback={null}>
+          <VideoInsertDialog
+            open={videoDialog.open}
+            initialUrl={videoDialog.initialUrl}
+            insertHint={
+              videoDialog.insertAfterPos !== null
+                ? 'Após baixar, o player será inserido logo abaixo do link na nota.'
+                : undefined
+            }
+            onClose={() => setVideoDialog({ open: false, initialUrl: '', insertAfterPos: null })}
+            onInsert={insertVideoBlock}
+          />
+        </Suspense>
       )}
     </div>
   )

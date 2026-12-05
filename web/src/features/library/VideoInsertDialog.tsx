@@ -42,17 +42,27 @@ function formatDuration(sec: number | null): string {
   return `${mins}:${String(rem).padStart(2, '0')}`
 }
 
-type Props = {
-  open: boolean
-  onClose: () => void
-  onInsert: (video: VideoLibraryItem) => void
+export type VideoInsertResult = {
+  video: VideoLibraryItem
+  width: 65 | 85 | 100
+  caption: string
 }
 
-export function VideoInsertDialog({ open, onClose, onInsert }: Props) {
+type Props = {
+  open: boolean
+  initialUrl?: string
+  insertHint?: string
+  onClose: () => void
+  onInsert: (result: VideoInsertResult) => void
+}
+
+export function VideoInsertDialog({ open, initialUrl = '', insertHint, onClose, onInsert }: Props) {
   const [tab, setTab] = useState<'url' | 'upload' | 'library'>('url')
-  const [url, setUrl] = useState('')
+  const [url, setUrl] = useState(initialUrl)
   const [title, setTitle] = useState('')
+  const [caption, setCaption] = useState('')
   const [quality, setQuality] = useState<'480' | '720' | '1080' | 'best'>('720')
+  const [width, setWidth] = useState<65 | 85 | 100>(100)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
   const [caps, setCaps] = useState<VideoCapabilities | null>(null)
@@ -62,6 +72,10 @@ export function VideoInsertDialog({ open, onClose, onInsert }: Props) {
   useEffect(() => {
     if (!open) return
     setError('')
+    if (initialUrl) {
+      setTab('url')
+      setUrl(initialUrl)
+    }
     let cancelled = false
     void api<VideoCapabilities>('/plugin-runtime/video/capabilities')
       .then((res) => {
@@ -76,7 +90,7 @@ export function VideoInsertDialog({ open, onClose, onInsert }: Props) {
     return () => {
       cancelled = true
     }
-  }, [open])
+  }, [open, initialUrl])
 
   if (!open) return null
 
@@ -100,7 +114,9 @@ export function VideoInsertDialog({ open, onClose, onInsert }: Props) {
       })
       setUrl('')
       setTitle('')
-      onInsert(res.video)
+      const finalCaption = caption.trim()
+      setCaption('')
+      onInsert({ video: res.video, width, caption: finalCaption })
       onClose()
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Falha ao baixar o vídeo.')
@@ -127,7 +143,9 @@ export function VideoInsertDialog({ open, onClose, onInsert }: Props) {
         })
       })
       setTitle('')
-      onInsert(res.video)
+      const finalCaption = caption.trim()
+      setCaption('')
+      onInsert({ video: res.video, width, caption: finalCaption })
       onClose()
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Falha ao enviar vídeo local.')
@@ -239,6 +257,36 @@ export function VideoInsertDialog({ open, onClose, onInsert }: Props) {
               </select>
             </div>
           </div>
+          <div className="video-insert-row">
+            <div className="video-insert-field">
+              <label htmlFor="catvideo-caption-input">Legenda / anotação (opcional)</label>
+              <input
+                id="catvideo-caption-input"
+                type="text"
+                disabled={busy}
+                placeholder="Ex.: Trecho importante para citar na pesquisa"
+                value={caption}
+                onChange={(e) => setCaption(e.target.value)}
+                maxLength={500}
+              />
+            </div>
+            <div className="video-insert-field">
+              <label htmlFor="catvideo-width-select">Tamanho na nota</label>
+              <select
+                id="catvideo-width-select"
+                disabled={busy}
+                value={width}
+                onChange={(e) => setWidth(Number(e.target.value) as 65 | 85 | 100)}
+              >
+                <option value={65}>Compacto (65%)</option>
+                <option value={85}>Médio (85%)</option>
+                <option value={100}>Largo (100%)</option>
+              </select>
+            </div>
+          </div>
+          {insertHint && (
+            <p className="video-insert-hint">{insertHint}</p>
+          )}
           {caps && !caps.ytDlp.available && (
             <p className="video-insert-hint">
               <strong>yt-dlp não detectado:</strong> links diretos (.mp4/.webm) funcionam agora.
@@ -323,7 +371,7 @@ export function VideoInsertDialog({ open, onClose, onInsert }: Props) {
                     type="button"
                     className="btn primary sm"
                     onClick={() => {
-                      onInsert(v)
+                      onInsert({ video: v, width, caption: '' })
                       onClose()
                     }}
                   >
