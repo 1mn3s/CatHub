@@ -74,6 +74,7 @@ import {
   Unlink,
   Check,
   ChevronDown,
+  Sparkles,
   X,
   Kanban,
   MapPin,
@@ -121,34 +122,81 @@ function EditorAISelectionBar({
   onOffer: (action: Action) => void
 }) {
   const ai = useAI()
+  const [open, setOpen] = useState(false)
+  const wrapRef = useRef<HTMLDivElement>(null)
   const mode = ai.info?.settings.mode
-  if (
-    (mode !== 'LOCAL_SERVER' && mode !== 'GEMINI' && mode !== 'CLOUD') ||
-    !ai.info?.settings.consent ||
-    !selectedText.trim()
-  )
-    return null
+  const canShow =
+    (mode === 'LOCAL_SERVER' || mode === 'GEMINI' || mode === 'CLOUD') &&
+    Boolean(ai.info?.settings.consent) &&
+    Boolean(selectedText.trim())
+
+  useEffect(() => {
+    if (!canShow) setOpen(false)
+  }, [canShow])
+
+  useEffect(() => {
+    if (!open) return
+    const onOutside = (event: MouseEvent) => {
+      if (!wrapRef.current?.contains(event.target as Node)) {
+        setOpen(false)
+      }
+    }
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setOpen(false)
+    }
+    document.addEventListener('mousedown', onOutside)
+    document.addEventListener('keydown', onKey)
+    return () => {
+      document.removeEventListener('mousedown', onOutside)
+      document.removeEventListener('keydown', onKey)
+    }
+  }, [open])
+
+  if (!canShow) return null
+
   return (
-    <div className="editor-ai-actions" role="group" aria-label="Ações de IA para seleção">
-      {(
-        [
-          ['correct', 'Corrigir'],
-          ['summarize', 'Resumir'],
-          ['explain', 'Explicar'],
-          ['translate', 'Traduzir']
-        ] as const
-      ).map(([action, label]) => (
-        <button
-          type="button"
-          key={action}
-          aria-label={`IA: ${label} seleção`}
-          disabled={!selectedText.trim() || ai.busy}
-          onMouseDown={(event) => event.preventDefault()}
-          onClick={() => onOffer(action)}
-        >
-          {label}
-        </button>
-      ))}
+    <div ref={wrapRef} className="bubble-ai-wrap">
+      <button
+        type="button"
+        className={`bubble-ai-btn ${open ? 'active' : ''}`}
+        aria-label="Ações de IA para seleção"
+        aria-haspopup="menu"
+        aria-expanded={open}
+        disabled={ai.busy}
+        onMouseDown={(event) => event.preventDefault()}
+        onClick={() => setOpen((v) => !v)}
+      >
+        <Sparkles size={13} aria-hidden="true" />
+        <span>IA</span>
+        <ChevronDown size={11} aria-hidden="true" />
+      </button>
+      {open && (
+        <div className="bubble-ai-menu" role="menu" aria-label="Ações de IA para seleção">
+          {(
+            [
+              ['correct', 'Corrigir'],
+              ['summarize', 'Resumir'],
+              ['explain', 'Explicar'],
+              ['translate', 'Traduzir']
+            ] as const
+          ).map(([action, label]) => (
+            <button
+              type="button"
+              role="menuitem"
+              key={action}
+              aria-label={`IA: ${label} seleção`}
+              disabled={!selectedText.trim() || ai.busy}
+              onMouseDown={(event) => event.preventDefault()}
+              onClick={() => {
+                setOpen(false)
+                onOffer(action)
+              }}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+      )}
     </div>
   )
 }
@@ -1834,6 +1882,7 @@ export function EditorPane({
         className="context-formatting"
         shouldShow={({ state }) => !state.selection.empty && !editor.isActive('codeBlock')}
       >
+        <EditorAISelectionBar selectedText={selectedText} onOffer={offer} />
         <div className="bubble-turn-wrap">
           <button
             type="button"
@@ -2011,7 +2060,6 @@ export function EditorPane({
           </button>
         )}
       </BubbleMenu>
-      <EditorAISelectionBar selectedText={selectedText} onOffer={offer} />
       <EditorBlockHandle editor={editor} wrapRef={wrapRef} />
       <EditorContent
         editor={editor}

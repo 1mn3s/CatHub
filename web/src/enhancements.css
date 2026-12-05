@@ -1807,6 +1807,73 @@ a.ai-source-chip.is-web:hover {
   color: var(--accent) !important;
 }
 
+/* BubbleMenu AI Actions Dropdown */
+.bubble-ai-wrap {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+}
+
+.bubble-ai-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+  color: var(--accent) !important;
+  background: var(--accent-dim) !important;
+  border-color: color-mix(in srgb, var(--accent) 38%, var(--border)) !important;
+}
+
+.bubble-ai-btn:hover:not(:disabled),
+.bubble-ai-btn.active {
+  background: color-mix(in srgb, var(--accent) 22%, var(--surface)) !important;
+  border-color: color-mix(in srgb, var(--accent) 55%, var(--border)) !important;
+}
+
+.bubble-ai-btn:disabled {
+  opacity: 0.55;
+  cursor: wait;
+}
+
+.bubble-ai-menu {
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 0;
+  z-index: 30;
+  min-width: 140px;
+  padding: 5px;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.22);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.bubble-ai-menu button {
+  width: 100%;
+  text-align: left;
+  border: 0 !important;
+  background: transparent !important;
+  color: var(--text) !important;
+  padding: 6px 9px !important;
+  border-radius: 6px !important;
+  font-size: 12.5px;
+}
+
+.bubble-ai-menu button:hover:not(:disabled) {
+  background: var(--surface2) !important;
+  color: var(--accent) !important;
+}
+
+.bubble-ai-menu button:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
 /* Desktop Block Gutter (+ & Drag Handle) */
 .editor-block-gutter,
 .editor-block-drop-line {
