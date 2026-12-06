@@ -2072,3 +2072,134 @@ a.ai-source-chip.is-web:hover {
   background: var(--accent);
   transition: width 180ms ease;
 }
+
+/* ---- DataStatusBar & GuidedBackupRestoreDialog ---- */
+.data-status-bar {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  font-size: 12px;
+}
+.data-status-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 9px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: inherit;
+  font-size: 12px;
+  line-height: 1.3;
+  white-space: nowrap;
+}
+button.data-status-pill {
+  cursor: pointer;
+}
+button.data-status-pill:hover {
+  border-color: var(--accent, #6c8cff);
+}
+.data-status-pill.is-error {
+  border-color: var(--danger, #e5534b);
+  color: var(--danger, #e5534b);
+}
+.data-status-pill.is-pending {
+  border-color: var(--orange, #d97706);
+  color: var(--orange, #d97706);
+}
+.data-status-pill.is-ok {
+  border-color: color-mix(in srgb, #10b981 45%, var(--border));
+}
+.guided-restore-dialog {
+  width: min(560px, 92vw);
+  display: grid;
+  gap: 14px;
+}
+.guided-restore-body {
+  display: grid;
+  gap: 12px;
+  font-size: 13.5px;
+}
+.guided-restore-type {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.guided-restore-meta {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+  gap: 10px;
+  margin: 0;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--bg);
+}
+.guided-restore-meta dt {
+  font-size: 11px;
+  opacity: 0.7;
+  margin-bottom: 2px;
+}
+.guided-restore-meta dd {
+  margin: 0;
+  font-weight: 600;
+}
+.guided-restore-section strong {
+  display: block;
+  margin-bottom: 4px;
+}
+.guided-restore-section p {
+  margin: 0;
+  line-height: 1.5;
+}
+.guided-restore-preview-list {
+  list-style: none;
+  margin: 6px 0 0;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--bg);
+  display: grid;
+  gap: 5px;
+  max-height: 160px;
+  overflow: auto;
+}
+.guided-restore-preview-list li {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12.5px;
+}
+.guided-restore-alert {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: 8px;
+  border: 1px solid var(--danger, #e5534b);
+  color: var(--danger, #e5534b);
+  font-size: 13px;
+}
+.guided-restore-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 10px;
+  margin-top: 4px;
+}
+.personal-cloud-card .personal-cloud-form fieldset {
+  display: grid;
+  gap: 12px;
+  border: 0;
+  padding: 0;
+  margin: 0;
+  min-width: 0;
+}
+.personal-cloud-status dl { display: flex; flex-wrap: wrap; gap: 16px 32px; margin: 16px 0; }
+.personal-cloud-status dt { font-size: .82rem; opacity: .75; }
+.personal-cloud-status dd { margin: 4px 0 0; font-weight: 600; }
+.personal-cloud-project { overflow-wrap: anywhere; }
+.personal-cloud-disconnect { margin-top: 16px; }
+.personal-cloud-disconnect summary { cursor: pointer; }
+.personal-cloud-error { color: var(--danger, #dc5252); overflow-wrap: anywhere; }

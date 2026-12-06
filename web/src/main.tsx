@@ -1,3 +1,4 @@
+import { OfflineVaultGate } from './features/security/OfflineVaultGate'
 import React from 'react'
 import { createRoot } from 'react-dom/client'
 import App from './App'
@@ -13,9 +14,9 @@ applyAppearanceToDom(loadAppearance())
 createRoot(document.getElementById('root')!).render(
   <React.StrictMode>
     <AppErrorBoundary>
-      <AppearanceProvider>
+      <OfflineVaultGate><AppearanceProvider>
         <App />
-      </AppearanceProvider>
+      </AppearanceProvider></OfflineVaultGate>
     </AppErrorBoundary>
   </React.StrictMode>
 )

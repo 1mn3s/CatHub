@@ -10,8 +10,6 @@ import {
   ChevronRight,
   Pin,
   Trash2,
-  Save,
-  CheckCircle2,
   AlertCircle,
   Download,
   MoreHorizontal,
@@ -48,6 +46,8 @@ import type { NoteDoc, Page, PageMeta, User } from './api'
 import { EditorPane } from './EditorPane'
 import type { EditorControls, EditorMetrics } from './EditorPane'
 import { AppSidebar, HeaderNav } from './components/AppSidebar'
+import { DataStatusBar } from './components/DataStatusBar'
+import { GuidedBackupRestoreDialog } from './features/settings/GuidedBackupRestoreDialog'
 import { SidebarTools } from './components/SidebarTools'
 import { Logo } from './components/Logo'
 import { TreeItem } from './features/library/PageTree'
@@ -94,6 +94,7 @@ import { AIProvider, useAI, useAIActions } from './features/ai/AIContext'
 import type { AIAdminTab } from './features/ai/AIContext'
 import { useAppearance } from './features/appearance/AppearanceContext'
 import type { SettingsSectionId } from './features/settings/UnifiedSettingsModal'
+import { OptionalStudies } from './features/plugins/OptionalStudies'
 import { PluginsProvider } from './features/plugins/PluginsContext'
 import type { HubSectionId } from './features/plugins/PluginsContext'
 
@@ -188,6 +189,7 @@ const loadDriveVault = () =>
     default: module.DriveVaultWorkspace
   }))
 
+const loadGallery = () => import('./features/gallery/GalleryWorkspace').then(module => ({ default: module.GalleryWorkspace }))
 const loadStudies = () =>
   import('./features/studies/StudiesWorkspace').then((module) => ({
     default: module.StudiesWorkspace
@@ -379,6 +381,8 @@ export default function App() {
     setSettings(true)
   }, [])
   const [restoreBusy, setRestoreBusy] = useState(false)
+  const [pendingRestoreFile, setPendingRestoreFile] = useState<File | null>(null)
+  const [dataStatusTick, setDataStatusTick] = useState(0)
   const [backupBusy, setBackupBusy] = useState(false)
   const [treeMenu, setTreeMenu] = useState<{ page: PageMeta; x: number; y: number } | null>(null)
   useEffect(() => {
@@ -1310,6 +1314,8 @@ export default function App() {
     pageRequest.current++
     try {
       await api('/auth/logout', { method: 'POST' })
+      const vaultStatus = await fetch('/api/local-vault/status').then(r => r.json())
+      if (vaultStatus.locked) { localStorage.setItem('cathub.vault.lock.signal', String(Date.now())); window.dispatchEvent(new Event('cathub:vault-locked')); return }
       pageCache.current.clear()
       setAuth((previous) => ({ ...previous, setupNeeded: false, user: null }))
       setPages([])
@@ -1336,13 +1342,23 @@ export default function App() {
     }
   }
 
-  const importBackup = async (file: File) => {
-    if (!confirm('Importar este backup? Os itens serão adicionados sem apagar os atuais.'))
-      return
+  const importBackup = (file: File) => {
+    setPendingRestoreFile(file)
+  }
+
+  const confirmImportBackup = async (payload: {
+    rawText: string
+    kind: 'notes-json' | 'encrypted-vault'
+    secret?: string
+  }) => {
     if (!(await saves.current!.flushAll())) return
     setRestoreBusy(true)
     try {
-      const body = await file.text()
+      let body = payload.rawText
+      if (payload.kind === 'encrypted-vault' && payload.secret) {
+        const parsedBackup = JSON.parse(payload.rawText)
+        body = JSON.stringify({ encryptedBackup: parsedBackup, password: payload.secret })
+      }
       const data = await api<{
         importedPages: number
         importedImages: number
@@ -1354,6 +1370,8 @@ export default function App() {
         headers: { 'content-type': 'application/json' }
       })
       await refreshList()
+      setPendingRestoreFile(null)
+      setDataStatusTick((n) => n + 1)
       message(
         `Importação concluída: ${data.importedPages} páginas, ${data.importedImages} imagens, ${data.importedCurriculum || 0} itens de currículo${data.importedFlashcards ? ` e ${data.importedFlashcards} flashcards` : ''}.`
       )
@@ -1761,7 +1779,7 @@ export default function App() {
         route.section === 'calendar' ||
         route.section === 'finance' ||
         route.section === 'drive-vault' ||
-        route.section === 'studio'
+        route.section === 'studio' || route.section === 'gallery'
       ) {
         setShowCurriculum(false)
         setShowFullDashboard(false)
@@ -1856,6 +1874,8 @@ export default function App() {
     document.title =
       activePluginRoute
         ? `${activePluginRoute.id} · ${brand}`
+        : hubSection === 'gallery'
+        ? `Galeria \u00b7 ${brand}`
         : hubSection === 'studies'
         ? `Estudos · ${brand}`
         : hubSection === 'plugins'
@@ -2178,9 +2198,13 @@ export default function App() {
           )}
         </AsyncFeature>
       )
+    if (hubSection === 'gallery')
+      return <AsyncFeature loader={loadGallery} label="Galeria" onExit={() => { setHubSection(null); void goHome() }}>
+        {(GalleryWorkspace) => <GalleryWorkspace onChat={openChatView} onGraph={openGraphView} onLibrary={() => { setHubSection(null); void goHome() }} onOpenNote={(id) => { setHubSection(null); void openPage(id) }} />}
+      </AsyncFeature>
     if (hubSection === 'studies')
       return (
-        <AsyncFeature
+        <OptionalStudies><AsyncFeature
           loader={loadStudies}
           label="Estudos"
           onExit={() => {
@@ -2212,7 +2236,7 @@ export default function App() {
               }}
             />
           )}
-        </AsyncFeature>
+        </AsyncFeature></OptionalStudies>
       )
     if (activePluginRoute)
       return (
@@ -2675,8 +2699,8 @@ export default function App() {
               <Search size={18} />
               <input
                 data-global-search
-                aria-label="Buscar páginas"
-                placeholder="Buscar na biblioteca…"
+                aria-label="Buscar títulos e textos nas notas"
+                placeholder="Buscar nas notas (todas as pastas)…"
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
               />
@@ -2685,18 +2709,18 @@ export default function App() {
                   <X size={15} />
                 </button>
               )}
-            </div> : <button type="button" className="sidebar-search sidebar-search-shortcut" aria-label="Buscar documentos"
+            </div> : <button type="button" className="sidebar-search sidebar-search-shortcut" aria-label="Buscar nas notas da biblioteca"
               onClick={() => {
                 setMobileSidebar(false)
                 requestAnimationFrame(() => document.querySelector<HTMLInputElement>('.library-search input')?.focus())
               }}>
-              <Search size={18} /><span>Buscar notas</span><kbd>Ctrl K</kbd>
+              <Search size={18} /><span>Buscar nas notas</span><kbd>Ctrl K</kbd>
             </button>}
             <button
               type="button"
               className={`icon-btn sidebar-fav-btn ${favoritesOnly ? 'active-action' : ''}`}
-              title="Favoritos"
-              aria-label="Favoritos"
+              title={favoritesOnly ? 'Mostrar todas as notas' : 'Filtrar somente notas favoritadas'}
+              aria-label={favoritesOnly ? 'Mostrar todas as notas' : 'Filtrar somente notas favoritadas'}
               aria-pressed={favoritesOnly}
               onClick={() => setFavoritesOnly((value) => !value)}
             >
@@ -3103,6 +3127,34 @@ export default function App() {
               />
               {selected && (
                 <div className="document-view-controls">
+                  <div className="mode-toggle-group" role="group" aria-label="Alternar entre edição e leitura">
+                    <button
+                      type="button"
+                      className={`btn sm ${editorPreferences.mode !== 'reading' ? 'primary' : 'quiet'}`}
+                      aria-pressed={editorPreferences.mode !== 'reading'}
+                      onClick={() =>
+                        setEditorPreferences((previous) => ({
+                          ...previous,
+                          mode: previous.mode === 'reading' ? 'full' : previous.mode
+                        }))
+                      }
+                    >
+                      Editar
+                    </button>
+                    <button
+                      type="button"
+                      className={`btn sm ${editorPreferences.mode === 'reading' ? 'primary' : 'quiet'}`}
+                      aria-pressed={editorPreferences.mode === 'reading'}
+                      onClick={() =>
+                        setEditorPreferences((previous) => ({
+                          ...previous,
+                          mode: 'reading'
+                        }))
+                      }
+                    >
+                      Ler
+                    </button>
+                  </div>
                   <select
                     aria-label="Modo de visualização"
                     value={editorPreferences.mode}
@@ -3114,7 +3166,7 @@ export default function App() {
                     }
                   >
                     <option value="full">Largura total</option>
-                    <option value="reading">Leitura</option>
+                    <option value="reading">Leitura (somente leitura)</option>
                     <option value="focus">Foco</option>
                   </select>
                   <button
@@ -3360,7 +3412,9 @@ export default function App() {
                       aria-label="Título da página"
                       value={current.title}
                       maxLength={160}
+                      readOnly={editorPreferences.mode === 'reading'}
                       onChange={(e) => {
+                        if (editorPreferences.mode === 'reading') return
                         const clean = e.target.value.replace(/[\r\n]+/g, ' ')
                         e.currentTarget.style.height = 'auto'
                         e.currentTarget.style.height = `${e.currentTarget.scrollHeight}px`
@@ -3404,6 +3458,7 @@ export default function App() {
                     {documentView(current.content) === 'note' ? <EditorPane
                       key={`${current.id}:note`}
                       content={current.content}
+                      readOnly={editorPreferences.mode === 'reading'}
                       onError={message}
                       documents={pages}
                       onOpenDocument={(id) => void openPage(id)}
@@ -3713,63 +3768,48 @@ export default function App() {
               )}
             </div>
           )}
-          {selected && (
-            <footer className="workspace-status" aria-label="Status do documento">
-              <LearningIndicator />
-              {current && (
-                <div className="save-feedback">
-                  <span
-                    role="status"
-                    aria-live="polite"
-                    className={`save-badge ${saveState}`}
-                    title="Salvamento automático"
+          <footer className="workspace-status" aria-label="Status dos dados e do documento">
+            <DataStatusBar
+              saveState={saveState}
+              refreshTrigger={`${saveState}:${pages.length}:${dataStatusTick}`}
+              onOpenSync={() => openSettings('sync', true)}
+              onOpenBackup={() => openSettings('data', true)}
+            />
+            {selected && (
+              <>
+                <LearningIndicator />
+                {current && saveState === 'error' && (
+                  <button
+                    type="button"
+                    className="save-retry"
+                    onClick={() =>
+                      void (async () => {
+                        if (activeId.current && (await flush(activeId.current))) setAlert('')
+                      })()
+                    }
                   >
-                    {saveState === 'saved' ? (
-                      <CheckCircle2 size={15} />
-                    ) : saveState === 'saving' ? (
-                      <Save size={15} />
-                    ) : (
-                      <AlertCircle size={15} />
-                    )}{' '}
-                    {saveState === 'saved'
-                      ? 'Salvo'
-                      : saveState === 'saving'
-                        ? 'Salvando…'
-                        : 'Erro ao salvar'}
-                  </span>
-                  {saveState === 'error' && (
-                    <button
-                      type="button"
-                      className="save-retry"
-                      onClick={() =>
-                        void (async () => {
-                          if (activeId.current && (await flush(activeId.current))) setAlert('')
-                        })()
-                      }
-                    >
-                      Tentar salvar novamente
-                    </button>
-                  )}
-                </div>
-              )}
-              <span className="status-document">
-                {current
-                  ? `${docMetrics.words} palavras · ${docMetrics.chars} caracteres · ~${estimateReadingMinutes(docMetrics.words)} min`
-                  : 'Carregando…'}
-              </span>
-              <span>Local · {editorPreferences.fontSize} px</span>
-              {focused && (
-                <button
-                  type="button"
-                  onClick={() =>
-                    setEditorPreferences((previous) => ({ ...previous, mode: 'full' }))
-                  }
-                >
-                  Sair do foco
-                </button>
-              )}
-            </footer>
-          )}
+                    Tentar salvar novamente
+                  </button>
+                )}
+                <span className="status-document">
+                  {current
+                    ? `${docMetrics.words} palavras · ${docMetrics.chars} caracteres · ~${estimateReadingMinutes(docMetrics.words)} min`
+                    : 'Carregando…'}
+                </span>
+                <span>{editorPreferences.fontSize} px</span>
+                {focused && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setEditorPreferences((previous) => ({ ...previous, mode: 'full' }))
+                    }
+                  >
+                    Sair do foco
+                  </button>
+                )}
+              </>
+            )}
+          </footer>
         </div>
         {treeMenu && (
           <ContextMenu x={treeMenu.x} y={treeMenu.y} onClose={() => setTreeMenu(null)} label={treeSelectedIds.length > 1 && treeSelected.has(treeMenu.page.id) ? `Ações para ${treeSelectedIds.length} itens selecionados` : `Ações na árvore para ${treeMenu.page.title}`}>
@@ -4724,6 +4764,7 @@ export default function App() {
                   /* ignore */
                 }
               }}
+              onPrepareVault={() => saves.current!.flushAll()}
               onBackup={() => void backup()}
               onImportBackup={(file) => void importBackup(file)}
               onCheckOrphans={() => void checkOrphans()}
@@ -4734,6 +4775,7 @@ export default function App() {
               onSynced={(summary) => {
                 pageCache.current.clear()
                 void refreshList()
+                setDataStatusTick((n) => n + 1)
                 message(`Sincronizado: ${summary}`)
               }}
               onLogout={() => void logout()}
@@ -4741,6 +4783,12 @@ export default function App() {
             />
           </Suspense>
         )}
+        <GuidedBackupRestoreDialog
+          file={pendingRestoreFile}
+          busy={restoreBusy}
+          onCancel={() => setPendingRestoreFile(null)}
+          onConfirm={confirmImportBackup}
+        />
         <UpdateNotificationBanner
           userId={auth?.user?.id}
           onOpenDetails={() => openSettings('updates', true)}

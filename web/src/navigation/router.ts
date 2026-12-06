@@ -14,6 +14,7 @@ export type AppRoute =
   | { section: 'finance' }
   | { section: 'drive-vault' }
   | { section: 'studio' }
+  | { section: 'gallery' }
 
 const VALID_ID = /^[a-zA-Z0-9_-]{1,100}$/
 const VALID_PLUGIN_SLUG = /^[a-z][a-z0-9-]{1,48}$/
@@ -100,6 +101,7 @@ export function parseHash(rawHash: string): AppRoute {
   if (head === 'calendar') return { section: 'calendar' }
   if (head === 'finance') return { section: 'finance' }
   if (head === 'drive-vault') return { section: 'drive-vault' }
+  if (head === 'gallery') return { section: 'gallery' }
   if (head === 'studio') return { section: 'studio' }
 
   return { section: 'library', pageId: null }
@@ -145,6 +147,8 @@ export function formatHash(route: AppRoute): string {
       return '#/finance'
     case 'drive-vault':
       return '#/drive-vault'
+    case 'gallery':
+      return '#/gallery'
     case 'studio':
       return '#/studio'
   }

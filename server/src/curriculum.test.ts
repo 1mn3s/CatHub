@@ -451,7 +451,7 @@ test('currículo completo: contratos, segurança, movimentos, progresso e recupe
         const restored = await get(restoredLesson.id)
         assert.equal(restored.linkedNotes.length, 1)
         assert.notEqual(restored.linkedNotes[0].id, pageId)
-        assert.notEqual(
+        assert.equal(
           restored.content?.content?.[2].attrs?.src,
           (await get(lesson)).content?.content?.[2].attrs?.src
         )

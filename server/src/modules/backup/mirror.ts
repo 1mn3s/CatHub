@@ -1,18 +1,17 @@
+import { atomicPrivateWrite, offlineVault } from '../../persistence/vault-crypto.js'
 import {
   existsSync,
   lstatSync,
   mkdirSync,
   readdirSync,
   readFileSync,
-  renameSync,
   rmSync,
   statSync,
-  unlinkSync,
-  writeFileSync
+  unlinkSync
 } from 'node:fs'
-import { randomUUID } from 'node:crypto'
+import { createHash, randomUUID } from 'node:crypto'
 import { homedir, hostname, networkInterfaces, platform } from 'node:os'
-import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
+import { dirname, isAbsolute, join, parse, relative, resolve, sep } from 'node:path'
 import { DATA_DIR } from '../../config.js'
 import { toMarkdown } from '../../content.js'
 import type { RichNode } from '../../content.js'
@@ -22,6 +21,7 @@ import { listPages, now } from '../library/repository.js'
 import { listCards } from '../flashcards/repository.js'
 import { workspaceServiceFor, workspaceStoreFor } from '../local-workspace/routes.js'
 import { exportBackupWithJson, importBackup } from './service.js'
+import { validateBackup } from './validation.js'
 
 export type MirrorHistoryEntry = {
   id: string
@@ -37,6 +37,7 @@ export type MirrorVersionEntry = {
   sizeBytes: number
   isLatest: boolean
   versionNumber: number
+  verifiedAt?: string | null
 }
 
 export type MachineSyncInfo = {
@@ -59,6 +60,7 @@ export type MirrorConfig = {
   lastStatus: 'idle' | 'ok' | 'error'
   lastSummary: string
   lastError: string
+  lastVerifiedAt?: string | null
   history?: MirrorHistoryEntry[]
 }
 
@@ -294,6 +296,20 @@ export function getMirrorConfig(userId: string): MirrorConfig {
   }
 }
 
+export function getMirrorSafety(userId: string) {
+  const cfg = getMirrorConfig(userId)
+  let sameVolume: boolean | null = null
+  if (cfg.targetDir) {
+    try {
+      let probe = resolve(cfg.targetDir)
+      while (!existsSync(probe) && dirname(probe) !== probe) probe = dirname(probe)
+      sameVolume = statSync(probe).dev === statSync(DATA_DIR).dev
+      if (process.platform === 'win32' && parse(probe).root.toLowerCase() === parse(DATA_DIR).root.toLowerCase()) sameVolume = true
+    } catch { /* unavailable external drive */ }
+  }
+  return { configured: !!cfg.targetDir, sameVolume, encrypted: offlineVault.enabled, lastVerifiedAt: cfg.lastVerifiedAt || null, galleryIncluded: false }
+}
+
 async function saveMirrorConfigState(userId: string, config: MirrorConfig): Promise<MirrorConfig> {
   const store = workspaceStoreFor(userId)
   await store.transaction(() => {
@@ -380,11 +396,18 @@ export async function updateMirrorConfig(userId: string, input: unknown): Promis
   return next
 }
 
+function readMirrorText(path: string, password?: string, recovery = false) {
+  const text = readFileSync(path, 'utf8')
+  let parsed: { format?: string }
+  try { parsed = JSON.parse(text) } catch { return text }
+  if (parsed?.format !== 'cathub-offline-encrypted') return text
+  const decoded = offlineVault.importValue(parsed, password, recovery) as { text: string }
+  return decoded.text
+}
+
 function writeFileAtomic(filePath: string, content: string) {
-  mkdirSync(dirname(filePath), { recursive: true })
-  const tmp = `${filePath}.tmp-${process.pid}-${Date.now()}`
-  writeFileSync(tmp, content, 'utf8')
-  renameSync(tmp, filePath)
+  const protectedContent = offlineVault.enabled ? JSON.stringify(offlineVault.exportValue({ text: content })) : content
+  atomicPrivateWrite(filePath, Buffer.from(protectedContent))
 }
 
 function yamlEscape(value: string): string {
@@ -450,7 +473,7 @@ function readManifest(targetDir: string): MirrorManifest | null {
   const manifestPath = join(targetDir, MANIFEST_NAME)
   if (!existsSync(manifestPath)) return null
   try {
-    const parsed = JSON.parse(readFileSync(manifestPath, 'utf8')) as Partial<MirrorManifest>
+    const parsed = JSON.parse(readMirrorText(manifestPath)) as Partial<MirrorManifest>
     if (parsed.version !== 1) return null
     return {
       version: 1,
@@ -639,6 +662,7 @@ export async function runMirror(userId: string): Promise<{
           filename = `cathub-backup-${stamp}-${seq++}.json`
         }
         writeFileAtomic(join(backupsRoot, filename), json)
+        verifySnapshot(join(backupsRoot, filename), true)
         backupFile = filename
 
         // Rotate old snapshots keeping the newest N
@@ -649,6 +673,7 @@ export async function runMirror(userId: string): Promise<{
         for (const stale of snapshots.slice(cfg.keepBackups)) {
           try {
             unlinkSync(join(backupsRoot, stale))
+            if (existsSync(join(backupsRoot, stale + '.sha256'))) unlinkSync(join(backupsRoot, stale + '.sha256'))
           } catch {
             /* ignore */
           }
@@ -657,6 +682,7 @@ export async function runMirror(userId: string): Promise<{
         backupSkippedReason =
           err instanceof Error ? err.message : 'Backup JSON excedeu o limite.'
       }
+      if (backupSkippedReason) throw new AppError(`Não foi possível criar e verificar o backup: ${backupSkippedReason}`, 409)
     }
 
     // Write manifest tracking managed files
@@ -691,6 +717,7 @@ export async function runMirror(userId: string): Promise<{
       ...cfg,
       targetDir,
       lastRunAt: runAt,
+      lastVerifiedAt: backupFile ? now() : cfg.lastVerifiedAt,
       lastStatus: 'ok',
       lastSummary: summaryText,
       lastError: backupSkippedReason || '',
@@ -736,6 +763,61 @@ export async function runMirror(userId: string): Promise<{
 
 const BACKUP_SNAPSHOT_RE = /^cathub-backup-[\dT-]+\.json$/i
 
+function verifySnapshot(path: string, record = false, password?: string, recovery = false) {
+  if (lstatSync(path).isSymbolicLink() || statSync(path).size > 90 * 1024 * 1024) throw new AppError('Arquivo de backup inválido ou acima do limite.', 400)
+  const bytes = readFileSync(path), digest = createHash('sha256').update(bytes).digest('hex')
+  const checksumPath = path + '.sha256'
+  if (existsSync(checksumPath)) {
+    if (lstatSync(checksumPath).isSymbolicLink()) throw new AppError('Verificação de backup redirecionada.', 409)
+    let expected: { sha256: string }
+    try {
+      if (statSync(checksumPath).size > 4096) throw Error('Invalid checksum')
+      expected = JSON.parse(readFileSync(checksumPath, 'utf8'))
+      if (!expected || typeof expected.sha256 !== 'string' || !/^[a-f0-9]{64}$/.test(expected.sha256)) throw Error('Invalid checksum')
+    } catch { throw new AppError('O registro de integridade desta cópia está corrompido. Preserve o arquivo e use outra versão.', 409) }
+    if (expected.sha256 !== digest) throw new AppError('O backup foi alterado ou corrompido. Nenhuma nota foi restaurada.', 409)
+  }
+  let data: unknown
+  try { data = JSON.parse(readMirrorText(path, password, recovery)) }
+  catch (error) {
+    if (error instanceof AppError) throw error
+    throw new AppError('O backup não pôde ser lido. Preserve o arquivo e escolha outra versão.', 400)
+  }
+  validateBackup(data)
+  const ids = new Set<string>()
+  for (const page of data.pages) {
+    if (!page || typeof page.id !== 'string' || ids.has(page.id) || typeof page.title !== 'string' || page.content?.type !== 'doc')
+      throw new AppError('Backup contém uma nota inválida ou duplicada.', 400)
+    ids.add(page.id)
+  }
+  const parents = new Map(data.pages.map(page => [page.id, page.parentId]))
+  const checked = new Set<string>()
+  for (const page of data.pages) {
+    const visited = new Set<string>()
+    let parent = page.id
+    while (parent && !checked.has(parent)) {
+      if (!ids.has(parent) || visited.has(parent)) throw new AppError('Hierarquia inválida no backup.', 400)
+      visited.add(parent); parent = parents.get(parent) || null
+    }
+    for (const id of visited) checked.add(id)
+  }
+  const checkedAt = now()
+  if (record) atomicPrivateWrite(checksumPath, Buffer.from(JSON.stringify({ sha256: digest, verifiedAt: checkedAt })))
+  return { valid: true as const, checkedAt, pages: data.pages.length, encrypted: bytes.toString('utf8', 0, 100).includes('cathub-offline-encrypted'), sha256: digest }
+}
+
+export async function verifyMirrorVersion(userId: string, rawFilename: unknown, password?: string, recovery = false) {
+  const filename = typeof rawFilename === 'string' ? rawFilename : ''
+  if (!BACKUP_SNAPSHOT_RE.test(filename)) throw new AppError('Nome de versão inválido.', 400)
+  const cfg = getMirrorConfig(userId), target = validateTargetDir(cfg.targetDir)
+  if (!target) throw new AppError('Escolha uma pasta de backup.', 400)
+  const file = resolve(target, 'backups', filename)
+  if (!isInsideDir(file, target) || !existsSync(file)) throw new AppError('Backup não encontrado nesta pasta.', 404)
+  const result = verifySnapshot(file, true, password, recovery)
+  await saveMirrorConfigState(userId, { ...cfg, lastVerifiedAt: result.checkedAt })
+  return result
+}
+
 export function listMirrorVersions(userId: string): MirrorVersionEntry[] {
   const cfg = getMirrorConfig(userId)
   if (!cfg.targetDir) return []
@@ -756,16 +838,19 @@ export function listMirrorVersions(userId: string): MirrorVersionEntry[] {
       const fullPath = join(backupsRoot, filename)
       let sizeBytes = 0
       let createdAt = ''
+      let verifiedAt: string | null = null
       try {
         const st = statSync(fullPath)
         sizeBytes = st.size
         createdAt = st.mtime.toISOString()
+        if (existsSync(fullPath + '.sha256')) verifiedAt = JSON.parse(readFileSync(fullPath + '.sha256', 'utf8')).verifiedAt || null
       } catch {
         /* ignore */
       }
       return {
         filename,
         createdAt,
+        verifiedAt,
         sizeBytes,
         isLatest: index === 0,
         versionNumber: names.length - index
@@ -778,7 +863,9 @@ export function listMirrorVersions(userId: string): MirrorVersionEntry[] {
 
 export async function restoreMirrorVersion(
   userId: string,
-  rawFilename: unknown
+  rawFilename: unknown,
+  password?: string,
+  recovery = false
 ): Promise<{
   ok: true
   restoredFrom: string
@@ -802,8 +889,9 @@ export async function restoreMirrorVersion(
   }
 
   let parsed: unknown
+  verifySnapshot(filePath, false, password, recovery)
   try {
-    parsed = JSON.parse(readFileSync(filePath, 'utf8'))
+    parsed = JSON.parse(readMirrorText(filePath, password, recovery))
   } catch {
     throw new AppError('Arquivo de versão corrompido ou JSON inválido.', 400)
   }
@@ -814,9 +902,12 @@ export async function restoreMirrorVersion(
     const { json } = exportBackupWithJson(userId)
     const stamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 23)
     safetyBackupFile = `cathub-backup-${stamp}.json`
+    let sequence = 2
+    while (existsSync(join(backupsRoot, safetyBackupFile))) safetyBackupFile = `cathub-backup-${stamp}-${sequence++}.json`
     writeFileAtomic(join(backupsRoot, safetyBackupFile), json)
+    verifySnapshot(join(backupsRoot, safetyBackupFile), true)
   } catch {
-    safetyBackupFile = null
+    throw new AppError('Não foi possível criar e verificar a cópia do estado atual. A restauração foi interrompida sem importar notas.', 409)
   }
 
   importBackup(userId, parsed)

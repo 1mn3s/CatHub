@@ -1,3 +1,4 @@
+import { readPrivateText, removePrivateText } from './features/security/browserVault'
 import { lazy, Suspense, useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
 import { useEditor, useEditorState, EditorContent } from '@tiptap/react'
 import StarterKit from '@tiptap/starter-kit'
@@ -236,7 +237,8 @@ export function EditorPane({
   onCreateFlashcard,
   onOpenAssetPreview,
   onFocusTitle,
-  onReady
+  onReady,
+  readOnly = false
 }: EditorPaneProps) {
   const ai = useAIActions()
   const { openPlugin, isEnabled } = usePlugins()
@@ -390,6 +392,7 @@ export function EditorPane({
       })
     ],
     content,
+    editable: !readOnly,
     editorProps: {
       attributes: {
         class: 'tiptap-body',
@@ -758,9 +761,9 @@ export function EditorPane({
     }
     window.addEventListener('cathub:editor-insert', handleInsert)
     try {
-      const pending = window.sessionStorage.getItem('cathub.pending-editor-insert')
+      const pending = readPrivateText('cathub.pending-editor-insert', sessionStorage)
       if (pending) {
-        window.sessionStorage.removeItem('cathub.pending-editor-insert')
+        removePrivateText('cathub.pending-editor-insert', sessionStorage)
         const parsed = JSON.parse(pending) as { nodes?: unknown[] }
         if (parsed?.nodes?.length && !editor.isDestroyed) {
           window.setTimeout(() => {
@@ -1421,11 +1424,18 @@ export function EditorPane({
     </button>
   )
 
+  useEffect(() => {
+    if (editor && !editor.isDestroyed) {
+      editor.setEditable(!readOnly)
+    }
+  }, [editor, readOnly])
+
   return (
     <div
-      className={`editor-wrap ${fileDropActive ? 'is-file-drop' : ''}`}
+      className={`editor-wrap ${fileDropActive ? 'is-file-drop' : ''} ${readOnly ? 'is-readonly' : ''}`}
       ref={wrapRef}
       onDragOver={(event) => {
+        if (readOnly) return
         if (event.dataTransfer?.types?.includes('Files')) {
           event.preventDefault()
           setFileDropActive(true)
@@ -1437,6 +1447,7 @@ export function EditorPane({
       }}
       onDrop={() => setFileDropActive(false)}
     >
+      {!readOnly && (
       <div className="editor-toolbar" role="group" aria-label="Formatação do texto" data-expanded={advancedTools}>
         <div className="toolbar-group">
           {item(
@@ -1714,7 +1725,8 @@ export function EditorPane({
           )}
         </div>
       </div>
-      {highlightPickerOpen && (
+      )}
+      {!readOnly && highlightPickerOpen && (
         <div className="toolbar-hl-popover" role="group" aria-label="Paleta de marca-texto">
           <span className="toolbar-hl-label">Cor do destaque:</span>
           {(['yellow', 'green', 'blue', 'pink', 'purple'] as const).map((color) => (
@@ -2021,6 +2033,7 @@ export function EditorPane({
           ))}
         </div>
       )}
+      {!readOnly && (
       <BubbleMenu
         editor={editor}
         className="context-formatting"
@@ -2204,7 +2217,8 @@ export function EditorPane({
           </button>
         )}
       </BubbleMenu>
-      <EditorBlockHandle editor={editor} wrapRef={wrapRef} />
+      )}
+      {!readOnly && <EditorBlockHandle editor={editor} wrapRef={wrapRef} />}
       <EditorContent
         editor={editor}
         className="editor-content"

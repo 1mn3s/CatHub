@@ -14,6 +14,7 @@ export type SyncConfigRow = {
   client_password_enc: string
   e2e_enabled: number
   e2e_salt: string
+  sync_assets: number
   auto_sync_minutes: number
   last_sync_at: string | null
   last_sync_status: string
@@ -60,8 +61,8 @@ export function getOrCreateSyncConfig(userId: string): SyncConfigRow {
   const ts = now()
   stmt(
     `INSERT INTO sync_config
-     (user_id, role, device_id, server_url, server_password_hash, client_password_enc, e2e_enabled, e2e_salt, auto_sync_minutes, last_sync_at, last_sync_status, last_sync_summary, updated_at)
-     VALUES (?, 'off', ?, '', '', '', 0, '', 0, NULL, 'idle', '', ?)`
+     (user_id, role, device_id, server_url, server_password_hash, client_password_enc, e2e_enabled, e2e_salt, sync_assets, auto_sync_minutes, last_sync_at, last_sync_status, last_sync_summary, updated_at)
+     VALUES (?, 'off', ?, '', '', '', 0, '', 0, 0, NULL, 'idle', '', ?)`
   ).run(userId, deviceId, ts)
   return stmt('SELECT * FROM sync_config WHERE user_id=?').get(userId) as SyncConfigRow
 }
@@ -70,7 +71,7 @@ export function saveSyncConfig(row: SyncConfigRow) {
   stmt(
     `UPDATE sync_config
      SET role=?, server_url=?, server_password_hash=?, client_password_enc=?, e2e_enabled=?, e2e_salt=?,
-         auto_sync_minutes=?, last_sync_at=?, last_sync_status=?, last_sync_summary=?, updated_at=?
+         sync_assets=?, auto_sync_minutes=?, last_sync_at=?, last_sync_status=?, last_sync_summary=?, updated_at=?
      WHERE user_id=?`
   ).run(
     row.role,
@@ -79,6 +80,7 @@ export function saveSyncConfig(row: SyncConfigRow) {
     row.client_password_enc,
     row.e2e_enabled,
     row.e2e_salt,
+    row.sync_assets ?? 0,
     row.auto_sync_minutes,
     row.last_sync_at,
     row.last_sync_status,

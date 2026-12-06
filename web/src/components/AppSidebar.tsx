@@ -5,6 +5,7 @@ import {
   CalendarDays,
   FolderLock,
   GraduationCap,
+  Images,
   LayoutGrid,
   Library,
   PanelLeftClose,
@@ -34,6 +35,7 @@ type SectionId =
   | 'finance'
   | 'drive-vault'
   | 'studio'
+  | 'gallery'
 
 type NavProps = {
   active: SectionId
@@ -77,7 +79,7 @@ export function HeaderNav({
   const normalizedActive =
     active === 'curriculum' || active === 'dashboard' || active === 'flashcards' ? 'studies' : active
   const installedExternal = plugins.filter(
-    (p) => p.installed && p.enabled && p.installKind === 'installed'
+    (p) => p.id !== 'studies' && p.installed && p.enabled && p.installKind === 'installed'
   )
 
   const coreLinks = [
@@ -103,6 +105,7 @@ export function HeaderNav({
           }
         ]
       : []),
+    { id: 'gallery' as const, label: 'Galeria', shortLabel: 'Galeria', tooltip: 'Arquivos de todas as notas', Icon: Images, onClick: () => openHubSection('gallery'), secondary: false },
     ...(onGraph
       ? [
           {
@@ -186,7 +189,7 @@ export function HeaderNav({
   const primary = links.filter((link) =>
     mobile
       ? link.id === normalizedActive
-      : ['library', 'chat', 'studies'].includes(link.id)
+      : ['library', 'chat', 'gallery'].includes(link.id)
   )
   const secondary = links.filter((link) => !primary.includes(link))
   const headerPlugins = mobile ? [] : installedExternal.slice(0, 6)
@@ -204,7 +207,7 @@ export function HeaderNav({
     <nav className="app-navigation header-nav" aria-label="Navegação principal">
       {primary.map(renderLink)}
       <span className="header-nav-divider" aria-hidden="true" />
-      <ActionMenu label="Mais" className="navigation-more"
+      <ActionMenu label="Mais seções" className="navigation-more"
         active={secondary.some(link => link.id === normalizedActive) || menuPlugins.some(ext => ext.id === activePluginId)}>
         {secondary.map(link => <div key={link.id}>{renderLink({ ...link, shortLabel: link.label })}</div>)}
         {menuPlugins.length > 0 && (
@@ -236,13 +239,14 @@ export function HeaderNav({
                 <button
                   key={ext.id}
                   type="button"
-                  className={`header-nav-btn header-nav-plugin-icon ${isActive ? 'active' : ''}`}
+                  className={`header-nav-btn ${isActive ? 'active' : ''}`}
                   title={ext.tagline ? `${ext.name} — ${ext.tagline}` : ext.name}
                   aria-label={ext.name}
                   aria-current={isActive ? 'page' : undefined}
                   onClick={() => openPlugin(ext.id)}
                 >
                   <PluginIconGlyph icon={ext.icon} size={18} />
+                  <span className="header-nav-label">{ext.shortName || ext.name}</span>
                 </button>
               )
             })}

@@ -92,7 +92,10 @@ class SyncTest {
             try {
                 assertEquals(401, request(port, "pull", JSONObject(), "invalid").first)
                 assertEquals(401, request(port, "handshake", JSONObject().put("password", "wrong")).first)
-                assertEquals(400, request(port, "handshake", JSONObject().put("password", "sync-password").put("mode", "e2e")).first)
+                val e2eHandshake = request(port, "handshake", JSONObject().put("password", "sync-password").put("mode", "e2e").put("vaultProtocol", 1))
+                assertEquals(200, e2eHandshake.first)
+                assertEquals("e2e", e2eHandshake.second.getString("mode"))
+                assertEquals(1, e2eHandshake.second.getInt("vaultProtocol"))
                 phone.apply(delta(page()))
                 SyncClient.sync(phone, "http://127.0.0.1:$port", "sync-password")
                 assertEquals(1, serverStore.count())
@@ -101,6 +104,67 @@ class SyncTest {
                 assertEquals("No servidor novo", phone.snapshot().getJSONArray("pages").getJSONObject(0).getString("title"))
             } finally { server.stop() }
         } }
+    }
+    @Test fun vaultE2ePolicyEnforcementAndRelayBetweenDevices() {
+        val password = SyncPassword(context).apply { set("vault-master-pass-2026") }
+        store().use { serverStore -> store().use { phone ->
+            val port = ServerSocket(0).use { it.localPort }
+            val server = SyncHttpServer("127.0.0.1", port, serverStore, password)
+            server.start(5000, true)
+            try {
+                // Push vault policy + encrypted page via E2E
+                val hs = request(port, "handshake", JSONObject().put("password", "vault-master-pass-2026").put("mode", "e2e").put("vaultProtocol", 1))
+                assertEquals(200, hs.first)
+                val token = hs.second.getString("token")
+                val vaultItems = JSONArray()
+                    .put(JSONObject().put("entityType", "meta").put("entityId", SyncStore.VAULT_POLICY_ID).put("ciphertextJson", "{\"v\":1}").put("updatedAt", "2026-12-01T10:00:00.000Z").put("deletedAt", JSONObject.NULL))
+                    .put(JSONObject().put("entityType", "page").put("entityId", "vault-note-1").put("ciphertextJson", "{\"v\":1,\"data\":\"abc\"}").put("updatedAt", "2026-12-01T10:00:00.000Z").put("deletedAt", JSONObject.NULL))
+                val pushRes = request(port, "push", JSONObject().put("vaultItems", vaultItems), token)
+                assertEquals(200, pushRes.first)
+                assertEquals(1, serverStore.count())
+                assertTrue(serverStore.requiresVault())
+
+                // Standard mode must now be rejected with HTTP 409
+                val stdHs = request(port, "handshake", JSONObject().put("password", "vault-master-pass-2026").put("mode", "standard"))
+                assertEquals(409, stdHs.first)
+                assertTrue(stdHs.second.optBoolean("vaultSetupRequired"))
+
+                // Android SyncClient automatically negotiates E2E when remote requires vault
+                SyncClient.sync(phone, "http://127.0.0.1:$port", "vault-master-pass-2026")
+                assertEquals(1, phone.count())
+                assertTrue(phone.requiresVault())
+            } finally { server.stop() }
+        } }
+    }
+    @Test fun existingNodeVaultClientCanSyncWithAndroidRelay() {
+        val root = generateSequence(File(requireNotNull(System.getProperty("user.dir")))) { it.parentFile }
+            .first { File(it, "server/package.json").exists() }
+        val masterPassword = "VaultMasterPassword!2026"
+        val password = SyncPassword(context).apply { set(masterPassword) }
+        store().use { database ->
+            val port = ServerSocket(0).use { it.localPort }
+            val server = SyncHttpServer("127.0.0.1", port, database, password)
+            server.start(10000, true)
+            try {
+                fun runNodeFixture(role: String) {
+                    val output = File.createTempFile("cathub-android-vault-$role", ".txt")
+                    try {
+                        val process = ProcessBuilder("node", "--import", "tsx", "scripts/android-vault-sync-fixture.mjs", role, "http://127.0.0.1:$port", masterPassword)
+                            .directory(root).redirectErrorStream(true).redirectOutput(output).start()
+                        if (!process.waitFor(45, TimeUnit.SECONDS)) { process.destroyForcibly(); fail("Node vault $role timed out: ${output.readText()}") }
+                        assertEquals(output.readText(), 0, process.exitValue())
+                    } finally { output.delete() }
+                }
+                // PC #1 (vault enabled) pushes encrypted note to Android relay
+                runNodeFixture("push")
+                assertTrue(database.requiresVault())
+                assertEquals(1, database.count())
+                // Ensure plaintext note title is NOT stored in clear on Android relay
+                assertFalse(database.vaultSnapshot().toString().contains("Nota secreta do cofre"))
+                // PC #2 (clean install, vault enabled with same master password) pulls and decrypts from Android relay
+                runNodeFixture("pull")
+            } finally { server.stop() }
+        }
     }
     @Test fun existingNodeClientCanSyncWithAndroidRelay() {
         val root = generateSequence(File(requireNotNull(System.getProperty("user.dir")))) { it.parentFile }

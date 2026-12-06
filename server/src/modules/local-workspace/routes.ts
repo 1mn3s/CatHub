@@ -1,3 +1,5 @@
+import { assertAttachmentUnlocked } from '../uploads/access.js'
+import { offlineVault } from '../../persistence/vault-crypto.js'
 import { Hono } from 'hono'
 import { bodyLimit } from 'hono/body-limit'
 import type { AppEnv } from '../../http/types.js'
@@ -134,7 +136,7 @@ export function workspaceRoutes() {
       )
     )
   )
-  route.get('/workspace/backup', async (c) => c.json(await service(c.get('userId')).backup()))
+  route.get('/workspace/backup', async (c) => c.json(offlineVault.exportValue(await service(c.get('userId')).backup())))
   route.get('/workspace/assets/orphans', (c) => {
     const uid = c.get('userId')
     return c.json(service(uid).findOrphanAssets(listReferencedUploadStrings(uid)))
@@ -173,12 +175,13 @@ export function workspaceRoutes() {
   )
   route.get('/workspace/assets/:id', async (c) => {
     const id = c.req.param('id')
+    assertAttachmentUnlocked(c.get('userId'), `/api/workspace/assets/${id}`)
     const wantInline = c.req.query('inline') === '1'
     const etag = `"asset-${id}-${wantInline ? 'inline' : 'dl'}"`
     const asset = await service(c.get('userId')).assetInfo(id)
     if (c.req.header('if-none-match') === etag) {
       c.header('ETag', etag)
-      c.header('Cache-Control', 'private, max-age=31536000, immutable')
+      c.header('Cache-Control', 'private, no-store')
       return c.body(null, 304)
     }
     const ext = asset.name.toLowerCase().split('.').pop() || ''
@@ -209,7 +212,7 @@ export function workspaceRoutes() {
         `attachment; filename*=UTF-8''${encodeURIComponent(asset.name)}`
       )
     }
-    c.header('Cache-Control', 'private, max-age=31536000, immutable')
+    c.header('Cache-Control', 'private, no-store')
     c.header('ETag', etag)
     c.header('X-Content-Type-Options', 'nosniff')
     c.header('Accept-Ranges', 'bytes')

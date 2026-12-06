@@ -20,6 +20,7 @@ import {
 } from 'node:fs'
 import { dirname, join, relative, resolve, sep } from 'node:path'
 import lockfile from 'proper-lockfile'
+import { offlineVault } from '../../persistence/vault-crypto.js'
 import { AppError } from '../../http/errors.js'
 
 export interface WorkspaceStore {
@@ -39,6 +40,7 @@ export interface WorkspaceStore {
 }
 export class FileWorkspace implements WorkspaceStore {
   readonly root: string
+  private cacheEpoch = -1
   private readonly textCache = new Map<string, { mtimeMs: number; size: number; text: string }>()
   constructor(
     base: string,
@@ -113,6 +115,8 @@ export class FileWorkspace implements WorkspaceStore {
     }
   }
   text(path: string) {
+    offlineVault.assertUnlocked()
+    if (this.cacheEpoch !== offlineVault.epoch) { this.textCache.clear(); this.cacheEpoch = offlineVault.epoch }
     const target = this.path(path)
     if (!existsSync(target)) {
       this.textCache.delete(target)
@@ -121,7 +125,7 @@ export class FileWorkspace implements WorkspaceStore {
     const st = lstatSync(target)
     const cached = this.textCache.get(target)
     if (cached && cached.mtimeMs === st.mtimeMs && cached.size === st.size) return cached.text
-    const value = readFileSync(target, 'utf8')
+    const value = offlineVault.reveal(readFileSync(target), 'workspace', path.startsWith('assets/')).toString('utf8')
     this.textCache.set(target, { mtimeMs: st.mtimeMs, size: st.size, text: value })
     return value
   }
@@ -141,7 +145,7 @@ export class FileWorkspace implements WorkspaceStore {
     this.writeText(path, JSON.stringify(data, null, 2) + '\n')
   }
   writeText(path: string, text: string) {
-    this.binary(path, Buffer.from(text, 'utf8'))
+    this.binary(path, offlineVault.protect(Buffer.from(text, 'utf8'), 'workspace'))
   }
   appendLine(path: string, line: string) {
     const target = this.path(path, true)
@@ -156,6 +160,7 @@ export class FileWorkspace implements WorkspaceStore {
         409
       )
     const chunk = line + '\n'
+    if (offlineVault.enabled) { this.writeText(path, existing + chunk); return }
     appendFileSync(target, chunk, 'utf8')
     const st = lstatSync(target)
     this.textCache.set(target, { mtimeMs: st.mtimeMs, size: st.size, text: existing + chunk })

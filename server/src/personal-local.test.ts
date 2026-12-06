@@ -1,7 +1,7 @@
 ﻿import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import Database from 'better-sqlite3'
-import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync } from 'node:fs'
+import { existsSync, mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve, sep } from 'node:path'
 import { createHash } from 'node:crypto'
@@ -91,6 +91,7 @@ test('Local profile preserves V6/V7 owner, content and credentials; new profile 
 test('PERSONAL_LOCAL: real socket, no login, OFF, Host/Origin/LAN/rebinding and session rejection', async () => {
   const directory = mkdtempSync(join(tmpdir(), 'catstudy-personal-test-'))
   process.env.DATA_DIR = directory
+  process.env.CATSTUDY_LOCAL_OWNER_ID = ' '
   process.env.CATSTUDY_MODE = 'PERSONAL_LOCAL'
   process.env.HOST = '127.0.0.1'
   process.env.PORT = '18787'
@@ -234,7 +235,7 @@ test('PERSONAL_LOCAL: real socket, no login, OFF, Host/Origin/LAN/rebinding and 
   }
 })
 
-test('Verified backup copies WAL contents and uploads with matching hashes, without migrating source', () => {
+test('Verified backup copies WAL contents without gallery files or migrating source', () => {
   const root = fileURLToPath(new URL('../../', import.meta.url))
   const directory = mkdtempSync(join(tmpdir(), 'catstudy-backup-test-'))
   let backup = ''
@@ -245,17 +246,23 @@ test('Verified backup copies WAL contents and uploads with matching hashes, with
     db.prepare('INSERT INTO users VALUES(?,?,?,?)').run('owner', 'owner', 'hash', 'date')
     mkdirSync(join(directory, 'uploads'))
     writeFileSync(join(directory, 'uploads', 'fixture.txt'), 'upload fixture')
+    mkdirSync(join(directory, '.cathub', 'users', 'fixture', 'assets'), { recursive: true })
+    writeFileSync(join(directory, '.cathub', 'users', 'fixture', 'assets', 'file.bin'), 'gallery asset')
+    writeFileSync(join(directory, '.cathub', 'users', 'fixture', 'library.json'), '{}')
     const output = execFileSync(process.execPath, ['scripts/backup-local.mjs'], {
       cwd: root,
       env: { ...process.env, DATA_DIR: directory },
       encoding: 'utf8',
       windowsHide: true
     })
-    backup = output.match(/Verified backup: (.+) \(1 uploads\)/)![1]
+    backup = output.match(/Verified backup: (.+) \(0 uploads\)/)![1]
     const manifest = JSON.parse(readFileSync(join(backup, 'manifest.json'), 'utf8'))
     const hash = (path: string) => createHash('sha256').update(readFileSync(path)).digest('hex')
     assert.equal(hash(join(backup, 'study-hub.sqlite')), manifest.database.sha256)
-    assert.equal(hash(join(backup, 'uploads', 'fixture.txt')), manifest.uploads[0].sha256)
+    assert.deepEqual(manifest.uploads, [])
+    assert.equal(existsSync(join(backup, 'uploads', 'fixture.txt')), false)
+    assert.equal(existsSync(join(backup, '.cathub', 'users', 'fixture', 'assets')), false)
+    assert.equal(readFileSync(join(backup, '.cathub', 'users', 'fixture', 'library.json'), 'utf8'), '{}')
     const copy = new Database(join(backup, 'study-hub.sqlite'), { readonly: true })
     try {
       assert.equal(copy.pragma('integrity_check', { simple: true }), 'ok')

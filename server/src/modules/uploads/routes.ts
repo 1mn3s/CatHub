@@ -21,16 +21,16 @@ export function uploadRoutes() {
   })
   routes.get('/uploads/:id', async (c) => {
     const id = c.req.param('id')
+    const image = await readImage(id, c.get('userId'))
     const etag = `"upload-${id}"`
     if (c.req.header('if-none-match') === etag) {
       c.header('ETag', etag)
-      c.header('Cache-Control', 'private, max-age=31536000, immutable')
+      c.header('Cache-Control', 'private, no-store')
       return c.body(null, 304)
     }
-    const image = await readImage(id, c.get('userId'))
     c.header('Content-Type', image.mime)
     c.header('Content-Disposition', `inline; filename="image${extFromMime[image.mime] || '.bin'}"`)
-    c.header('Cache-Control', 'private, max-age=31536000, immutable')
+    c.header('Cache-Control', 'private, no-store')
     c.header('ETag', etag)
     c.header('X-Content-Type-Options', 'nosniff')
     return c.body(

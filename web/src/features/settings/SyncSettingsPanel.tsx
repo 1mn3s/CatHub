@@ -3,7 +3,6 @@ import {
   CheckCircle2,
   Cloud,
   Copy,
-  FolderSync,
   Globe,
   KeyRound,
   Laptop,
@@ -15,7 +14,6 @@ import {
   Wifi
 } from 'lucide-react'
 import { api } from '../../api'
-import { FolderMirrorPanel } from './FolderMirrorPanel'
 
 export type SyncRole = 'off' | 'client' | 'server'
 
@@ -37,6 +35,9 @@ export type SyncStatusPayload = {
   hasServerPassword: boolean
   hasClientPassword: boolean
   e2eEnabled: boolean
+  syncAssets?: boolean
+  localVaultEnabled?: boolean
+  sameMasterPasswordRequired?: boolean
   autoSyncMinutes: number
   lastSyncAt: string | null
   lastSyncStatus: string
@@ -73,12 +74,12 @@ export function SyncSettingsPanel({
 }: {
   onSynced?: (summary: string) => void
 }) {
-  const [syncTab, setSyncTab] = useState<'local' | 'remote'>('local')
   const [status, setStatus] = useState<SyncStatusPayload | null>(null)
   const [role, setRole] = useState<SyncRole>('off')
   const [serverUrl, setServerUrl] = useState('')
   const [password, setPassword] = useState('')
   const [e2eEnabled, setE2eEnabled] = useState(false)
+  const [syncAssets, setSyncAssets] = useState(false)
   const [tailscaleIp, setTailscaleIp] = useState('')
   const [savingNetwork, setSavingNetwork] = useState(false)
   const [copiedUrl, setCopiedUrl] = useState(false)
@@ -94,6 +95,7 @@ export function SyncSettingsPanel({
       setRole(data.role)
       setServerUrl(data.serverUrl)
       setE2eEnabled(data.e2eEnabled)
+      setSyncAssets(Boolean(data.syncAssets))
       setTailscaleIp(data.network?.tailscaleIp || data.network?.envTailscaleIp || '')
     } catch (e) {
       setFeedback({
@@ -116,13 +118,16 @@ export function SyncSettingsPanel({
         body: JSON.stringify({
           role,
           serverUrl,
-          password: password.trim() || undefined,
+          password: password || undefined,
           e2eEnabled,
+          syncAssets,
           autoSyncMinutes: 0,
           resetCursor
         })
       })
       setStatus(next)
+      setE2eEnabled(next.e2eEnabled)
+      setSyncAssets(Boolean(next.syncAssets))
       setPassword('')
       setFeedback({
         kind: 'ok',
@@ -152,7 +157,7 @@ export function SyncSettingsPanel({
         method: 'POST',
         body: JSON.stringify({
           serverUrl,
-          password: password.trim() || undefined,
+          password: password || undefined,
           e2eEnabled
         })
       })
@@ -237,32 +242,13 @@ export function SyncSettingsPanel({
 
   return (
     <div className="usm-stack">
-      <div className="usm-subtabs" role="tablist" aria-label="Tipo de sincronização">
-        <button
-          type="button"
-          role="tab"
-          aria-selected={syncTab === 'local'}
-          className={`usm-subtab ${syncTab === 'local' ? 'active' : ''}`}
-          onClick={() => setSyncTab('local')}
-        >
-          <FolderSync size={15} /> Esta Máquina &amp; Versões
-        </button>
-        <button
-          type="button"
-          role="tab"
-          aria-selected={syncTab === 'remote'}
-          className={`usm-subtab ${syncTab === 'remote' ? 'active' : ''}`}
-          onClick={() => setSyncTab('remote')}
-        >
-          <Globe size={15} /> Outro Dispositivo (Rede / Tailscale)
-        </button>
-      </div>
-
-      {syncTab === 'local' && <FolderMirrorPanel onRestored={onSynced} />}
-
-      {syncTab === 'remote' && (
-        <>
-          <section className="usm-card">
+      <section className="usm-card">
+        <h4><Lock size={16} /> Sincronização entre dispositivos (Rede / Tailscale)</h4>
+        <p>Use a mesma senha mestra no cofre e no sincronizador de cada dispositivo. Com o cofre ativo, a transferência criptografada é obrigatória. Senhas diferentes interrompem a sincronização sem importar as notas.</p>
+        <p className="usm-hint">Sincronização também replica exclusões. Para cópias versionadas nesta máquina, pendrive ou nuvem local, use a aba <strong>Dados &amp; Backup</strong>.</p>
+        {status?.localVaultEnabled && <p className="usm-hint">Cofre local ativo: informe exatamente sua senha mestra, incluindo espaços. Para alterar a senha compartilhada, coordene a migração das notas em todos os dispositivos e no servidor.</p>}
+      </section>
+      <section className="usm-card">
         <div className="usm-row-between">
           <h4>
             <Globe size={16} /> Acesso Remoto &amp; Tailscale
@@ -431,6 +417,7 @@ export function SyncSettingsPanel({
               <button
                 type="button"
                 className={!e2eEnabled ? 'active' : ''}
+                disabled={status?.localVaultEnabled}
                 onClick={() => setE2eEnabled(false)}
               >
                 <Smartphone size={14} style={{ marginRight: 5 }} />
@@ -449,6 +436,31 @@ export function SyncSettingsPanel({
               {e2eEnabled
                 ? 'Notas cifradas no dispositivo (AES-256-GCM).'
                 : 'Compatível com edição direta pelo navegador.'}
+            </p>
+          </div>
+
+          <div className="usm-field-row">
+            <span className="usm-field-label">Anexos da Galeria</span>
+            <div className="usm-segmented">
+              <button
+                type="button"
+                className={!syncAssets ? 'active' : ''}
+                onClick={() => setSyncAssets(false)}
+              >
+                Somente imagens das notas
+              </button>
+              <button
+                type="button"
+                className={syncAssets ? 'active' : ''}
+                onClick={() => setSyncAssets(true)}
+              >
+                Incluir PDFs, vídeos e arquivos
+              </button>
+            </div>
+            <p className="usm-hint">
+              {syncAssets
+                ? 'Sincroniza anexos de /workspace/assets referenciados nas notas (até 25 MB por arquivo). Os backups JSON das notas continuam excluindo esses anexos.'
+                : 'Desativado por padrão. Apenas imagens coladas nas notas entram na sincronização; PDFs e vídeos ficam locais.'}
             </p>
           </div>
 
@@ -564,8 +576,6 @@ export function SyncSettingsPanel({
             ))}
           </div>
         </section>
-      )}
-        </>
       )}
     </div>
   )

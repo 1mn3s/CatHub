@@ -1,3 +1,4 @@
+import { OfflineVaultPanel } from './OfflineVaultPanel'
 import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import {
   Blocks,
@@ -41,6 +42,9 @@ const CloudAISettingsPanel = lazy(() =>
 )
 const SyncSettingsPanel = lazy(() =>
   import('./SyncSettingsPanel').then((m) => ({ default: m.SyncSettingsPanel }))
+)
+const PersonalCloudPanel = lazy(() =>
+  import('./PersonalCloudPanel').then((m) => ({ default: m.PersonalCloudPanel }))
 )
 const UpdatesSettingsPanel = lazy(() =>
   import('./UpdatesSettingsPanel').then((m) => ({ default: m.UpdatesSettingsPanel }))
@@ -90,6 +94,7 @@ export type UnifiedSettingsModalProps = {
   orphanReport: OrphanReport | null
   autoPreviewBlocks: boolean
   onToggleAutoPreview: (next: boolean) => void
+  onPrepareVault?: () => Promise<boolean>
   onBackup: () => void
   onImportBackup: (file: File) => void
   onCheckOrphans: () => void
@@ -179,7 +184,7 @@ const NAV_GROUPS: Array<{ title: string; items: NavItem[] }> = [
       {
         id: 'sync',
         label: 'Sincronização',
-        subtitle: 'Sincronize nesta máquina com histórico de versões (mín. 3 cópias) ou entre dispositivos.',
+        subtitle: 'Conecte sua nuvem pessoal ou sincronize por rede. Cópias de segurança ficam em Dados & Backup.',
         Icon: Cloud
       },
       {
@@ -191,7 +196,7 @@ const NAV_GROUPS: Array<{ title: string; items: NavItem[] }> = [
       {
         id: 'data',
         label: 'Dados & Backup',
-        subtitle: 'Espelho de pasta, backup completo em JSON e limpeza de arquivos órfãos.',
+        subtitle: 'Espelho de pasta, backup de notas em JSON e limpeza de arquivos órfãos.',
         Icon: HardDrive
       },
       {
@@ -232,6 +237,7 @@ export function UnifiedSettingsModal({
   orphanReport,
   autoPreviewBlocks,
   onToggleAutoPreview,
+  onPrepareVault,
   onBackup,
   onImportBackup,
   onCheckOrphans,
@@ -564,7 +570,7 @@ export function UnifiedSettingsModal({
                       disabled={backupBusy}
                       onClick={onBackup}
                     >
-                      <Download size={15} /> {backupBusy ? 'Preparando backup…' : 'Exportar backup'}
+                      <Download size={15} /> {backupBusy ? 'Preparando backup…' : 'Exportar notas e links'}
                     </button>
                   </div>
                   <div className="usm-shortcut-grid">
@@ -870,7 +876,21 @@ export function UnifiedSettingsModal({
 
             {section === 'sync' && (
               <Suspense fallback={<LoadingState label="Carregando sincronização…" />}>
-                <SyncSettingsPanel onSynced={onSynced} />
+                <div className="usm-stack">
+                  <PersonalCloudPanel
+                    onSynced={onSynced}
+                    onPrepare={onPrepareVault}
+                    onOpenSecurity={() => setSection('security')}
+                  />
+                  <details className="usm-card">
+                    <summary style={{ cursor: 'pointer', fontWeight: 600 }}>
+                      Sincronização direta por rede local, Tailscale ou celular (Android)
+                    </summary>
+                    <div style={{ marginTop: 14 }}>
+                      <SyncSettingsPanel onSynced={onSynced} />
+                    </div>
+                  </details>
+                </div>
               </Suspense>
             )}
 
@@ -888,15 +908,16 @@ export function UnifiedSettingsModal({
 
                 <section className="usm-card">
                   <h4>
-                    <Download size={16} /> Backup completo
+                    <Download size={16} /> Backup de notas
                   </h4>
+                  <p>Preserva o conteúdo das notas, textos e links. Imagens, vídeos e outros arquivos da galeria não são incluídos. Baixe a galeria separadamente para guardar esses arquivos.</p>
                   <button
                     type="button"
                     className="btn secondary"
                     disabled={backupBusy}
                     onClick={onBackup}
                   >
-                    <Download size={16} /> {backupBusy ? 'Preparando backup…' : 'Exportar backup'}
+                    <Download size={16} /> {backupBusy ? 'Preparando backup…' : 'Exportar notas e links'}
                   </button>
                 </section>
 
@@ -966,7 +987,7 @@ export function UnifiedSettingsModal({
 
             {section === 'security' && (
               <Suspense fallback={<LoadingState label="Carregando segurança local…" />}>
-                <LocalLockPanel onLockNow={onLogout} />
+                <div className="usm-stack"><OfflineVaultPanel onPrepare={onPrepareVault ?? (async () => true)} /><LocalLockPanel onLockNow={onLogout} /></div>
               </Suspense>
             )}
           </div>

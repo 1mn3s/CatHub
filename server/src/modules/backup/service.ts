@@ -4,13 +4,14 @@ import { exportLearning, importLearning } from '../assessment/backup.js'
 import { exportExercises, importExercises } from '../exercises/service.js'
 import { randomUUID } from 'node:crypto'
 import { join } from 'node:path'
-import { existsSync, mkdirSync, readFileSync, writeFileSync, unlinkSync } from 'node:fs'
+import { mkdirSync, writeFileSync, unlinkSync } from 'node:fs'
 import { UPLOAD_DIR } from '../../config.js'
 import { AppError } from '../../http/errors.js'
+import { offlineVault } from '../../persistence/vault-crypto.js'
 import { listPages, now } from '../library/repository.js'
 import { assertNoLockedFoldersForBackup } from '../library/service.js'
-import { listUploads } from '../uploads/repository.js'
 import { cleanTitle, cleanTags, normalizeDoc } from '../../content.js'
+import type { RichNode } from '../../content.js'
 import { validImage, extFromMime } from '../uploads/validation.js'
 import { insertBackup } from './repository.js'
 import { validateBackup } from './validation.js'
@@ -23,11 +24,11 @@ import { exportPlugins, importPlugins } from '../plugins/backup.js'
 export const BACKUP_INVENTORY = {
   included: [
     'pages (incluindo hashes de proteção de pastas)',
-    'uploads (imagens/anexos referenciados)',
     'curriculum, exercises, learning, dashboard, curriculumImport',
     'flashcards, finance, calendar, plugins'
   ],
   excluded: [
+    'Galeria: imagens, vídeos, PDFs e outros anexos (os links nas notas são preservados)',
     'ai-cloud-keys.json (chaves de API de IA protegidas pelo cofre do sistema)',
     '.cathub-master.dpapi / .cathub-master.key (chave mestra local do dispositivo)',
     'sync_config.client_password_enc (senha de sincronização vinculada ao dispositivo)',
@@ -42,7 +43,7 @@ export const BACKUP_INVENTORY = {
 } as const
 
 export function exportBackupWithJson(uid: string) {
-  assertNoLockedFoldersForBackup(uid)
+  if (!offlineVault.enabled) assertNoLockedFoldersForBackup(uid)
   const pages = listPages(uid).map((p) => ({
     id: p.id,
     parentId: p.parent_id,
@@ -53,26 +54,8 @@ export function exportBackupWithJson(uid: string) {
     createdAt: p.created_at,
     updatedAt: p.updated_at
   }))
-  const files = listUploads(uid)
-  if (pages.length > 10000 || files.length > 500)
-    throw new AppError(
-      'Biblioteca excede os limites do JSON. Copie integralmente o diretório de dados.',
-      413
-    )
-  const total = files.reduce((acc, f) => acc + f.size, 0)
-  if (total > 40 * 1024 * 1024)
-    throw new AppError(
-      'Mais de 40 MB de imagens. Faça backup manual do diretório data/; exportação ZIP será adicionada em uma versão futura.',
-      413
-    )
-  const uploads = files
-    .filter((f) => existsSync(join(UPLOAD_DIR, f.stored_name)))
-    .map((f) => ({
-      id: f.id,
-      originalName: f.original_name,
-      mime: f.mime,
-      base64: readFileSync(join(UPLOAD_DIR, f.stored_name)).toString('base64')
-    }))
+  if (pages.length > 10000) throw new AppError('Biblioteca excede 10000 notas por backup JSON.', 413)
+  const uploads: Array<{ id: string; originalName: string; mime: string; base64: string }> = []
   const payload = {
     format: 'lm-study-hub-backup',
     version: 6,
@@ -140,17 +123,42 @@ export function importBackup(uid: string, input: unknown) {
       })
       uploadIds.set(item.id, id)
     }
+    const pageIdsLower = new Map<string, string>()
     for (const item of input.pages) {
       if (!item || typeof item.id !== 'string' || pageIds.has(item.id))
         throw new AppError('Página inválida ou duplicada', 400)
-      pageIds.set(item.id, randomUUID())
+      const nextId = randomUUID()
+      pageIds.set(item.id, nextId)
+      pageIdsLower.set(item.id.toLowerCase(), nextId)
+    }
+    const remapRichDoc = (doc: RichNode): RichNode => {
+      const visit = (node: RichNode) => {
+        if (node.type === 'image' && typeof node.attrs?.src === 'string') {
+          const m = /^\/api\/uploads\/([0-9a-f-]{8,64})$/i.exec(node.attrs.src)
+          if (m) {
+            const newUploadId = uploadIds.get(m[1])
+            if (newUploadId) node.attrs.src = `/api/uploads/${newUploadId}`
+          }
+        }
+        if (Array.isArray(node.marks)) {
+          for (const mark of node.marks) {
+            if (mark.type === 'link' && typeof mark.attrs?.href === 'string') {
+              const m = /^#document=([a-z0-9-]{1,100})$/i.exec(mark.attrs.href)
+              if (m) {
+                const newPageId = pageIds.get(m[1]) ?? pageIdsLower.get(m[1].toLowerCase())
+                if (newPageId) mark.attrs.href = `#document=${newPageId}`
+              }
+            }
+          }
+        }
+        node.content?.forEach(visit)
+      }
+      visit(doc)
+      return doc
     }
     const pageRecords = input.pages.map((item: any) => {
       const title = cleanTitle(item.title) || 'Página importada'
-      let json = JSON.stringify(normalizeDoc(item.content))
-      for (const [oldId, newId] of uploadIds)
-        json = json.replaceAll(`/api/uploads/${oldId}`, `/api/uploads/${newId}`)
-      const content = normalizeDoc(JSON.parse(json))
+      const content = normalizeDoc(remapRichDoc(normalizeDoc(item.content)))
       return {
         id: pageIds.get(item.id)!,
         parentId: pageIds.get(item.parentId) || null,

@@ -33,6 +33,7 @@ export type EditorPaneProps = {
   onOpenAssetPreview?: (asset: { href: string; name: string }) => void
   onFocusTitle?: () => void
   onReady?: (controls: EditorControls | null) => void
+  readOnly?: boolean
 }
 
 export function EditorPane(props: EditorPaneProps) {

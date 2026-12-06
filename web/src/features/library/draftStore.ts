@@ -1,3 +1,4 @@
+import { protectBrowserValue, revealBrowserValue } from '../security/browserVault'
 export type StoredDraft<T> = {
   id: string
   patch: Partial<T>
@@ -36,85 +37,63 @@ function openDraftDb(): Promise<IDBDatabase | null> {
 
 export function createIndexedDbDraftStore<T extends object>(): DraftStorage<T> {
   let dbPromise: Promise<IDBDatabase | null> | null = null
-  const getDb = () => {
-    if (!dbPromise) dbPromise = openDraftDb()
-    return dbPromise
+  let queue: Promise<unknown> = Promise.resolve()
+  const getDb = () => dbPromise ??= openDraftDb()
+  const read = async (id?: string): Promise<unknown> => {
+    const db = await getDb()
+    if (!db) return id ? null : []
+    return new Promise((resolve, reject) => {
+      const tx = db.transaction(STORE_NAME, 'readonly')
+      const req = id ? tx.objectStore(STORE_NAME).get(id) : tx.objectStore(STORE_NAME).getAll()
+      req.onsuccess = () => resolve(req.result)
+      req.onerror = () => reject(req.error)
+    })
   }
-
-  return {
-    async saveDraft(id: string, patch: Partial<T>) {
+  const decode = async (record: any): Promise<StoredDraft<T> | null> => record
+    ? record.protected ? revealBrowserValue<StoredDraft<T>>(record.protected) : record as StoredDraft<T>
+    : null
+  const store: DraftStorage<T> = {
+    saveDraft(id, patch) {
+      const work = queue.catch(() => {}).then(async () => {
+        const db = await getDb()
+        if (!db) return
+        const previous = await decode(await read(id))
+        const merged: StoredDraft<T> = { id, patch: { ...previous?.patch, ...patch }, savedAt: Date.now() }
+        const protectedValue = await protectBrowserValue(merged)
+        const value = protectedValue === merged ? merged : { id, protected: protectedValue }
+        await new Promise<void>((resolve, reject) => {
+          const tx = db.transaction(STORE_NAME, 'readwrite')
+          tx.objectStore(STORE_NAME).put(value)
+          tx.oncomplete = () => resolve()
+          tx.onerror = () => reject(tx.error)
+          tx.onabort = () => reject(tx.error)
+        })
+      })
+      queue = work
+      return work
+    },
+    async loadDraft(id) { await queue; return decode(await read(id)) },
+    async listDrafts() {
+      await queue
+      const records = await read() as unknown[]
+      const decoded = await Promise.all(records.map(decode))
+      return decoded.filter((record): record is StoredDraft<T> => record !== null).sort((a, b) => b.savedAt - a.savedAt)
+    },
+    async deleteDraft(id) {
+      await queue
       const db = await getDb()
       if (!db) return
-      await new Promise<void>((resolve) => {
-        try {
-          const tx = db.transaction(STORE_NAME, 'readwrite')
-          const store = tx.objectStore(STORE_NAME)
-          const getReq = store.get(id)
-          getReq.onsuccess = () => {
-            const existing = getReq.result as StoredDraft<T> | undefined
-            const merged: StoredDraft<T> = {
-              id,
-              patch: { ...(existing?.patch || {}), ...patch },
-              savedAt: Date.now()
-            }
-            store.put(merged)
-          }
-          tx.oncomplete = () => resolve()
-          tx.onerror = () => resolve()
-          tx.onabort = () => resolve()
-        } catch {
-          resolve()
-        }
-      })
-    },
-
-    async loadDraft(id: string): Promise<StoredDraft<T> | null> {
-      const db = await getDb()
-      if (!db) return null
-      return new Promise((resolve) => {
-        try {
-          const tx = db.transaction(STORE_NAME, 'readonly')
-          const req = tx.objectStore(STORE_NAME).get(id)
-          req.onsuccess = () => resolve((req.result as StoredDraft<T> | undefined) ?? null)
-          req.onerror = () => resolve(null)
-        } catch {
-          resolve(null)
-        }
-      })
-    },
-
-    async listDrafts(): Promise<Array<StoredDraft<T>>> {
-      const db = await getDb()
-      if (!db) return []
-      return new Promise((resolve) => {
-        try {
-          const tx = db.transaction(STORE_NAME, 'readonly')
-          const req = tx.objectStore(STORE_NAME).getAll()
-          req.onsuccess = () => {
-            const items = (req.result as Array<StoredDraft<T>> | undefined) ?? []
-            resolve(items.sort((a, b) => b.savedAt - a.savedAt))
-          }
-          req.onerror = () => resolve([])
-        } catch {
-          resolve([])
-        }
-      })
-    },
-
-    async deleteDraft(id: string) {
-      const db = await getDb()
-      if (!db) return
-      await new Promise<void>((resolve) => {
-        try {
-          const tx = db.transaction(STORE_NAME, 'readwrite')
-          tx.objectStore(STORE_NAME).delete(id)
-          tx.oncomplete = () => resolve()
-          tx.onerror = () => resolve()
-          tx.onabort = () => resolve()
-        } catch {
-          resolve()
-        }
+      await new Promise<void>((resolve, reject) => {
+        const tx = db.transaction(STORE_NAME, 'readwrite')
+        tx.objectStore(STORE_NAME).delete(id)
+        tx.oncomplete = () => resolve()
+        tx.onerror = () => reject(tx.error)
       })
     }
   }
+  return store
+}
+export async function encryptExistingDrafts() {
+  const store = createIndexedDbDraftStore<Record<string, unknown>>()
+  for (const draft of await store.listDrafts()) await store.saveDraft(draft.id, draft.patch)
 }

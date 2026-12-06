@@ -12,6 +12,8 @@ import {
 } from './local-lock.js'
 import { SESSION_COOKIE } from './session.js'
 import { clearUnlockedFolders, sessionScopeKey } from '../library/folder-lock.js'
+import { offlineVault } from '../../persistence/vault-crypto.js'
+import { lockOfflineVault } from '../../persistence/connection.js'
 
 export function authRoutes() {
   const routes = new Hono<AppEnv>()
@@ -117,6 +119,7 @@ export function authRoutes() {
       clearUnlockedFolders(`local:${c.get('userId')}`)
     }
     deleteCookie(c, SESSION_COOKIE, { path: '/', secure: config.cookieSecure })
+    if (offlineVault.enabled) lockOfflineVault()
     return c.json({ ok: true })
   })
   routes.get('/me', (c) => c.json({ user: { id: c.get('userId'), username: c.get('username') } }))

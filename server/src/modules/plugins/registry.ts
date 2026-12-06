@@ -33,7 +33,7 @@ const CORE_PLATFORMS: PluginPlatformMatrix = {
   android: 'full'
 }
 
-export const CORE_PLUGINS: readonly PluginManifest[] = [
+const NATIVE_PLUGINS: readonly PluginManifest[] = [
   {
     id: 'studies',
     name: 'Estudos',
@@ -43,11 +43,11 @@ export const CORE_PLUGINS: readonly PluginManifest[] = [
       'Unifica em um único módulo o Painel de Aprendizagem (sessões reais, Pomodoro, metas, heatmap e gráficos), o Planejamento de Estudos (trilhas, Kanban, exercícios, avaliações e CSV) e os Flashcards com repetição espaçada (SM-2).',
     category: 'productivity',
     version: '1.0.0',
-    lifecycle: 'core',
-    tier: 'core',
+    lifecycle: 'stable',
+    tier: 'featured',
     icon: 'graduation',
     route: '#/studies',
-    defaultEnabled: true,
+    defaultEnabled: false,
     connectivity: 'offline',
     platforms: CORE_PLATFORMS,
     license: {
@@ -68,7 +68,7 @@ export const CORE_PLUGINS: readonly PluginManifest[] = [
     resourceIds: [],
     distribution: {
       packageName: '@cathub/core-studies',
-      extractable: false,
+      extractable: true,
       minCoreVersion: '1.0.0',
       sha256: null,
       catalogUrl: null
@@ -213,9 +213,12 @@ export const CORE_PLUGINS: readonly PluginManifest[] = [
   }
 ] as const
 
-// Top-level Hub list: 4 Core + 12 Unified Suites (7 Destaques + 5 Especializadas)
+export const CORE_PLUGINS = NATIVE_PLUGINS.filter(p => p.id !== 'studies')
+export const STUDIES_PLUGIN = NATIVE_PLUGINS.find(p => p.id === 'studies')!
+
+// Top-level Hub list includes core modules, optional native Studies and suites.
 export const BUILTIN_PLUGINS: readonly PluginManifest[] = [
-  ...CORE_PLUGINS,
+  ...NATIVE_PLUGINS,
   ...SUITE_PLUGINS
 ] as const
 

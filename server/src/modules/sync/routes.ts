@@ -72,7 +72,7 @@ export function syncRoutes() {
     async (c) => {
       const session = requireSyncBearer(c.req.header('authorization'))
       const body = await c.req.json().catch(() => ({}))
-      return c.json(await handleServerPull(session.userId, session.mode, body || {}))
+      return c.json(await handleServerPull(session.userId, session.mode, body || {}, session.vaultProtocol))
     }
   )
 
@@ -82,7 +82,7 @@ export function syncRoutes() {
     async (c) => {
       const session = requireSyncBearer(c.req.header('authorization'))
       const body = await c.req.json().catch(() => ({}))
-      return c.json(await handleServerPush(session.userId, session.mode, body || {}))
+      return c.json(await handleServerPush(session.userId, session.mode, body || {}, session.vaultProtocol))
     }
   )
 

@@ -1,9 +1,24 @@
 import assert from 'node:assert/strict'
-import test from 'node:test'
+import test, { after } from 'node:test'
+import { mkdtempSync, rmSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join, resolve, sep } from 'node:path'
 import { normalizeDoc, plainText, toMarkdown } from './content.js'
 import { SUITE_PLUGINS } from './modules/plugins/registry.js'
-import { downloadVideoFromUrl, listVideos, deleteVideo } from './modules/plugin-runtime/video.js'
-import { createApp } from './app.js'
+// Keep this integration fixture separate from the user's configured data directory.
+const directory = mkdtempSync(join(tmpdir(), 'cathub-video-test-'))
+process.env.DATA_DIR = directory
+process.env.UPLOAD_DIR = join(directory, 'uploads')
+process.env.CATSTUDY_LOCAL_OWNER_ID = ' '
+process.env.CATSTUDY_MODE = 'PERSONAL_LOCAL'
+const { downloadVideoFromUrl, listVideos, deleteVideo } = await import('./modules/plugin-runtime/video.js')
+const { createApp } = await import('./app.js')
+const { db } = await import('./persistence/connection.js')
+after(() => {
+  db.close()
+  assert.ok(resolve(directory).startsWith(resolve(tmpdir()) + sep + 'cathub-video-test-'))
+  rmSync(directory, { recursive: true, force: true })
+})
 
 test('content.ts sanitizes video nodes, indexes text, and exports markdown', () => {
   const doc = normalizeDoc({

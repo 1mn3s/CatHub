@@ -11,6 +11,7 @@ type LockStatus = {
 
 export function LocalLockPanel({ onLockNow }: { onLockNow: () => void }) {
   const [status, setStatus] = useState<LockStatus | null>(null)
+  const [vaultEnabled, setVaultEnabled] = useState(false)
   const [currentPassword, setCurrentPassword] = useState('')
   const [newPassword, setNewPassword] = useState('')
   const [confirmPassword, setConfirmPassword] = useState('')
@@ -20,8 +21,12 @@ export function LocalLockPanel({ onLockNow }: { onLockNow: () => void }) {
 
   const load = useCallback(async () => {
     try {
-      const res = await api<LockStatus>('/auth/lock')
-      setStatus(res)
+      const [lockRes, vaultRes] = await Promise.all([
+        api<LockStatus>('/auth/lock'),
+        api<{ enabled: boolean }>('/local-vault/status').catch(() => ({ enabled: false }))
+      ])
+      setStatus(lockRes)
+      setVaultEnabled(Boolean(vaultRes.enabled))
     } catch {
       setStatus(null)
     }
@@ -103,17 +108,22 @@ export function LocalLockPanel({ onLockNow }: { onLockNow: () => void }) {
         <div className="usm-row-between">
           <div>
             <h4>
-              {status.enabled ? <LockKeyhole size={16} /> : <Unlock size={16} />} Acesso local
-              (estilo Trilium)
+              {status.enabled || vaultEnabled ? <LockKeyhole size={16} /> : <Unlock size={16} />} Trava de abertura (opcional)
             </h4>
             <p className="usm-hint" style={{ marginTop: 4 }}>
               {status.enabled
-                ? 'Sua biblioteca pede apenas uma senha única (sem usuário nem cadastro) para desbloquear.'
-                : 'Modo aberto: o CatHub abre direto no seu computador sem pedir login nem senha.'}
+                ? 'Sua biblioteca pede uma senha de tela na abertura (sem usuário nem cadastro).'
+                : vaultEnabled
+                  ? 'Seus dados já estão protegidos pelo Cofre criptografado acima (aberto nesta sessão). Esta trava de tela separada é opcional.'
+                  : 'Sem senha na abertura: o CatHub abre direto neste computador sem pedir login nem senha.'}
             </p>
           </div>
-          <span className={`hub-badge ${status.enabled ? 'ok' : ''}`}>
-            {status.enabled ? 'Protegido por senha' : 'Sem senha'}
+          <span className={`hub-badge ${status.enabled || vaultEnabled ? 'ok' : ''}`}>
+            {status.enabled
+              ? 'Trava de tela ativa'
+              : vaultEnabled
+                ? 'Protegido pelo cofre'
+                : 'Abertura sem senha'}
           </span>
         </div>
 

@@ -1,3 +1,4 @@
+import { assertAttachmentUnlocked } from './access.js'
 import { randomUUID } from 'node:crypto'
 import { join } from 'node:path'
 import { mkdir, readFile, writeFile, unlink } from 'node:fs/promises'
@@ -42,6 +43,7 @@ export async function saveImage(userId: string, file: unknown) {
 }
 
 export async function readImage(id: string, userId: string) {
+  assertAttachmentUnlocked(userId, `/api/uploads/${id}`)
   const row = findUpload(id, userId)
   if (!row) throw new AppError('Arquivo não encontrado', 404)
   const path = join(UPLOAD_DIR, row.stored_name)

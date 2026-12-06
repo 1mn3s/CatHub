@@ -142,12 +142,13 @@ type SyncTokenRecord = {
   deviceId: string
   mode: 'standard' | 'e2e'
   expiresAt: number
+  vaultProtocol: number
 }
 
 const TOKEN_TTL_MS = 15 * 60 * 1000
 const syncTokens = new Map<string, SyncTokenRecord>()
 
-export function issueSyncToken(userId: string, deviceId: string, mode: 'standard' | 'e2e'): string {
+export function issueSyncToken(userId: string, deviceId: string, mode: 'standard' | 'e2e', vaultProtocol = 0): string {
   const nowMs = Date.now()
   if (syncTokens.size > 200) {
     for (const [k, rec] of syncTokens) {
@@ -155,7 +156,7 @@ export function issueSyncToken(userId: string, deviceId: string, mode: 'standard
     }
   }
   const token = randomBytes(32).toString('base64url')
-  syncTokens.set(token, { userId, deviceId, mode, expiresAt: nowMs + TOKEN_TTL_MS })
+  syncTokens.set(token, { userId, deviceId, mode, vaultProtocol, expiresAt: nowMs + TOKEN_TTL_MS })
   return token
 }
 

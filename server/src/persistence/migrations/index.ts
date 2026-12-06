@@ -3,6 +3,8 @@ import { cloudAi } from './023-cloud-ai.js'
 import { pluginEcosystemResources } from './024-plugin-ecosystem-resources.js'
 import { installedPluginPackages } from './025-installed-plugin-packages.js'
 import { pageRevision } from './026-page-revision.js'
+import { syncAssets } from './027-sync-assets.js'
+import { personalCloud } from './028-personal-cloud.js'
 import { curriculumImport } from './006-curriculum-import.js'
 import { ai } from './007-ai.js'
 // These migrations already shipped on the chat/knowledge development branches.
@@ -55,7 +57,9 @@ export const migrations: readonly Migration[] = [
   cloudAi,
   pluginEcosystemResources,
   installedPluginPackages,
-  pageRevision
+  pageRevision,
+  syncAssets,
+  personalCloud
 ]
 
 export function migrate(db: Database.Database, steps: readonly Migration[] = migrations) {

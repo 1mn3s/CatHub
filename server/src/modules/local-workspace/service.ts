@@ -716,6 +716,24 @@ export class LocalWorkspaceService {
     if (!item) throw new AppError('Anexo não encontrado', 404)
     return { ...item, bytes: this.store.bytes(`assets/${id}.bin`) }
   }
+  listAssets(): Record<string, { name: string; size: number }> {
+    return this.store.read<Record<string, { name: string; size: number }>>('assets/index.json', {})
+  }
+  async importAsset(id: string, name: string, bytes: Uint8Array): Promise<boolean> {
+    identifier(id)
+    const safeName = text(name, 250) || 'anexo'
+    return this.store.transaction(() => {
+      const index = this.store.read<Record<string, { name: string; size: number }>>(
+        'assets/index.json',
+        {}
+      )
+      if (Object.hasOwn(index, id)) return false
+      this.store.binary(`assets/${id}.bin`, bytes)
+      index[id] = { name: safeName, size: bytes.length }
+      this.store.write('assets/index.json', index)
+      return true
+    })
+  }
   async deleteAsset(id: string) {
     identifier(id)
     return this.store.transaction(() => {
@@ -783,7 +801,6 @@ export class LocalWorkspaceService {
         'learning/goals.json',
         'learning/runtime.json',
         'layout/dashboard.json',
-        'assets/index.json',
         ...this.store
           .list('learning/sessions')
           .filter((p) => /^\d{4}\.jsonl$/.test(p))
@@ -794,18 +811,7 @@ export class LocalWorkspaceService {
           .map((p) => `learning/tasks/${p}`)
       ]
       const files = Object.fromEntries(paths.map((path) => [path, this.store.text(path)]))
-      const assets = this.store.read<Record<string, { size: number }>>('assets/index.json', {})
-      if (Object.values(assets).reduce((sum, value) => sum + value.size, 0) > 40 * 1024 * 1024)
-        throw new AppError(
-          'Anexos excedem 40 MB. Copie o diretório .cathub com o aplicativo fechado.',
-          413
-        )
-      const binaries = Object.fromEntries(
-        Object.keys(assets).map((id) => {
-          identifier(id)
-          return [`assets/${id}.bin`, this.store.bytes(`assets/${id}.bin`).toString('base64')]
-        })
-      )
+      const binaries = {}
       return {
         format: 'cathub-workspace',
         version: 1,

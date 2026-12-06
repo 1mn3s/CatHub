@@ -7,6 +7,7 @@ import { join } from 'node:path'
 test('Trilium-style optional local password lock toggles cleanly in PERSONAL_LOCAL', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'cathub-local-lock-'))
   process.env.DATA_DIR = dir
+  process.env.CATSTUDY_LOCAL_OWNER_ID = ' '
   process.env.CATSTUDY_MODE = 'PERSONAL_LOCAL'
   process.env.HOST = '127.0.0.1'
   process.env.PORT = '18789'

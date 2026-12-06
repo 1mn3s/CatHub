@@ -46,7 +46,7 @@ async function apiJson<T = Record<string, unknown>>(path: string, init?: Request
   return { status: res.status, body }
 }
 
-test('Plugin Registry exposes 4 core + 13 curated suites (8 featured + 5 specialized) wrapping 40 modules', async () => {
+test('Plugin Registry exposes 3 core + optional studies + 13 curated suites (8 featured + 5 specialized) wrapping 40 modules', async () => {
   const res = await apiJson<{
     plugins: Array<{ id: string; lifecycle: string; tier?: string; enabled: boolean; modules?: unknown[] }>
     modules: Array<{ id: string; suiteId?: string; enabled: boolean }>
@@ -58,8 +58,8 @@ test('Plugin Registry exposes 4 core + 13 curated suites (8 featured + 5 special
   const coreCount = res.body.plugins.filter((p) => p.lifecycle === 'core').length
   const featuredCount = res.body.plugins.filter((p) => p.tier === 'featured').length
   const specializedCount = res.body.plugins.filter((p) => p.tier === 'specialized').length
-  assert.equal(coreCount, 4)
-  assert.equal(featuredCount, 8)
+  assert.equal(coreCount, 3)
+  assert.equal(featuredCount, 9)
   assert.ok(specializedCount >= 5)
 
   // All 12 experimental suites start disabled by default so startup remains lightweight

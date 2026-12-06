@@ -228,10 +228,10 @@ test('contratos V1 após modularização, com SQLite e arquivos temporários', a
         200
       )
     })
-    await t.test('backup V2 restaura hierarquia, tags e imagens com IDs novos', async () => {
+    await t.test('backup preserva hierarquia, tags e links sem copiar arquivos da galeria', async () => {
       const backup = await request('/backup').then((r) => r.json())
       assert.equal(backup.version, 6)
-      assert.equal(backup.uploads.length, 1)
+      assert.equal(backup.uploads.length, 0)
       const imported = await request('/backup/import', 'POST', backup)
       assert.equal(imported.status, 200)
       assert.equal((await imported.json()).importedPages, 2)
@@ -245,9 +245,9 @@ test('contratos V1 após modularização, com SQLite e arquivos temporários', a
       assert.deepEqual(copy.tags, ['SQLite'])
       const restored = (await request(`/pages/${copy.id}`).then((r) => r.json())).page
       const src = restored.content.content[0].attrs.src
-      assert.notEqual(src, `/api/uploads/${imageId}`)
+      assert.equal(src, `/api/uploads/${imageId}`)
       assert.equal((await app.request(src, { headers: { cookie } })).status, 200)
-      assert.equal((await request('/stats').then((r) => r.json())).attachments, 2)
+      assert.equal((await request('/stats').then((r) => r.json())).attachments, 1)
       const filesBefore = readdirSync(join(directory, 'uploads')).sort()
       backup.pages[0].parentId = backup.pages[0].id
       assert.equal((await request('/backup/import', 'POST', backup)).status, 400)

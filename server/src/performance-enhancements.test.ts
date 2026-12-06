@@ -146,7 +146,7 @@ test('performance & enhancements: FTS5, backlinks, orphan uploads, ETag/304 e gz
     assert.equal(imgRes.status, 200)
     const etag = imgRes.headers.get('etag')
     assert.ok(etag)
-    assert.match(imgRes.headers.get('cache-control') || '', /immutable/)
+    assert.match(imgRes.headers.get('cache-control') || '', /no-store/)
     const notModified = await req(`/api/uploads/${usedImg.id}`, {
       headers: { 'if-none-match': etag! }
     })

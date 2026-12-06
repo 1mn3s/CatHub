@@ -71,7 +71,14 @@ class SyncActivity : AppCompatActivity() {
             if (SyncService.running) { status.text = "Pare o servidor antes de mudar IP ou senha."; return@button }
             val password = serverPassword.text.toString()
             work {
-                if (password.isNotEmpty()) SyncPassword(this).set(password)
+                if (password.isNotEmpty()) {
+                    val pwdStore = SyncPassword(this)
+                    val hasVault = SyncStore(this).use { it.hasVaultItems() }
+                    if (hasVault && pwdStore.exists() && !pwdStore.verify(password)) {
+                        error("Este celular guarda notas criptografadas do cofre com a senha atual. Mantenha a mesma senha mestra.")
+                    }
+                    pwdStore.set(password)
+                }
                 require(SyncPassword(this).exists()) { "Defina uma senha com pelo menos 4 caracteres." }
                 prefs.edit().putString("host", address).commit()
                 runOnUiThread {
@@ -88,7 +95,7 @@ class SyncActivity : AppCompatActivity() {
             stopService(Intent(this, SyncService::class.java))
             status.postDelayed({ refresh() }, 200)
         }
-        text("Nos computadores: Configurações → Sincronização → Cliente. Informe http://IP-DO-CELULAR:8787, a mesma senha, modo Padrão e frequência Manual. Depois clique em Sincronizar agora.")
+        text("Nos computadores: Configurações → Sincronização → Cliente. Informe http://IP-DO-CELULAR:8787 e a mesma senha (ou a senha mestra do cofre no modo E2E). Depois clique em Sincronizar agora.")
         button("Copiar endereço deste servidor") {
             val clipboard = getSystemService(android.content.ClipboardManager::class.java)
             clipboard.setPrimaryClip(android.content.ClipData.newPlainText("CatHub", "http://${host.text.toString().trim()}:${SyncService.PORT}"))

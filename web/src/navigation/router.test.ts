@@ -19,6 +19,8 @@ test('router parses and formats all application routes safely', () => {
   assert.deepEqual(parseHash('#/chat'), { section: 'chat' })
   assert.deepEqual(parseHash('#/flashcards'), { section: 'flashcards' })
   assert.deepEqual(parseHash('#/graph'), { section: 'graph' })
+  assert.deepEqual(parseHash('#/gallery'), { section: 'gallery' })
+  assert.equal(formatHash({ section: 'gallery' }), '#/gallery')
   assert.deepEqual(parseHash('#/plugins'), { section: 'plugins' })
   assert.deepEqual(parseHash('#/plugins/catpedia'), { section: 'plugin', pluginId: 'catpedia' })
   assert.deepEqual(parseHash('#/plugins/catdictionary?q=algoritmo'), {

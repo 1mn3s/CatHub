@@ -109,7 +109,7 @@ test('iCal parser reads standard, all-day, VALARM-nested and RRULE recurring eve
 test('Plugin Hub API lists builtin plugins and persists enable/disable state', async () => {
   const initial = await apiJson<{ plugins: Array<{ id: string; enabled: boolean }> }>('/api/plugins')
   assert.equal(initial.status, 200)
-  assert.ok(initial.body.plugins.some((p) => p.id === 'studies' && p.enabled === true))
+  assert.ok(initial.body.plugins.some((p) => p.id === 'studies' && p.enabled === false))
   assert.ok(initial.body.plugins.some((p) => p.id === 'calendar' && p.enabled === true))
   assert.ok(initial.body.plugins.some((p) => p.id === 'finance' && p.enabled === true))
   assert.ok(initial.body.plugins.some((p) => p.id === 'drive-vault' && p.enabled === true))

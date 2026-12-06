@@ -72,6 +72,17 @@ export function prepareCurriculum(
             newId = uploadIds.get(oldId)
           if (newId) node.attrs.src = `/api/uploads/${newId}`
         }
+        if (Array.isArray(node.marks)) {
+          for (const mark of node.marks) {
+            if (mark.type === 'link' && typeof mark.attrs?.href === 'string') {
+              const m = /^#document=([a-z0-9-]{1,100})$/i.exec(mark.attrs.href)
+              if (m) {
+                const newPageId = pageIds.get(m[1])
+                if (newPageId) mark.attrs.href = `#document=${newPageId}`
+              }
+            }
+          }
+        }
         node.content?.forEach(rewrite)
       }
       rewrite(doc)

@@ -10,7 +10,7 @@ import {
   RefreshCw,
   RotateCcw
 } from 'lucide-react'
-import { api } from '../../api'
+import { ApiError, api } from '../../api'
 import { formatBytes } from '../library/docMetrics'
 
 type MirrorHistoryEntry = {
@@ -27,6 +27,7 @@ type MirrorVersionEntry = {
   sizeBytes: number
   isLatest: boolean
   versionNumber: number
+  verifiedAt?: string | null
 }
 
 type MachineSyncInfo = {
@@ -49,8 +50,11 @@ type MirrorConfig = {
   lastStatus: 'idle' | 'ok' | 'error'
   lastSummary: string
   lastError: string
+  lastVerifiedAt?: string | null
   history?: MirrorHistoryEntry[]
 }
+
+type BackupSafety = { configured: boolean; sameVolume: boolean | null; encrypted: boolean; lastVerifiedAt: string | null; galleryIncluded: boolean }
 
 type CloudFolderSuggestion = {
   label: string
@@ -78,6 +82,8 @@ export function FolderMirrorPanel({
   const [config, setConfig] = useState<MirrorConfig | null>(null)
   const [suggestions, setSuggestions] = useState<CloudFolderSuggestion[]>([])
   const [machine, setMachine] = useState<MachineSyncInfo | null>(null)
+  const [safety, setSafety] = useState<BackupSafety | null>(null)
+  const [verifying, setVerifying] = useState<string | null>(null)
   const [versions, setVersions] = useState<MirrorVersionEntry[]>([])
   const [confirmRestore, setConfirmRestore] = useState<string | null>(null)
   const [restoringFile, setRestoringFile] = useState<string | null>(null)
@@ -85,6 +91,25 @@ export function FolderMirrorPanel({
   const [saving, setSaving] = useState(false)
   const [running, setRunning] = useState(false)
   const [feedback, setFeedback] = useState<{ kind: 'ok' | 'err'; text: string } | null>(null)
+  const mirrorAction = async <T,>(action: 'verify' | 'restore', filename: string): Promise<T> => {
+    try { return await api<T>(`/backup/mirror/${action}`, { method: 'POST', body: JSON.stringify({ filename }) }) }
+    catch (error) {
+      if (!(error instanceof ApiError) || error.status !== 401) throw error
+      const password = prompt('Informe a mesma senha mestra ou a chave de recuperação usada nesta cópia:')
+      if (password === null) throw new Error('Operação cancelada. Nenhuma nota foi importada.')
+      return api<T>(`/backup/mirror/${action}`, { method: 'POST', body: JSON.stringify({ filename, password, recovery: /^[a-f0-9]{64}$/i.test(password) }) })
+    }
+  }
+  const verifyVersion = async (filename: string) => {
+    setVerifying(filename); setFeedback(null)
+    try {
+      const result = await mirrorAction<{ pages: number; encrypted: boolean }>('verify', filename)
+      const refreshed = await api<{ versions: MirrorVersionEntry[]; safety: BackupSafety }>('/backup/mirror')
+      setVersions(refreshed.versions); setSafety(refreshed.safety)
+      setFeedback({ kind: 'ok', text: `Integridade verificada: ${result.pages} nota(s), arquivo legível${result.encrypted ? ' e criptografado' : ''}. Nenhuma nota foi importada.` })
+    } catch (error) { setFeedback({ kind: 'err', text: error instanceof Error ? error.message : 'Falha ao verificar a cópia.' }) }
+    finally { setVerifying(null) }
+  }
 
   const load = useCallback(async () => {
     setLoading(true)
@@ -94,17 +119,19 @@ export function FolderMirrorPanel({
         suggestions: CloudFolderSuggestion[]
         machine?: MachineSyncInfo
         versions?: MirrorVersionEntry[]
+        safety?: BackupSafety
       }>('/backup/mirror')
       const nextCfg: MirrorConfig = {
         ...res.config,
         // Pre-fill with real detected folder on this machine instead of leaving an empty/fake example
-        targetDir: res.config.targetDir || res.machine?.defaultSyncDir || res.suggestions?.[0]?.path || '',
+        targetDir: res.config.targetDir || '',
         keepBackups: Math.max(3, res.config.keepBackups || 5)
       }
       setConfig(nextCfg)
       setSuggestions(res.suggestions || [])
       setMachine(res.machine || null)
       setVersions(res.versions || [])
+      if (res.safety) setSafety(res.safety)
     } catch (err) {
       setFeedback({
         kind: 'err',
@@ -124,7 +151,7 @@ export function FolderMirrorPanel({
     setFeedback(null)
     try {
       const keepCopies = Math.max(3, Math.min(20, Math.floor(next.keepBackups || 5)))
-      const res = await api<{ config: MirrorConfig; versions?: MirrorVersionEntry[] }>(
+      const res = await api<{ config: MirrorConfig; versions?: MirrorVersionEntry[]; safety?: BackupSafety }>(
         '/backup/mirror',
         {
           method: 'PUT',
@@ -140,6 +167,7 @@ export function FolderMirrorPanel({
         }
       )
       setConfig(res.config)
+      if (res.safety) setSafety(res.safety)
       if (res.versions) setVersions(res.versions)
       if (!silent) setFeedback({ kind: 'ok', text: 'Configuração desta máquina salva.' })
       return res.config
@@ -154,7 +182,7 @@ export function FolderMirrorPanel({
     }
   }
 
-  const runNow = async () => {
+  const runNow = async (autoMinutes?: number) => {
     if (!config) return
     setRunning(true)
     setFeedback(null)
@@ -162,6 +190,7 @@ export function FolderMirrorPanel({
       const saved = await saveConfig(
         {
           ...config,
+          autoMinutes: autoMinutes ?? config.autoMinutes,
           enabled: true,
           includeJsonBackup: true,
           keepBackups: Math.max(3, config.keepBackups || 5)
@@ -173,13 +202,15 @@ export function FolderMirrorPanel({
         ok: boolean
         config: MirrorConfig
         versions?: MirrorVersionEntry[]
+        safety?: BackupSafety
         stats: { notesExported: number; flashcardsExported: number; backupFile: string | null }
       }>('/backup/mirror/run', { method: 'POST' })
       setConfig(res.config)
+      if (res.safety) setSafety(res.safety)
       if (res.versions) setVersions(res.versions)
       setFeedback({
         kind: 'ok',
-        text: `Sincronizado nesta máquina: ${res.config.lastSummary}`
+        text: `Cópia criada e verificada: ${res.config.lastSummary}`
       })
     } catch (err) {
       setFeedback({
@@ -195,17 +226,16 @@ export function FolderMirrorPanel({
     setRestoringFile(filename)
     setFeedback(null)
     try {
-      const res = await api<{
+      const res = await mirrorAction<{
         ok: boolean
         restoredFrom: string
         safetyBackupFile: string | null
         versions: MirrorVersionEntry[]
         config: MirrorConfig
-      }>('/backup/mirror/restore', {
-        method: 'POST',
-        body: JSON.stringify({ filename })
-      })
+        safety?: BackupSafety
+      }>('restore', filename)
       setVersions(res.versions || [])
+      if (res.safety) setSafety(res.safety)
       setConfig(res.config)
       setConfirmRestore(null)
       const msg = res.safetyBackupFile
@@ -301,6 +331,12 @@ export function FolderMirrorPanel({
               onChange={(e) => setConfig({ ...config, targetDir: e.target.value })}
             />
           </label>
+          <p className="usm-hint">Escolha uma pasta em pendrive ou HD externo. A sincronização entre dispositivos não substitui esta cópia. A galeria continua fora do backup das notas.</p>
+          <p className="usm-hint">As cópias automáticas exigem o aplicativo/servidor aberto, o cofre desbloqueado e a unidade conectada. Antes de formatar, crie uma cópia atualizada e verifique sua integridade.</p>
+          {!safety?.configured && <p className="settings-feedback is-error">Nenhuma pasta de proteção foi configurada. Escolha o destino antes de criar as cópias.</p>}
+          {safety?.sameVolume && <p className="settings-feedback is-error">A pasta salva está no mesmo volume dos dados. Uma formatação desse volume pode apagar as notas e as cópias juntas.</p>}
+          {safety?.configured && !safety.lastVerifiedAt && <p className="usm-hint">Ainda não há cópia verificada nesta configuração.</p>}
+          {safety?.lastVerifiedAt && <p className="usm-hint">Última verificação de integridade: {fmtDate(safety.lastVerifiedAt)}.</p>}
 
           <div className="usm-mirror-checks">
             <label className="usm-check">
@@ -412,8 +448,9 @@ export function FolderMirrorPanel({
               onClick={() => void runNow()}
             >
               <RefreshCw size={15} className={running ? 'spin' : ''} />{' '}
-              {running ? 'Sincronizando…' : 'Sincronizar e salvar versão agora'}
+              {running ? 'Criando e verificando…' : 'Criar e verificar cópia agora'}
             </button>
+            <button type="button" className="btn secondary" disabled={saving || running || !config.targetDir.trim()} onClick={() => void runNow(60)}>Ativar cópias a cada hora</button>
           </div>
         </form>
       </section>
@@ -431,7 +468,7 @@ export function FolderMirrorPanel({
         {versions.length === 0 ? (
           <p className="usm-hint">
             Nenhuma cópia versionada ainda nesta pasta. Clique em{' '}
-            <strong>Sincronizar e salvar versão agora</strong> acima para criar sua primeira cópia
+            <strong>Criar e verificar cópia agora</strong> acima para criar sua primeira cópia
             (o CatHub mantém automaticamente as últimas <strong>{retentionCount}</strong> versões).
           </p>
         ) : (
@@ -446,8 +483,10 @@ export function FolderMirrorPanel({
                   <small>
                     {fmtDate(ver.createdAt)} · {formatBytes(ver.sizeBytes)} · {ver.filename}
                   </small>
+                  <small>{ver.verifiedAt ? `Integridade verificada em ${fmtDate(ver.verifiedAt)}` : 'Integridade ainda não verificada'}</small>
                 </div>
                 <div className="usm-version-actions">
+                  <button type="button" className="btn secondary" disabled={verifying !== null || restoringFile !== null || running} onClick={() => void verifyVersion(ver.filename)}>{verifying === ver.filename ? 'Verificando…' : 'Verificar integridade'}</button>
                   {confirmRestore === ver.filename ? (
                     <>
                       <button

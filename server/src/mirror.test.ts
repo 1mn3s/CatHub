@@ -120,7 +120,7 @@ test('folder mirror exports nested .md notes, flashcards .md, rotates JSON backu
     assert.equal(existsSync(join(dest, 'notas', 'meu-arquivo-pessoal.txt')), true)
 
     const remainingSnapshots = readdirSync(join(dest, 'backups')).filter((f) =>
-      f.startsWith('cathub-backup-')
+      f.startsWith('cathub-backup-') && f.endsWith('.json')
     )
     assert.equal(remainingSnapshots.length, 2)
 

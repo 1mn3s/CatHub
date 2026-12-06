@@ -5,7 +5,7 @@ import type { PluginRecord } from '../../plugins/sdk/types'
 
 export type { PluginRecord } from '../../plugins/sdk/types'
 
-export type HubSectionId = 'plugins' | 'studies' | 'calendar' | 'finance' | 'drive-vault' | 'studio'
+export type HubSectionId = 'plugins' | 'studies' | 'calendar' | 'finance' | 'drive-vault' | 'studio' | 'gallery'
 
 type PluginsContextValue = {
   plugins: PluginRecord[]
@@ -45,11 +45,11 @@ const DEFAULT_PLUGINS: PluginRecord[] = [
       'Unifica o Painel de Aprendizagem e o Planejamento de Estudos em um único plugin modular.',
     category: 'productivity',
     version: '1.0.0',
-    lifecycle: 'core',
-    tier: 'core',
+    lifecycle: 'stable',
+    tier: 'featured',
     icon: 'graduation',
     route: '#/studies',
-    defaultEnabled: true,
+    defaultEnabled: false,
     connectivity: 'offline',
     platforms: CORE_PLATFORMS,
     license: { spdx: 'MIT', name: 'CatHub Core MIT', redistributionNotes: 'Módulo nativo.' },
@@ -61,15 +61,15 @@ const DEFAULT_PLUGINS: PluginRecord[] = [
     resourceIds: [],
     distribution: {
       packageName: '@cathub/core-studies',
-      extractable: false,
+      extractable: true,
       minCoreVersion: '1.0.0',
       sha256: null,
       catalogUrl: null
     },
     statusNotes: { implemented: [], pending: [] },
-    enabled: true,
-    installed: true,
-    installKind: 'core',
+    enabled: false,
+    installed: false,
+    installKind: 'catalog',
     config: {},
     updatedAt: null
   },

@@ -1,3 +1,4 @@
+import { readPrivateText, writePrivateText } from '../features/security/browserVault'
 import { useEffect, useRef, useState } from 'react'
 import { Check, Copy, FilePlus2, NotebookPen, RotateCcw, Trash2, X } from 'lucide-react'
 
@@ -14,7 +15,7 @@ export function ScratchpadDrawer({
 }) {
   const [text, setText] = useState(() => {
     try {
-      return localStorage.getItem(STORAGE_KEY) || ''
+      return readPrivateText(STORAGE_KEY) || ''
     } catch {
       return ''
     }
@@ -32,7 +33,7 @@ export function ScratchpadDrawer({
 
   useEffect(() => {
     try {
-      localStorage.setItem(STORAGE_KEY, text)
+      void writePrivateText(STORAGE_KEY, text).catch(() => setError('Não foi possível guardar o rascunho.'))
     } catch {
       /* optional */
     }

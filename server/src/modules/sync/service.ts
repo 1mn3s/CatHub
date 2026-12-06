@@ -1,3 +1,5 @@
+import { offlineVault } from '../../persistence/vault-crypto.js'
+import { assertUnifiedPassword, VAULT_POLICY_ID } from './vault-policy.js'
 import { randomUUID } from 'node:crypto'
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
@@ -70,6 +72,13 @@ export type SyncUploadPayload = {
   createdAt: string
 }
 
+export type SyncAssetPayload = {
+  id: string
+  name: string
+  base64: string
+  size: number
+}
+
 export type SyncTombstonePayload = {
   entityType: 'page'
   entityId: string
@@ -77,7 +86,7 @@ export type SyncTombstonePayload = {
 }
 
 export type SyncVaultPayload = {
-  entityType: 'page' | 'upload' | 'meta'
+  entityType: 'page' | 'upload' | 'asset' | 'meta'
   entityId: string
   ciphertextJson: string
   updatedAt: string
@@ -85,7 +94,10 @@ export type SyncVaultPayload = {
 }
 
 const UPLOAD_REF_RE = /\/api\/uploads\/([0-9a-f-]{8,64})/gi
+const ASSET_REF_RE = /\/api\/workspace\/assets\/([a-z0-9_-]{4,100})/gi
 const UUID_SAFE_RE = /^[a-zA-Z0-9_-]{4,80}$/
+const MAX_SYNC_ASSET_BYTES = 25 * 1024 * 1024
+const MAX_SYNC_ASSETS_BATCH_BYTES = 30 * 1024 * 1024
 
 function extractUploadIdsFromPages(pages: Array<{ content_json?: string; content?: unknown }>): Set<string> {
   const ids = new Set<string>()
@@ -95,6 +107,20 @@ function extractUploadIdsFromPages(pages: Array<{ content_json?: string; content
     UPLOAD_REF_RE.lastIndex = 0
     let match: RegExpExecArray | null
     while ((match = UPLOAD_REF_RE.exec(raw)) !== null) {
+      ids.add(match[1])
+    }
+  }
+  return ids
+}
+
+function extractAssetIdsFromPages(pages: Array<{ content_json?: string; content?: unknown }>): Set<string> {
+  const ids = new Set<string>()
+  for (const page of pages) {
+    const raw =
+      typeof page.content_json === 'string' ? page.content_json : JSON.stringify(page.content || '')
+    ASSET_REF_RE.lastIndex = 0
+    let match: RegExpExecArray | null
+    while ((match = ASSET_REF_RE.exec(raw)) !== null) {
       ids.add(match[1])
     }
   }
@@ -119,7 +145,7 @@ function normalizeServerUrl(raw: string): string {
   return url.origin + url.pathname.replace(/\/+$/, '')
 }
 
-function serializePageRow(row: PageRow): SyncPagePayload {
+export function serializePageRow(row: PageRow): SyncPagePayload {
   return {
     id: row.id,
     parentId: row.parent_id,
@@ -193,17 +219,78 @@ function importSyncedUploads(userId: string, uploads: SyncUploadPayload[]): numb
   return imported
 }
 
-async function applyIncomingStandardDelta(
+async function collectAssetsPayload(
+  userId: string,
+  neededIds: Set<string>,
+  knownSet: Set<string>
+): Promise<SyncAssetPayload[]> {
+  if (!neededIds.size) return []
+  const svc = workspaceServiceFor(userId)
+  const index = svc.listAssets()
+  const out: SyncAssetPayload[] = []
+  let totalBytes = 0
+  for (const id of neededIds) {
+    if (knownSet.has(id) || !Object.hasOwn(index, id)) continue
+    const meta = index[id]
+    if (!meta || meta.size > MAX_SYNC_ASSET_BYTES) continue
+    if (totalBytes + meta.size > MAX_SYNC_ASSETS_BATCH_BYTES) break
+    try {
+      const loaded = await svc.asset(id)
+      if (loaded.bytes.length > MAX_SYNC_ASSET_BYTES) continue
+      totalBytes += loaded.bytes.length
+      out.push({
+        id,
+        name: loaded.name,
+        base64: loaded.bytes.toString('base64'),
+        size: loaded.bytes.length
+      })
+    } catch {
+      /* ignore missing or unreadable asset */
+    }
+  }
+  return out
+}
+
+async function importSyncedAssets(userId: string, assets: SyncAssetPayload[]): Promise<number> {
+  if (!assets.length) return 0
+  const svc = workspaceServiceFor(userId)
+  let imported = 0
+  for (const item of assets) {
+    if (
+      !item ||
+      typeof item.id !== 'string' ||
+      !UUID_SAFE_RE.test(item.id) ||
+      typeof item.name !== 'string' ||
+      !item.name.trim() ||
+      item.name.length > 250 ||
+      typeof item.base64 !== 'string' ||
+      item.base64.length > 34_000_000
+    ) {
+      continue
+    }
+    const buf = Buffer.from(item.base64, 'base64')
+    if (buf.length > MAX_SYNC_ASSET_BYTES) continue
+    if (await svc.importAsset(item.id, item.name, buf)) imported++
+  }
+  return imported
+}
+
+export async function applyIncomingStandardDelta(
   userId: string,
   input: {
     pages: SyncPagePayload[]
     tombstones: SyncTombstonePayload[]
     uploads: SyncUploadPayload[]
+    assets?: SyncAssetPayload[]
     libraryMeta?: LibraryMetadata
     lastSyncAt?: string | null
+    preferIncoming?: boolean
+    assertUnchanged?: () => void
   }
 ) {
-  const uploadsSynced = importSyncedUploads(userId, Array.isArray(input.uploads) ? input.uploads : [])
+  const uploadsSynced =
+    importSyncedUploads(userId, Array.isArray(input.uploads) ? input.uploads : []) +
+    (await importSyncedAssets(userId, Array.isArray(input.assets) ? input.assets : []))
   let applied = 0
   let conflicts = 0
   let deleted = 0
@@ -216,6 +303,7 @@ async function applyIncomingStandardDelta(
   const desiredParents = new Map<string, string | null>()
 
   db.transaction(() => {
+    input.assertUnchanged?.()
     for (const remote of incomingPages) {
       if (!remote || typeof remote.id !== 'string' || !UUID_SAFE_RE.test(remote.id)) continue
       const safeDoc = normalizeDoc(remote.content)
@@ -257,8 +345,8 @@ async function applyIncomingStandardDelta(
       const bothEditedSinceLastSync =
         !!input.lastSyncAt && local.updated_at > input.lastSyncAt && remoteUpdatedAt > input.lastSyncAt
 
-      if (remoteUpdatedAt >= local.updated_at) {
-        if (bothEditedSinceLastSync || (local.content_json !== safeContentJson && local.updated_at !== remoteUpdatedAt)) {
+      if (input.preferIncoming || remoteUpdatedAt >= local.updated_at) {
+        if (input.preferIncoming || bothEditedSinceLastSync || (local.content_json !== safeContentJson && local.updated_at !== remoteUpdatedAt)) {
           // Preserve local version in Revision History before overwriting!
           insertPageRevision({
             id: randomUUID(),
@@ -341,7 +429,7 @@ async function applyIncomingStandardDelta(
     for (const tomb of incomingTombstones) {
       if (!tomb || tomb.entityType !== 'page' || typeof tomb.entityId !== 'string') continue
       const local = getPage(tomb.entityId, userId)
-      if (local && tomb.deletedAt >= local.updated_at) {
+      if (local && (input.preferIncoming || tomb.deletedAt >= local.updated_at)) {
         archivePageToTrash(local, tomb.deletedAt, currentMeta[local.id] || null)
         deletePageRow(local.id, userId)
         recordTombstone(userId, 'page', local.id, tomb.deletedAt)
@@ -389,14 +477,23 @@ function getSyncNetworkInfo() {
 
 export function getSyncStatus(userId: string) {
   const cfg = getOrCreateSyncConfig(userId)
+  const pendingChanges =
+    cfg.role === 'client'
+      ? listPagesUpdatedSince(userId, cfg.last_sync_at).length +
+        listTombstonesSince(userId, cfg.last_sync_at).filter((t) => t.entity_type === 'page').length
+      : 0
   return {
     role: cfg.role,
     deviceId: cfg.device_id,
     serverUrl: cfg.server_url,
     hasServerPassword: !!cfg.server_password_hash || !!process.env.CATSTUDY_SYNC_PASSWORD,
     hasClientPassword: !!cfg.client_password_enc,
-    e2eEnabled: !!cfg.e2e_enabled,
+    e2eEnabled: offlineVault.enabled || !!cfg.e2e_enabled,
+    syncAssets: !!cfg.sync_assets,
+    localVaultEnabled: offlineVault.enabled,
+    sameMasterPasswordRequired: requiresLocalVault(userId),
     autoSyncMinutes: 0,
+    pendingChanges,
     lastSyncAt: cfg.last_sync_at,
     lastSyncStatus: cfg.last_sync_status,
     lastSyncSummary: cfg.last_sync_summary,
@@ -428,6 +525,7 @@ export function updateSyncConfig(
     serverUrl?: string
     password?: string
     e2eEnabled?: boolean
+    syncAssets?: boolean
     autoSyncMinutes?: number
     resetCursor?: boolean
   }
@@ -440,19 +538,29 @@ export function updateSyncConfig(
   // Notes sync is explicitly requested by the user, including older saved profiles.
   const autoSyncMinutes = 0
 
-  const nextE2e = input.e2eEnabled !== undefined ? (input.e2eEnabled ? 1 : 0) : cfg.e2e_enabled
+  const nextE2e = offlineVault.enabled ? 1 : input.e2eEnabled !== undefined ? (input.e2eEnabled ? 1 : 0) : cfg.e2e_enabled
+  const nextSyncAssets = input.syncAssets !== undefined ? (input.syncAssets ? 1 : 0) : (cfg.sync_assets ?? 0)
   let serverPasswordHash = cfg.server_password_hash
   let clientPasswordEnc = cfg.client_password_enc
   let lastSyncAt = cfg.last_sync_at
 
   if (typeof input.password === 'string' && input.password.trim()) {
-    const pwd = input.password.trim()
+    const pwd = input.password
+    if (role !== 'off') assertUnifiedPassword(pwd)
     if (pwd.length < 4) throw new AppError('A senha de sincronização deve ter pelo menos 4 caracteres.', 400)
     if (role === 'server') {
+      const currentMatches = serverPasswordHash ? verifySyncPassword(pwd, serverPasswordHash) : pwd === process.env.CATSTUDY_SYNC_PASSWORD
+      if (!currentMatches && (serverPasswordHash || process.env.CATSTUDY_SYNC_PASSWORD) && db.prepare('SELECT 1 FROM sync_vault_items WHERE user_id=? LIMIT 1').get(userId))
+        throw new AppError('O servidor possui notas criptografadas com a senha atual. A troca exige migrar essas notas; mantenha a senha atual para preservar o acesso.', 409)
       serverPasswordHash = hashSyncPassword(pwd)
     } else if (role === 'client') {
       clientPasswordEnc = sealClientPassword(pwd, userId, cfg.device_id)
     }
+  }
+
+  if (role === 'client' && clientPasswordEnc) assertUnifiedPassword(unsealClientPassword(clientPasswordEnc, userId, cfg.device_id))
+  if (role === 'server' && offlineVault.enabled && cfg.role !== 'server' && typeof input.password !== 'string') {
+    throw new AppError('Confirme a senha mestra para configurar o servidor de sincronização.', 409)
   }
 
   if (role === 'client' && !serverUrl) {
@@ -465,7 +573,12 @@ export function updateSyncConfig(
     throw new AppError('Defina uma senha de sincronização para proteger este servidor.', 400)
   }
 
-  if (input.resetCursor || serverUrl !== cfg.server_url || nextE2e !== cfg.e2e_enabled) {
+  if (
+    input.resetCursor ||
+    serverUrl !== cfg.server_url ||
+    nextE2e !== cfg.e2e_enabled ||
+    (nextSyncAssets === 1 && !(cfg.sync_assets ?? 0))
+  ) {
     lastSyncAt = null
   }
 
@@ -476,12 +589,21 @@ export function updateSyncConfig(
     server_password_hash: serverPasswordHash,
     client_password_enc: clientPasswordEnc,
     e2e_enabled: nextE2e,
+    sync_assets: nextSyncAssets,
     auto_sync_minutes: autoSyncMinutes,
     last_sync_at: lastSyncAt,
     updated_at: now()
   })
 
   return getSyncStatus(userId)
+}
+
+function requiresLocalVault(userId: string) {
+  return offlineVault.enabled || Boolean(db.prepare("SELECT 1 FROM sync_vault_items WHERE user_id=? AND entity_type='meta' AND entity_id=? AND deleted_at IS NULL").get(userId, VAULT_POLICY_ID))
+}
+function assertVaultProtocol(userId: string, mode: 'standard' | 'e2e', version: number) {
+  if (requiresLocalVault(userId) && (mode !== 'e2e' || version !== 1))
+    throw new AppError('Estas notas usam um cofre. Atualize o aplicativo e ative o cofre local com a mesma senha mestra antes de sincronizar.', 409, { vaultSetupRequired: true })
 }
 
 // ---- SERVER-SIDE PROTOCOL HANDLERS (called by remote clients) ----
@@ -492,7 +614,7 @@ const HANDSHAKE_MAX_GLOBAL = 30
 const handshakeAttempts = new Map<string, { count: number; until: number }>()
 let globalHandshakeFailures = { count: 0, until: 0 }
 
-export function handleServerHandshake(input: { password?: string; deviceId?: string; mode?: string }) {
+export function handleServerHandshake(input: { password?: string; deviceId?: string; mode?: string; vaultProtocol?: number }) {
   const password = typeof input.password === 'string' ? input.password : ''
   const deviceId =
     typeof input.deviceId === 'string' && input.deviceId.trim()
@@ -547,10 +669,19 @@ export function handleServerHandshake(input: { password?: string; deviceId?: str
   }
 
   handshakeAttempts.delete(deviceId)
-  const token = issueSyncToken(matchedUserId, deviceId, requestedMode)
+  const vaultRequired = requiresLocalVault(matchedUserId)
+  const policy = db.prepare("SELECT ciphertext_json FROM sync_vault_items WHERE user_id=? AND entity_type='meta' AND entity_id=? AND deleted_at IS NULL").get(matchedUserId, VAULT_POLICY_ID) as { ciphertext_json: string } | undefined
+  if (policy) {
+    try { decryptWithPassphrase(JSON.parse(policy.ciphertext_json), password) }
+    catch { throw new AppError('A senha do servidor não corresponde à senha que protege as notas sincronizadas. Preserve a senha original do cofre.', 409) }
+  }
+  assertVaultProtocol(matchedUserId, requestedMode, input.vaultProtocol || 0)
+  const token = issueSyncToken(matchedUserId, deviceId, requestedMode, input.vaultProtocol || 0)
   return {
     ok: true,
     protocol: 1,
+    vaultProtocol: 1,
+    vaultRequired,
     mode: requestedMode,
     token,
     serverTime: now()
@@ -560,14 +691,21 @@ export function handleServerHandshake(input: { password?: string; deviceId?: str
 export async function handleServerPull(
   userId: string,
   mode: 'standard' | 'e2e',
-  input: { since?: string | null; knownUploadIds?: string[] }
+  input: {
+    since?: string | null
+    knownUploadIds?: string[]
+    includeAssets?: boolean
+    knownAssetIds?: string[]
+  },
+  vaultProtocol = 0
 ) {
+  assertVaultProtocol(userId, mode, vaultProtocol)
   const since = typeof input.since === 'string' && input.since ? input.since : null
   const serverTime = now()
 
   if (mode === 'e2e') {
     const items = listVaultItemsSince(userId, since).map((row) => ({
-      entityType: row.entity_type as 'page' | 'upload' | 'meta',
+      entityType: row.entity_type as 'page' | 'upload' | 'asset' | 'meta',
       entityId: row.entity_id,
       ciphertextJson: row.ciphertext_json,
       updatedAt: row.updated_at,
@@ -584,6 +722,13 @@ export async function handleServerPull(
   const knownSet = new Set(Array.isArray(input.knownUploadIds) ? input.knownUploadIds : [])
   const neededUploadIds = extractUploadIdsFromPages(rows)
   const uploads = collectUploadsPayload(userId, neededUploadIds, knownSet)
+  const assets = input.includeAssets
+    ? await collectAssetsPayload(
+        userId,
+        extractAssetIdsFromPages(rows),
+        new Set(Array.isArray(input.knownAssetIds) ? input.knownAssetIds : [])
+      )
+    : []
   const fullMeta = await workspaceServiceFor(userId).library()
   const libraryMeta: LibraryMetadata = {}
   for (const row of rows) {
@@ -595,6 +740,7 @@ export async function handleServerPull(
     pages,
     tombstones,
     uploads,
+    assets,
     libraryMeta,
     serverTime
   }
@@ -607,15 +753,20 @@ export async function handleServerPush(
     pages?: SyncPagePayload[]
     tombstones?: SyncTombstonePayload[]
     uploads?: SyncUploadPayload[]
+    assets?: SyncAssetPayload[]
     libraryMeta?: LibraryMetadata
     vaultItems?: SyncVaultPayload[]
     lastSyncAt?: string | null
-  }
+  },
+  vaultProtocol = 0
 ) {
+  assertVaultProtocol(userId, mode, vaultProtocol)
   const serverTime = now()
 
   if (mode === 'e2e') {
     const incoming = Array.isArray(input.vaultItems) ? input.vaultItems : []
+    if (incoming.some(item => item.entityType === 'meta' && item.entityId === VAULT_POLICY_ID && (vaultProtocol !== 1 || item.deletedAt || !item.ciphertextJson)))
+      throw new AppError('Política de cofre inválida. Atualize todos os dispositivos.', 409)
     const res = upsertVaultItems(
       userId,
       incoming.map((v) => ({
@@ -645,6 +796,7 @@ export async function handleServerPush(
     pages: input.pages || [],
     tombstones: input.tombstones || [],
     uploads: input.uploads || [],
+    assets: input.assets || [],
     libraryMeta: input.libraryMeta,
     lastSyncAt: input.lastSyncAt
   })
@@ -726,19 +878,21 @@ export async function testRemoteConnection(
   const cfg = getOrCreateSyncConfig(userId)
   const serverUrl = override?.serverUrl ? normalizeServerUrl(override.serverUrl) : cfg.server_url
   const password =
-    override?.password?.trim() || unsealClientPassword(cfg.client_password_enc, userId, cfg.device_id)
-  const mode = (override?.e2eEnabled ?? !!cfg.e2e_enabled) ? 'e2e' : 'standard'
+    override?.password || unsealClientPassword(cfg.client_password_enc, userId, cfg.device_id)
+  const mode = (offlineVault.enabled || (override?.e2eEnabled ?? !!cfg.e2e_enabled)) ? 'e2e' : 'standard'
+  assertUnifiedPassword(password)
 
   if (!serverUrl || !password) {
     throw new AppError('Informe a URL do servidor e a senha de sincronização.', 400)
   }
 
-  const res = await remoteJson<{ ok: boolean; protocol: number; serverTime: string }>(
+  const res = await remoteJson<{ ok: boolean; protocol: number; serverTime: string; vaultProtocol?: number }>(
     fetchFn,
     `${serverUrl}/api/sync/handshake`,
-    { password, deviceId: cfg.device_id, mode }
+    { password, deviceId: cfg.device_id, mode, vaultProtocol: offlineVault.enabled ? 1 : 0 }
   )
 
+  if (offlineVault.enabled && res.vaultProtocol !== 1) throw new AppError('Atualize o servidor para sincronizar as notas protegidas pela mesma senha mestra.', 409)
   return { ok: true, protocol: res.protocol, serverTime: res.serverTime, mode }
 }
 
@@ -753,16 +907,19 @@ export async function runClientSync(userId: string, fetchFn: FetchLike = fetch) 
     throw new AppError('URL do servidor ou senha de sincronização ausente.', 400)
   }
 
-  const mode: 'standard' | 'e2e' = cfg.e2e_enabled ? 'e2e' : 'standard'
+  assertUnifiedPassword(password)
+  const mode: 'standard' | 'e2e' = offlineVault.enabled || cfg.e2e_enabled ? 'e2e' : 'standard'
   const prevSyncAt = cfg.last_sync_at
 
   try {
     // 1. Handshake
-    const handshake = await remoteJson<{ token: string; serverTime: string }>(
+    const handshake = await remoteJson<{ token: string; serverTime: string; vaultProtocol?: number; vaultRequired?: boolean }>(
       fetchFn,
       `${serverUrl}/api/sync/handshake`,
-      { password, deviceId: cfg.device_id, mode }
+      { password, deviceId: cfg.device_id, mode, vaultProtocol: offlineVault.enabled ? 1 : 0 }
     )
+    if (offlineVault.enabled && handshake.vaultProtocol !== 1) throw new AppError('Atualize o servidor para sincronizar com a proteção do cofre e a mesma senha.', 409)
+    if (handshake.vaultRequired && !offlineVault.enabled) throw new AppError('Ative o cofre local com a mesma senha do sincronizador antes de receber as notas.', 409)
     const token = handshake.token
 
     // Capture local changes BEFORE pull overwrites anything
@@ -772,6 +929,8 @@ export async function runClientSync(userId: string, fetchFn: FetchLike = fetch) 
       .map((t) => ({ entityType: 'page', entityId: t.entity_id, deletedAt: t.deleted_at }))
     const localUploads = listUploads(userId)
     const localUploadIds = localUploads.map((u) => u.id)
+    const includeAssets = !!cfg.sync_assets
+    const localAssetIds = includeAssets ? Object.keys(workspaceServiceFor(userId).listAssets()) : []
     const localMetaFull = await workspaceServiceFor(userId).library()
 
     let pulled = 0
@@ -787,12 +946,18 @@ export async function runClientSync(userId: string, fetchFn: FetchLike = fetch) 
         pages: SyncPagePayload[]
         tombstones: SyncTombstonePayload[]
         uploads: SyncUploadPayload[]
+        assets?: SyncAssetPayload[]
         libraryMeta?: LibraryMetadata
         serverTime: string
       }>(
         fetchFn,
         `${serverUrl}/api/sync/pull`,
-        { since: prevSyncAt, knownUploadIds: localUploadIds },
+        {
+          since: prevSyncAt,
+          knownUploadIds: localUploadIds,
+          includeAssets,
+          knownAssetIds: localAssetIds
+        },
         token
       )
 
@@ -800,6 +965,7 @@ export async function runClientSync(userId: string, fetchFn: FetchLike = fetch) 
         pages: pullRes.pages || [],
         tombstones: pullRes.tombstones || [],
         uploads: pullRes.uploads || [],
+        assets: includeAssets ? pullRes.assets || [] : [],
         libraryMeta: pullRes.libraryMeta,
         lastSyncAt: prevSyncAt
       })
@@ -812,6 +978,9 @@ export async function runClientSync(userId: string, fetchFn: FetchLike = fetch) 
       const pushPages = localChangedRows.map(serializePageRow)
       const neededUploads = extractUploadIdsFromPages(localChangedRows)
       const pushUploads = collectUploadsPayload(userId, neededUploads, new Set())
+      const pushAssets = includeAssets
+        ? await collectAssetsPayload(userId, extractAssetIdsFromPages(localChangedRows), new Set())
+        : []
       const pushMeta: LibraryMetadata = {}
       for (const row of localChangedRows) {
         if (localMetaFull[row.id]) pushMeta[row.id] = localMetaFull[row.id]
@@ -830,6 +999,7 @@ export async function runClientSync(userId: string, fetchFn: FetchLike = fetch) 
           pages: pushPages,
           tombstones: localTombstones,
           uploads: pushUploads,
+          assets: pushAssets,
           libraryMeta: pushMeta,
           lastSyncAt: prevSyncAt
         },
@@ -851,6 +1021,7 @@ export async function runClientSync(userId: string, fetchFn: FetchLike = fetch) 
 
       const decryptedPages: SyncPagePayload[] = []
       const decryptedUploads: SyncUploadPayload[] = []
+      const decryptedAssets: SyncAssetPayload[] = []
       const decryptedTombstones: SyncTombstonePayload[] = []
       const decryptedMeta: LibraryMetadata = {}
 
@@ -866,6 +1037,7 @@ export async function runClientSync(userId: string, fetchFn: FetchLike = fetch) 
           continue
         }
         if (!item.ciphertextJson) continue
+        if (item.entityType === 'asset' && !includeAssets) continue
         let plain: string
         try {
           plain = decryptWithPassphrase(JSON.parse(item.ciphertextJson) as EncryptedEnvelope, password)
@@ -881,6 +1053,8 @@ export async function runClientSync(userId: string, fetchFn: FetchLike = fetch) 
           if (parsed.meta) decryptedMeta[item.entityId] = parsed.meta
         } else if (item.entityType === 'upload') {
           decryptedUploads.push(parsed)
+        } else if (item.entityType === 'asset') {
+          decryptedAssets.push(parsed)
         }
       }
 
@@ -888,6 +1062,7 @@ export async function runClientSync(userId: string, fetchFn: FetchLike = fetch) 
         pages: decryptedPages,
         tombstones: decryptedTombstones,
         uploads: decryptedUploads,
+        assets: includeAssets ? decryptedAssets : [],
         libraryMeta: decryptedMeta,
         lastSyncAt: prevSyncAt
       })
@@ -898,6 +1073,7 @@ export async function runClientSync(userId: string, fetchFn: FetchLike = fetch) 
 
       // Encrypt local delta & push
       const vaultOut: SyncVaultPayload[] = []
+      if (offlineVault.enabled) vaultOut.push({ entityType: 'meta', entityId: VAULT_POLICY_ID, ciphertextJson: JSON.stringify(encryptWithPassphrase(JSON.stringify({ version: 1, requireLocalVault: true }), password)), updatedAt: now(), deletedAt: null })
       for (const row of localChangedRows) {
         const envelope = encryptWithPassphrase(
           JSON.stringify({
@@ -924,6 +1100,19 @@ export async function runClientSync(userId: string, fetchFn: FetchLike = fetch) 
           updatedAt: up.createdAt,
           deletedAt: null
         })
+      }
+      if (includeAssets) {
+        const neededAssetIds = extractAssetIdsFromPages(localChangedRows)
+        for (const asset of await collectAssetsPayload(userId, neededAssetIds, new Set())) {
+          const envelope = encryptWithPassphrase(JSON.stringify(asset), password)
+          vaultOut.push({
+            entityType: 'asset',
+            entityId: asset.id,
+            ciphertextJson: JSON.stringify(envelope),
+            updatedAt: now(),
+            deletedAt: null
+          })
+        }
       }
       for (const tomb of localTombstones) {
         vaultOut.push({

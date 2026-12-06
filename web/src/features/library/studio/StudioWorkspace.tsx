@@ -1,3 +1,4 @@
+import { readPrivateText, writePrivateText } from '../../security/browserVault'
 import { lazy, Suspense, useState } from 'react'
 import {
   FileSpreadsheet,
@@ -54,7 +55,7 @@ function defaultSource(tool: StudioToolId): string {
 
 function loadDraft(tool: StudioToolId): string {
   try {
-    const saved = localStorage.getItem(STORAGE_PREFIX + tool)
+    const saved = readPrivateText(STORAGE_PREFIX + tool)
     if (saved && saved.trim()) return saved
   } catch {
     // ignore storage errors
@@ -89,7 +90,7 @@ export function StudioWorkspace({
     setSource(next)
     setMessage('Rascunho salvo neste dispositivo.')
     try {
-      localStorage.setItem(STORAGE_PREFIX + activeTool, next)
+      void writePrivateText(STORAGE_PREFIX + activeTool, next).catch(() => setMessage('Não foi possível guardar o rascunho.'))
     } catch {
       setMessage('Não foi possível guardar o rascunho neste dispositivo. Salve na biblioteca para preservar o trabalho.')
     }

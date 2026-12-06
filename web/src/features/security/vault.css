@@ -1,0 +1,5 @@
+.vault-unlock-form,.vault-password-form{display:grid;gap:16px;margin-top:24px}
+.vault-unlock-form>label:first-child,.vault-password-form>label{display:grid;gap:8px;align-items:start}
+.vault-unlock-form input:not([type=checkbox]),.vault-password-form input:not([type=checkbox]){width:100%;min-width:0;box-sizing:border-box;padding:12px;border:1px solid var(--border);border-radius:10px;background:var(--surface);color:var(--text);font:inherit}
+.vault-unlock-form input[type=checkbox],.vault-password-form input[type=checkbox]{width:auto;min-height:initial}
+.vault-password-form>label:has(input[type=checkbox]){display:flex;align-items:center;gap:8px}

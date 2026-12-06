@@ -41,6 +41,7 @@ export async function api<T>(path: string, options: RequestInit = {}): Promise<T
     }
     if (!response.ok) {
       const data = await response.json().catch(() => ({ error: 'Falha de conexão' }))
+      if (data.vaultLocked) window.dispatchEvent(new Event('cathub:vault-locked'))
       const msg = typeof data.error === 'string' ? data.error : `Erro ${response.status}`
       if (!path.startsWith('/diagnostics/') && !(response.status === 401 && path === '/auth/me')) {
         reportClientLog({
@@ -69,14 +70,51 @@ export async function uploadImage(file: File): Promise<string> {
   return res.url
 }
 
-export async function download(path: string, fileName: string) {
-  const res = await fetch(`/api${path}`, { credentials: 'same-origin' })
+export async function download(
+  path: string,
+  fileName: string,
+  options?: {
+    signal?: AbortSignal
+    onProgress?: (progress: { loaded: number; total: number }) => void
+  }
+) {
+  const res = await fetch(`/api${path}`, {
+    credentials: 'same-origin',
+    signal: options?.signal
+  })
   if (!res.ok) {
     const d = await res.json().catch(() => ({ error: 'Falha no download' }))
     throw new Error(d.error)
   }
-  const blob = await res.blob(),
-    url = URL.createObjectURL(blob)
+  const totalHeader =
+    Number(res.headers.get('content-length') || 0) ||
+    Number(res.headers.get('x-gallery-total-bytes') || 0)
+  let blob: Blob
+  if (res.body && options?.onProgress) {
+    const reader = res.body.getReader()
+    const chunks: Uint8Array<ArrayBuffer>[] = []
+    let loaded = 0
+    options.onProgress({ loaded: 0, total: totalHeader })
+    try {
+      while (true) {
+        const { done, value } = await reader.read()
+        if (done) break
+        if (value) {
+          const copy = new Uint8Array(new ArrayBuffer(value.byteLength))
+          copy.set(value)
+          chunks.push(copy)
+          loaded += value.byteLength
+          options.onProgress({ loaded, total: totalHeader })
+        }
+      }
+    } finally {
+      reader.releaseLock()
+    }
+    blob = new Blob(chunks, { type: res.headers.get('content-type') || 'application/octet-stream' })
+  } else {
+    blob = await res.blob()
+  }
+  const url = URL.createObjectURL(blob)
   const a = document.createElement('a')
   a.href = url
   a.download = fileName

@@ -5,7 +5,7 @@ import { DATA_DIR, PROJECT_DIR } from '../../config.js'
 import { AppError } from '../../http/errors.js'
 import { db } from '../../persistence/connection.js'
 import { isPrivateOrMetadataHost, safeResolveInside, sanitizeFileName } from '../resources/security.js'
-import { CORE_PLUGINS, validatePluginManifest } from './registry.js'
+import { CORE_PLUGINS, STUDIES_PLUGIN, validatePluginManifest } from './registry.js'
 import type { PluginManifest } from './types.js'
 import { APP_VERSION } from '../../version.js'
 import { compareSemver } from '../updates/semver.js'
@@ -352,6 +352,14 @@ export async function downloadAndInstallPlugin(
   if (safeId !== pluginId || !/^[a-z][a-z0-9-]{1,48}$/.test(safeId)) throw new AppError('ID de plugin inválido', 400)
   if (CORE_IDS.has(safeId)) {
     throw new AppError('Plugins núcleo já vêm instalados no CatHub Core', 400)
+  }
+
+  // Official optional native module: install its package inventory locally, offline.
+  if (safeId === 'studies' && !opts?.overrideUrl) {
+    const manifest = { ...STUDIES_PLUGIN, entry: 'index.html' }
+    const files = { 'index.html': '<!doctype html><html lang="pt-BR"><meta charset="utf-8"><title>Estudos</title><p>Abra Estudos pelo menu do CatHub.</p></html>' }
+    const sha256 = createHash('sha256').update(JSON.stringify({ manifest, files }), 'utf8').digest('hex')
+    return installPluginFromPackageText(userId, JSON.stringify({ format: 'cathub-plugin-package', schemaVersion: 1, manifest, files, sha256 }), { sourceKind: 'workspace', sourceUrl: 'builtin://studies' })
   }
 
   // 1. Check direct overrideUrl or configured remote catalogUrl

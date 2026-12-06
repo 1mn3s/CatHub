@@ -1,6 +1,6 @@
 {
   "name": "@lm-study-hub/server",
-  "version": "1.7.4",
+  "version": "1.8.0",
   "private": true,
   "type": "module",
   "scripts": {
@@ -15,10 +15,12 @@
     "@hono/node-server": "^2.1.8",
     "better-sqlite3": "^12.4.0",
     "dotenv": "^17.2.3",
+    "fflate": "^0.8.3",
     "hono": "^4.10.0",
     "proper-lockfile": "^4.1.2"
   },
   "devDependencies": {
+    "@electric-sql/pglite": "^0.6.1",
     "@types/better-sqlite3": "^7.6.13",
     "@types/proper-lockfile": "^4.1.4",
     "tsx": "^4.20.0"

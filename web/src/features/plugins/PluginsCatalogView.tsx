@@ -339,7 +339,7 @@ export function PluginsCatalogView({ embedded = false, onLaunchPlugin }: Plugins
                     <Star size={10} /> Destaque
                   </span>
                 )}
-                {isCore && <span className="pm-pill core">Núcleo</span>}
+                {isCore && <span className="pm-pill core">Módulo incluído</span>}
               </div>
               <p className="pm-tagline">{plugin.tagline}</p>
             </div>
@@ -474,13 +474,22 @@ export function PluginsCatalogView({ embedded = false, onLaunchPlugin }: Plugins
               </button>
             )}
             {isInstalled ? (
-              plugin.enabled && (
+              plugin.enabled ? (
                 <button
                   type="button"
                   className="hub-btn primary sm"
                   onClick={() => handleLaunch(plugin)}
                 >
                   Abrir <ArrowRight size={13} />
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  className="hub-btn primary sm"
+                  disabled={busyId !== null}
+                  onClick={() => void handleToggle(plugin)}
+                >
+                  {isCore ? 'Ativar módulo' : 'Ativar plugin'}
                 </button>
               )
             ) : (
@@ -490,7 +499,7 @@ export function PluginsCatalogView({ embedded = false, onLaunchPlugin }: Plugins
                 disabled={busyId !== null}
                 onClick={() => setConfirmInstallPlugin(plugin)}
               >
-                <Download size={13} /> {isDownloading ? 'Baixando…' : 'Baixar'}
+                <Download size={13} /> {isDownloading ? 'Baixando…' : 'Baixar plugin'}
               </button>
             )}
           </div>

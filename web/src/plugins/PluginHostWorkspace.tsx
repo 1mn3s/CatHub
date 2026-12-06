@@ -1,3 +1,4 @@
+import { writePrivateText } from '../features/security/browserVault'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { AlertTriangle, Download, Puzzle, RefreshCw, ShieldCheck, Trash2, Upload, X } from 'lucide-react'
 import { api } from '../api'
@@ -387,7 +388,7 @@ export function PluginHostWorkspace({
               { type: 'paragraph' }
             ]
             try {
-              window.sessionStorage.setItem('cathub.pending-editor-insert', JSON.stringify({ nodes }))
+              await writePrivateText('cathub.pending-editor-insert', JSON.stringify({ nodes }), sessionStorage)
             } catch {}
             host.openNote(pageId)
             reply({ ok: true, pageId })

@@ -329,6 +329,7 @@ export function LibraryHome({
       .slice(0, 8)
   }, [pages])
 
+  const effectiveFilter = favoritesOnly ? 'favorites' : filter
   const selected = menu ? pageById.get(menu.id) || null : null
   const shown = useMemo(
     () =>
@@ -336,27 +337,36 @@ export function LibraryHome({
         ? searchResults
         : activeTag
           ? pages.filter((page) => (page.tags || []).includes(activeTag))
-          : favoritesOnly || filter === 'favorites'
-            ? pages
-            : pages.filter((page) => page.parentId === folder)
-      )
-        .filter((page) => !(favoritesOnly || filter === 'favorites') || page.pinned)
-        .sort((a, b) =>
-          sort === 'name'
-            ? a.title.localeCompare(b.title, 'pt-BR')
-            : sort === 'created'
-              ? b.createdAt.localeCompare(a.createdAt)
-              : b.updatedAt.localeCompare(a.updatedAt)
-        ),
-    [query, searchResults, activeTag, favoritesOnly, filter, pages, folder, sort]
+          : effectiveFilter === 'favorites'
+            ? pages.filter((page) => page.pinned)
+            : effectiveFilter === 'recent'
+              ? pages.filter((page) => metadata[page.id]?.kind !== 'folder')
+              : pages.filter((page) => page.parentId === folder)
+      ).sort((a, b) => {
+        if (effectiveFilter === 'recent') {
+          return b.updatedAt.localeCompare(a.updatedAt)
+        }
+        if (!query.trim() && effectiveFilter === 'all') {
+          const aFolder = metadata[a.id]?.kind === 'folder' ? 0 : 1
+          const bFolder = metadata[b.id]?.kind === 'folder' ? 0 : 1
+          if (aFolder !== bFolder) return aFolder - bFolder
+        }
+        return sort === 'name'
+          ? a.title.localeCompare(b.title, 'pt-BR')
+          : sort === 'created'
+            ? b.createdAt.localeCompare(a.createdAt)
+            : b.updatedAt.localeCompare(a.updatedAt)
+      }),
+    [query, searchResults, activeTag, effectiveFilter, pages, folder, sort, metadata]
   )
+  const shownIdSet = useMemo(() => new Set(shown.slice(0, renderLimit).map((p) => p.id)), [shown, renderLimit])
   const recent = useMemo(
     () =>
       pages
-        .filter((page) => metadata[page.id]?.kind !== 'folder')
+        .filter((page) => metadata[page.id]?.kind !== 'folder' && !shownIdSet.has(page.id))
         .sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))
         .slice(0, 6),
-    [pages, metadata]
+    [pages, metadata, shownIdSet]
   )
   // Keep selection scoped to the current search, filter and folder.
   const selectedIds = useMemo(
@@ -599,9 +609,9 @@ export function LibraryHome({
             <Search size={18} />
             <input
               data-global-search
-              aria-label="Pesquisa global da biblioteca"
-              placeholder="Buscar em toda a biblioteca…"
-              title="Busca por nome e conteúdo em todas as pastas"
+              aria-label="Buscar por título, tag ou texto em toda a biblioteca"
+              placeholder="Buscar em todas as pastas e notas…"
+              title="Busca por título, tag e conteúdo em toda a biblioteca"
               value={query}
               onChange={(event) => {
                 setChecked(new Set())
@@ -609,17 +619,44 @@ export function LibraryHome({
               }}
             />
           </label>
-          <select
-            aria-label="Filtrar biblioteca"
-            value={filter}
-            onChange={(event) => {
-              setChecked(new Set())
-              setFilter(event.target.value)
-            }}
-          >
-            <option value="all">Todos</option>
-            <option value="favorites">Favoritos</option>
-          </select>
+          <div className="library-scope-tabs" role="tablist" aria-label="Seção da biblioteca">
+            <button
+              type="button"
+              role="tab"
+              aria-selected={effectiveFilter === 'all'}
+              className={`btn sm ${effectiveFilter === 'all' ? 'primary' : 'quiet'}`}
+              onClick={() => {
+                setChecked(new Set())
+                setFilter('all')
+              }}
+            >
+              <Folder size={14} /> Pastas
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={effectiveFilter === 'recent'}
+              className={`btn sm ${effectiveFilter === 'recent' ? 'primary' : 'quiet'}`}
+              onClick={() => {
+                setChecked(new Set())
+                setFilter('recent')
+              }}
+            >
+              <FileText size={14} /> Recentes
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={effectiveFilter === 'favorites'}
+              className={`btn sm ${effectiveFilter === 'favorites' ? 'primary' : 'quiet'}`}
+              onClick={() => {
+                setChecked(new Set())
+                setFilter('favorites')
+              }}
+            >
+              <Star size={14} /> Favoritos
+            </button>
+          </div>
           <select
             aria-label="Ordenar biblioteca"
             value={sort}
@@ -1001,22 +1038,20 @@ export function LibraryHome({
             </button>
           </div>
         )}
-        <section className="home-content-grid library-recent">
-          <h2>Documentos recentes</h2>
-          <div className="library-recent-list">
-            {recent.length ? (
-              recent.map((page) => (
+        {effectiveFilter === 'all' && !query.trim() && !activeTag && recent.length > 0 && (
+          <section className="home-content-grid library-recent">
+            <h2>Recentes em outras pastas</h2>
+            <div className="library-recent-list">
+              {recent.map((page) => (
                 <button className="recent-item" key={page.id} onClick={() => onOpen(page.id)}>
                   <FileText size={17} />
                   <span>{page.title}</span>
-                  <small>{date(page.updatedAt)}</small>
+                  <small>{page.parentId ? folderPath(page.parentId, pageById) : date(page.updatedAt)}</small>
                 </button>
-              ))
-            ) : (
-              <p>Nenhum documento recente.</p>
-            )}
-          </div>
-        </section>
+              ))}
+            </div>
+          </section>
+        )}
         {marqueeStyle && <div className="library-marquee" style={marqueeStyle} aria-hidden="true" />}
         {menu && selected && (
           <ContextMenu x={menu.x} y={menu.y} onClose={() => setMenu(null)} label={contextMultiSelected ? `Ações para ${selectedIds.length} itens selecionados` : `Ações de ${selected.title}`}>
