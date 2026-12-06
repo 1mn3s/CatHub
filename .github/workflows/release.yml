@@ -44,6 +44,10 @@ jobs:
       - run: npm run typecheck
       - run: npm test
       - run: npm run build
+      - name: Verify standalone desktop runtime
+        run: |
+          node scripts/bundle-desktop-runtime.mjs
+          node scripts/verify-desktop-runtime.mjs
       - run: npx playwright install --with-deps chromium
       - run: npm run test:release-browser
 

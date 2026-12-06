@@ -65,6 +65,7 @@ const runtimePackages = [
   'hono',
   '@hono/node-server',
   'dotenv',
+  'fflate',
   'proper-lockfile',
   'retry',
   'graceful-fs',
@@ -72,6 +73,15 @@ const runtimePackages = [
   'bindings',
   'file-uri-to-path'
 ]
+
+// Keep new backend dependencies from shipping successfully in development but
+// disappearing from the standalone application.
+const serverDependencies = JSON.parse(readFileSync(join(root, 'server/package.json'), 'utf8')).dependencies || {}
+for (const pkg of Object.keys(serverDependencies)) {
+  if (pkg !== 'better-sqlite3' && !runtimePackages.includes(pkg)) {
+    throw new Error(`Server dependency missing from the desktop runtime package list: ${pkg}`)
+  }
+}
 
 for (const pkg of runtimePackages) {
   const pkgDir = resolve(root, 'node_modules', pkg)
