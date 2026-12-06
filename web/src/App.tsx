@@ -383,6 +383,7 @@ export default function App() {
   const [restoreBusy, setRestoreBusy] = useState(false)
   const [pendingRestoreFile, setPendingRestoreFile] = useState<File | null>(null)
   const [dataStatusTick, setDataStatusTick] = useState(0)
+  const [noteReadOnly, setNoteReadOnly] = useState(false)
   const [backupBusy, setBackupBusy] = useState(false)
   const [treeMenu, setTreeMenu] = useState<{ page: PageMeta; x: number; y: number } | null>(null)
   useEffect(() => {
@@ -3130,27 +3131,17 @@ export default function App() {
                   <div className="mode-toggle-group" role="group" aria-label="Alternar entre edição e leitura">
                     <button
                       type="button"
-                      className={`btn sm ${editorPreferences.mode !== 'reading' ? 'primary' : 'quiet'}`}
-                      aria-pressed={editorPreferences.mode !== 'reading'}
-                      onClick={() =>
-                        setEditorPreferences((previous) => ({
-                          ...previous,
-                          mode: previous.mode === 'reading' ? 'full' : previous.mode
-                        }))
-                      }
+                      className={`btn sm ${!noteReadOnly ? 'primary' : 'quiet'}`}
+                      aria-pressed={!noteReadOnly}
+                      onClick={() => setNoteReadOnly(false)}
                     >
                       Editar
                     </button>
                     <button
                       type="button"
-                      className={`btn sm ${editorPreferences.mode === 'reading' ? 'primary' : 'quiet'}`}
-                      aria-pressed={editorPreferences.mode === 'reading'}
-                      onClick={() =>
-                        setEditorPreferences((previous) => ({
-                          ...previous,
-                          mode: 'reading'
-                        }))
-                      }
+                      className={`btn sm ${noteReadOnly ? 'primary' : 'quiet'}`}
+                      aria-pressed={noteReadOnly}
+                      onClick={() => setNoteReadOnly(true)}
                     >
                       Ler
                     </button>
@@ -3166,7 +3157,7 @@ export default function App() {
                     }
                   >
                     <option value="full">Largura total</option>
-                    <option value="reading">Leitura (somente leitura)</option>
+                    <option value="reading">Leitura</option>
                     <option value="focus">Foco</option>
                   </select>
                   <button
@@ -3412,9 +3403,9 @@ export default function App() {
                       aria-label="Título da página"
                       value={current.title}
                       maxLength={160}
-                      readOnly={editorPreferences.mode === 'reading'}
+                      readOnly={noteReadOnly}
                       onChange={(e) => {
-                        if (editorPreferences.mode === 'reading') return
+                        if (noteReadOnly) return
                         const clean = e.target.value.replace(/[\r\n]+/g, ' ')
                         e.currentTarget.style.height = 'auto'
                         e.currentTarget.style.height = `${e.currentTarget.scrollHeight}px`
@@ -3458,7 +3449,7 @@ export default function App() {
                     {documentView(current.content) === 'note' ? <EditorPane
                       key={`${current.id}:note`}
                       content={current.content}
-                      readOnly={editorPreferences.mode === 'reading'}
+                      readOnly={noteReadOnly}
                       onError={message}
                       documents={pages}
                       onOpenDocument={(id) => void openPage(id)}

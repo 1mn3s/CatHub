@@ -1305,6 +1305,12 @@ export function EditorPane({
     }
   }, [wikiIndex, wikiMatch])
 
+  useEffect(() => {
+    if (editor && !editor.isDestroyed) {
+      editor.setEditable(!readOnly)
+    }
+  }, [editor, readOnly])
+
   if (!editor) return <div className="editor-loading">Preparando editor...</div>
 
   const { from, to } = editor.state.selection
@@ -1423,12 +1429,6 @@ export function EditorPane({
       <Icon size={17} />
     </button>
   )
-
-  useEffect(() => {
-    if (editor && !editor.isDestroyed) {
-      editor.setEditable(!readOnly)
-    }
-  }, [editor, readOnly])
 
   return (
     <div
