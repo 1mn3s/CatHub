@@ -43,8 +43,8 @@ const CloudAISettingsPanel = lazy(() =>
 const SyncSettingsPanel = lazy(() =>
   import('./SyncSettingsPanel').then((m) => ({ default: m.SyncSettingsPanel }))
 )
-const PersonalCloudPanel = lazy(() =>
-  import('./PersonalCloudPanel').then((m) => ({ default: m.PersonalCloudPanel }))
+const FolderSyncPanel = lazy(() =>
+  import('./FolderSyncPanel').then((m) => ({ default: m.FolderSyncPanel }))
 )
 const UpdatesSettingsPanel = lazy(() =>
   import('./UpdatesSettingsPanel').then((m) => ({ default: m.UpdatesSettingsPanel }))
@@ -139,7 +139,8 @@ const NAV_GROUPS: Array<{ title: string; items: NavItem[] }> = [
       {
         id: 'plugins',
         label: 'Plugins',
-        subtitle: 'Baixe novas suítes, gerencie os plugins instalados no header e recursos offline.',
+        subtitle:
+          'Baixe novas suítes, gerencie os plugins instalados no header e recursos offline.',
         Icon: Blocks
       }
     ]
@@ -184,7 +185,8 @@ const NAV_GROUPS: Array<{ title: string; items: NavItem[] }> = [
       {
         id: 'sync',
         label: 'Sincronização',
-        subtitle: 'Conecte sua nuvem pessoal ou sincronize por rede. Cópias de segurança ficam em Dados & Backup.',
+        subtitle:
+          'Sincronize por pasta (Drive, OneDrive ou Syncthing) ou por rede. Cópias de segurança ficam em Dados & Backup.',
         Icon: Cloud
       },
       {
@@ -216,9 +218,7 @@ function readEditorPrefs(): { mode: 'full' | 'reading' | 'focus'; fontSize: numb
     const raw = JSON.parse(localStorage.getItem('cathub.editor.v1') || 'null')
     return {
       mode: ['full', 'reading', 'focus'].includes(raw?.mode) ? raw.mode : 'reading',
-      fontSize: Number.isInteger(raw?.fontSize)
-        ? Math.max(14, Math.min(28, raw.fontSize))
-        : 18
+      fontSize: Number.isInteger(raw?.fontSize) ? Math.max(14, Math.min(28, raw.fontSize)) : 18
     }
   } catch {
     return { mode: 'reading', fontSize: 18 }
@@ -254,7 +254,9 @@ export function UnifiedSettingsModal({
   const learning = useLearning()
   const ai = useAI()
   const { plugins, openPlugin } = usePlugins()
-  const installedPluginsCount = plugins.filter((p) => p.installed && p.installKind === 'installed').length
+  const installedPluginsCount = plugins.filter(
+    (p) => p.installed && p.installKind === 'installed'
+  ).length
   const downloadablePluginsCount = plugins.filter((p) => !p.installed).length
 
   const importBackupRef = useRef<HTMLInputElement>(null)
@@ -291,9 +293,14 @@ export function UnifiedSettingsModal({
   }
 
   const quickPresets = THEME_PRESETS.filter((p) =>
-    ['classic-light', 'paper-ink', 'lavender-study', 'forest-dark', 'tokyo-night', 'oled-pure'].includes(
-      p.id
-    )
+    [
+      'classic-light',
+      'paper-ink',
+      'lavender-study',
+      'forest-dark',
+      'tokyo-night',
+      'oled-pure'
+    ].includes(p.id)
   )
 
   const currentNav = ALL_NAV_ITEMS.find((n) => n.id === section) || ALL_NAV_ITEMS[0]
@@ -340,11 +347,14 @@ export function UnifiedSettingsModal({
                         aria-hidden="true"
                       />
                     )}
-                    {id === 'plugins' && (installedPluginsCount > 0 || downloadablePluginsCount > 0) && (
-                      <span className="usm-nav-badge" aria-hidden="true">
-                        {installedPluginsCount > 0 ? installedPluginsCount : downloadablePluginsCount}
-                      </span>
-                    )}
+                    {id === 'plugins' &&
+                      (installedPluginsCount > 0 || downloadablePluginsCount > 0) && (
+                        <span className="usm-nav-badge" aria-hidden="true">
+                          {installedPluginsCount > 0
+                            ? installedPluginsCount
+                            : downloadablePluginsCount}
+                        </span>
+                      )}
                   </button>
                 ))}
               </div>
@@ -570,7 +580,8 @@ export function UnifiedSettingsModal({
                       disabled={backupBusy}
                       onClick={onBackup}
                     >
-                      <Download size={15} /> {backupBusy ? 'Preparando backup…' : 'Exportar notas e links'}
+                      <Download size={15} />{' '}
+                      {backupBusy ? 'Preparando backup…' : 'Exportar notas e links'}
                     </button>
                   </div>
                   <div className="usm-shortcut-grid">
@@ -838,8 +849,7 @@ export function UnifiedSettingsModal({
                           checked={studyDraft.notifications}
                           onChange={(e) => {
                             const enabled = e.target.checked
-                            if (!enabled)
-                              setStudyDraft((v) => v && { ...v, notifications: false })
+                            if (!enabled) setStudyDraft((v) => v && { ...v, notifications: false })
                             else if (typeof Notification !== 'undefined')
                               void Notification.requestPermission().then((permission) =>
                                 setStudyDraft(
@@ -877,11 +887,7 @@ export function UnifiedSettingsModal({
             {section === 'sync' && (
               <Suspense fallback={<LoadingState label="Carregando sincronização…" />}>
                 <div className="usm-stack">
-                  <PersonalCloudPanel
-                    onSynced={onSynced}
-                    onPrepare={onPrepareVault}
-                    onOpenSecurity={() => setSection('security')}
-                  />
+                  <FolderSyncPanel onSynced={onSynced} onPrepare={onPrepareVault} />
                   <details className="usm-card">
                     <summary style={{ cursor: 'pointer', fontWeight: 600 }}>
                       Sincronização direta por rede local, Tailscale ou celular (Android)
@@ -910,14 +916,19 @@ export function UnifiedSettingsModal({
                   <h4>
                     <Download size={16} /> Backup de notas
                   </h4>
-                  <p>Preserva o conteúdo das notas, textos e links. Imagens, vídeos e outros arquivos da galeria não são incluídos. Baixe a galeria separadamente para guardar esses arquivos.</p>
+                  <p>
+                    Preserva o conteúdo das notas, textos e links. Imagens, vídeos e outros arquivos
+                    da galeria não são incluídos. Baixe a galeria separadamente para guardar esses
+                    arquivos.
+                  </p>
                   <button
                     type="button"
                     className="btn secondary"
                     disabled={backupBusy}
                     onClick={onBackup}
                   >
-                    <Download size={16} /> {backupBusy ? 'Preparando backup…' : 'Exportar notas e links'}
+                    <Download size={16} />{' '}
+                    {backupBusy ? 'Preparando backup…' : 'Exportar notas e links'}
                   </button>
                 </section>
 
@@ -931,8 +942,7 @@ export function UnifiedSettingsModal({
                     disabled={restoreBusy}
                     onClick={() => importBackupRef.current?.click()}
                   >
-                    <Upload size={16} />{' '}
-                    {restoreBusy ? 'Importando…' : 'Selecionar backup JSON'}
+                    <Upload size={16} /> {restoreBusy ? 'Importando…' : 'Selecionar backup JSON'}
                   </button>
                   <input
                     ref={importBackupRef}
@@ -973,9 +983,9 @@ export function UnifiedSettingsModal({
                   </div>
                   {orphanReport && orphanReport.count > 0 && (
                     <p className="empty-mini">
-                      {orphanReport.imagesCount} imagem(ns) (
-                      {formatBytes(orphanReport.imagesBytes)}) · {orphanReport.assetsCount}{' '}
-                      anexo(s) ({formatBytes(orphanReport.assetsBytes)})
+                      {orphanReport.imagesCount} imagem(ns) ({formatBytes(orphanReport.imagesBytes)}
+                      ) · {orphanReport.assetsCount} anexo(s) (
+                      {formatBytes(orphanReport.assetsBytes)})
                     </p>
                   )}
                   {orphanReport && orphanReport.count === 0 && (
@@ -987,7 +997,10 @@ export function UnifiedSettingsModal({
 
             {section === 'security' && (
               <Suspense fallback={<LoadingState label="Carregando segurança local…" />}>
-                <div className="usm-stack"><OfflineVaultPanel onPrepare={onPrepareVault ?? (async () => true)} /><LocalLockPanel onLockNow={onLogout} /></div>
+                <div className="usm-stack">
+                  <OfflineVaultPanel onPrepare={onPrepareVault ?? (async () => true)} />
+                  <LocalLockPanel onLockNow={onLogout} />
+                </div>
               </Suspense>
             )}
           </div>

@@ -30,7 +30,7 @@ import { workspaceRoutes } from './modules/local-workspace/routes.js'
 import { flashcardRoutes } from './modules/flashcards/routes.js'
 import { knowledgeRoutes } from './modules/knowledge/routes.js'
 import { syncRoutes } from './modules/sync/routes.js'
-import { personalCloudRoutes } from './modules/sync/personal-cloud-routes.js'
+import { folderSyncRoutes } from './modules/sync/folder-routes.js'
 import { updateRoutes } from './modules/updates/routes.js'
 import { pluginRoutes } from './modules/plugins/routes.js'
 import { resourceRoutes } from './modules/resources/routes.js'
@@ -153,7 +153,7 @@ export function createApp() {
   app.route('/api', flashcardRoutes())
   app.route('/api', knowledgeRoutes())
   app.route('/api', syncRoutes())
-  app.route('/api', personalCloudRoutes())
+  app.route('/api', folderSyncRoutes())
   app.route('/api', updateRoutes())
   app.route('/api', pluginRoutes())
   app.route('/api', resourceRoutes())

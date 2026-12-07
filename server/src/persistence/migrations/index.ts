@@ -5,6 +5,8 @@ import { installedPluginPackages } from './025-installed-plugin-packages.js'
 import { pageRevision } from './026-page-revision.js'
 import { syncAssets } from './027-sync-assets.js'
 import { personalCloud } from './028-personal-cloud.js'
+import { cloudAutoSync } from './029-cloud-auto-sync.js'
+import { folderSync } from './030-folder-sync.js'
 import { curriculumImport } from './006-curriculum-import.js'
 import { ai } from './007-ai.js'
 // These migrations already shipped on the chat/knowledge development branches.
@@ -59,7 +61,9 @@ export const migrations: readonly Migration[] = [
   installedPluginPackages,
   pageRevision,
   syncAssets,
-  personalCloud
+  personalCloud,
+  cloudAutoSync,
+  folderSync
 ]
 
 export function migrate(db: Database.Database, steps: readonly Migration[] = migrations) {

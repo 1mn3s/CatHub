@@ -66,7 +66,7 @@ export type MirrorConfig = {
 
 export type CloudFolderSuggestion = {
   label: string
-  provider: 'google-drive' | 'onedrive' | 'dropbox' | 'local'
+  provider: 'google-drive' | 'onedrive' | 'dropbox' | 'syncthing' | 'local'
   path: string
 }
 
@@ -208,6 +208,10 @@ export function detectCloudFolders(): CloudFolderSuggestion[] {
     { label: 'Google Drive', provider: 'google-drive', base: join(home, 'Google Drive') },
     { label: 'Google Drive', provider: 'google-drive', base: join(home, 'GoogleDrive') },
     { label: 'Dropbox', provider: 'dropbox', base: join(home, 'Dropbox') },
+    ...(existsSync(join(home, 'Sync', '.stfolder'))
+      ? [{ label: 'Syncthing (Sync)', provider: 'syncthing' as const, base: join(home, 'Sync') }]
+      : []),
+    { label: 'Syncthing', provider: 'syncthing', base: join(home, 'Syncthing') },
     { label: 'Documentos (Este PC)', provider: 'local', base: join(home, 'Documents') },
     { label: 'Documentos (Este PC)', provider: 'local', base: join(home, 'Documentos') },
     { label: 'Área de Trabalho (Este PC)', provider: 'local', base: join(home, 'Desktop') }

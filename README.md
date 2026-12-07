@@ -10,7 +10,7 @@ Consulte as [notas da versão 1.2.1](docs/RELEASE-v1.2.1.md), as [notas da vers�
 
 ## Funcionalidades
 
-A integração de nuvem pessoal com Supabase está descrita no [guia de configuração e privacidade](docs/personal-cloud.md). Ela mantém o uso offline e exige configuração do banco e autorização da sua conta antes da primeira conexão.
+A sincronização automática de notas por pasta (Google Drive, OneDrive ou Syncthing) está descrita no [guia de sincronização por pasta](docs/folder-sync.md). Com Drive/OneDrive cada pessoa usa a própria conta; com Syncthing dispensa conta em nuvem, mas precisa dos dispositivos conectados ao mesmo tempo para transferir — sem banco hospedado, e-mail ou servidor central do CatHub.
 
 - Biblioteca com páginas/subpáginas, pastas, favoritos, organização em lote, importação de texto/Markdown, busca FTS5, backlinks e grafo.
 - Editor Tiptap com tabelas, listas, imagens, detalhes, código, fórmulas e diagramas; abas, salvamento automático, revisões e lixeira.

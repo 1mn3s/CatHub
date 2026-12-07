@@ -14,7 +14,11 @@ function addFile(archivePath, diskPath) {
   if (normalized.startsWith('/') || normalized.includes('..')) {
     throw new Error(`Invalid archive path: ${normalized}`)
   }
-  if (/^(?:server\/)?(?:data(?:-backup-[^/]*)?|uploads|backups)(\/|$)|(^|\/)(?:\.env(?:\.[^/]*)?|ai-cloud-keys\.json)(\/|$)|\.(?:sqlite(?:-wal|-shm)?|db)$/i.test(normalized)) {
+  if (
+    /^(?:server\/)?(?:data(?:-backup-[^/]*)?|uploads|backups)(\/|$)|(^|\/)(?:\.env(?:\.[^/]*)?|ai-cloud-keys\.json)(\/|$)|\.(?:sqlite(?:-wal|-shm)?|db)$/i.test(
+      normalized
+    )
+  ) {
     throw new Error(`Personal data must never be bundled: ${normalized}`)
   }
   files.push({ path: normalized, data: readFileSync(diskPath) })
@@ -49,9 +53,18 @@ if (!existsSync(join(serverDist, 'index.js'))) {
 }
 addBuffer(
   'server/package.json',
-  Buffer.from(JSON.stringify({ name: '@lm-study-hub/server', type: 'module', private: true }) + '\n')
+  Buffer.from(
+    JSON.stringify({ name: '@lm-study-hub/server', type: 'module', private: true }) + '\n'
+  )
 )
-addDir('server/dist', serverDist, (rel) => !rel.endsWith('.map') && !rel.endsWith('.test.js'))
+addDir(
+  'server/dist',
+  serverDist,
+  (rel) =>
+    !rel.endsWith('.map') &&
+    !rel.endsWith('.test.js') &&
+    (!rel.endsWith('.js') || existsSync(join(root, 'server/src', rel.replace(/\.js$/, '.ts'))))
+)
 
 // 3. Compiled React frontend
 const webDist = resolve(root, 'web/dist')
@@ -76,7 +89,8 @@ const runtimePackages = [
 
 // Keep new backend dependencies from shipping successfully in development but
 // disappearing from the standalone application.
-const serverDependencies = JSON.parse(readFileSync(join(root, 'server/package.json'), 'utf8')).dependencies || {}
+const serverDependencies =
+  JSON.parse(readFileSync(join(root, 'server/package.json'), 'utf8')).dependencies || {}
 for (const pkg of Object.keys(serverDependencies)) {
   if (pkg !== 'better-sqlite3' && !runtimePackages.includes(pkg)) {
     throw new Error(`Server dependency missing from the desktop runtime package list: ${pkg}`)
@@ -88,7 +102,10 @@ for (const pkg of runtimePackages) {
   if (!existsSync(pkgDir)) throw new Error(`Missing runtime dependency: ${pkg}`)
   addDir(`node_modules/${pkg}`, pkgDir, (rel, isDir) => {
     const lower = rel.toLowerCase()
-    if (isDir && ['test', 'tests', '__tests__', 'example', 'examples', 'docs'].includes(lower.split('/').pop()))
+    if (
+      isDir &&
+      ['test', 'tests', '__tests__', 'example', 'examples', 'docs'].includes(lower.split('/').pop())
+    )
       return false
     if (!isDir && (lower.endsWith('.map') || lower.endsWith('.d.ts') || lower.endsWith('.md')))
       return false

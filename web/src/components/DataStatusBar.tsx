@@ -1,5 +1,14 @@
 import { useCallback, useEffect, useState } from 'react'
-import { CheckCircle2, Cloud, CloudOff, HardDrive, Loader2, ShieldAlert, ShieldCheck } from 'lucide-react'
+import {
+  CheckCircle2,
+  Cloud,
+  CloudOff,
+  FolderSync,
+  HardDrive,
+  Loader2,
+  ShieldAlert,
+  ShieldCheck
+} from 'lucide-react'
 import { api } from '../api'
 
 export type LocalSaveState = 'saved' | 'saving' | 'error'
@@ -11,9 +20,10 @@ type SyncSummary = {
   lastSyncStatus: string
 }
 
-type PersonalCloudSummary = {
+type FolderSyncSummary = {
   connected: boolean
-  email: string
+  targetDir: string
+  autoSyncEnabled: boolean
   pendingChanges: number
   lastSyncAt: string | null
   lastStatus: string
@@ -52,19 +62,19 @@ export function DataStatusBar({
   onOpenBackup: () => void
 }) {
   const [syncInfo, setSyncInfo] = useState<SyncSummary | null>(null)
-  const [cloudInfo, setCloudInfo] = useState<PersonalCloudSummary | null>(null)
+  const [folderInfo, setFolderInfo] = useState<FolderSyncSummary | null>(null)
   const [lastVerifiedBackup, setLastVerifiedBackup] = useState<string | null>(null)
   const [backupConfigured, setBackupConfigured] = useState(false)
 
   const refresh = useCallback(async () => {
     try {
-      const [syncRes, cloudRes, mirrorRes] = await Promise.all([
+      const [syncRes, folderRes, mirrorRes] = await Promise.all([
         api<SyncSummary>('/sync/status').catch(() => null),
-        api<PersonalCloudSummary>('/personal-cloud/status').catch(() => null),
+        api<FolderSyncSummary>('/folder-sync/status').catch(() => null),
         api<MirrorSummary>('/backup/mirror').catch(() => null)
       ])
       if (syncRes) setSyncInfo(syncRes)
-      if (cloudRes) setCloudInfo(cloudRes)
+      if (folderRes) setFolderInfo(folderRes)
       if (mirrorRes?.safety) {
         setBackupConfigured(Boolean(mirrorRes.safety.configured))
         setLastVerifiedBackup(mirrorRes.safety.lastVerifiedAt || null)
@@ -81,18 +91,32 @@ export function DataStatusBar({
   useEffect(() => {
     const onConfigChanged = () => void refresh()
     window.addEventListener('cathub:sync-config-changed', onConfigChanged)
-    return () => window.removeEventListener('cathub:sync-config-changed', onConfigChanged)
+    window.addEventListener('cathub:folder-synced', onConfigChanged)
+    return () => {
+      window.removeEventListener('cathub:sync-config-changed', onConfigChanged)
+      window.removeEventListener('cathub:folder-synced', onConfigChanged)
+    }
   }, [refresh])
 
-  const cloudConnected = Boolean(cloudInfo?.connected)
-  const cloudPending = cloudConnected ? cloudInfo?.pendingChanges ?? 0 : 0
-  const lanPending = syncInfo?.role === 'client' ? syncInfo.pendingChanges ?? 0 : 0
-  const pending = cloudConnected ? cloudPending : lanPending
-  const syncActive = cloudConnected || syncInfo?.role === 'client' || syncInfo?.role === 'server'
-  const syncLabel = cloudConnected
-    ? cloudPending > 0
-      ? `Nuvem: ${cloudPending} pendente(s)`
-      : 'Minha nuvem sincronizada'
+  const folderConnected = Boolean(folderInfo?.connected)
+  const folderPending = folderConnected ? (folderInfo?.pendingChanges ?? 0) : 0
+  const lanPending = syncInfo?.role === 'client' ? (syncInfo.pendingChanges ?? 0) : 0
+  const pending = folderConnected ? folderPending : lanPending
+  const syncActive = folderConnected || syncInfo?.role === 'client' || syncInfo?.role === 'server'
+  const folderError =
+    folderConnected && ['error', 'password-required'].includes(folderInfo?.lastStatus || '')
+  const syncLabel = folderConnected
+    ? folderError
+      ? 'Pasta: precisa de atenção'
+      : folderInfo?.lastStatus === 'waiting'
+        ? 'Aguardando arquivos na pasta'
+        : folderPending > 0
+          ? `Pasta: ${folderPending} pendente(s)`
+          : !folderInfo?.lastSyncAt
+            ? 'Pasta: aguardando sincronização'
+            : !folderInfo.autoSyncEnabled
+              ? 'Pasta: automática pausada'
+              : 'Arquivos atualizados na pasta'
     : syncInfo?.role === 'client'
       ? lanPending > 0
         ? `${lanPending} pendente(s) de sincronização`
@@ -100,8 +124,8 @@ export function DataStatusBar({
       : syncInfo?.role === 'server'
         ? 'Servidor de sync ativo'
         : 'Sync entre dispositivos desativado'
-  const syncTooltip = cloudConnected
-    ? `Minha nuvem (${cloudInfo?.email || 'conectada'})${cloudInfo?.lastSyncAt ? ` · último sync: ${shortDate(cloudInfo.lastSyncAt)}` : ''}. Clique para sincronizar ou gerenciar.`
+  const syncTooltip = folderConnected
+    ? `${folderInfo?.targetDir || 'Pasta conectada'}${folderInfo?.lastSyncAt ? ` · última troca com a pasta: ${shortDate(folderInfo.lastSyncAt)}` : ''}. O Drive, OneDrive ou Syncthing gerencia a transferência entre dispositivos. Clique para gerenciar.`
     : 'Indica se há notas modificadas ou excluídas aguardando envio para outro dispositivo.'
 
   return (
@@ -128,11 +152,13 @@ export function DataStatusBar({
 
       <button
         type="button"
-        className={`data-status-pill ${pending > 0 ? 'is-pending' : cloudConnected ? 'is-ok' : ''}`}
+        className={`data-status-pill ${folderError ? 'is-error' : pending > 0 ? 'is-pending' : folderConnected && folderInfo?.lastStatus === 'ok' ? 'is-ok' : ''}`}
         title={syncTooltip}
         onClick={onOpenSync}
       >
-        {syncActive ? (
+        {folderConnected ? (
+          <FolderSync size={13} aria-hidden="true" />
+        ) : syncActive ? (
           <Cloud size={13} aria-hidden="true" />
         ) : (
           <CloudOff size={13} aria-hidden="true" />

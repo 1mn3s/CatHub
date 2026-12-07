@@ -2188,18 +2188,3 @@ button.data-status-pill:hover {
   gap: 10px;
   margin-top: 4px;
 }
-.personal-cloud-card .personal-cloud-form fieldset {
-  display: grid;
-  gap: 12px;
-  border: 0;
-  padding: 0;
-  margin: 0;
-  min-width: 0;
-}
-.personal-cloud-status dl { display: flex; flex-wrap: wrap; gap: 16px 32px; margin: 16px 0; }
-.personal-cloud-status dt { font-size: .82rem; opacity: .75; }
-.personal-cloud-status dd { margin: 4px 0 0; font-weight: 600; }
-.personal-cloud-project { overflow-wrap: anywhere; }
-.personal-cloud-disconnect { margin-top: 16px; }
-.personal-cloud-disconnect summary { cursor: pointer; }
-.personal-cloud-error { color: var(--danger, #dc5252); overflow-wrap: anywhere; }

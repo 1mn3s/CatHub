@@ -9,7 +9,7 @@ test('banco das branches chat/knowledge V15 inicia sem reescrever histórico ou 
   try {
     db.pragma('foreign_keys = ON')
     migrate(db, migrations.slice(0, 15))
-    assert.equal(migrations.at(-1)?.version, 28)
+    assert.equal(migrations.at(-1)?.version, 30)
     db.prepare('INSERT INTO users VALUES(?,?,?,?)').run('owner', 'fixture', 'hash', '2026-01-01')
     db.prepare('INSERT INTO chat_conversations VALUES(?,?,?,?,?,?,?)').run(
       'chat',
@@ -54,6 +54,20 @@ test('banco das branches chat/knowledge V15 inicia sem reescrever histórico ou 
   } finally {
     db.close()
   }
+})
+
+test('conexão de nuvem existente preserva a chave e começa com sincronização automática desativada', () => {
+  const db = new Database(':memory:')
+  try {
+    db.pragma('foreign_keys = ON')
+    migrate(db, migrations.slice(0, 28))
+    db.prepare('INSERT INTO users VALUES(?,?,?,?)').run('owner', 'fixture', 'hash', '2026-01-01')
+    db.prepare('INSERT INTO cloud_sync_config(user_id,project_url,publishable_key,owner_id,email,secret_blob) VALUES(?,?,?,?,?,?)')
+      .run('owner', 'https://fixture.supabase.co', 'public-key', 'auth-owner', 'owner@example.test', 'legacy-encrypted-secret')
+    migrate(db)
+    const connection = db.prepare('SELECT secret_blob,owner_id,auto_sync_enabled FROM cloud_sync_config WHERE user_id=?').get('owner')
+    assert.deepEqual(connection, { secret_blob: 'legacy-encrypted-secret', owner_id: 'auth-owner', auto_sync_enabled: 0 })
+  } finally { db.close() }
 })
 
 test('migração adota banco V1 e preserva usuários, sessões, páginas e uploads', () => {

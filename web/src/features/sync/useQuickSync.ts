@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import { api } from '../../api'
 import type { Page } from '../../types'
+import { useFolderAutoSync } from './useFolderAutoSync'
 
 export type SyncMeta = {
   role: 'off' | 'client' | 'server'
@@ -28,6 +29,15 @@ export function useQuickSync({
   onRefreshedActivePage,
   message
 }: Options) {
+  useFolderAutoSync({
+    userId,
+    saveState,
+    flushAll,
+    clearCache,
+    refreshList,
+    activeIdRef,
+    onRefreshedActivePage
+  })
   const [syncMeta, setSyncMeta] = useState<SyncMeta>({ role: 'off', autoSyncMinutes: 0 })
   const [syncBusy, setSyncBusy] = useState(false)
 
@@ -66,7 +76,9 @@ export function useQuickSync({
         clearCache()
         await refreshList()
         if (activeIdRef.current) {
-          const refreshed = await api<{ page: Page }>(`/pages/${activeIdRef.current}`).catch(() => null)
+          const refreshed = await api<{ page: Page }>(`/pages/${activeIdRef.current}`).catch(
+            () => null
+          )
           if (refreshed?.page && activeIdRef.current === refreshed.page.id) {
             onRefreshedActivePage(refreshed.page)
           }

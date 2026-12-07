@@ -21,6 +21,11 @@ try {
     offset += 8
     assert.ok(/^(?:node(?:\.exe)?|server\/(?:package\.json|dist\/.+)|web\/dist\/.+|node_modules\/.+)$/.test(name), name)
     assert.ok(!/(^|\/)(?:\.env[^/]*|ai-cloud-keys\.json)(\/|$)|\.(?:sqlite(?:-wal|-shm)?|db)$|\.test\.js$/i.test(name), name)
+    assert.ok(!/^server\/dist\/modules\/sync\/(?:personal-cloud|supabase-transport|cloud-project|cloud-device-secret|cloud-crypto|cloud-merge)(?:[-.]|$)/.test(name), 'Retired hosted-sync module must not ship: ' + name)
+    if (name.endsWith('.js')) {
+      const code = archive.subarray(offset, offset + size).toString('utf8')
+      assert.ok(!/sb_publishable_[A-Za-z0-9_-]+|https:\/\/[a-z0-9-]+\.supabase\.co/.test(code), 'Hosted personal-cloud credentials must not ship: ' + name)
+    }
     const target = resolve(temporary, name)
     assert.ok(target.startsWith(temporary + sep), name)
     mkdirSync(dirname(target), { recursive: true })
