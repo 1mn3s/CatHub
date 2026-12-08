@@ -10,6 +10,14 @@ import {
 import { attachmentBadge, countDescendants } from './organization.ts'
 import type { PageMeta } from '../../types.ts'
 
+test('saved study notes retain canonical local evidence links and reject arbitrary local links', () => {
+  const id = '11111111-1111-4111-8111-111111111111'
+  const url = `/api/notebooks/${id}/sources/${id}/chunks/${id}?revision=1&start=0&end=100`
+  const valid = parseInlineMarkdown(`[1](${url})`)
+  assert.equal(valid[0].marks?.[0].attrs?.href, url)
+  assert.equal(parseInlineMarkdown('[bad](/api/auth/logout)')[0].marks, undefined)
+})
+
 test('TXT e Markdown importam livros completos, incluindo o último bloco', () => {
   const paragraphs = Array.from({ length: 16000 }, (_, i) => `Parágrafo ${i}: ${'texto de OCR '.repeat(25)}`)
   paragraphs.push('FIM_INTEGRAL_DO_LIVRO')

@@ -76,7 +76,8 @@ const validCalloutVariants = new Set(['note', 'tip', 'warning', 'important', 'de
 const validHighlightColors = new Set(['yellow', 'green', 'blue', 'pink', 'purple'])
 const safeLink = (href: string) =>
   href.length < 1800 &&
-  (/^(https?:\/\/|mailto:)/i.test(href) || /^#document=[a-z0-9-]{1,100}$/i.test(href) || /^\/api\/workspace\/assets\/[a-z0-9-]{1,100}$/i.test(href))
+  (/^(https?:\/\/|mailto:)/i.test(href) || /^#document=[a-z0-9-]{1,100}$/i.test(href) || /^\/api\/workspace\/assets\/[a-z0-9-]{1,100}$/i.test(href) ||
+    /^\/api\/notebooks\/[a-f0-9-]{36}\/sources\/[a-f0-9-]{36}\/chunks\/[a-f0-9-]{36}\?revision=\d+&start=\d+&end=\d+$/i.test(href))
 function sanitizeNode(node: unknown, depth = 0): RichNode {
   if (
     depth > 35 ||

@@ -6,6 +6,7 @@ export type Block =
   | { type: 'quote'; lines: string[] }
   | { type: 'hr' }
   | { type: 'paragraph'; lines: string[] }
+  | { type: 'table'; headers: string[]; rows: string[][] }
 
 export function parseBlocks(markdown: string): Block[] {
   const lines = markdown.replace(/\r\n?/g, '\n').split('\n')
@@ -32,6 +33,15 @@ export function parseBlocks(markdown: string): Block[] {
 
     if (!line.trim()) {
       i++
+      continue
+    }
+
+    if (line.includes('|') && /^\s*\|?\s*:?-{3,}:?\s*(?:\|\s*:?-{3,}:?\s*)+\|?\s*$/.test(lines[i + 1] || '')) {
+      const cells = (row: string) => row.trim().replace(/^\|/, '').replace(/\|$/, '').split(/(?<!\\)\|/).map(cell => cell.trim().replace(/\\\|/g, '|'))
+      const headers = cells(line), rows: string[][] = []
+      i += 2
+      while (i < lines.length && lines[i].trim() && lines[i].includes('|')) rows.push(cells(lines[i++]))
+      blocks.push({ type: 'table', headers, rows })
       continue
     }
 
@@ -82,6 +92,7 @@ export function parseBlocks(markdown: string): Block[] {
     while (
       i < lines.length &&
       lines[i].trim() &&
+      !(lines[i].includes('|') && /^\s*\|?\s*:?-{3,}:?\s*(?:\|\s*:?-{3,}:?\s*)+\|?\s*$/.test(lines[i + 1] || '')) &&
       !/^ {0,3}(`{3,}|~{3,})/.test(lines[i]) &&
       !/^(#{1,4})\s+/.test(lines[i]) &&
       !/^\s*>\s?/.test(lines[i]) &&

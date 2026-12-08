@@ -10,6 +10,10 @@ import {
 } from './cloud-providers.js'
 import { AppError } from '../../http/errors.js'
 import { retrievalQuery, scanDocument } from './document-retrieval.js'
+import * as notebooks from '../notebooks/service.js'
+import { finalInstructions, prepareAnalysis } from '../notebooks/analysis.js'
+import { verifyCitationMarkers } from '../notebooks/citations.js'
+import { stmt as notebookStatement } from '../../persistence/connection.js'
 import * as repo from './repository.js'
 import {
   approvedEndpoint,
@@ -322,6 +326,7 @@ function timeoutMs() {
 }
 export function aiError(error: unknown, signal?: AbortSignal) {
   const reason = signal?.aborted ? signal.reason : error
+  if (reason instanceof AppError && reason.status < 500) return new AIError('CONTEXT', reason.message)
   return reason instanceof AIError
     ? reason
     : new AIError(
@@ -357,6 +362,34 @@ export function start(uid: string, input: ChatInput) {
   if (!value.model) throw new AppError('Selecione um modelo instalado e salve a configuração', 400)
   if (input.conversationId && !repo.getConversation(uid, input.conversationId))
     throw new AppError('Conversa não encontrada', 404)
+  let baseSources: ChatSource[] | undefined
+  if (input.conversationId) {
+    const conversation = repo.getConversation(uid, input.conversationId)!
+    if (conversation.notebookId && input.notebookId && conversation.notebookId !== input.notebookId)
+      throw new AppError('Abra uma nova conversa para trocar de caderno.', 409)
+    if (!input.notebookId && conversation.notebookId) input = { ...input, notebookId: conversation.notebookId }
+    if (input.notebookId && !conversation.notebookId && conversation.messageCount)
+      throw new AppError('Abra uma nova conversa para usar este caderno.', 409)
+    if (input.notebookBasedOn !== undefined) {
+      const message = conversation.messages[input.notebookBasedOn]
+      if (!input.notebookId || message?.role !== 'assistant' || !message.sources.some(source => source.citations?.length))
+        throw new AppError('Selecione uma resposta salva deste caderno com referências para gerar materiais.', 400)
+      const references = message.sources.flatMap(source => source.citations || [])
+      baseSources = notebooks.verifiedSources(uid, input.notebookId, references)
+      input = { ...input, notebookBaseText: message.content }
+    }
+  }
+  if (input.notebookId) {
+    notebooks.notebook(uid, input.notebookId)
+    if (input.selection || input.deepResearch || input.useWebSearch || input.attachments?.length || input.sourcePageIds?.length)
+      throw new AppError('Use as fontes do caderno nesta conversa. Abra uma conversa geral para outros anexos ou pesquisa web.', 400)
+    if (input.conversationId) notebookStatement('UPDATE chat_conversations SET notebook_id=? WHERE id=? AND user_id=?').run(input.notebookId, input.conversationId, uid)
+    if (input.notebookBaseText || input.notebookAnalysis === 'summary' || input.notebookAnalysis === 'compare') {
+      // These workflows supply their own complete source context. Old chat turns must
+      // not consume the reading budget or override the independently prepared evidence.
+      input = { ...input, messages: [input.messages.filter(message => message.role === 'user').at(-1)!] }
+    }
+  }
   if (active.has(uid))
     throw new AppError('Já existe uma geração ativa. Cancele antes de iniciar outra.', 409)
   const controller = new AbortController()
@@ -395,7 +428,8 @@ export function start(uid: string, input: ChatInput) {
   const historyChars = input.messages.reduce((sum, message) => sum + message.content.length, 0)
   const reservedOutputTokens = Math.min(profile.numPredict, Math.floor(profile.numCtx * 0.6))
   const contextBudget = Math.max(600, Math.min(24000,
-    (profile.numCtx - reservedOutputTokens) * 3 - 3500 - historyChars - input.selection.length - profile.systemPrompt.length))
+    (profile.numCtx - reservedOutputTokens) * 3 - 3500 - historyChars - input.selection.length - profile.systemPrompt.length -
+    (input.attachments || []).reduce((sum, file) => sum + file.content.length, 0)))
   const attachedSources = input.sourcePageIds?.length
     ? repo.readPagesForContext(uid, input.sourcePageIds, contextBudget, localQuery)
     : []
@@ -413,6 +447,39 @@ export function start(uid: string, input: ChatInput) {
   async function* output(): AsyncGenerator<StreamChunk> {
     let response = ''
     try {
+      let notebookSources: ChatSource[] = []
+      let notebookAdapter: ProviderAdapter | undefined
+      let notebookSnapshot: ReturnType<typeof notebooks.selectedSources> | undefined
+      let notebookAppendix = ''
+      if (input.notebookId) {
+        if (input.notebookBaseText || input.notebookAnalysis === 'summary' || input.notebookAnalysis === 'compare') {
+          if (value.mode === 'GEMINI' || value.mode === 'CLOUD') notebookAdapter = providerFor(value, uid)
+          else {
+            const detected = await detectModelsWithFallback(value.endpoint, controller.signal)
+            if (!detected.models.some(model => model.name === value.model)) throw new AIError('MODEL', 'Modelo local não instalado.')
+            notebookAdapter = detected.adapter
+          }
+          for await (const event of prepareAnalysis({ uid, input, settings: value, adapter: notebookAdapter, profile,
+            budget: contextBudget, signal: controller.signal, onActivity: resetTimer, baseSources,
+            checkConsent: () => {
+              const current = repo.readSettings(uid)
+              if (!current.consent || current.mode !== value.mode || current.endpoint !== value.endpoint || current.model !== value.model)
+                throw new AppError('A conexão de IA mudou durante a análise. Repita com a configuração atual.', 409)
+            } })) {
+            resetTimer()
+            if (event.type === 'prepared') { notebookSources = event.sources; notebookSnapshot = event.snapshot; notebookAppendix = event.appendix || ''; input = { ...input, notebookNotice: event.notice } }
+            else yield event
+          }
+        } else {
+          yield { type: 'status', phase: 'retrieving', detail: 'Consultando as fontes selecionadas do caderno…' }
+          const found = await notebooks.search(uid, input.notebookId, localQuery, contextBudget, controller.signal)
+          if (!found.sources.length) throw new AppError('Nenhum trecho disponível. Selecione fontes e aguarde o processamento do caderno.', 409)
+          notebookSources = found.sources
+          input = { ...input, notebookNotice: found.warnings.join(' ') }
+        }
+        if (input.notebookNotice) yield { type: 'status', phase: 'coverage', detail: input.notebookNotice }
+        input = { ...input, notebookTask: finalInstructions(input) }
+      }
       let sources: ChatSource[]
       let effectiveProfile = profile
       if (input.deepResearch && lastUserMessage.trim()) {
@@ -482,12 +549,15 @@ export function start(uid: string, input: ChatInput) {
           input.useWebSearch && lastUserMessage.trim()
             ? await searchWebForAi(lastUserMessage, controller.signal)
             : []
-        sources = [...localSources, ...webSources]
+        sources = input.notebookId ? notebookSources : [...localSources, ...webSources]
       }
       const cached = modelsCache.get(value.endpoint)
       let installed: Model[]
       let adapter: ProviderAdapter
-      if (value.mode === 'GEMINI' || value.mode === 'CLOUD') {
+      if (notebookAdapter) {
+        adapter = notebookAdapter
+        installed = [{ name: value.model, size: 0 }]
+      } else if (value.mode === 'GEMINI' || value.mode === 'CLOUD') {
         installed = [{ name: value.model, size: 0 }]
         adapter = providerFor(value, uid)
       } else if (cached && Date.now() - cached.at < MODELS_CACHE_TTL_MS) {
@@ -504,7 +574,7 @@ export function start(uid: string, input: ChatInput) {
           'MODEL',
           'Modelo local não instalado ou não permitido. Atualize a lista de modelos.'
         )
-      if (sources.length) {
+      if (sources.length && !input.notebookId) {
         yield { type: 'sources', sources }
       }
       const responseLimit = input.deepResearch ? MAX_DEEP_RESEARCH_RESPONSE : MAX_RESPONSE
@@ -521,7 +591,7 @@ export function start(uid: string, input: ChatInput) {
             const remaining = responseLimit - response.length
             const text = token.slice(0, remaining)
             response += text
-            if (text) yield { type: 'token', text }
+            if (text && !input.notebookId) yield { type: 'token', text }
             if (token.length > remaining)
               throw new AIError('LIMIT', 'Limite de tamanho da resposta atingido. O texto parcial está disponível na tela.')
           }
@@ -539,6 +609,22 @@ export function start(uid: string, input: ChatInput) {
       }
       if (controller.signal.aborted) throw controller.signal.reason
       if (!response.trim()) throw new AIError('EMPTY', 'O modelo não retornou texto.')
+      if (input.notebookId) {
+        if (notebookSnapshot) notebooks.assertSnapshot(uid, input.notebookId, notebookSnapshot, true, Boolean(input.notebookBaseText))
+        const references = new Map(sources.flatMap(source => source.citations || []).map(ref => [ref.id, ref]))
+        const checked = verifyCitationMarkers(response + notebookAppendix, references)
+        const evidence = checked.used.length ? checked.used : [...references.values()].slice(0, 8)
+        sources = notebooks.verifiedSources(uid, input.notebookId, evidence)
+        response = checked.text
+        const notices = [input.notebookNotice, ...checked.warnings].filter(Boolean)
+        if (notices.length) response += '\n\n---\n' + notices.join('\n\n')
+        if (!checked.used.length && sources.length) response += '\n\nTrechos consultados (confira a relação com as afirmações):\n' +
+          sources.flatMap(source => source.citations!.map(ref => `- [${source.title.replace(/[\[\]\n]/g, '')} · ${ref.page ? `página ${ref.page}` : `linha ${ref.line}`}](${ref.url})`)).join('\n')
+        if (response.length > responseLimit) throw new AIError('LIMIT', 'A análise com suas referências excedeu o limite de resposta. Reduza a seleção de fontes e repita.')
+        yield { type: 'sources', sources }
+        // Notebook text is released only after its references are checked.
+        for (let offset = 0; offset < response.length; offset += 16000) yield { type: 'token', text: response.slice(offset, offset + 16000) }
+      }
       const current = repo.readSettings(uid)
       // Never store cancelled/partial answers, or data after consent was revoked.
       if (current.mode === value.mode && current.endpoint === value.endpoint && current.consent) {

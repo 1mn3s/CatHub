@@ -3,6 +3,12 @@ import assert from 'node:assert/strict'
 import { runInNewContext } from 'node:vm'
 import { parseBlocks } from './markdownBlocks'
 
+test('comparison tables preserve columns, evidence links and escaped pipes', () => {
+  const blocks = parseBlocks('Introdução\n| Aspecto | Fonte A | Fonte B |\n| --- | :---: | ---: |\n| Tema | Sim \\| parcial | [1](/api/notebooks/ref) |')
+  assert.equal(blocks[1].type, 'table')
+  assert.deepEqual(blocks[1], { type: 'table', headers: ['Aspecto', 'Fonte A', 'Fonte B'], rows: [['Tema', 'Sim | parcial', '[1](/api/notebooks/ref)']] })
+})
+
 test('model code fences accept metadata, long delimiters and unfinished streaming output', () => {
   assert.deepEqual(parseBlocks('```typescript title=example\nconst x = 1\n```'), [
     { type: 'code', language: 'typescript', code: 'const x = 1' }

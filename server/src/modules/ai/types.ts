@@ -10,6 +10,7 @@ export type Message = { role: 'user' | 'assistant'; content: string }
 export type Model = { name: string; size: number }
 export type Action = 'chat' | 'correct' | 'summarize' | 'explain' | 'translate'
 export type ChatSource = {
+  citations?: NotebookCitation[]
   id: string
   title: string
   snippet: string
@@ -25,6 +26,12 @@ export type ChatSource = {
     locations: Array<{ start: number; end: number; page?: number; line: number; reference?: string }>
   }
 }
+export type NotebookCitation = {
+  id: string; sourceId: string; url: string; start: number; end: number; revision: number
+  page: number | null; line: number; quote?: string
+}
+export type NotebookAnalysisMode = 'question' | 'summary' | 'compare'
+export type NotebookMaterial = 'answer' | 'note' | 'table' | 'questions' | 'flashcards'
 export type ChatAttachment = {
   name: string
   content: string
@@ -54,6 +61,7 @@ export const defaultModelProfile = (): ModelProfile => ({
   systemPrompt: ''
 })
 export type ConversationSummary = {
+  notebookId?: string | null
   id: string
   title: string
   model: string
@@ -74,6 +82,16 @@ export type ConversationDetail = ConversationSummary & {
   messages: ConversationMessage[]
 }
 export type ChatInput = {
+  notebookId?: string
+  /** Internal coverage disclosure; never accepted from the request body. */
+  notebookNotice?: string
+  notebookAnalysis?: NotebookAnalysisMode
+  notebookMaterial?: NotebookMaterial
+  notebookBasedOn?: number
+  /** Original saved assistant answer, resolved by the server. */
+  notebookBaseText?: string
+  /** Internal map/reduce instructions; not accepted from HTTP clients. */
+  notebookTask?: string
   requestId: string
   messages: Message[]
   action: Action

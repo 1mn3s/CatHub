@@ -79,6 +79,7 @@ export function describeActiveProvider(info: Info | null): {
   return { active: true, isCloud: false, label: 'Servidor local', model: info.settings.model }
 }
 export type ChatSource = {
+  citations?: Array<{ id: string; sourceId: string; url: string; page: number | null; line: number; quote?: string }>
   id: string
   title: string
   snippet?: string
@@ -112,6 +113,7 @@ export type AttachedImage = {
   ocrBusy?: boolean
 }
 export type ConversationSummary = {
+  notebookId?: string | null
   id: string
   title: string
   model: string
@@ -154,6 +156,12 @@ type AIActions = {
   select: (selection: Selection | null) => void
 }
 type Context = AIActions & {
+  notebookAnalysis: 'question' | 'summary' | 'compare'
+  setNotebookAnalysis: (mode: 'question' | 'summary' | 'compare') => void
+  notebookMaterial: 'answer' | 'note' | 'table' | 'questions' | 'flashcards'
+  setNotebookMaterial: (kind: 'answer' | 'note' | 'table' | 'questions' | 'flashcards') => void
+  notebookId: string | null
+  setNotebookId: (id: string | null) => void
   info: Info | null
   error: string
   setError: (value: string) => void
@@ -220,7 +228,7 @@ type Context = AIActions & {
   archiveConversation: (id: string, archived: boolean) => Promise<void>
   deleteConversation: (id: string) => Promise<void>
   exportConversation: (id: string, format: 'markdown' | 'json') => Promise<void>
-  generate: (prompt: string, language: string) => Promise<boolean>
+  generate: (prompt: string, language: string, basedOn?: number) => Promise<boolean>
   regenerateLast: () => Promise<boolean>
   prompt: string
   setPrompt: (value: string) => void
@@ -281,6 +289,18 @@ export function AIProvider({
   const [lastSources, setLastSources] = useState<ChatSource[]>([])
   const [conversations, setConversations] = useState<ConversationSummary[]>([])
   const [activeConversationId, setActiveConversationId] = useState<string | null>(null)
+  const [notebookId, setNotebookIdState] = useState<string | null>(null)
+  const [notebookAnalysis, setNotebookAnalysisState] = useState<Context['notebookAnalysis']>('question')
+  const [notebookMaterial, setNotebookMaterialState] = useState<Context['notebookMaterial']>('answer')
+  const analysisModeRef = useRef(notebookAnalysis)
+  const materialRef = useRef(notebookMaterial)
+  const setNotebookAnalysis = useCallback((mode: Context['notebookAnalysis']) => { analysisModeRef.current = mode; setNotebookAnalysisState(mode) }, [])
+  const setNotebookMaterial = useCallback((kind: Context['notebookMaterial']) => { materialRef.current = kind; setNotebookMaterialState(kind) }, [])
+  const notebookRef = useRef<string | null>(null)
+  const setNotebookId = useCallback((id: string | null) => {
+    notebookRef.current = id
+    setNotebookIdState(id)
+  }, [])
   const [archiveFilter, setArchiveFilter] = useState<ArchiveFilter>('false')
   const [searchQuery, setSearchQuery] = useState('')
   const [installedModels, setInstalledModels] = useState<string[]>([])
@@ -604,6 +624,7 @@ export function AIProvider({
       setSelection(null)
       if (!id) {
         setActiveConversationId(null)
+        setNotebookId(null)
         setMessages([])
         return
       }
@@ -620,6 +641,7 @@ export function AIProvider({
         }
       }>(`/ai/conversations/${encodeURIComponent(id)}`)
       setActiveConversationId(data.conversation.id)
+      setNotebookId(data.conversation.notebookId || null)
       setMessages(
         (data.conversation.messages || []).map((m) => ({
           id: m.id,
@@ -888,6 +910,7 @@ export function AIProvider({
       action,
       language,
       regenerate,
+      basedOn,
       requestOperation
     }: {
       baseMessages: DisplayMessage[]
@@ -898,6 +921,7 @@ export function AIProvider({
       action: Action | 'chat'
       language: string
       regenerate?: boolean
+      basedOn?: number
       requestOperation?: { id: string; controller: AbortController }
     }) => {
       const currentInfo = infoRef.current!
@@ -929,10 +953,11 @@ export function AIProvider({
         }
         for (const page of attachedPagesRef.current) explicitSourceIds.add(page.id)
       }
-      const sourcePageIds = [...explicitSourceIds].slice(0, 6)
-      const ragEnabled = !selectionText && useLibraryRagRef.current
-      const webSearchEnabled = !selectionText && useWebSearchRef.current
-      const deepResearchEnabled = !selectionText && useDeepResearchRef.current
+      const activeNotebook = !selectionText ? notebookRef.current : null
+      const sourcePageIds = activeNotebook ? [] : [...explicitSourceIds].slice(0, 6)
+      const ragEnabled = !activeNotebook && !selectionText && useLibraryRagRef.current
+      const webSearchEnabled = !activeNotebook && !selectionText && useWebSearchRef.current
+      const deepResearchEnabled = !activeNotebook && !selectionText && useDeepResearchRef.current
       setResearchDetail(
         deepResearchEnabled
           ? 'Planejando sub-consultas e coletando múltiplas fontes…'
@@ -944,8 +969,8 @@ export function AIProvider({
       } else if (webSearchEnabled) {
         setStatus('Pesquisando na internet e aguardando o modelo de IA…')
       }
-      const pendingFiles = !selectionText ? attachedFilesRef.current : []
-      const pendingImages = !selectionText ? attachedImagesRef.current : []
+      const pendingFiles = !activeNotebook && !selectionText ? attachedFilesRef.current : []
+      const pendingImages = !activeNotebook && !selectionText ? attachedImagesRef.current : []
       const attachments = pendingFiles.map((f) => ({ name: f.name, content: f.content }))
       const images = pendingImages.map((img) => img.base64)
 
@@ -975,6 +1000,9 @@ export function AIProvider({
             language,
             ...(!selectionText ? { promptModeOverride: chatModeRef.current } : {}),
             ...(convId ? { conversationId: convId } : {}),
+            ...(activeNotebook ? { notebookId: activeNotebook } : {}),
+            ...(activeNotebook ? { notebookAnalysis: analysisModeRef.current, notebookMaterial: materialRef.current } : {}),
+            ...(activeNotebook && basedOn !== undefined ? { notebookBasedOn: basedOn } : {}),
             ...(sourcePageIds.length ? { sourcePageIds } : {}),
             ...(ragEnabled ? { useLibraryRag: true } : {}),
             ...(webSearchEnabled ? { useWebSearch: true } : {}),
@@ -1106,7 +1134,7 @@ export function AIProvider({
   )
 
   const generate = useCallback(
-    async (promptText: string, language: string) => {
+    async (promptText: string, language: string, basedOn?: number) => {
       if (operation.current) return false
       const currentInfo = infoRef.current
       const currentSelection = selectionRef.current
@@ -1119,7 +1147,7 @@ export function AIProvider({
         setError('Ative um provedor de IA, autorize o envio e selecione um modelo.')
         return false
       }
-      const pendingFileNames = !currentSelection
+      const pendingFileNames = !currentSelection && !notebookRef.current
         ? [
             ...attachedFilesRef.current.map((f) => f.name),
             ...attachedImagesRef.current.map((i) => `🖼 ${i.name}`)
@@ -1193,6 +1221,7 @@ export function AIProvider({
         selectionText: currentSelection?.text || '',
         action: currentSelection?.action || 'chat',
         language,
+        basedOn,
         requestOperation
       })
       const explicitlyCancelled = requestOperation.controller.signal.aborted
@@ -1318,6 +1347,9 @@ export function AIProvider({
       lastSources,
       conversations,
       activeConversationId,
+      notebookId,
+      notebookAnalysis, setNotebookAnalysis, notebookMaterial, setNotebookMaterial,
+      setNotebookId,
       activeConversation,
       archiveFilter,
       setArchiveFilter,
@@ -1397,6 +1429,9 @@ export function AIProvider({
       lastSources,
       conversations,
       activeConversationId,
+      notebookId,
+      notebookAnalysis, setNotebookAnalysis, notebookMaterial, setNotebookMaterial,
+      setNotebookId,
       activeConversation,
       archiveFilter,
       searchQuery,

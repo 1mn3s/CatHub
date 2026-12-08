@@ -25,6 +25,7 @@ import type { PageMeta } from '../../types'
 import { AppSidebar, HeaderNav } from '../../components/AppSidebar'
 import { SidebarTools } from '../../components/SidebarTools'
 import { Dialog } from '../../components/Dialog'
+import { MarkdownMessage } from '../ai/MarkdownMessage'
 import { LearningIndicator } from '../learning/LearningContext'
 import {
   STANDARD_FLASHCARDS_TEMPLATE,
@@ -608,7 +609,7 @@ export function FlashcardsWorkspace({
                       </button>
                     ) : (
                       <>
-                        {currentCard.back && <div className="fc-card-back">{currentCard.back}</div>}
+                        {currentCard.back && <div className="fc-card-back">{currentCard.back.includes('/api/notebooks/') ? <MarkdownMessage content={currentCard.back} /> : currentCard.back}</div>}
                         <div className="fc-rating-row" role="group" aria-label="Avaliar memorização">
                           {(
                             [
@@ -703,7 +704,7 @@ export function FlashcardsWorkspace({
                         </span>
                       </div>
                       <div className="fc-item-front">{card.front}</div>
-                      {card.back && <div className="fc-item-back">{card.back}</div>}
+                      {card.back && <div className="fc-item-back">{card.back.includes('/api/notebooks/') ? <MarkdownMessage content={card.back} /> : card.back}</div>}
                       <div className="fc-item-actions">
                         <button
                           type="button"

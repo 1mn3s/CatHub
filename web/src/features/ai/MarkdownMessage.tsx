@@ -3,7 +3,7 @@ import type { ReactNode } from 'react'
 import { Check, Copy } from 'lucide-react'
 import { parseBlocks } from './markdownBlocks'
 
-const INLINE_PATTERN = /(`[^`\n]+`|\[[^\]\n]+\]\(https?:\/\/(?:[^\s()]|\([^\s()]*\))*\)|<https?:\/\/[^\s<>]+>|https?:\/\/[^\s<>]+|\*\*[^*\n]+\*\*|__[^_\n]+__|\*[^*\n]+\*)/gi
+const INLINE_PATTERN = /(`[^`\n]+`|\[[^\]\n]+\]\((?:https?:\/\/(?:[^\s()]|\([^\s()]*\))*|\/api\/notebooks\/[a-f0-9-]{36}\/sources\/[a-f0-9-]{36}\/chunks\/[a-f0-9-]{36}\?revision=\d+&start=\d+&end=\d+)\)|<https?:\/\/[^\s<>]+>|https?:\/\/[^\s<>]+|\*\*[^*\n]+\*\*|__[^_\n]+__|\*[^*\n]+\*)/gi
 
 function renderLink(href: string, label: ReactNode, key: number): ReactNode {
   return <a key={key} href={href} target="_blank" rel="noopener noreferrer">{label}</a>
@@ -101,6 +101,11 @@ export const MarkdownMessage = memo(function MarkdownMessage({ content }: { cont
         switch (block.type) {
           case 'code':
             return <CodeBlock key={index} language={block.language} code={block.code} />
+          case 'table':
+            return <div key={index} className="ai-md-table-wrap" role="region" aria-label="Quadro comparativo" tabIndex={0}>
+              <table className="ai-md-table"><thead><tr>{block.headers.map((header, i) => <th key={i} scope="col">{renderInline(header)}</th>)}</tr></thead>
+                <tbody>{block.rows.map((row, i) => <tr key={i}>{block.headers.map((_header, j) => <td key={j}>{renderInline(row[j] || '')}</td>)}</tr>)}</tbody></table>
+            </div>
           case 'heading': {
             if (block.level === 1) return <h4 key={index} className="ai-md-h1">{renderInline(block.text)}</h4>
             if (block.level === 2) return <h4 key={index} className="ai-md-h2">{renderInline(block.text)}</h4>

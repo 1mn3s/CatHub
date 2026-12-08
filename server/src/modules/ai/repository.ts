@@ -162,13 +162,14 @@ export function createConversation(
 
 export function getConversation(uid: string, id: string): ConversationDetail | null {
   const row = stmt(
-    'SELECT id,title,model,archived,created_at,updated_at FROM chat_conversations WHERE id=? AND user_id=?'
+    'SELECT id,title,model,archived,created_at,updated_at,notebook_id FROM chat_conversations WHERE id=? AND user_id=?'
   ).get(id, uid) as
     | {
         id: string
         title: string
         model: string
         archived: number
+        notebook_id: string | null
         created_at: string
         updated_at: string
       }
@@ -213,6 +214,7 @@ export function getConversation(uid: string, id: string): ConversationDetail | n
     createdAt: row.created_at,
     updatedAt: row.updated_at,
     messageCount: messages.length,
+    notebookId: row.notebook_id,
     messages
   }
 }
@@ -405,6 +407,14 @@ function knowledgeDocumentUnlocked(uid: string, documentId: string) {
       OR (d.url<>'' AND instr(p.content_json,d.url)>0))`).all(documentId, uid) as Array<{ id: string }>
   const map = buildUserLockMap(uid), unlocked = getUnlockedFolderIds(uid)
   return links.every(link => findBlockingLockedFolder(link.id, map, unlocked) === null)
+}
+
+/** Permission check without loading document bodies, used by notebook polling and workers. */
+export function retrievalDocumentAccessible(uid: string, id: string) {
+  const page = stmt('SELECT id FROM pages WHERE id=? AND user_id=?').get(id, uid)
+  if (page) return findBlockingLockedFolder(id, buildUserLockMap(uid), getUnlockedFolderIds(uid)) === null
+  const doc = stmt('SELECT id FROM knowledge_documents WHERE id=? AND user_id=? AND deleted_at IS NULL').get(id, uid)
+  return Boolean(doc) && knowledgeDocumentUnlocked(uid, id)
 }
 
 export function readPagesForContext(uid: string, pageIds: string[], maxTotalChars = 5000, query = ''): ChatSource[] {

@@ -24,7 +24,8 @@ test('banco das branches chat/knowledge V15 inicia sem reescrever histórico ou 
     ).run('document', 'owner', 'pdf', 'Documento preservado', 'date', 'date', 'sha256')
     const dataSnapshot = () =>
       ['chat_conversations', 'knowledge_documents', 'knowledge_fts'].map((table) =>
-        db.prepare(`SELECT * FROM ${table}`).all()
+        // Compare the pre-existing fields; additive columns are allowed by later migrations.
+        db.prepare(`SELECT ${table === 'chat_conversations' ? 'id,user_id,title,model,archived,created_at,updated_at' : '*'} FROM ${table}`).all()
       )
     const beforeData = dataSnapshot()
     migrate(db)
@@ -37,6 +38,7 @@ test('banco das branches chat/knowledge V15 inicia sem reescrever histórico ou 
       ...dataSnapshot()
     ]
     assert.deepEqual(dataSnapshot(), beforeData)
+    assert.equal((db.prepare('SELECT notebook_id FROM chat_conversations WHERE id=?').get('chat') as { notebook_id: string | null }).notebook_id, null)
     migrate(db)
     assert.deepEqual(
       [db.prepare('SELECT * FROM schema_migrations').all(), ...dataSnapshot()],

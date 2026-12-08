@@ -35,8 +35,8 @@ android {
         applicationId = "com.cathub.mobile"
         minSdk = 26
         targetSdk = 36
-        versionCode = 110029000
-        versionName = "1.10.2"
+        versionCode = 110039000
+        versionName = "1.10.3"
 
         buildConfigField("String", "CATHUB_VERSION", "\"${versionName}\"")
     }

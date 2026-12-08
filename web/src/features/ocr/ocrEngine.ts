@@ -172,8 +172,10 @@ export async function fileToCompressedJpegBase64(file: File): Promise<{
 export async function runLocalOcr(
   canvas: HTMLCanvasElement,
   lang: 'por' | 'eng' | 'por+eng',
-  onProgress?: (percent: number, statusText: string) => void
+  onProgress?: (percent: number, statusText: string) => void,
+  signal?: AbortSignal
 ): Promise<string> {
+  signal?.throwIfAborted()
   const { createWorker } = await import('tesseract.js')
   const worker = await createWorker(lang, 1, {
     logger: (msg) => {
@@ -189,10 +191,15 @@ export async function runLocalOcr(
       }
     }
   })
+  const abort = () => { void worker.terminate().catch(() => {}) }
+  signal?.addEventListener('abort', abort, { once: true })
   try {
+    signal?.throwIfAborted()
     const result = await worker.recognize(canvas)
+    signal?.throwIfAborted()
     return (result.data.text || '').trim()
   } finally {
+    signal?.removeEventListener('abort', abort)
     await worker.terminate().catch(() => {})
   }
 }

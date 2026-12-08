@@ -28,6 +28,7 @@ export const BACKUP_INVENTORY = {
     'flashcards, finance, calendar, plugins'
   ],
   excluded: [
+    'Cadernos de análise, textos das fontes e índices de busca (preservados na cópia nativa do banco SQLite/cofre)',
     'Galeria: imagens, vídeos, PDFs e outros anexos (os links nas notas são preservados)',
     'ai-cloud-keys.json (chaves de API de IA protegidas pelo cofre do sistema)',
     '.cathub-master.dpapi / .cathub-master.key (chave mestra local do dispositivo)',

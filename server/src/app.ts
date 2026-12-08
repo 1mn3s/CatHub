@@ -29,6 +29,7 @@ import { aiRoutes } from './modules/ai/routes.js'
 import { workspaceRoutes } from './modules/local-workspace/routes.js'
 import { flashcardRoutes } from './modules/flashcards/routes.js'
 import { knowledgeRoutes } from './modules/knowledge/routes.js'
+import { notebookRoutes } from './modules/notebooks/routes.js'
 import { syncRoutes } from './modules/sync/routes.js'
 import { folderSyncRoutes } from './modules/sync/folder-routes.js'
 import { ensureFolderAutoSyncSchedule } from './modules/sync/folder-sync.js'
@@ -154,6 +155,7 @@ export function createApp() {
   app.route('/api', workspaceRoutes())
   app.route('/api', flashcardRoutes())
   app.route('/api', knowledgeRoutes())
+  app.route('/api', notebookRoutes())
   app.route('/api', syncRoutes())
   app.route('/api', folderSyncRoutes())
   app.route('/api', updateRoutes())

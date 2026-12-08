@@ -5,6 +5,7 @@ import { closeDb } from './persistence/connection.js'
 import { stopFolderAutoSyncSchedule } from './modules/sync/folder-sync.js'
 import { getLogFilePath, logFatal, logInfo, logWarn } from './diagnostics/logger.js'
 import { APP_VERSION } from './version.js'
+import { startNotebookWorker, stopNotebookWorker } from './modules/notebooks/service.js'
 
 process.on('uncaughtException', (err) => {
   logFatal('process.uncaughtException', err.message || 'Exceção não tratada', err)
@@ -22,6 +23,7 @@ process.on('warning', (warning) => {
 })
 
 const app = createApp()
+startNotebookWorker()
 logInfo('server.startup', 'Servidor CatHub iniciado', {
   version: APP_VERSION,
   node: process.version,
@@ -43,6 +45,7 @@ const shutdown = () => {
   if (closing) return
   closing = true
   stopFolderAutoSyncSchedule()
+  stopNotebookWorker()
   logInfo('server.shutdown', 'Encerrando servidor CatHub')
   server.close(() => {
     closeDb()

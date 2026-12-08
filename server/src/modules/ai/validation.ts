@@ -242,6 +242,10 @@ export function chatInput(input: unknown): ChatInput {
           'selection',
           'language',
           'conversationId',
+          'notebookId',
+          'notebookAnalysis',
+          'notebookMaterial',
+          'notebookBasedOn',
           'sourcePageIds',
           'useLibraryRag',
           'useWebSearch',
@@ -348,6 +352,13 @@ export function chatInput(input: unknown): ChatInput {
     promptModeOverride = m as ChatInput['promptModeOverride']
   }
   const useLibraryRag = data.useLibraryRag === true
+  const notebookId = data.notebookId === undefined ? undefined : conversationIdInput(data.notebookId)
+  if (data.notebookAnalysis !== undefined && (!notebookId || !['question', 'summary', 'compare'].includes(String(data.notebookAnalysis))))
+    throw new AppError('Modo de análise do caderno inválido', 400)
+  if (data.notebookMaterial !== undefined && (!notebookId || !['answer', 'note', 'table', 'questions', 'flashcards'].includes(String(data.notebookMaterial))))
+    throw new AppError('Material de estudo inválido', 400)
+  if (data.notebookBasedOn !== undefined && (!notebookId || !conversationId || !Number.isSafeInteger(data.notebookBasedOn) || Number(data.notebookBasedOn) < 0 || Number(data.notebookBasedOn) > 10000))
+    throw new AppError('Resposta de origem inválida', 400)
   const useWebSearch = data.useWebSearch === true
   const deepResearch = data.deepResearch === true
   const regenerate = data.regenerate === true
@@ -358,6 +369,10 @@ export function chatInput(input: unknown): ChatInput {
     selection,
     language,
     conversationId,
+    notebookId,
+    notebookAnalysis: data.notebookAnalysis as ChatInput['notebookAnalysis'],
+    notebookMaterial: data.notebookMaterial as ChatInput['notebookMaterial'],
+    notebookBasedOn: data.notebookBasedOn as number | undefined,
     sourcePageIds,
     useLibraryRag,
     useWebSearch,

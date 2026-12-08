@@ -52,10 +52,12 @@ import type { ArchiveFilter, ModelProfile, Settings } from '../ai/AIContext'
 import { MarkdownMessage } from '../ai/MarkdownMessage'
 import { ModelManagerLauncher } from '../ai/ModelManagerLauncher'
 import { ChatSourcePicker } from './ChatSourcePicker'
+import { NotebookPanel } from './NotebookPanel'
+import { NotebookAnalysisControls, NotebookStudyActions } from './NotebookStudyTools'
 import '../ai/ai.css'
 import './chat.css'
 
-type AsideTab = 'conversations' | 'models' | 'settings'
+type AsideTab = 'conversations' | 'notebooks' | 'models' | 'settings'
 
 type Props = {
   theme: 'dark' | 'light'
@@ -293,6 +295,7 @@ export function ChatWorkspace({
           {(
             [
               ['conversations', 'Conversas'],
+              ['notebooks', 'Cadernos'],
               ['models', 'Modelos'],
               ['settings', 'Configurações']
             ] as [AsideTab, string][]
@@ -310,6 +313,7 @@ export function ChatWorkspace({
           ))}
         </div>
 
+        {asideTab === 'notebooks' && <NotebookPanel pages={pages} />}
         {asideTab === 'conversations' && (
           <div className="chat-aside-body">
             <div className="chat-aside-top">
@@ -877,6 +881,11 @@ export function ChatWorkspace({
         </header>
 
         <main id="main-content" className="chat-ws-main">
+          <div className="notebook-banner">
+            <span>{ai.notebookId ? 'Caderno ativo · respostas baseadas nas fontes selecionadas' : 'Analise vários documentos em um caderno persistente'}</span>
+            <button className="btn" disabled={ai.busy} onClick={() => { setAsideTab('notebooks'); setSidebarOpen(true) }}><BookOpen size={14} /> {ai.notebookId ? 'Gerenciar fontes' : 'Abrir cadernos'}</button>
+          </div>
+          <NotebookAnalysisControls />
           <div ref={viewportRef} className="chat-ws-viewport">
             <div className="chat-ws-stream">
               {!ai.messages.length && !ai.answer ? (
@@ -931,6 +940,7 @@ export function ChatWorkspace({
                             className="chat-starter-card"
                             onClick={() => {
                               if (item.id === 'file') {
+                                if (ai.notebookId) { setAsideTab('notebooks'); setSidebarOpen(true); return }
                                 fileInputRef.current?.click()
                                 return
                               }
@@ -1039,6 +1049,7 @@ export function ChatWorkspace({
                                     <FilePlus2 size={13} /> Salvar como nota
                                   </button>
                                 )}
+                                {(ai.notebookId || message.sources?.some(source => source.citations?.length)) && <NotebookStudyActions content={message.content} messageIndex={index} topic={ai.messages.slice(0, index).filter(item => item.role === 'user').at(-1)?.content || active?.title || 'as fontes do caderno'} />}
                               </div>
                             </div>
                           </div>
@@ -1076,7 +1087,7 @@ export function ChatWorkspace({
                             <div className="ai-sources">
                               <span className="ai-sources-label">Fontes:</span>
                               {ai.lastSources.map((src) =>
-                                src.origin === 'web' && src.url ? (
+                                src.url && (src.origin === 'web' || src.url.startsWith('/api/')) ? (
                                   <a
                                     key={src.id}
                                     href={src.url}
@@ -1103,7 +1114,7 @@ export function ChatWorkspace({
                               )}
                             </div>
                           )}
-                          {ai.busy && ai.useDeepResearch && ai.researchDetail && (
+                          {ai.busy && (ai.useDeepResearch || ai.notebookId) && ai.researchDetail && (
                             <div className="ai-research-progress" role="status">
                               <div className="ai-research-progress-head">
                                 <Sparkles size={14} aria-hidden="true" />
@@ -1166,6 +1177,7 @@ export function ChatWorkspace({
                 if (e.dataTransfer.files?.length) {
                   e.preventDefault()
                   setFileDragOver(false)
+                  if (ai.notebookId) { setAsideTab('notebooks'); setSidebarOpen(true); ai.setError('Adicione esses arquivos nas fontes do caderno.'); return }
                   const all = Array.from(e.dataTransfer.files)
                   const imgs = all.filter((f) => f.type.startsWith('image/'))
                   const docs = all.filter((f) => !f.type.startsWith('image/'))
@@ -1205,6 +1217,7 @@ export function ChatWorkspace({
                 }}
               />
               <div className="chat-composer-context">
+                {ai.notebookId ? <button type="button" className="chat-context-btn" disabled={ai.busy} onClick={() => { setAsideTab('notebooks'); setSidebarOpen(true) }}><BookOpen size={13} /> Fontes do caderno</button> : <>
                 <button
                   type="button"
                   className="chat-context-btn"
@@ -1329,6 +1342,7 @@ export function ChatWorkspace({
                     </button>
                   </span>
                 ))}
+                </>}
               </div>
 
               <textarea
@@ -1339,10 +1353,11 @@ export function ChatWorkspace({
                 value={ai.prompt}
                 disabled={!enabled}
                 placeholder={
-                  enabled ? 'Envie uma mensagem…' : 'Conecte um modelo de IA para começar…'
+                  enabled ? ai.notebookId ? 'Pergunte sobre as fontes selecionadas…' : 'Envie uma mensagem…' : 'Conecte um modelo de IA para começar…'
                 }
                 onChange={(e) => ai.setPrompt(e.target.value)}
                 onPaste={(e) => {
+                  if (ai.notebookId) return
                   const cd = e.clipboardData
                   if (!cd) return
                   const fromItems: File[] = []

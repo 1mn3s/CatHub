@@ -12,7 +12,7 @@ export type ImportSummary = {
   errors: string[]
 }
 
-const SAFE_LINK_RE = /^(https?:\/\/|mailto:)/i
+const SAFE_LINK_RE = /^(?:https?:\/\/|mailto:|\/api\/notebooks\/[a-f0-9-]{36}\/sources\/[a-f0-9-]{36}\/chunks\/[a-f0-9-]{36}\?revision=\d+&start=\d+&end=\d+$)/i
 
 export async function uploadWorkspaceAsset(file: File): Promise<{ id: string; href: string }> {
   const attachment = await api<{ id: string }>('/workspace/assets', {
