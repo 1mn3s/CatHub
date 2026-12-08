@@ -95,6 +95,14 @@
   text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted);
 }
 .topbar, .hub-topbar, .hybrid-header, .dash-header { position: relative; z-index: 10; overflow: visible; }
+@media (max-width: 1560px) {
+  .note-workspace .topbar .breadcrumb { display: none; }
+}
+@media (max-width: 1280px) {
+  .header-nav > .header-nav-btn:not(.active) .header-nav-label { display: none; }
+  .header-nav > .header-nav-btn:not(.active) { padding: 0 8px; gap: 0; }
+  .editor-view-menu-meta { display: none; }
+}
 .sidebar-search-shortcut { width: 100%; text-align: left; cursor: pointer; }
 .sidebar-search-shortcut span { flex: 1; font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .sidebar-search-shortcut kbd { font-size: 10px; white-space: nowrap; }

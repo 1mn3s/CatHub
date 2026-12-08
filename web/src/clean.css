@@ -783,18 +783,27 @@ progress {
   min-height: 0;
 }
 .note-workspace .topbar {
-  height: 48px;
-  min-height: 48px;
-  padding: 0 12px;
-  gap: 8px;
+  height: 52px;
+  min-height: 52px;
+  padding: 0 14px;
+  gap: 10px;
 }
 .note-workspace .topbar-left {
   min-width: 0;
-  flex: 1;
+  flex: 1 1 auto;
+  gap: 10px;
 }
 .note-workspace .topbar-actions {
-  gap: 8px;
+  gap: 6px;
   min-width: 0;
+  flex-shrink: 0;
+  margin-left: auto;
+}
+.note-workspace .topbar .header-icon-btn {
+  width: 34px;
+  height: 34px;
+  min-width: 34px;
+  min-height: 34px;
 }
 .document-view-controls {
   display: flex;
@@ -1462,10 +1471,23 @@ progress {
   font-size: 13px;
 }
 
+.breadcrumb {
+  overflow: hidden;
+  white-space: nowrap;
+  flex: 1 1 0;
+  min-width: 0;
+  gap: 6px;
+}
+.breadcrumb svg {
+  flex-shrink: 0;
+}
 .breadcrumb-segment {
   display: inline-flex;
   align-items: center;
   gap: 4px;
+  min-width: 0;
+  flex-shrink: 1;
+  overflow: hidden;
 }
 .breadcrumb-link {
   background: transparent;
@@ -1475,6 +1497,10 @@ progress {
   color: var(--muted);
   font: inherit;
   cursor: pointer;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 150px;
 }
 .breadcrumb-link:hover {
   color: var(--text);

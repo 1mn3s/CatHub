@@ -192,8 +192,8 @@ export function HeaderNav({
       : ['library', 'chat', 'gallery'].includes(link.id)
   )
   const secondary = links.filter((link) => !primary.includes(link))
-  const headerPlugins = mobile ? [] : installedExternal.slice(0, 6)
-  const menuPlugins = mobile ? installedExternal : installedExternal.slice(6)
+  const menuPlugins = installedExternal
+  const activePlugin = installedExternal.find((ext) => ext.id === activePluginId) || null
   const renderLink = ({ id, label, shortLabel, tooltip, Icon, onClick }: typeof links[number]) => (
     <button key={id} type="button" title={tooltip} aria-label={label}
       className={`header-nav-btn ${normalizedActive === id ? 'active' : ''}`}
@@ -206,8 +206,22 @@ export function HeaderNav({
   return (
     <nav className="app-navigation header-nav" aria-label="Navegação principal">
       {primary.map(renderLink)}
+      {!mobile && activePlugin && (
+        <button
+          key={activePlugin.id}
+          type="button"
+          className="header-nav-btn active"
+          title={activePlugin.tagline ? `${activePlugin.name} — ${activePlugin.tagline}` : activePlugin.name}
+          aria-label={activePlugin.name}
+          aria-current="page"
+          onClick={() => openPlugin(activePlugin.id)}
+        >
+          <PluginIconGlyph icon={activePlugin.icon} size={18} />
+          <span className="header-nav-label">{activePlugin.shortName || activePlugin.name}</span>
+        </button>
+      )}
       <span className="header-nav-divider" aria-hidden="true" />
-      <ActionMenu label="Mais seções" className="navigation-more"
+      <ActionMenu label="Mais" className="navigation-more"
         active={secondary.some(link => link.id === normalizedActive) || menuPlugins.some(ext => ext.id === activePluginId)}>
         {secondary.map(link => <div key={link.id}>{renderLink({ ...link, shortLabel: link.label })}</div>)}
         {menuPlugins.length > 0 && (
@@ -229,30 +243,6 @@ export function HeaderNav({
           </div>
         )}
       </ActionMenu>
-      {headerPlugins.length > 0 && (
-        <>
-          <span className="header-nav-divider" aria-hidden="true" />
-          <div className="header-nav-plugins" role="group" aria-label="Plugins instalados">
-            {headerPlugins.map((ext) => {
-              const isActive = activePluginId === ext.id
-              return (
-                <button
-                  key={ext.id}
-                  type="button"
-                  className={`header-nav-btn ${isActive ? 'active' : ''}`}
-                  title={ext.tagline ? `${ext.name} — ${ext.tagline}` : ext.name}
-                  aria-label={ext.name}
-                  aria-current={isActive ? 'page' : undefined}
-                  onClick={() => openPlugin(ext.id)}
-                >
-                  <PluginIconGlyph icon={ext.icon} size={18} />
-                  <span className="header-nav-label">{ext.shortName || ext.name}</span>
-                </button>
-              )
-            })}
-          </div>
-        </>
-      )}
     </nav>
   )
 }
