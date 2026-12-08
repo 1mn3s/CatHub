@@ -405,7 +405,7 @@ export function addPage(userId: string, input: unknown) {
   } catch {
     throw new AppError('Conteúdo não suportado: formato de documento inválido', 400)
   }
-  return parsePage(createPage(userId, cleanTitle(data.title) || 'Sem título', parentId, content))
+  return parsePage(createPage(userId, cleanTitle(data.title) || 'Sem título', parentId, content, cleanTags(data.tags)))
 }
 function parseExpectedVersion(data: Record<string, unknown>, ifMatch?: string): number | undefined {
   if ('expectedVersion' in data && data.expectedVersion !== undefined && data.expectedVersion !== null) {

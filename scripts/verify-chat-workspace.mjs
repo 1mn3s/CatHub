@@ -80,7 +80,9 @@ const srv = spawn(process.execPath, ['server/dist/index.js'], {
   env: {
     ...process.env,
     CATSTUDY_MODE: 'PERSONAL_LOCAL',
+    CATSTUDY_LOCAL_OWNER_ID: ' ',
     DATA_DIR: dir,
+    UPLOAD_DIR: join(dir, 'uploads'),
     PORT: String(port),
     HOST: '127.0.0.1',
     PUBLIC_ORIGIN: base,

@@ -560,6 +560,32 @@ export class LocalWorkspaceService {
       return task
     })
   }
+  // Internal sync import: retain the stable ID without weakening normal API
+  // optimistic concurrency or allowing a missing task ID to act as an edit.
+  async applySyncedTask(id: string, value: Record<string, unknown> | null, expected: Record<string, unknown> | null) {
+    identifier(id)
+    return this.store.transaction(() => {
+      const existing = this.allTasks().find(t => t.id === id)
+      const { revision: _, ...actual } = existing || { revision: 0 }
+      const keys = ['id','date','title','completed','subjectId','documentId']
+      if ((existing ? JSON.stringify(keys.map(k => (actual as Record<string, unknown>)[k])) : null) !==
+          (expected ? JSON.stringify(keys.map(k => expected[k])) : null)) conflict('A tarefa mudou durante a sincronização. Tente novamente.')
+      let next: Task | null = null
+      if (value) {
+        if (value.id !== id) bad('Identificador remoto inválido')
+        next = { id, revision: (existing?.revision || 0) + 1, date: validDay(value.date),
+          title: text(value.title, 300), completed: value.completed === true || value.done === true,
+          subjectId: optionalId(value.subjectId), documentId: optionalId(value.documentId) }
+        if (!next.title) bad('Informe a tarefa')
+      }
+      for (const day of new Set([existing?.date, next?.date].filter((d): d is string => !!d))) {
+        const tasks = this.dayTasks(`${day}.json`).filter(t => t.id !== id)
+        if (next?.date === day) tasks.push(next)
+        this.store.write(`learning/tasks/${day}.json`, tasks)
+      }
+      return next
+    })
+  }
   async deleteTask(date: string, id: string) {
     const day = validDay(date)
     const taskId = identifier(id)

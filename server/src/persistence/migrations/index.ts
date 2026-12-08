@@ -7,6 +7,9 @@ import { syncAssets } from './027-sync-assets.js'
 import { personalCloud } from './028-personal-cloud.js'
 import { cloudAutoSync } from './029-cloud-auto-sync.js'
 import { folderSync } from './030-folder-sync.js'
+import { folderSyncAttachments } from './031-folder-sync-attachments.js'
+import { folderSyncSelective } from './032-folder-sync-selective.js'
+import { offlineNoteImport } from './033-offline-note-import.js'
 import { curriculumImport } from './006-curriculum-import.js'
 import { ai } from './007-ai.js'
 // These migrations already shipped on the chat/knowledge development branches.
@@ -63,7 +66,10 @@ export const migrations: readonly Migration[] = [
   syncAssets,
   personalCloud,
   cloudAutoSync,
-  folderSync
+  folderSync,
+  folderSyncAttachments,
+  folderSyncSelective,
+  offlineNoteImport
 ]
 
 export function migrate(db: Database.Database, steps: readonly Migration[] = migrations) {

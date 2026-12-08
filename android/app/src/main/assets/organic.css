@@ -1,0 +1,23 @@
+:root {
+  color-scheme: light;
+  --bg: #f7f6f2; --surface: #fffefa; --surface2: #eeede6;
+  --border: #dcded3; --text: #292d26; --muted: #65685e;
+  --accent: #526348; --accent-fg: #fff; --ok: #526348; --danger: #b3373d;
+}
+body { background: var(--bg); line-height: 1.6; }
+.card { border-radius: 10px; box-shadow: none; padding: 24px; }
+h1 { font-family: Georgia, 'Times New Roman', serif; font-size: 1.7rem; font-weight: 400; letter-spacing: -.035em; }
+.sub { margin-top: 8px; line-height: 1.7; }
+input, textarea, button { border-radius: 7px; font-family: inherit; }
+input, textarea { background: var(--surface); }
+textarea { min-height: 240px; line-height: 1.8; }
+button { min-height: 44px; font-weight: 550; background: var(--surface); }
+button.primary { color: var(--accent-fg); }
+button:focus-visible, input:focus-visible, textarea:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+.note-item { background: var(--surface); border-radius: 7px; padding: 14px; }
+.row { gap: 10px; }
+@media (prefers-color-scheme: dark) {
+  :root { color-scheme: dark; --bg: #1c1e1a; --surface: #272a23; --surface2: #30342b;
+    --border: #3b4035; --text: #efeee7; --muted: #b0b3a6; --accent: #b4c7a0;
+    --accent-fg: #000; --ok: #b4c7a0; --danger: #f28e8e; }
+}

@@ -147,21 +147,21 @@ export const THEME_PRESETS: ThemePreset[] = [
   {
     id: 'classic-light',
     name: 'CatHub Clássico',
-    description: 'Claro padrão',
+    description: 'Papel claro e verde-oliva',
     polarity: 'light',
     palette: {
-      bg: '#f8f9fb',
-      sidebar: '#fbfcfd',
-      surface: '#ffffff',
-      surface2: '#f2f4f7',
-      surface3: '#e7ebf1',
-      text: '#161b22',
-      muted: '#5c6675',
-      subtle: '#7c8798',
-      border: '#e6e9f0',
-      accent: '#1d7a62',
-      codeBg: '#f1f4f8',
-      codeText: '#1e293b',
+      bg: '#f7f6f2',
+      sidebar: '#efeee8',
+      surface: '#fffefa',
+      surface2: '#eeede6',
+      surface3: '#e2e1d7',
+      text: '#292d26',
+      muted: '#65685e',
+      subtle: '#797b70',
+      border: '#dcded3',
+      accent: '#526348',
+      codeBg: '#eeeee6',
+      codeText: '#343b2e',
       orange: '#b45309',
       danger: '#c2364d'
     }
@@ -257,21 +257,21 @@ export const THEME_PRESETS: ThemePreset[] = [
   {
     id: 'forest-dark',
     name: 'CatHub Grafite',
-    description: 'Escuro padrão',
+    description: 'Grafite suave e verde-sálvia',
     polarity: 'dark',
     palette: {
-      bg: '#0f1215',
-      sidebar: '#13171b',
-      surface: '#171c21',
-      surface2: '#1f252c',
-      surface3: '#283039',
-      text: '#edf1f5',
-      muted: '#94a0ae',
-      subtle: '#6d7a89',
-      border: '#252c35',
-      accent: '#2ea87e',
-      codeBg: '#0b0e11',
-      codeText: '#d6e3dc',
+      bg: '#1c1e1a',
+      sidebar: '#22251f',
+      surface: '#272a23',
+      surface2: '#30342b',
+      surface3: '#3a4033',
+      text: '#efeee7',
+      muted: '#b0b3a6',
+      subtle: '#94998a',
+      border: '#3b4035',
+      accent: '#b4c7a0',
+      codeBg: '#171a15',
+      codeText: '#dbe4cf',
       orange: '#e5b567',
       danger: '#f07178'
     }
@@ -680,43 +680,25 @@ export function saveAppearance(settings: AppearanceSettings) {
   }
 }
 
-const COLOR_CSS_VARS = [
-  '--bg',
-  '--sidebar',
-  '--surface',
-  '--surface2',
-  '--surface3',
-  '--text',
-  '--muted',
-  '--subtle',
-  '--border',
-  '--accent',
-  '--accent-dim',
-  '--code-bg',
-  '--code-text',
-  '--orange',
-  '--danger'
-] as const
+export function accentForegroundColor(accent: string) {
+  return contrastRatio(accent, '#ffffff') >= contrastRatio(accent, '#000000') ? '#ffffff' : '#000000'
+}
 
 export function applyAppearanceToDom(settings: AppearanceSettings) {
   if (typeof document === 'undefined') return
   const root = document.documentElement
   const palette = resolveEffectivePalette(settings)
-  const isBuiltinDefault =
-    (settings.presetId === 'classic-light' || settings.presetId === 'forest-dark') &&
-    Object.keys(settings.customColors).length === 0
-
   root.dataset.theme = palette.polarity
   root.dataset.preset = settings.presetId
   root.dataset.radius = settings.radiusStyle
   root.dataset.density = settings.density
   root.dataset.bgPattern = settings.bgPattern
   root.dataset.iconStyle = settings.iconStyle
+  root.dataset.uiFont = settings.uiFont
   root.dataset.reduceMotion = settings.reduceMotion ? 'true' : 'false'
+  root.style.setProperty('--accent-fg', accentForegroundColor(palette.accent))
 
-  if (isBuiltinDefault) {
-    for (const key of COLOR_CSS_VARS) root.style.removeProperty(key)
-  } else {
+  {
     root.style.setProperty('--bg', palette.bg)
     root.style.setProperty('--sidebar', palette.sidebar)
     root.style.setProperty('--surface', palette.surface)

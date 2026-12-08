@@ -373,7 +373,7 @@ export function SyncSettingsPanel({
           <div className="usm-sync-status-bar">
             <CheckCircle2 size={15} />
             <span>
-              Último sync: <strong>{fmtDate(status.lastSyncAt)}</strong>
+              Última sincronização: <strong>{fmtDate(status.lastSyncAt)}</strong>
               {status.lastSyncSummary ? ` · ${status.lastSyncSummary}` : ''}
             </span>
           </div>

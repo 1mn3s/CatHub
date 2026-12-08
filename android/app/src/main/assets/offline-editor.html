@@ -1,0 +1,313 @@
+<!doctype html>
+<html lang="pt-BR">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Editor Offline · CatHub</title>
+    <style>
+      :root {
+        color-scheme: dark;
+        --bg: #0c0f17;
+        --surface: #141925;
+        --surface2: #1c2436;
+        --border: #2a344c;
+        --text: #eef2ff;
+        --muted: #98a4c2;
+        --accent: #7c8cff;
+        --ok: #34d399;
+        --danger: #f87171;
+      }
+      * { box-sizing: border-box; }
+      body {
+        margin: 0;
+        min-height: 100vh;
+        font-family: system-ui, -apple-system, Roboto, sans-serif;
+        background: var(--bg);
+        color: var(--text);
+        padding: 16px;
+      }
+      .wrap {
+        max-width: 680px;
+        margin: 0 auto;
+        display: flex;
+        flex-direction: column;
+        gap: 14px;
+      }
+      header {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 10px;
+        flex-wrap: wrap;
+      }
+      h1 { margin: 0; font-size: 1.15rem; }
+      .sub { font-size: 0.82rem; color: var(--muted); }
+      .card {
+        background: var(--surface);
+        border: 1px solid var(--border);
+        border-radius: 14px;
+        padding: 14px;
+        display: flex;
+        flex-direction: column;
+        gap: 10px;
+      }
+      input, textarea {
+        width: 100%;
+        padding: 11px 12px;
+        border-radius: 10px;
+        border: 1px solid var(--border);
+        background: var(--surface2);
+        color: var(--text);
+        font-size: 0.96rem;
+        font-family: inherit;
+        outline: none;
+      }
+      input:focus, textarea:focus { border-color: var(--accent); }
+      textarea { min-height: 180px; resize: vertical; line-height: 1.5; }
+      .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+      .meta-row {
+        display: flex;
+        justify-content: space-between;
+        font-size: 0.78rem;
+        color: var(--muted);
+      }
+      button {
+        padding: 10px 14px;
+        border-radius: 10px;
+        border: 1px solid var(--border);
+        background: var(--surface2);
+        color: var(--text);
+        font-weight: 600;
+        font-size: 0.9rem;
+        cursor: pointer;
+      }
+      button.primary { background: var(--accent); border-color: var(--accent); color: #0c0f17; }
+      button.danger { color: var(--danger); border-color: rgba(248, 113, 113, 0.35); }
+      .note-item {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 8px;
+        padding: 10px 12px;
+        border-radius: 10px;
+        background: var(--surface2);
+        border: 1px solid var(--border);
+      }
+      .note-item.active { border-color: var(--accent); }
+      .note-item strong { display: block; font-size: 0.92rem; }
+      .note-item small { color: var(--muted); font-size: 0.78rem; }
+      .status { font-size: 0.82rem; color: var(--ok); min-height: 18px; }
+    </style>
+    <link rel="stylesheet" href="organic.css" />
+  </head>
+  <body>
+    <main class="wrap">
+      <header>
+        <div>
+          <h1>Editor Offline · CatHub</h1>
+          <div class="sub">Salvamento automático local; sincroniza ao reconectar ao servidor.</div>
+        </div>
+        <button type="button" id="back-btn">Voltar e conectar</button>
+      </header>
+
+      <section class="card">
+        <input id="note-title" type="text" placeholder="Título da nota offline" maxlength="160" />
+        <input id="note-tags" type="text" placeholder="Tags separadas por vírgula (ex.: biologia, resumo)" maxlength="120" />
+        <textarea id="note-body" placeholder="Escreva suas anotações aqui…"></textarea>
+        <div class="meta-row">
+          <span id="word-count">0 palavras</span>
+          <span id="autosave-hint">Auto-save local ativo</span>
+        </div>
+        <div class="row">
+          <button type="button" class="primary" id="save-btn">Salvar nota offline</button>
+          <button type="button" id="new-btn">Nova nota</button>
+        </div>
+        <div class="status" id="status-msg" role="status"></div>
+      </section>
+
+      <section class="card">
+        <strong id="list-title">Notas aguardando sincronização (0)</strong>
+        <input id="search-input" type="search" placeholder="Filtrar notas offline…" />
+        <div id="notes-list" style="display: flex; flex-direction: column; gap: 8px"></div>
+      </section>
+    </main>
+
+    <script>
+      const STORAGE_KEY = 'cathub.offline.queue.v1'
+      const bridge = window.CatHubMobile
+      const titleEl = document.getElementById('note-title')
+      const tagsEl = document.getElementById('note-tags')
+      const bodyEl = document.getElementById('note-body')
+      const searchEl = document.getElementById('search-input')
+      const wordCountEl = document.getElementById('word-count')
+      const statusEl = document.getElementById('status-msg')
+      const listEl = document.getElementById('notes-list')
+      const listTitleEl = document.getElementById('list-title')
+      let editingId = null
+      let autosaveTimer = null
+
+      function readNotes() {
+        try {
+          const raw =
+            bridge && bridge.getOfflineNotesJson
+              ? bridge.getOfflineNotesJson()
+              : localStorage.getItem(STORAGE_KEY)
+          const parsed = JSON.parse(raw || '[]')
+          return Array.isArray(parsed) ? parsed : []
+        } catch {
+          return []
+        }
+      }
+
+      function writeNotes(notes) {
+        const json = JSON.stringify(notes)
+        if (bridge && bridge.saveOfflineNotesJson) bridge.saveOfflineNotesJson(json)
+        try {
+          localStorage.setItem(STORAGE_KEY, json)
+        } catch {}
+      }
+
+      function parseTags(raw) {
+        return String(raw || '')
+          .split(',')
+          .map((t) => t.trim().replace(/^#/, ''))
+          .filter(Boolean)
+          .slice(0, 8)
+      }
+
+      function updateWordCount() {
+        const words = (bodyEl.value || '').trim().split(/\s+/).filter(Boolean).length
+        wordCountEl.textContent = `${words} palavra${words === 1 ? '' : 's'}`
+      }
+
+      function saveCurrent(silent) {
+        const rawTitle = titleEl.value.trim()
+        const body = bodyEl.value.trim()
+        const tags = parseTags(tagsEl.value)
+        if (!body && !rawTitle) {
+          if (!silent) statusEl.textContent = 'Escreva um título ou conteúdo antes de salvar.'
+          return
+        }
+        const title = rawTitle || 'Nota offline'
+        const notes = readNotes()
+        const now = new Date().toISOString()
+        if (editingId) {
+          const idx = notes.findIndex((n) => n.id === editingId)
+          if (idx >= 0) {
+            notes[idx] = { ...notes[idx], title, body, tags, updatedAt: now }
+          } else {
+            notes.unshift({ id: editingId, title, body, tags, createdAt: now, updatedAt: now })
+          }
+        } else {
+          const id = 'offline-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 6)
+          editingId = id
+          notes.unshift({ id, title, body, tags, createdAt: now, updatedAt: now })
+        }
+        writeNotes(notes)
+        statusEl.textContent = silent
+          ? 'Salvo automaticamente no aparelho.'
+          : 'Salvo localmente no aparelho. Será sincronizado ao reconectar.'
+        render()
+      }
+
+      function scheduleAutosave() {
+        updateWordCount()
+        clearTimeout(autosaveTimer)
+        autosaveTimer = setTimeout(() => saveCurrent(true), 700)
+      }
+
+      function render() {
+        const all = readNotes()
+        const q = (searchEl.value || '').trim().toLowerCase()
+        const notes = q
+          ? all.filter((n) =>
+              `${n.title || ''} ${n.body || ''} ${(n.tags || []).join(' ')}`.toLowerCase().includes(q)
+            )
+          : all
+        listTitleEl.textContent = `Notas aguardando sincronização (${all.length})`
+        listEl.innerHTML = ''
+        if (!notes.length) {
+          const empty = document.createElement('div')
+          empty.className = 'sub'
+          empty.textContent = q ? 'Nenhuma nota encontrada.' : 'Nenhuma nota offline pendente.'
+          listEl.appendChild(empty)
+          return
+        }
+        for (const note of notes) {
+          const row = document.createElement('div')
+          row.className = 'note-item' + (note.id === editingId ? ' active' : '')
+          const info = document.createElement('div')
+          info.style.flex = '1'
+          info.style.cursor = 'pointer'
+          info.onclick = () => {
+            clearTimeout(autosaveTimer)
+            saveCurrent(true)
+            editingId = note.id
+            titleEl.value = note.title || ''
+            tagsEl.value = Array.isArray(note.tags) ? note.tags.join(', ') : ''
+            bodyEl.value = note.body || ''
+            updateWordCount()
+            statusEl.textContent = 'Editando nota salva localmente.'
+            render()
+          }
+          const strong = document.createElement('strong')
+          strong.textContent = note.title || 'Sem título'
+          const small = document.createElement('small')
+          const tagPart = Array.isArray(note.tags) && note.tags.length ? ' · #' + note.tags.join(' #') : ''
+          small.textContent = new Date(note.updatedAt || Date.now()).toLocaleString('pt-BR') + tagPart
+          info.appendChild(strong)
+          info.appendChild(small)
+
+          const del = document.createElement('button')
+          del.type = 'button'
+          del.className = 'danger'
+          del.textContent = 'Excluir'
+          del.onclick = () => {
+            writeNotes(readNotes().filter((n) => n.id !== note.id))
+            if (editingId === note.id) {
+              editingId = null
+              titleEl.value = ''
+              tagsEl.value = ''
+              bodyEl.value = ''
+              updateWordCount()
+            }
+            render()
+          }
+          row.appendChild(info)
+          row.appendChild(del)
+          listEl.appendChild(row)
+        }
+      }
+
+      titleEl.addEventListener('input', scheduleAutosave)
+      tagsEl.addEventListener('input', scheduleAutosave)
+      bodyEl.addEventListener('input', scheduleAutosave)
+      window.addEventListener('pagehide', () => { clearTimeout(autosaveTimer); saveCurrent(true) })
+      searchEl.addEventListener('input', render)
+      document.getElementById('save-btn').onclick = () => saveCurrent(false)
+
+      document.getElementById('new-btn').onclick = () => {
+        clearTimeout(autosaveTimer)
+        saveCurrent(true)
+        editingId = null
+        titleEl.value = ''
+        tagsEl.value = ''
+        bodyEl.value = ''
+        updateWordCount()
+        statusEl.textContent = ''
+        render()
+        titleEl.focus()
+      }
+
+      document.getElementById('back-btn').onclick = () => {
+        clearTimeout(autosaveTimer)
+        saveCurrent(true)
+        if (bridge && bridge.openServerPicker) bridge.openServerPicker()
+        else location.href = 'connect.html'
+      }
+
+      updateWordCount()
+      render()
+    </script>
+  </body>
+</html>

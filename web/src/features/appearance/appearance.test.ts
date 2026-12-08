@@ -2,6 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import {
   contrastRatio,
+  accentForegroundColor,
   defaultAppearance,
   exportAppearanceJson,
   normalizeHex,
@@ -10,6 +11,11 @@ import {
   sanitizeAppearance,
   THEME_PRESETS
 } from './appearance.ts'
+
+test('primary button text stays readable across themes and custom accents', () => {
+  for (const accent of [...THEME_PRESETS.map(p => p.palette.accent), '#777777', '#eeeeee', '#c5a572', '#000000'])
+    assert.ok(contrastRatio(accent, accentForegroundColor(accent)) >= 4.5)
+})
 
 test('appearance presets cover light and dark polarities with readable contrast', () => {
   const lights = THEME_PRESETS.filter((p) => p.polarity === 'light')

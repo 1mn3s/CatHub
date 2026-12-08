@@ -31,6 +31,7 @@ import { flashcardRoutes } from './modules/flashcards/routes.js'
 import { knowledgeRoutes } from './modules/knowledge/routes.js'
 import { syncRoutes } from './modules/sync/routes.js'
 import { folderSyncRoutes } from './modules/sync/folder-routes.js'
+import { ensureFolderAutoSyncSchedule } from './modules/sync/folder-sync.js'
 import { updateRoutes } from './modules/updates/routes.js'
 import { pluginRoutes } from './modules/plugins/routes.js'
 import { resourceRoutes } from './modules/resources/routes.js'
@@ -70,6 +71,7 @@ export function createApp() {
           db.prepare('INSERT OR IGNORE INTO curriculum_initialization(user_id) VALUES(?)').run(id)
         })
         ensureMirrorSchedule(profile!.id)
+        ensureFolderAutoSyncSchedule(profile!.id)
         profileEpoch = offlineVault.epoch
       }
       return profile!

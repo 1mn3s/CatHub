@@ -1,5 +1,6 @@
 import { Hono } from 'hono'
 import type { AppEnv } from '../../http/types.js'
+import { AppError } from '../../http/errors.js'
 import { parsePage } from './repository.js'
 import {
   addPage,
@@ -27,10 +28,54 @@ import {
   libraryTags,
   libraryStats
 } from './service.js'
+import { fetchClipPage } from './clip-preview.js'
+import { importOfflineNote } from './offline-import.js'
 import { toMarkdown } from '../../content.js'
 import { workspaceServiceFor } from '../local-workspace/routes.js'
 
 const pageEtag = (version: number) => `"v${version}"`
+
+function decodeHtmlEntities(input: string): string {
+  return input
+    .replace(/&nbsp;/gi, ' ')
+    .replace(/&amp;/gi, '&')
+    .replace(/&lt;/gi, '<')
+    .replace(/&gt;/gi, '>')
+    .replace(/&quot;/gi, '"')
+    .replace(/&#39;|&apos;/gi, "'")
+    .replace(/&#(\d+);/g, (_, code) => {
+      const n = Number(code)
+      return Number.isFinite(n) && n > 0 && n < 0x10ffff ? String.fromCodePoint(n) : ''
+    })
+}
+
+function extractReadableHtml(html: string) {
+  const titleMatch = /<title[^>]*>([\s\S]*?)<\/title>/i.exec(html)
+  const title = titleMatch ? decodeHtmlEntities(titleMatch[1].replace(/\s+/g, ' ').trim()).slice(0, 140) : ''
+  const metaDesc =
+    /<meta[^>]+(?:name=["']description["']|property=["']og:description["'])[^>]+content=["']([^"']+)["']/i.exec(
+      html
+    )?.[1] || ''
+  const mainMatch =
+    /<article\b[^>]*>([\s\S]*?)<\/article>/i.exec(html) ||
+    /<main\b[^>]*>([\s\S]*?)<\/main>/i.exec(html) ||
+    /<body\b[^>]*>([\s\S]*?)<\/body>/i.exec(html)
+  const bodyHtml = (mainMatch ? mainMatch[1] : html)
+    .replace(/<(script|style|noscript|svg|nav|footer|header|aside)\b[^>]*>[\s\S]*?<\/\1>/gi, ' ')
+  const paragraphs: string[] = []
+  const pRegex = /<(?:p|h1|h2|h3|li|blockquote)\b[^>]*>([\s\S]*?)<\/(?:p|h1|h2|h3|li|blockquote)>/gi
+  let m: RegExpExecArray | null
+  while ((m = pRegex.exec(bodyHtml)) !== null && paragraphs.join('\n\n').length < 4000) {
+    const clean = decodeHtmlEntities(m[1].replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim())
+    if (clean.length >= 25) paragraphs.push(clean)
+  }
+  const excerpt = (
+    paragraphs.length > 0
+      ? paragraphs.slice(0, 12).join('\n\n')
+      : decodeHtmlEntities(metaDesc || bodyHtml.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim())
+  ).slice(0, 4000)
+  return { title, excerpt }
+}
 
 export function libraryRoutes() {
   const routes = new Hono<AppEnv>()
@@ -45,6 +90,29 @@ export function libraryRoutes() {
     }
     return c.json({ pages: all })
   })
+  routes.post('/pages/clip-preview', async (c) => {
+    const body = (await c.req.json().catch(() => null)) as { url?: unknown } | null
+    const rawUrl = typeof body?.url === 'string' ? body.url.trim() : ''
+    let page: Awaited<ReturnType<typeof fetchClipPage>>
+    try {
+      page = await fetchClipPage(rawUrl)
+    } catch (error) {
+      if (error instanceof AppError) throw error
+      throw new AppError('N?o foi poss?vel acessar a p?gina. Cole o trecho manualmente.', 502)
+    }
+    const { text, contentType } = page
+    const extracted = contentType.includes('text/plain')
+      ? { title: new URL(page.url).hostname, excerpt: text.trim().slice(0, 4000) }
+      : extractReadableHtml(text)
+    return c.json({
+      url: page.url,
+      title: extracted.title || new URL(page.url).hostname,
+      excerpt: extracted.excerpt,
+      capturedAt: new Date().toISOString()
+    })
+  })
+  routes.post('/pages/offline-import', async (c) =>
+    c.json(importOfflineNote(c.get('userId'), await c.req.json().catch(() => null))))
   routes.post('/pages/batch', async (c) => {
     const uid = c.get('userId')
     const body = await c.req.json().catch(() => null)

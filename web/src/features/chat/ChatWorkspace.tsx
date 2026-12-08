@@ -294,7 +294,7 @@ export function ChatWorkspace({
             [
               ['conversations', 'Conversas'],
               ['models', 'Modelos'],
-              ['settings', 'Config']
+              ['settings', 'Configurações']
             ] as [AsideTab, string][]
           ).map(([id, label]) => (
             <button
@@ -887,7 +887,7 @@ export function ChatWorkspace({
                   <h2 aria-label="CatHub Chat · IA Local">CatHub Chat</h2>
                   {!enabled ? (
                     <>
-                      <p>Conecte um modelo de IA para começar.</p>
+                        <p>Um espaço para pensar junto, tirar dúvidas e consultar suas notas. Escolha um modelo para começar.</p>
                       <div className="chat-ws-welcome-cta">
                         <button
                           type="button"

@@ -106,30 +106,75 @@ try {
     })
     page.on('pageerror', (error) => errors.push(error.message))
     await page.goto(base)
-    await page.locator('.home-content-grid').waitFor()
-    await page.locator('.recent-item').filter({ hasText: 'Nota preservada' }).click()
+    await page.locator('.knowledge-entries').waitFor()
+    await page
+      .locator('.knowledge-open, .recent-item')
+      .filter({ hasText: 'Nota preservada' })
+      .first()
+      .click()
     const editor = page.getByRole('textbox', { name: 'Conte\u00fado do editor' })
     const mode = page.getByLabel('Modo de visualiza\u00e7\u00e3o', { exact: true })
     const font = page.getByLabel('Tamanho da fonte', { exact: true })
+    const viewMenu = page.locator('.editor-view-menu')
+    const isViewMenuOpen = () => viewMenu.evaluate((el) => el.hasAttribute('open'))
+    const openMobileActions = async () => {
+      const mobileTrigger = page.locator('.mobile-header-actions .action-menu-trigger')
+      if (
+        (await mobileTrigger.isVisible()) &&
+        (await mobileTrigger.getAttribute('aria-expanded')) !== 'true'
+      ) {
+        await mobileTrigger.click()
+      }
+    }
+    const openViewMenu = async () => {
+      await openMobileActions()
+      if (!(await isViewMenuOpen())) {
+        await viewMenu.locator('summary').click()
+      }
+    }
     await editor.waitFor()
-    assert.equal(await mode.inputValue(), 'full')
+    await openViewMenu()
+    assert.equal(await isViewMenuOpen(), true)
+    await page.keyboard.press('Escape')
+    assert.equal(await isViewMenuOpen(), false, 'View menu must close on Escape')
+    await openViewMenu()
+    assert.equal(await isViewMenuOpen(), true)
+    await page.mouse.click(viewport.width - 24, viewport.height - 80)
+    assert.equal(await isViewMenuOpen(), false, 'View menu must close when clicking outside')
+    await openViewMenu()
+    assert.equal(await mode.inputValue(), 'reading')
     assert.equal(await editor.evaluate((el) => getComputedStyle(el).fontSize), '18px')
     const mainBox = await page.locator('.note-main').boundingBox()
+    const reading = await editor.boundingBox()
+    if (viewport.width >= 1920) assert.ok(reading.width < mainBox.width * 0.85)
+    await mode.selectOption('full')
     const contentBox = await editor.boundingBox()
     const blockControlsWidth = await page.locator('.editor-content').evaluate(
       (el) => parseFloat(getComputedStyle(el).paddingLeft)
     )
     assert.ok(blockControlsWidth <= 44, 'Block controls must keep a compact gutter')
     assert.ok(mainBox.width - contentBox.width - blockControlsWidth < 55, 'Full width must keep only compact gutters besides block controls')
-    assert.ok(contentBox.height >= mainBox.height - 150, 'Editor must fill available height')
+    assert.ok(
+      contentBox.height >= mainBox.height - 240,
+      `Editor must fill available height (content=${contentBox.height}, main=${mainBox.height})`
+    )
     await editor.fill('Edicao preservada ao trocar de abas')
-    await page.keyboard.press('Control+s')
-    await page.getByText('Salvo', { exact: true }).waitFor()
+    await Promise.all([
+      page.waitForResponse(
+        (response) =>
+          response.url().includes('/api/pages/') &&
+          ['PATCH', 'PUT'].includes(response.request().method()) &&
+          response.ok()
+      ),
+      page.keyboard.press('Control+s')
+    ])
+    await page.locator('.data-status-bar').filter({ hasText: /Salvo/ }).waitFor()
+    await openViewMenu()
     await mode.selectOption('reading')
-    const reading = await editor.boundingBox()
-    if (viewport.width >= 1920) assert.ok(reading.width < mainBox.width * 0.85)
+    await openViewMenu()
     await font.selectOption('28')
     assert.equal(await editor.evaluate((el) => getComputedStyle(el).fontSize), '28px')
+    await openViewMenu()
     await mode.selectOption('focus')
     assert.equal(await page.locator('#app-sidebar').isVisible(), false)
     assert.equal(await page.locator('.right-panel').count(), 0)
@@ -137,15 +182,24 @@ try {
     await page.reload()
     await page.waitForFunction(
       () =>
-        !!document.querySelector('.tiptap-body') || !!document.querySelector('.home-content-grid')
+        !!document.querySelector('.tiptap-body') ||
+        !!document.querySelector('.knowledge-entries') ||
+        !!document.querySelector('.home-content-grid')
     )
-    const preserved = page.locator('.recent-item').filter({ hasText: 'Nota preservada' })
+    const preserved = page
+      .locator('.knowledge-open, .recent-item')
+      .filter({ hasText: 'Nota preservada' })
+      .first()
     if (await preserved.isVisible()) await preserved.click()
     await editor.waitFor()
+    await page.waitForFunction(() =>
+      document.querySelector('.tiptap-body')?.textContent.includes('Edicao preservada')
+    )
     assert.equal(await mode.inputValue(), 'focus')
     assert.equal(await font.inputValue(), '28')
     assert.ok((await editor.textContent()).includes('Edicao preservada'))
     await page.getByRole('button', { name: 'Sair do foco', exact: true }).click()
+    await openViewMenu()
     await font.selectOption('14')
     assert.equal(await editor.evaluate((el) => getComputedStyle(el).fontSize), '14px')
     await page.getByTitle('Restaurar fonte de 18px').click()
@@ -173,8 +227,16 @@ try {
     await editor.fill(
       Array.from({ length: 150 }, (_, i) => `Linha ${i}: documento longo`).join('\n')
     )
-    await page.keyboard.press('Control+s')
-    await page.getByText('Salvo', { exact: true }).waitFor()
+    await Promise.all([
+      page.waitForResponse(
+        (response) =>
+          response.url().includes('/api/pages/') &&
+          ['PATCH', 'PUT'].includes(response.request().method()) &&
+          response.ok()
+      ),
+      page.keyboard.press('Control+s')
+    ])
+    await page.locator('.data-status-bar').filter({ hasText: /Salvo/ }).waitFor()
     await page.locator('.note-main').evaluate((el) => {
       el.scrollTop = 600
     })
@@ -195,8 +257,43 @@ try {
       el.scrollTop = 0
     })
     await page.screenshot({ path: `artifacts/full-workspace-${viewport.width}-light.png` })
+    await openMobileActions()
     await page.getByTitle('Trocar tema').click()
     await page.screenshot({ path: `artifacts/full-workspace-${viewport.width}-dark.png` })
+    if (viewport.width <= 780) {
+      await openMobileActions()
+      await page.getByRole('button', { name: 'Configurações', exact: true }).click()
+      const settingsNav = page.locator('.usm-nav')
+      await settingsNav.waitFor()
+      const navMetrics = await settingsNav.evaluate((el) => ({
+        rectWidth: el.getBoundingClientRect().width,
+        clientWidth: el.clientWidth,
+        scrollWidth: el.scrollWidth
+      }))
+      assert.ok(
+        navMetrics.rectWidth <= viewport.width,
+        `Mobile settings nav must fit viewport width (got ${navMetrics.rectWidth}px in ${viewport.width}px)`
+      )
+      assert.ok(
+        navMetrics.scrollWidth > navMetrics.clientWidth,
+        'Mobile settings nav must scroll horizontally when categories overflow'
+      )
+      const rightArrow = page.locator('.usm-nav-scroll-btn.is-right')
+      await rightArrow.waitFor({ state: 'visible' })
+      await rightArrow.click()
+      await page.waitForFunction(() => (document.querySelector('.usm-nav')?.scrollLeft || 0) > 0)
+      await page.locator('.usm-nav-scroll-btn.is-left').waitFor({ state: 'visible' })
+      const syncTab = page.locator('.usm-nav-item').filter({ hasText: 'Sincronização' })
+      await syncTab.scrollIntoViewIfNeeded()
+      await syncTab.click()
+      await page.locator('.usm-main-head h3').filter({ hasText: 'Sincronização' }).waitFor()
+      const syncBox = await syncTab.boundingBox()
+      assert.ok(
+        syncBox && syncBox.x >= 0 && syncBox.x + syncBox.width <= viewport.width + 2,
+        'Selected Sincronização tab must be visible inside mobile viewport'
+      )
+      await page.getByRole('button', { name: 'Fechar configurações', exact: true }).click()
+    }
     assert.deepEqual(externalRequests, [])
     await context.close()
   }

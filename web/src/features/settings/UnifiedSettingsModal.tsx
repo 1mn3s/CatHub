@@ -3,6 +3,7 @@ import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import {
   Blocks,
   Bot,
+  ChevronLeft,
   ChevronRight,
   Cloud,
   Download,
@@ -16,7 +17,6 @@ import {
   RefreshCw,
   Settings2,
   SlidersHorizontal,
-  Sparkles,
   Sun,
   Timer,
   Trash2,
@@ -116,7 +116,7 @@ type NavItem = {
 
 const NAV_GROUPS: Array<{ title: string; items: NavItem[] }> = [
   {
-    title: 'Workspace',
+    title: 'Espaço de trabalho',
     items: [
       {
         id: 'general',
@@ -140,7 +140,7 @@ const NAV_GROUPS: Array<{ title: string; items: NavItem[] }> = [
         id: 'plugins',
         label: 'Plugins',
         subtitle:
-          'Baixe novas suítes, gerencie os plugins instalados no header e recursos offline.',
+          'Baixe novas suítes, gerencie os plugins instalados na barra superior e recursos offline.',
         Icon: Blocks
       }
     ]
@@ -164,7 +164,7 @@ const NAV_GROUPS: Array<{ title: string; items: NavItem[] }> = [
         id: 'brand',
         label: 'Marca & Ícones',
         subtitle: 'Personalize o nome e o ícone exibidos na sua biblioteca.',
-        Icon: Sparkles
+        Icon: Palette
       }
     ]
   },
@@ -307,6 +307,66 @@ export function UnifiedSettingsModal({
   const activeAI = describeActiveProvider(ai.info)
   const activePreset = THEME_PRESETS.find((p) => p.id === appearance.settings.presetId)
 
+  const navRef = useRef<HTMLElement>(null)
+  const [navOverflow, setNavOverflow] = useState({ left: false, right: false })
+
+  const updateNavOverflow = () => {
+    const el = navRef.current
+    if (!el) return
+    const left = el.scrollLeft > 6
+    const right = el.scrollLeft + el.clientWidth < el.scrollWidth - 6
+    setNavOverflow((prev) =>
+      prev.left === left && prev.right === right ? prev : { left, right }
+    )
+  }
+
+  const ensureActiveNavVisible = (behavior: 'smooth' | 'instant' = 'instant') => {
+    const el = navRef.current
+    if (!el) return
+    if (el.scrollWidth <= el.clientWidth + 2) {
+      updateNavOverflow()
+      return
+    }
+    const activeBtn = el.querySelector<HTMLElement>('.usm-nav-item.active')
+    if (activeBtn) {
+      const navRect = el.getBoundingClientRect()
+      const btnRect = activeBtn.getBoundingClientRect()
+      const outOfView = btnRect.left < navRect.left + 8 || btnRect.right > navRect.right - 8
+      if (outOfView) {
+        const delta = btnRect.left - navRect.left - (navRect.width - btnRect.width) / 2
+        const target = Math.max(0, Math.min(el.scrollWidth - el.clientWidth, el.scrollLeft + delta))
+        if (typeof el.scrollTo === 'function') {
+          el.scrollTo({ left: target, behavior })
+        } else {
+          el.scrollLeft = target
+        }
+      }
+    }
+    updateNavOverflow()
+  }
+
+  useEffect(() => {
+    const el = navRef.current
+    if (!el) return
+    const frame = requestAnimationFrame(() => ensureActiveNavVisible('smooth'))
+    const onResize = () => {
+      ensureActiveNavVisible('instant')
+    }
+    window.addEventListener('resize', onResize)
+    const observer =
+      typeof ResizeObserver === 'function' ? new ResizeObserver(onResize) : null
+    observer?.observe(el)
+    return () => {
+      cancelAnimationFrame(frame)
+      window.removeEventListener('resize', onResize)
+      observer?.disconnect()
+    }
+  }, [section])
+
+  const scrollNavBy = (delta: number) => {
+    navRef.current?.scrollBy({ left: delta, behavior: 'smooth' })
+  }
+
   return (
     <Dialog
       className="settings-modal usm-dialog"
@@ -322,44 +382,73 @@ export function UnifiedSettingsModal({
             </span>
             <div>
               <h2 id="settings-title">Configurações</h2>
-              <small>CatHub Workspace</small>
+              <small>Espaço de estudos</small>
             </div>
           </div>
 
-          <nav className="usm-nav" aria-label="Seções de configuração">
-            {NAV_GROUPS.map((group) => (
-              <div key={group.title} className="usm-nav-group">
-                <span className="usm-nav-group-label">{group.title}</span>
-                {group.items.map(({ id, label, Icon }) => (
-                  <button
-                    key={id}
-                    type="button"
-                    className={`usm-nav-item ${section === id ? 'active' : ''}`}
-                    aria-current={section === id ? 'page' : undefined}
-                    onClick={() => setSection(id)}
-                  >
-                    <Icon size={15} aria-hidden="true" />
-                    <span className="usm-nav-item-label">{label}</span>
-                    {id === 'ai' && (
-                      <span
-                        className={`usm-nav-dot ${activeAI.active ? 'is-live' : ''}`}
-                        title={activeAI.active ? `${activeAI.label} ativo` : 'IA desligada'}
-                        aria-hidden="true"
-                      />
-                    )}
-                    {id === 'plugins' &&
-                      (installedPluginsCount > 0 || downloadablePluginsCount > 0) && (
-                        <span className="usm-nav-badge" aria-hidden="true">
-                          {installedPluginsCount > 0
-                            ? installedPluginsCount
-                            : downloadablePluginsCount}
-                        </span>
+          <div
+            className={`usm-nav-wrap ${navOverflow.left ? 'can-scroll-left' : ''} ${navOverflow.right ? 'can-scroll-right' : ''}`}
+          >
+            {navOverflow.left && (
+              <button
+                type="button"
+                className="usm-nav-scroll-btn is-left"
+                aria-label="Ver categorias anteriores"
+                onClick={() => scrollNavBy(-160)}
+              >
+                <ChevronLeft size={15} aria-hidden="true" />
+              </button>
+            )}
+            <nav
+              ref={navRef}
+              className="usm-nav"
+              aria-label="Seções de configuração"
+              onScroll={updateNavOverflow}
+            >
+              {NAV_GROUPS.map((group) => (
+                <div key={group.title} className="usm-nav-group">
+                  <span className="usm-nav-group-label">{group.title}</span>
+                  {group.items.map(({ id, label, Icon }) => (
+                    <button
+                      key={id}
+                      type="button"
+                      className={`usm-nav-item ${section === id ? 'active' : ''}`}
+                      aria-current={section === id ? 'page' : undefined}
+                      onClick={() => setSection(id)}
+                    >
+                      <Icon size={15} aria-hidden="true" />
+                      <span className="usm-nav-item-label">{label}</span>
+                      {id === 'ai' && (
+                        <span
+                          className={`usm-nav-dot ${activeAI.active ? 'is-live' : ''}`}
+                          title={activeAI.active ? `${activeAI.label} ativo` : 'IA desligada'}
+                          aria-hidden="true"
+                        />
                       )}
-                  </button>
-                ))}
-              </div>
-            ))}
-          </nav>
+                      {id === 'plugins' &&
+                        (installedPluginsCount > 0 || downloadablePluginsCount > 0) && (
+                          <span className="usm-nav-badge" aria-hidden="true">
+                            {installedPluginsCount > 0
+                              ? installedPluginsCount
+                              : downloadablePluginsCount}
+                          </span>
+                        )}
+                    </button>
+                  ))}
+                </div>
+              ))}
+            </nav>
+            {navOverflow.right && (
+              <button
+                type="button"
+                className="usm-nav-scroll-btn is-right"
+                aria-label="Ver mais categorias"
+                onClick={() => scrollNavBy(160)}
+              >
+                <ChevronRight size={15} aria-hidden="true" />
+              </button>
+            )}
+          </div>
 
           <div className="usm-aside-footer">
             <div className="usm-account">

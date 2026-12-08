@@ -51,6 +51,12 @@ import { ActionMenu } from '../../components/ActionMenu'
 import { DOCUMENT_VIEW_ICONS, DOCUMENT_VIEW_LABELS } from './documentViews'
 import type { DocumentView } from './documentViews'
 import { DocumentViewSelect } from './DocumentViewSelect'
+import {
+  loadSmartFolders,
+  matchesSmartFolder,
+  saveCustomSmartFolders,
+  type SmartFolder
+} from './smartFolders'
 import './library.css'
 import {
   PAGE_DRAG_TYPE,
@@ -166,6 +172,15 @@ export function LibraryHome({
   const [sort, setSort] = useState(() => initialPreference('cathub.library.sort.v1', 'updated'))
   const [filter, setFilter] = useState('all'),
     [activeTag, setActiveTag] = useState<string | null>(null),
+    [smartFolders, setSmartFolders] = useState<SmartFolder[]>(() => loadSmartFolders()),
+    [activeSmartId, setActiveSmartId] = useState<string | null>(null),
+    [smartDialogOpen, setSmartDialogOpen] = useState(false),
+    [smartName, setSmartName] = useState(''),
+    [smartQuery, setSmartQuery] = useState(''),
+    [smartTag, setSmartTag] = useState(''),
+    [smartPeriod, setSmartPeriod] = useState<'any' | 'week' | 'stale14' | 'stale30'>('any'),
+    [smartPinned, setSmartPinned] = useState(false),
+    [smartWithoutTags, setSmartWithoutTags] = useState(false),
     [busy, setBusy] = useState(false)
   const [menu, setMenu] = useState<{ id: string; x: number; y: number } | null>(null)
   const [checked, setChecked] = useState<Set<string>>(new Set())
@@ -329,24 +344,32 @@ export function LibraryHome({
       .slice(0, 8)
   }, [pages])
 
+  const activeSmartFolder = useMemo(
+    () => (activeSmartId ? smartFolders.find((sf) => sf.id === activeSmartId) || null : null),
+    [activeSmartId, smartFolders]
+  )
   const effectiveFilter = favoritesOnly ? 'favorites' : filter
   const selected = menu ? pageById.get(menu.id) || null : null
   const shown = useMemo(
     () =>
-      (query.trim()
-        ? searchResults
-        : activeTag
-          ? pages.filter((page) => (page.tags || []).includes(activeTag))
-          : effectiveFilter === 'favorites'
-            ? pages.filter((page) => page.pinned)
-            : effectiveFilter === 'recent'
-              ? pages.filter((page) => metadata[page.id]?.kind !== 'folder')
-              : pages.filter((page) => page.parentId === folder)
+      (activeSmartFolder
+        ? pages.filter((page) =>
+            matchesSmartFolder(page, metadata[page.id]?.kind === 'folder', activeSmartFolder)
+          )
+        : query.trim()
+          ? searchResults
+          : activeTag
+            ? pages.filter((page) => (page.tags || []).includes(activeTag))
+            : effectiveFilter === 'favorites'
+              ? pages.filter((page) => page.pinned)
+              : effectiveFilter === 'recent'
+                ? pages.filter((page) => metadata[page.id]?.kind !== 'folder')
+                : pages.filter((page) => page.parentId === folder)
       ).sort((a, b) => {
         if (effectiveFilter === 'recent') {
           return b.updatedAt.localeCompare(a.updatedAt)
         }
-        if (!query.trim() && effectiveFilter === 'all') {
+        if (!query.trim() && !activeSmartFolder && effectiveFilter === 'all') {
           const aFolder = metadata[a.id]?.kind === 'folder' ? 0 : 1
           const bFolder = metadata[b.id]?.kind === 'folder' ? 0 : 1
           if (aFolder !== bFolder) return aFolder - bFolder
@@ -357,7 +380,7 @@ export function LibraryHome({
             ? b.createdAt.localeCompare(a.createdAt)
             : b.updatedAt.localeCompare(a.updatedAt)
       }),
-    [query, searchResults, activeTag, effectiveFilter, pages, folder, sort, metadata]
+    [activeSmartFolder, query, searchResults, activeTag, effectiveFilter, pages, folder, sort, metadata]
   )
   const shownIdSet = useMemo(() => new Set(shown.slice(0, renderLimit).map((p) => p.id)), [shown, renderLimit])
   const recent = useMemo(
@@ -401,6 +424,7 @@ export function LibraryHome({
   const changeFolder = (id: string | null) => {
     setChecked(new Set())
     setActiveTag(null)
+    setActiveSmartId(null)
     onQuery('')
     setFilter('all')
     onFolder(id)
@@ -488,6 +512,10 @@ export function LibraryHome({
     [batchDialog, pages]
   )
 
+  const libraryCounts = useMemo(() => {
+    const folders = pages.reduce((count, page) => count + (metadata[page.id]?.kind === 'folder' ? 1 : 0), 0)
+    return { folders, notes: pages.length - folders }
+  }, [pages, metadata])
   const currentFolderName = folder ? pageById.get(folder)?.title || 'Pasta atual' : 'Biblioteca'
   const contextMultiSelected =
     !!selected && selectedSet.has(selected.id) && selectedIds.length > 1
@@ -558,6 +586,10 @@ export function LibraryHome({
         <header className="welcome-row library-heading">
           <div>
             <h1>Sua biblioteca</h1>
+            <p className="library-heading-summary">
+              {libraryCounts.notes} {libraryCounts.notes === 1 ? 'nota' : 'notas'}
+              {' · '}{libraryCounts.folders} {libraryCounts.folders === 1 ? 'pasta' : 'pastas'}
+            </p>
           </div>
           <div className="library-actions">
             <ActionMenu label="Importar" className="library-import-menu" icon={<Upload size={17} aria-hidden="true" />}>
@@ -743,6 +775,73 @@ export function LibraryHome({
             </button>
           ))}
         </nav>
+        {!query.trim() && !folder && (
+          <div className="library-tags-strip" role="group" aria-label="Pastas inteligentes">
+            <span className="library-tags-label">
+              <Folder size={13} aria-hidden="true" /> Pastas inteligentes
+            </span>
+            {smartFolders.map((sf) => {
+              const count = pages.filter((p) =>
+                matchesSmartFolder(p, metadata[p.id]?.kind === 'folder', sf)
+              ).length
+              const active = activeSmartId === sf.id
+              return (
+                <span key={sf.id} style={{ display: 'inline-flex', alignItems: 'center', gap: 2 }}>
+                  <button
+                    type="button"
+                    className={`tag-pill ${active ? 'tag-active' : ''}`}
+                    aria-pressed={active}
+                    onClick={() => {
+                      setActiveTag(null)
+                      setActiveSmartId((cur) => (cur === sf.id ? null : sf.id))
+                    }}
+                  >
+                    {sf.name} ({count})
+                  </button>
+                  {!sf.builtIn && (
+                    <button
+                      type="button"
+                      className="icon-btn"
+                      style={{ width: 20, height: 20, padding: 0 }}
+                      aria-label={`Remover pasta inteligente ${sf.name}`}
+                      onClick={() => {
+                        const next = smartFolders.filter((item) => item.id !== sf.id)
+                        setSmartFolders(next)
+                        saveCustomSmartFolders(next)
+                        if (activeSmartId === sf.id) setActiveSmartId(null)
+                      }}
+                    >
+                      <X size={12} />
+                    </button>
+                  )}
+                </span>
+              )
+            })}
+            <button
+              type="button"
+              className="tag-pill"
+              onClick={() => {
+                setSmartName('')
+                setSmartQuery(query)
+                setSmartTag(activeTag || '')
+                setSmartPeriod('any')
+                setSmartPinned(false)
+                setSmartDialogOpen(true)
+              }}
+            >
+              + Salvar filtro
+            </button>
+            {activeSmartId && (
+              <button
+                type="button"
+                className="tag-pill"
+                onClick={() => setActiveSmartId(null)}
+              >
+                Limpar pasta inteligente
+              </button>
+            )}
+          </div>
+        )}
         {popularTags.length > 0 && !query.trim() && !folder && (
           <div className="library-tags-strip" role="group" aria-label="Filtrar por tags populares">
             <span className="library-tags-label">Tags</span>
@@ -886,10 +985,10 @@ export function LibraryHome({
               <Folder size={30} />
               <h2>{query.trim() || activeTag || favoritesOnly || filter === 'favorites'
                 ? 'Nenhum documento encontrado'
-                : !pages.length ? 'Seu próximo aprendizado começa aqui' : 'Pasta vazia'}</h2>
+                : !pages.length ? 'Comece com uma nota.' : 'Esta pasta ainda está vazia.'}</h2>
               <p>{query.trim() || activeTag || favoritesOnly || filter === 'favorites'
                 ? 'Experimente outro termo ou ajuste os filtros para encontrar seus documentos.'
-                : 'Crie uma nota para guardar suas ideias ou importe seus materiais pelo menu Importar.'}</p>
+                : 'Uma ideia, um trecho de livro, algo para lembrar. Escreva aqui ou traga seus arquivos.'}</p>
               {!(query.trim() || activeTag || favoritesOnly || filter === 'favorites') && (
                 <button type="button" className="btn primary" disabled={busy} onClick={() => onAdd(folder)}>
                   <Plus size={17} /> {!pages.length ? 'Criar primeira nota' : 'Criar nota nesta pasta'}
@@ -1051,6 +1150,109 @@ export function LibraryHome({
               ))}
             </div>
           </section>
+        )}
+        {smartDialogOpen && (
+          <Dialog
+            className="modal-card"
+            labelledBy="smart-folder-title"
+            onClose={() => setSmartDialogOpen(false)}
+          >
+            <h2 id="smart-folder-title">Nova pasta inteligente</h2>
+            <p className="modal-lead">
+              Salve um filtro dinâmico sem mover as notas originais.
+            </p>
+            <form
+              className="dialog-form"
+              onSubmit={(event) => {
+                event.preventDefault()
+                const clean = smartName.trim()
+                if (!clean) return
+                const nextFolder: SmartFolder = {
+                  id: `smart-${Date.now().toString(36)}`,
+                  name: clean,
+                  query: smartQuery.trim() || undefined,
+                  tag: smartTag.trim().replace(/^#/, '') || undefined,
+                  updatedWithinDays: smartPeriod === 'week' ? 7 : undefined,
+                  notUpdatedWithinDays:
+                    smartPeriod === 'stale14' ? 14 : smartPeriod === 'stale30' ? 30 : undefined,
+                  pinnedOnly: smartPinned || undefined,
+                  withoutTags: smartWithoutTags || undefined
+                }
+                const next = [...smartFolders, nextFolder]
+                setSmartFolders(next)
+                saveCustomSmartFolders(next)
+                setActiveSmartId(nextFolder.id)
+                setSmartDialogOpen(false)
+              }}
+            >
+              <label>
+                Nome do filtro
+                <input
+                  required
+                  maxLength={60}
+                  placeholder="Ex.: Notas de Biologia sem alterações recentes"
+                  value={smartName}
+                  onChange={(e) => setSmartName(e.target.value)}
+                />
+              </label>
+              <label>
+                Termo ou assunto (opcional)
+                <input
+                  maxLength={80}
+                  placeholder="Ex.: biologia"
+                  value={smartQuery}
+                  onChange={(e) => setSmartQuery(e.target.value)}
+                />
+              </label>
+              <label>
+                Tag específica (opcional)
+                <input
+                  maxLength={40}
+                  placeholder="Ex.: revisao"
+                  value={smartTag}
+                  onChange={(e) => setSmartTag(e.target.value)}
+                />
+              </label>
+              <label>
+                Período de atualização
+                <select
+                  value={smartPeriod}
+                  onChange={(e) =>
+                    setSmartPeriod(e.target.value as 'any' | 'week' | 'stale14' | 'stale30')
+                  }
+                >
+                  <option value="any">Qualquer data</option>
+                  <option value="week">Alterados nos últimos 7 dias</option>
+                  <option value="stale14">Sem alterações há 14+ dias</option>
+                  <option value="stale30">Sem alterações há 30+ dias</option>
+                </select>
+              </label>
+              <label style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+                <input
+                  type="checkbox"
+                  checked={smartPinned}
+                  onChange={(e) => setSmartPinned(e.target.checked)}
+                />
+                <span>Apenas favoritas</span>
+              </label>
+              <label style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+                <input
+                  type="checkbox"
+                  checked={smartWithoutTags}
+                  onChange={(e) => setSmartWithoutTags(e.target.checked)}
+                />
+                <span>Apenas notas sem tags</span>
+              </label>
+              <div className="modal-actions">
+                <button type="button" className="btn quiet" onClick={() => setSmartDialogOpen(false)}>
+                  Cancelar
+                </button>
+                <button type="submit" className="btn primary">
+                  Salvar pasta inteligente
+                </button>
+              </div>
+            </form>
+          </Dialog>
         )}
         {marqueeStyle && <div className="library-marquee" style={marqueeStyle} aria-hidden="true" />}
         {menu && selected && (

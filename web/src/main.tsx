@@ -7,6 +7,7 @@ import { applyAppearanceToDom, loadAppearance } from './features/appearance/appe
 import { AppErrorBoundary } from './components/AppErrorBoundary'
 import { installGlobalClientLogger } from './diagnostics/clientLogger'
 import './styles/index.css'
+import './styles/organic.css'
 
 installGlobalClientLogger()
 applyAppearanceToDom(loadAppearance())

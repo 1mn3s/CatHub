@@ -8,9 +8,13 @@ import { AppError } from '../../http/errors.js'
 import type { AppEnv } from '../../http/types.js'
 import { detectCloudFolders } from '../backup/mirror.js'
 import {
+  compactFolderSync,
   configureFolderSync,
   disconnectFolderSync,
   getFolderSyncStatus,
+  inspectFolder,
+  listFolderSyncConflicts,
+  resolveFolderSyncConflict,
   syncFolder
 } from './folder-sync.js'
 
@@ -72,15 +76,21 @@ export function folderSyncRoutes() {
     await next()
   })
   routes.use('/folder-sync/*', bodyLimit({ maxSize: 16000 }))
-  routes.get('/folder-sync/status', async (c) =>
-    c.json({
-      ...(await getFolderSyncStatus(c.get('userId'))),
-      suggestions: detectCloudFolders()
-        .filter((s) => s.provider !== 'local')
-        .map((s) => ({ ...s, path: dirname(s.path) }))
+  routes.get('/folder-sync/status', async (c) => {
+    const detailed = c.req.query('detailed') === '1'
+    const status = await getFolderSyncStatus(c.get('userId'), { detailed })
+    return c.json({
+      ...status,
+      suggestions:
+        !status.connected || detailed
+          ? detectCloudFolders()
+              .filter((s) => s.provider !== 'local')
+              .map((s) => ({ ...s, path: dirname(s.path) }))
+          : []
     })
-  )
+  })
   routes.post('/folder-sync/pick', async (c) => c.json(await chooseFolder()))
+  routes.post('/folder-sync/inspect', async (c) => c.json(inspectFolder(await input(c))))
   routes.put('/folder-sync/config', async (c) =>
     c.json(await configureFolderSync(c.get('userId'), await input(c)))
   )
@@ -89,6 +99,13 @@ export function folderSyncRoutes() {
   )
   routes.post('/folder-sync/now', async (c) =>
     c.json(await syncFolder(c.get('userId'), await input(c)))
+  )
+  routes.post('/folder-sync/compact', async (c) =>
+    c.json(await compactFolderSync(c.get('userId'), await input(c)))
+  )
+  routes.get('/folder-sync/conflicts', (c) => c.json(listFolderSyncConflicts(c.get('userId'))))
+  routes.post('/folder-sync/conflicts/:revisionId/resolve', async (c) =>
+    c.json(await resolveFolderSyncConflict(c.get('userId'), c.req.param('revisionId'), await input(c)))
   )
   return routes
 }

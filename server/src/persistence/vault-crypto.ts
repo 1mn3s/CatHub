@@ -6,7 +6,8 @@ import { AppError } from '../http/errors.js'
 const MAGIC = Buffer.from('CATHUBV1')
 const CONTAINER = Buffer.from('CATDB001')
 type WrappedKey = { kdf: 'scrypt-131072-8-1'; salt: string; data: string }
-type Keys = { version: 1; id: string; password: WrappedKey; recovery: WrappedKey; migrationPending?: boolean }
+export type VaultKeys = { version: 1; id: string; password: WrappedKey; recovery: WrappedKey; migrationPending?: boolean }
+type Keys = VaultKeys
 export type ProtectedExport = { format: 'cathub-offline-encrypted'; version: 1; keys: Keys; data: string }
 
 export function atomicPrivateWrite(path: string, bytes: Uint8Array) {
@@ -23,14 +24,14 @@ export function atomicPrivateWrite(path: string, bytes: Uint8Array) {
     }
   } finally { if (existsSync(temporary)) unlinkSync(temporary) }
 }
-function seal(bytes: Uint8Array, key: Buffer, purpose: string) {
+export function sealWithKey(bytes: Uint8Array, key: Buffer, purpose: string) {
   const iv = randomBytes(12)
   const cipher = createCipheriv('aes-256-gcm', key, iv)
   cipher.setAAD(Buffer.from(purpose))
   const data = Buffer.concat([cipher.update(bytes), cipher.final()])
   return Buffer.concat([MAGIC, iv, cipher.getAuthTag(), data])
 }
-function unseal(bytes: Buffer, key: Buffer, purpose: string) {
+export function unsealWithKey(bytes: Buffer, key: Buffer, purpose: string) {
   if (bytes.length < 36 || !bytes.subarray(0, 8).equals(MAGIC)) throw new AppError('Arquivo criptografado inválido.', 409)
   try {
     const decipher = createDecipheriv('aes-256-gcm', key, bytes.subarray(8, 20))
@@ -39,6 +40,8 @@ function unseal(bytes: Buffer, key: Buffer, purpose: string) {
     return Buffer.concat([decipher.update(bytes.subarray(36)), decipher.final()])
   } catch { throw new AppError('Senha/chave incorreta ou arquivo criptografado corrompido.', 401) }
 }
+const seal = sealWithKey
+const unseal = unsealWithKey
 function derive(password: string, salt: string) {
   if (!/^[a-f0-9]{32}$/.test(salt)) throw new AppError('Parâmetros do cofre inválidos.', 400)
   return scryptSync(password, Buffer.from(salt, 'hex'), 32, { N: 131072, r: 8, p: 1, maxmem: 256 * 1024 * 1024 })
@@ -164,6 +167,35 @@ export class OfflineVault {
     if (!key) throw new AppError('Informe a senha mestra usada neste backup.', 401, { backupPasswordRequired: true })
     try { return JSON.parse(unseal(Buffer.from(item.data, 'base64'), key, `export:${item.keys.id}`).toString()) }
     finally { if (!ownKey) key.fill(0) }
+  }
+  exportKeys(): VaultKeys | null {
+    if (!this.enabled) return null
+    this.assertUnlocked()
+    return this.keys
+  }
+  async withExportKey<T>(
+    keys: VaultKeys | null,
+    secret: string | undefined,
+    fn: (key: Buffer) => Promise<T> | T
+  ): Promise<T> {
+    if (!keys) {
+      return await fn(this.requireKey())
+    }
+    validateKeys(keys)
+    const ownKey = this.keys?.id === keys.id && this.key
+    const key = ownKey || (secret ? unwrap(keys, secret, false) : null)
+    if (!key) {
+      throw new AppError(
+        'Informe a senha mestra usada no outro computador para abrir os arquivos protegidos desta pasta.',
+        409,
+        { folderPasswordRequired: true }
+      )
+    }
+    try {
+      return await fn(key)
+    } finally {
+      if (!ownKey) key.fill(0)
+    }
   }
   browserKey() { return createHmac('sha256', this.requireKey()).update('cathub-browser-drafts-v1').digest('base64') }
 }

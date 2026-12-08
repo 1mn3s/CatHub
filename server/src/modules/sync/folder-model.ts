@@ -20,8 +20,36 @@ export type FolderOperation = {
   hash: string
 }
 export type FolderBaseline = Record<string, { hash: string; heads: string[] }>
+export type FolderSnapshot = {
+  format: 'cathub-folder-snapshot'
+  version: 1
+  workspaceId: string
+  id: string
+  deviceId: string
+  createdAt: string
+  coveredIds: string[]
+  operations: FolderOperation[]
+}
+export type FolderAttachmentMeta = {
+  format: 'cathub-folder-attachment'
+  version: 1 | 2
+  workspaceId: string
+  kind: 'upload' | 'asset'
+  id: string
+  name: string
+  mime: string
+  size: number
+  sha256: string
+  createdAt: string
+}
+export type FolderAttachment = FolderAttachmentMeta & {
+  version: 1
+  base64: string
+}
 export const UUID = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/
 const NOTE_ID = /^[a-zA-Z0-9_-]{4,80}$/
+const ATTACHMENT_ID = /^[a-zA-Z0-9_-]{4,100}$/
+const SHA256_RE = /^[a-f0-9]{64}$/
 function canonical(value: unknown): unknown {
   if (Array.isArray(value)) return value.map(canonical)
   if (value && typeof value === 'object')
@@ -103,11 +131,97 @@ export function validateOperation(raw: unknown, workspaceId: string): FolderOper
   return op
 }
 
+export function validateSnapshot(raw: unknown, workspaceId: string): FolderSnapshot {
+  const snap = raw as FolderSnapshot
+  const invalid = () =>
+    new AppError(
+      'Um arquivo de snapshot de sincronização está incompleto ou inválido. Aguarde a transferência e tente novamente.',
+      409
+    )
+  if (
+    !snap ||
+    snap.format !== 'cathub-folder-snapshot' ||
+    snap.version !== 1 ||
+    snap.workspaceId !== workspaceId ||
+    !UUID.test(snap.id) ||
+    !UUID.test(snap.deviceId) ||
+    !validDate(snap.createdAt) ||
+    !Array.isArray(snap.coveredIds) ||
+    !Array.isArray(snap.operations)
+  )
+    throw invalid()
+  for (const id of snap.coveredIds) {
+    if (typeof id !== 'string' || !UUID.test(id)) throw invalid()
+  }
+  const validatedOps = snap.operations.map((op) => validateOperation(op, workspaceId))
+  return { ...snap, operations: validatedOps }
+}
+
+export function validateAttachmentMeta(
+  raw: unknown,
+  workspaceId: string,
+  maxBytes: number,
+  expectedVersion: 1 | 2 = 2
+): FolderAttachmentMeta {
+  const att = raw as FolderAttachmentMeta
+  const invalid = () =>
+    new AppError(
+      'Um arquivo de anexo na pasta de sincronização está incompleto ou inválido.',
+      409
+    )
+  if (
+    !att ||
+    att.format !== 'cathub-folder-attachment' ||
+    att.version !== expectedVersion ||
+    att.workspaceId !== workspaceId ||
+    (att.kind !== 'upload' && att.kind !== 'asset') ||
+    typeof att.id !== 'string' ||
+    !ATTACHMENT_ID.test(att.id) ||
+    typeof att.name !== 'string' ||
+    !att.name.trim() ||
+    att.name.length > 250 ||
+    typeof att.mime !== 'string' ||
+    att.mime.length > 160 ||
+    typeof att.size !== 'number' ||
+    !Number.isInteger(att.size) ||
+    att.size < 0 ||
+    att.size > maxBytes ||
+    typeof att.sha256 !== 'string' ||
+    !SHA256_RE.test(att.sha256) ||
+    !validDate(att.createdAt)
+  )
+    throw invalid()
+  return att
+}
+
+export function validateAttachment(
+  raw: unknown,
+  workspaceId: string,
+  maxBytes: number
+): FolderAttachment {
+  const meta = validateAttachmentMeta(raw, workspaceId, maxBytes, 1)
+  const att = raw as FolderAttachment
+  if (
+    typeof att.base64 !== 'string' ||
+    att.base64.length > Math.ceil((maxBytes * 4) / 3) + 64
+  )
+    throw new AppError(
+      'Um arquivo de anexo na pasta de sincronização está incompleto ou inválido.',
+      409
+    )
+  return { ...meta, version: 1, base64: att.base64 }
+}
+
 // An append-only causal graph survives asynchronous file arrival and provider
 // conflict copies. A deletion is an explicit operation, never a missing file.
-export function resolveOperations(operations: FolderOperation[]) {
+// Coordinated snapshots compact superseded ancestors while preserving causality.
+export function resolveOperations(
+  operations: FolderOperation[],
+  snapshots: FolderSnapshot[] = []
+) {
   const all = new Map<string, FolderOperation>()
-  for (const op of operations) {
+  const covered = new Set<string>()
+  const ingest = (op: FolderOperation) => {
     const old = all.get(op.id)
     if (old && operationHash(old) !== operationHash(op))
       throw new AppError(
@@ -116,23 +230,36 @@ export function resolveOperations(operations: FolderOperation[]) {
       )
     all.set(op.id, op)
   }
+  for (const snap of snapshots) {
+    for (const id of snap.coveredIds) covered.add(id)
+    for (const op of snap.operations) ingest(op)
+  }
+  for (const op of operations) ingest(op)
+
   const degrees = new Map<string, number>(),
     children = new Map<string, string[]>(),
     blocked = new Set<string>()
   for (const op of all.values()) {
-    degrees.set(op.id, op.parents.length)
+    let inDegree = 0
     for (const parentId of op.parents) {
       const parent = all.get(parentId)
-      if (!parent) blocked.add(op.id)
-      else if (parent.noteId !== op.noteId)
-        throw new AppError(
-          'Histórico de pasta inválido: versões de notas diferentes foram ligadas.',
-          409
-        )
+      if (!parent) {
+        if (covered.has(parentId)) continue
+        blocked.add(op.id)
+        inDegree++
+      } else {
+        if (parent.noteId !== op.noteId)
+          throw new AppError(
+            'Histórico de pasta inválido: versões de notas diferentes foram ligadas.',
+            409
+          )
+        inDegree++
+      }
       const list = children.get(parentId) || []
       list.push(op.id)
       children.set(parentId, list)
     }
+    degrees.set(op.id, inDegree)
   }
   const missingQueue = [...blocked]
   for (let i = 0; i < missingQueue.length; i++)
@@ -158,7 +285,7 @@ export function resolveOperations(operations: FolderOperation[]) {
   const ancestors = new Set([...ready.values()].flatMap((op) => op.parents))
   const heads = new Map<string, FolderOperation[]>()
   for (const op of ready.values())
-    if (!ancestors.has(op.id)) {
+    if (!ancestors.has(op.id) && !covered.has(op.id)) {
       const list = heads.get(op.noteId) || []
       list.push(op)
       heads.set(op.noteId, list)
@@ -170,5 +297,5 @@ export function resolveOperations(operations: FolderOperation[]) {
       const dateB = b.record.kind === 'page' ? b.record.page.updatedAt : b.record.deletedAt
       return Date.parse(dateB) - Date.parse(dateA) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0)
     })
-  return { heads, ready, deferred: blocked.size }
+  return { heads, ready, covered, deferred: blocked.size }
 }

@@ -289,5 +289,43 @@ class MainActivity : AppCompatActivity() {
         fun openExternalUrl(url: String) {
             runOnUiThread { openExternal(url) }
         }
+
+        @JavascriptInterface
+        fun openOfflineEditor() {
+            runOnUiThread { webView.loadUrl("file:///android_asset/offline-editor.html") }
+        }
+
+        @JavascriptInterface
+        fun getOfflineNotesJson(): String =
+            prefs.getString("offline_notes_json", "[]") ?: "[]"
+
+        @JavascriptInterface
+        fun saveOfflineNotesJson(json: String) {
+            synchronized(this@MainActivity) {
+                JSONArray(json)
+                check(prefs.edit().putString("offline_notes_json", json).commit())
+            }
+        }
+
+        @JavascriptInterface
+        fun clearOfflineNotes() {
+            prefs.edit().remove("offline_notes_json").apply()
+        }
+
+        @JavascriptInterface
+        fun acknowledgeOfflineNote(id: String, updatedAt: String) {
+            synchronized(this@MainActivity) {
+                val notes = JSONArray(prefs.getString("offline_notes_json", "[]") ?: "[]")
+                val remaining = JSONArray()
+                for (i in 0 until notes.length()) {
+                    val note = notes.getJSONObject(i)
+                    if (note.optString("id") != id || note.optString("updatedAt") != updatedAt) {
+                        remaining.put(note)
+                    }
+                }
+                // Persist acknowledgment before returning; failed writes leave the queue retryable.
+                check(prefs.edit().putString("offline_notes_json", remaining.toString()).commit())
+            }
+        }
     }
 }

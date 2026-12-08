@@ -1,7 +1,7 @@
 {
   "name": "lm-study-hub",
   "private": true,
-  "version": "1.9.0",
+  "version": "1.10.0",
   "description": "Base pessoal de conhecimento e estudos, self-hosted.",
   "workspaces": [
     "server",
@@ -24,20 +24,23 @@
     "test": "npm run test -w server && npm run test:web && npm run test:release",
     "test:windows-update": "node scripts/verify-windows-update.mjs",
     "test:release": "node --test scripts/sync-version.test.mjs scripts/linux-release.test.mjs portal/releases.test.mjs",
-    "test:web": "node --import tsx --test web/src/features/library/saveQueue.test.ts web/src/features/library/editorKeyboardFlow.test.ts web/src/features/library/fileImport.test.ts web/src/features/library/docMetrics.test.ts web/src/features/flashcards/markdownFormat.test.ts web/src/features/ai/contextBudget.test.ts web/src/features/ai/markdownBlocks.test.ts web/src/features/curriculum/planner.test.ts web/src/navigation/router.test.ts web/src/features/appearance/appearance.test.ts web/src/features/library/organization.test.ts web/src/features/graph/forceLayout.test.ts web/src/features/library/documentViews.test.ts web/src/features/library/studio/studio.test.ts",
+    "test:web": "node --import tsx --test web/src/features/library/saveQueue.test.ts web/src/features/library/editorKeyboardFlow.test.ts web/src/features/library/fileImport.test.ts web/src/features/library/docMetrics.test.ts web/src/features/library/smartFolders.test.ts web/src/features/flashcards/markdownFormat.test.ts web/src/features/ai/contextBudget.test.ts web/src/features/ai/markdownBlocks.test.ts web/src/features/curriculum/planner.test.ts web/src/navigation/router.test.ts web/src/features/appearance/appearance.test.ts web/src/features/library/organization.test.ts web/src/features/graph/forceLayout.test.ts web/src/features/library/documentViews.test.ts web/src/features/library/studio/studio.test.ts",
     "test:library": "npm run build && node scripts/verify-library-organization.mjs",
     "test:vault": "npm run build && node scripts/verify-offline-vault.mjs",
     "test:access": "npm run build && node scripts/verify-local-access.mjs",
-    "test:browser": "npm run build && node scripts/verify-ai-responsiveness.mjs && node scripts/verify-navigation.mjs && node scripts/verify-curriculum.mjs && node scripts/verify-personal-local.mjs && node scripts/verify-model-manager.mjs && node scripts/verify-local-workspace.mjs && node scripts/verify-full-workspace.mjs && node scripts/verify-editor-blocks.mjs && node scripts/verify-hybrid.mjs && node scripts/verify-planner.mjs && node scripts/verify-local-access.mjs && node scripts/verify-library-organization.mjs && node scripts/verify-chat-workspace.mjs && node scripts/verify-hub-plugins.mjs && node scripts/verify-document-views.mjs && node scripts/verify-visual-tools.mjs",
+    "test:browser": "npm run build && node scripts/verify-ai-responsiveness.mjs && node scripts/verify-navigation.mjs && node scripts/verify-curriculum.mjs && node scripts/verify-personal-local.mjs && node scripts/verify-model-manager.mjs && node scripts/verify-local-workspace.mjs && node scripts/verify-full-workspace.mjs && node scripts/verify-editor-blocks.mjs && node scripts/verify-hybrid.mjs && node scripts/verify-planner.mjs && node scripts/verify-local-access.mjs && node scripts/verify-library-organization.mjs && node scripts/verify-chat-workspace.mjs && node scripts/verify-hub-plugins.mjs && node scripts/verify-document-views.mjs && node scripts/verify-visual-tools.mjs && node scripts/verify-folder-sync.mjs && node scripts/verify-capture.mjs",
     "backup:local": "node scripts/backup-local.mjs",
     "bench:library": "node --import tsx scripts/bench-large-library.mjs",
+    "bench:folder-sync": "node --import tsx scripts/bench-folder-sync.mjs",
     "db:migrate": "npm run db:migrate -w server",
     "test:document-views": "npm run build && node scripts/verify-document-views.mjs",
     "test:visual-tools": "npm run build && node scripts/verify-visual-tools.mjs",
     "test:plugins": "npm run build && node scripts/verify-plugin-ecosystem.mjs",
     "test:large-text": "npm run build && node scripts/verify-large-text.mjs",
     "test:ocr-retrieval": "npm run build && node scripts/verify-ocr-retrieval.mjs",
-    "test:release-browser": "node scripts/verify-large-text.mjs && node scripts/verify-ocr-retrieval.mjs && node scripts/verify-document-views.mjs"
+    "test:folder-sync-browser": "npm run build && node scripts/verify-folder-sync.mjs",
+    "test:release-browser": "node scripts/verify-large-text.mjs && node scripts/verify-ocr-retrieval.mjs && node scripts/verify-document-views.mjs && node scripts/verify-folder-sync.mjs && node scripts/verify-capture.mjs",
+    "test:capture-browser": "npm run build && node scripts/verify-capture.mjs"
   },
   "devDependencies": {
     "@types/node": "^22.18.0",

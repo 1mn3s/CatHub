@@ -98,6 +98,7 @@ export function PluginsCatalogView({ embedded = false, onLaunchPlugin }: Plugins
   const [notice, setNotice] = useState('')
   const [configPluginId, setConfigPluginId] = useState<string | null>(null)
   const [detailPlugin, setDetailPlugin] = useState<PluginRecord | null>(null)
+  const [expandedDescIds, setExpandedDescIds] = useState<Record<string, boolean>>({})
   const [confirmInstallPlugin, setConfirmInstallPlugin] = useState<PluginRecord | null>(null)
   const [confirmUninstallPlugin, setConfirmUninstallPlugin] = useState<PluginRecord | null>(null)
   const [showCatalogConfig, setShowCatalogConfig] = useState(false)
@@ -358,7 +359,21 @@ export function PluginsCatalogView({ embedded = false, onLaunchPlugin }: Plugins
           )}
         </div>
 
-        <p className="pm-desc">{plugin.description}</p>
+        <p className={`pm-desc ${expandedDescIds[plugin.id] ? 'is-expanded' : ''}`}>
+          {plugin.description}
+        </p>
+        {plugin.description.length > 90 && (
+          <button
+            type="button"
+            className="pm-desc-toggle"
+            aria-expanded={Boolean(expandedDescIds[plugin.id])}
+            onClick={() =>
+              setExpandedDescIds((prev) => ({ ...prev, [plugin.id]: !prev[plugin.id] }))
+            }
+          >
+            {expandedDescIds[plugin.id] ? 'Mostrar menos' : 'Ver descrição completa'}
+          </button>
+        )}
 
         {visibleModules.length > 0 && (
           <div className="pm-modules" aria-label="Módulos incluídos">
@@ -519,7 +534,7 @@ export function PluginsCatalogView({ embedded = false, onLaunchPlugin }: Plugins
         <div className="pm-banner-copy">
           {!embedded && (
             <span className="hub-eyebrow">
-              <Blocks size={13} /> CatHub Core · Plugins Sob Demanda
+              <Blocks size={13} /> Ferramentas para o seu dia a dia
             </span>
           )}
           {embedded ? (
@@ -538,8 +553,8 @@ export function PluginsCatalogView({ embedded = false, onLaunchPlugin }: Plugins
             <>
               <h1>Central de Plugins</h1>
               <p>
-                Os plugins instalados aparecem com seus ícones no topo. Baixe novas suítes ou importe
-                pacotes <code>.cathub-plugin.json</code> executados em sandbox isolado.
+                Escolha as ferramentas que fazem sentido para você. As instaladas ficam na barra
+                superior; você também pode importar seus próprios pacotes.
               </p>
             </>
           )}

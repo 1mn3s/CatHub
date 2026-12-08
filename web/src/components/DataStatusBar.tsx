@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useState } from 'react'
 import {
   CheckCircle2,
+  ChevronDown,
+  ChevronUp,
   Cloud,
   CloudOff,
   FolderSync,
@@ -65,6 +67,7 @@ export function DataStatusBar({
   const [folderInfo, setFolderInfo] = useState<FolderSyncSummary | null>(null)
   const [lastVerifiedBackup, setLastVerifiedBackup] = useState<string | null>(null)
   const [backupConfigured, setBackupConfigured] = useState(false)
+  const [mobileExpanded, setMobileExpanded] = useState(false)
 
   const refresh = useCallback(async () => {
     try {
@@ -122,69 +125,117 @@ export function DataStatusBar({
         ? `${lanPending} pendente(s) de sincronização`
         : 'Sincronizado com servidor'
       : syncInfo?.role === 'server'
-        ? 'Servidor de sync ativo'
-        : 'Sync entre dispositivos desativado'
+        ? 'Servidor de sincronização ativo'
+        : 'Sincronização entre dispositivos desativada'
   const syncTooltip = folderConnected
     ? `${folderInfo?.targetDir || 'Pasta conectada'}${folderInfo?.lastSyncAt ? ` · última troca com a pasta: ${shortDate(folderInfo.lastSyncAt)}` : ''}. O Drive, OneDrive ou Syncthing gerencia a transferência entre dispositivos. Clique para gerenciar.`
     : 'Indica se há notas modificadas ou excluídas aguardando envio para outro dispositivo.'
 
+  const compactSaveLabel =
+    saveState === 'saving' ? 'Salvando…' : saveState === 'error' ? 'Erro ao salvar' : 'Salvo'
+  const compactSyncLabel = folderConnected
+    ? folderError
+      ? 'Atenção na pasta'
+      : folderPending > 0
+        ? `${folderPending} pendente(s)`
+        : 'Pasta conectada'
+    : syncActive
+      ? pending > 0
+        ? `${pending} pendente(s)`
+        : 'Sincronizado'
+      : 'Local'
+
   return (
-    <div className="data-status-bar" role="status" aria-label="Estado dos dados">
-      <span
-        className={`data-status-pill is-${saveState}`}
-        title="Indica se as alterações atuais já foram gravadas no banco local deste computador."
-      >
-        {saveState === 'saving' ? (
-          <Loader2 size={13} className="spin" aria-hidden="true" />
-        ) : saveState === 'error' ? (
-          <ShieldAlert size={13} aria-hidden="true" />
-        ) : (
-          <HardDrive size={13} aria-hidden="true" />
-        )}
-        <span>
-          {saveState === 'saving'
-            ? 'Salvando neste dispositivo…'
-            : saveState === 'error'
-              ? 'Erro ao salvar neste dispositivo'
-              : 'Salvo neste dispositivo'}
-        </span>
-      </span>
-
+    <div
+      className={`data-status-bar ${mobileExpanded ? 'is-mobile-expanded' : ''}`}
+      role="status"
+      aria-label="Estado dos dados"
+    >
       <button
         type="button"
-        className={`data-status-pill ${folderError ? 'is-error' : pending > 0 ? 'is-pending' : folderConnected && folderInfo?.lastStatus === 'ok' ? 'is-ok' : ''}`}
-        title={syncTooltip}
-        onClick={onOpenSync}
+        className={`data-status-mobile-summary ${saveState === 'error' || folderError ? 'is-error' : pending > 0 ? 'is-pending' : ''}`}
+        aria-expanded={mobileExpanded}
+        onClick={() => setMobileExpanded((v) => !v)}
       >
-        {folderConnected ? (
-          <FolderSync size={13} aria-hidden="true" />
-        ) : syncActive ? (
-          <Cloud size={13} aria-hidden="true" />
-        ) : (
-          <CloudOff size={13} aria-hidden="true" />
-        )}
-        <span>{syncLabel}</span>
-      </button>
-
-      <button
-        type="button"
-        className={`data-status-pill ${lastVerifiedBackup ? 'is-ok' : ''}`}
-        title="Data da última cópia de backup verificada com integridade (SHA-256) na pasta de backup."
-        onClick={onOpenBackup}
-      >
-        {lastVerifiedBackup ? (
-          <ShieldCheck size={13} aria-hidden="true" />
-        ) : (
-          <CheckCircle2 size={13} aria-hidden="true" />
-        )}
-        <span>
-          {lastVerifiedBackup
-            ? `Último backup verificado: ${shortDate(lastVerifiedBackup)}`
-            : backupConfigured
-              ? 'Backup ainda não verificado'
-              : 'Sem backup verificado'}
+        <span className="data-status-mobile-summary-text">
+          {saveState === 'saving' ? (
+            <Loader2 size={13} className="spin" aria-hidden="true" />
+          ) : saveState === 'error' ? (
+            <ShieldAlert size={13} aria-hidden="true" />
+          ) : (
+            <HardDrive size={13} aria-hidden="true" />
+          )}
+          <strong>{compactSaveLabel}</strong>
+          <span aria-hidden="true">·</span>
+          <span>{compactSyncLabel}</span>
+        </span>
+        <span className="data-status-mobile-toggle">
+          {mobileExpanded ? 'Ocultar' : 'Detalhes'}
+          {mobileExpanded ? (
+            <ChevronUp size={14} aria-hidden="true" />
+          ) : (
+            <ChevronDown size={14} aria-hidden="true" />
+          )}
         </span>
       </button>
+
+      <div className="data-status-pills">
+        <span
+          className={`data-status-pill is-${saveState}`}
+          title="Indica se as alterações atuais já foram gravadas no banco local deste computador."
+        >
+          {saveState === 'saving' ? (
+            <Loader2 size={13} className="spin" aria-hidden="true" />
+          ) : saveState === 'error' ? (
+            <ShieldAlert size={13} aria-hidden="true" />
+          ) : (
+            <HardDrive size={13} aria-hidden="true" />
+          )}
+          <span>
+            {saveState === 'saving'
+              ? 'Salvando neste dispositivo…'
+              : saveState === 'error'
+                ? 'Erro ao salvar neste dispositivo'
+                : 'Salvo neste dispositivo'}
+          </span>
+        </span>
+
+        <button
+          type="button"
+          className={`data-status-pill ${folderError ? 'is-error' : pending > 0 ? 'is-pending' : folderConnected && folderInfo?.lastStatus === 'ok' ? 'is-ok' : ''}`}
+          title={syncTooltip}
+          onClick={onOpenSync}
+        >
+          {folderConnected ? (
+            <FolderSync size={13} aria-hidden="true" />
+          ) : syncActive ? (
+            <Cloud size={13} aria-hidden="true" />
+          ) : (
+            <CloudOff size={13} aria-hidden="true" />
+          )}
+          <span>{syncLabel}</span>
+        </button>
+
+        <button
+          type="button"
+          className={`data-status-pill ${lastVerifiedBackup ? 'is-ok' : ''}`}
+          title="Data da última cópia de backup verificada com integridade (SHA-256) na pasta de backup."
+          onClick={onOpenBackup}
+        >
+          {lastVerifiedBackup ? (
+            <ShieldCheck size={13} aria-hidden="true" />
+          ) : (
+            <CheckCircle2 size={13} aria-hidden="true" />
+          )}
+          <span>
+            {lastVerifiedBackup
+              ? `Último backup verificado: ${shortDate(lastVerifiedBackup)}`
+              : backupConfigured
+                ? 'Backup ainda não verificado'
+                : 'Sem backup verificado'}
+          </span>
+        </button>
+      </div>
     </div>
   )
 }

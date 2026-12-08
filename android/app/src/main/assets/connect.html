@@ -2,7 +2,7 @@
 <html lang="pt-BR">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Conectar ao CatHub</title>
     <style>
       :root {
@@ -192,6 +192,7 @@
         padding: 4px;
       }
     </style>
+    <link rel="stylesheet" href="organic.css" />
   </head>
   <body>
     <main class="card">
@@ -229,6 +230,12 @@
           <button type="submit" class="primary" id="connect-btn">Conectar</button>
         </div>
       </form>
+
+      <div class="actions" style="margin-top: 10px">
+        <button type="button" class="secondary" id="offline-editor-btn">
+          Escrever notas offline
+        </button>
+      </div>
 
       <section class="recent" id="recent-box" hidden>
         <h2>Servidores recentes</h2>
@@ -369,6 +376,24 @@
         const url = 'https://github.com/1mn3s/CatHub/releases'
         if (bridge && bridge.openExternalUrl) bridge.openExternalUrl(url)
         else window.open(url, '_blank')
+      }
+
+      const offlineBtn = document.getElementById('offline-editor-btn')
+      if (offlineBtn) {
+        try {
+          const raw =
+            bridge && bridge.getOfflineNotesJson
+              ? bridge.getOfflineNotesJson()
+              : localStorage.getItem('cathub.offline.queue.v1')
+          const queued = JSON.parse(raw || '[]')
+          if (Array.isArray(queued) && queued.length > 0) {
+            offlineBtn.textContent = `Escrever notas offline (${queued.length} pendente${queued.length > 1 ? 's' : ''})`
+          }
+        } catch {}
+        offlineBtn.onclick = () => {
+          if (bridge && bridge.openOfflineEditor) bridge.openOfflineEditor()
+          else location.href = 'offline-editor.html'
+        }
       }
 
       renderRecent()

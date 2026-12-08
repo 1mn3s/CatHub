@@ -2398,3 +2398,52 @@
   border: 1px solid var(--border);
   background: var(--surface);
 }
+
+
+/* ---- Plugin Readability & Touch Targets ---- */
+.hub-btn.sm {
+  min-height: 36px;
+  height: auto;
+  padding: 6px 12px;
+  font-size: 0.85rem;
+}
+.pm-icon-action {
+  min-width: 36px;
+  min-height: 36px;
+}
+.pm-desc {
+  font-size: 0.88rem;
+  line-height: 1.55;
+  color: color-mix(in srgb, var(--text) 82%, var(--muted));
+}
+.pm-desc.is-expanded {
+  display: block;
+  -webkit-line-clamp: unset;
+  overflow: visible;
+}
+.pm-desc-toggle {
+  align-self: flex-start;
+  border: 0;
+  background: transparent;
+  padding: 2px 0;
+  min-height: 28px;
+  font-size: 0.82rem;
+  font-weight: 600;
+  color: var(--accent);
+  cursor: pointer;
+}
+.pm-desc-toggle:hover {
+  text-decoration: underline;
+}
+.pm-meta,
+.pm-trust-note,
+.pm-module-chip {
+  font-size: 0.8rem;
+}
+@media (max-width: 780px) {
+  .hub-btn.sm,
+  .pm-icon-action {
+    min-height: 40px;
+    min-width: 40px;
+  }
+}

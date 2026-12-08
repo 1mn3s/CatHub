@@ -2,6 +2,7 @@ import { serve } from '@hono/node-server'
 import { createApp } from './app.js'
 import { config, DATA_DIR, UPLOAD_DIR } from './config.js'
 import { closeDb } from './persistence/connection.js'
+import { stopFolderAutoSyncSchedule } from './modules/sync/folder-sync.js'
 import { getLogFilePath, logFatal, logInfo, logWarn } from './diagnostics/logger.js'
 import { APP_VERSION } from './version.js'
 
@@ -41,6 +42,7 @@ let closing = false
 const shutdown = () => {
   if (closing) return
   closing = true
+  stopFolderAutoSyncSchedule()
   logInfo('server.shutdown', 'Encerrando servidor CatHub')
   server.close(() => {
     closeDb()

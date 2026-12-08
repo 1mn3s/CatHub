@@ -1,3 +1,4 @@
+import { useOfflineQueueImport } from './features/capture/useOfflineQueueImport'
 import { ContextMenu } from './components/ContextMenu'
 import { ResponsiveActions } from './components/ActionMenu'
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react'
@@ -31,6 +32,7 @@ import {
   FolderInput,
   MessageSquare,
   Star,
+  SlidersHorizontal,
   Upload
 } from 'lucide-react'
 import type { CSSProperties } from 'react'
@@ -190,6 +192,16 @@ const loadDriveVault = () =>
   }))
 
 const loadGallery = () => import('./features/gallery/GalleryWorkspace').then(module => ({ default: module.GalleryWorkspace }))
+const QuickCaptureModal = lazy(() =>
+  import('./features/capture/QuickCaptureModal').then((module) => ({
+    default: module.QuickCaptureModal
+  }))
+)
+const PdfExcerptDialog = lazy(() =>
+  import('./features/capture/PdfExcerptDialog').then((module) => ({
+    default: module.PdfExcerptDialog
+  }))
+)
 const loadStudies = () =>
   import('./features/studies/StudiesWorkspace').then((module) => ({
     default: module.StudiesWorkspace
@@ -277,6 +289,11 @@ export default function App() {
   const [aiAdminTab, setAiAdminTab] = useState<AIAdminTab | null>(null)
   const [splitEditMode, setSplitEditMode] = useState(true)
   const [splitAsset, setSplitAsset] = useState<{ href: string; name: string } | null>(null)
+  const [pdfExcerptOpen, setPdfExcerptOpen] = useState(false)
+  const [quickCapture, setQuickCapture] = useState<{
+    open: boolean
+    initial?: { mode?: 'inbox' | 'clip'; url?: string; title?: string; excerpt?: string }
+  }>({ open: false })
   const [splitSaveState, setSplitSaveState] = useState<SaveStatus>('saved')
   const [splitRatio, setSplitRatio] = useState<number>(() => {
     try {
@@ -384,6 +401,30 @@ export default function App() {
   const [pendingRestoreFile, setPendingRestoreFile] = useState<File | null>(null)
   const [dataStatusTick, setDataStatusTick] = useState(0)
   const [noteReadOnly, setNoteReadOnly] = useState(false)
+  const editorViewMenuRef = useRef<HTMLDetailsElement>(null)
+  useEffect(() => {
+    const closeOnOutsideClick = (event: PointerEvent) => {
+      const menu = editorViewMenuRef.current
+      if (!menu?.open) return
+      if (!menu.contains(event.target as Node)) menu.open = false
+    }
+    const closeOnEscape = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape') return
+      const menu = editorViewMenuRef.current
+      if (!menu?.open) return
+      if (event.target instanceof Element && event.target.closest('dialog[open]')) return
+      const hadFocus = menu.contains(document.activeElement)
+      menu.open = false
+      event.stopPropagation()
+      if (hadFocus) menu.querySelector('summary')?.focus()
+    }
+    document.addEventListener('pointerdown', closeOnOutsideClick)
+    document.addEventListener('keydown', closeOnEscape, true)
+    return () => {
+      document.removeEventListener('pointerdown', closeOnOutsideClick)
+      document.removeEventListener('keydown', closeOnEscape, true)
+    }
+  }, [])
   const [backupBusy, setBackupBusy] = useState(false)
   const [treeMenu, setTreeMenu] = useState<{ page: PageMeta; x: number; y: number } | null>(null)
   useEffect(() => {
@@ -485,13 +526,37 @@ export default function App() {
       if (event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey && event.key.toLowerCase() === 'n') {
         event.preventDefault()
         setScratchpadOpen((v) => !v)
+        return
+      }
+      if (event.altKey && event.shiftKey && !event.ctrlKey && !event.metaKey && event.key.toLowerCase() === 'n') {
+        event.preventDefault()
+        setQuickCapture({ open: true, initial: { mode: 'inbox' } })
       }
     }
     window.addEventListener('cathub:open-palette', onOpenPalette)
     window.addEventListener('keydown', onShortcut)
+    const checkCaptureHash = () => {
+      const hash = window.location.hash || ''
+      if (!hash.startsWith('#/capture')) return
+      const qIdx = hash.indexOf('?')
+      const params = new URLSearchParams(qIdx >= 0 ? hash.slice(qIdx + 1) : '')
+      setQuickCapture({
+        open: true,
+        initial: {
+          mode: params.get('mode') === 'clip' ? 'clip' : 'inbox',
+          url: params.get('url') || undefined,
+          title: params.get('title') || undefined,
+          excerpt: params.get('excerpt') || undefined
+        }
+      })
+      window.location.hash = '#/library'
+    }
+    checkCaptureHash()
+    window.addEventListener('hashchange', checkCaptureHash)
     return () => {
       window.removeEventListener('cathub:open-palette', onOpenPalette)
       window.removeEventListener('keydown', onShortcut)
+      window.removeEventListener('hashchange', checkCaptureHash)
     }
   }, [openSettings])
 
@@ -525,6 +590,8 @@ export default function App() {
       setLibraryLoading(false)
     }
   }, [syncListVersions, pruneCache, pruneTabs])
+  useOfflineQueueImport(auth?.user?.id, refreshList, setAlert)
+
 
   const flushAllForSync = useCallback(async () => {
     if (!saves.current) return true
@@ -2685,6 +2752,15 @@ export default function App() {
               </button>
               <button
                 type="button"
+                className="sidebar-quick-btn"
+                title="Captura rápida e Capturador Web (Alt+Shift+N)"
+                aria-label="Captura rápida e Web"
+                onClick={() => setQuickCapture({ open: true, initial: { mode: 'inbox' } })}
+              >
+                <Download size={14} /> <span>Capturar / Web</span>
+              </button>
+              <button
+                type="button"
                 className="sidebar-quick-btn sidebar-quick-trash"
                 title="Abrir Lixeira"
                 aria-label="Lixeira"
@@ -2756,7 +2832,7 @@ export default function App() {
                 handleTreeDropFiles(event.dataTransfer, null)
             }}
           >
-            <span>{favoritesOnly ? 'FAVORITOS' : 'ARQUIVOS'}</span>
+            <span>{favoritesOnly ? 'Favoritos' : 'Arquivos'}</span>
             <div className="sidebar-section-actions">
               <button
                 type="button"
@@ -3146,104 +3222,127 @@ export default function App() {
                       Ler
                     </button>
                   </div>
-                  <select
-                    aria-label="Modo de visualização"
-                    value={editorPreferences.mode}
-                    onChange={(event) =>
-                      setEditorPreferences((previous) => ({
-                        ...previous,
-                        mode: event.target.value as typeof previous.mode
-                      }))
-                    }
-                  >
-                    <option value="full">Largura total</option>
-                    <option value="reading">Leitura</option>
-                    <option value="focus">Foco</option>
-                  </select>
-                  <button
-                    type="button"
-                    className="icon-btn"
-                    aria-label="Diminuir fonte"
-                    disabled={editorPreferences.fontSize <= 14}
-                    onClick={() =>
-                      setEditorPreferences((previous) => ({
-                        ...previous,
-                        fontSize: previous.fontSize - 1
-                      }))
-                    }
-                  >
-                    A−
-                  </button>
-                  <select
-                    aria-label="Tamanho da fonte"
-                    value={editorPreferences.fontSize}
-                    onChange={(event) =>
-                      setEditorPreferences((previous) => ({
-                        ...previous,
-                        fontSize: Number(event.target.value)
-                      }))
-                    }
-                  >
-                    {Array.from({ length: 15 }, (_, i) => i + 14).map((size) => (
-                      <option key={size} value={size}>
-                        {size} px
-                      </option>
-                    ))}
-                  </select>
-                  <button
-                    type="button"
-                    className="icon-btn"
-                    aria-label="Aumentar fonte"
-                    disabled={editorPreferences.fontSize >= 28}
-                    onClick={() =>
-                      setEditorPreferences((previous) => ({
-                        ...previous,
-                        fontSize: previous.fontSize + 1
-                      }))
-                    }
-                  >
-                    A+
-                  </button>
-                  <button
-                    type="button"
-                    className="zoom-reset"
-                    title="Restaurar fonte de 18px"
-                    onClick={() =>
-                      setEditorPreferences((previous) => ({ ...previous, fontSize: 18 }))
-                    }
-                  >
-                    {Math.round((editorPreferences.fontSize / 18) * 100)}%
-                  </button>
-                  {nonFolderPages.length > 1 && (
-                    <button
-                      type="button"
-                      className={`icon-btn ${splitId || splitAsset ? 'active-action' : ''}`}
-                      title={
-                        splitId || splitAsset
-                          ? 'Fechar visualização dividida'
-                          : 'Dividir tela com outra nota'
-                      }
-                      aria-label="Dividir tela"
-                      aria-pressed={!!(splitId || splitAsset)}
-                      onClick={() => {
-                        if (splitAsset) {
-                          setSplitAsset(null)
-                          return
-                        }
-                        if (splitId) {
-                          void closeSplit()
-                          return
-                        }
-                        const candidate =
-                          openTabs.find((id) => id !== selected) ||
-                          nonFolderPages.find((p) => p.id !== selected)?.id ||
-                          null
-                        if (candidate) void openInSplit(candidate)
-                      }}
+                  <details ref={editorViewMenuRef} className="editor-view-menu">
+                    <summary
+                      className="btn secondary sm editor-view-menu-trigger"
+                      aria-label="Opções de exibição do editor"
                     >
-                      <Columns2 size={18} />
-                    </button>
-                  )}
+                      <SlidersHorizontal size={14} aria-hidden="true" />
+                      <span>Exibição</span>
+                      <span className="editor-view-menu-meta">
+                        {editorPreferences.fontSize} px
+                      </span>
+                    </summary>
+                    <div className="editor-view-menu-popover" role="group" aria-label="Controles de exibição">
+                      <label className="editor-view-menu-field">
+                        <span>Modo de visualização</span>
+                        <select
+                          aria-label="Modo de visualização"
+                          value={editorPreferences.mode}
+                          onChange={(event) =>
+                            setEditorPreferences((previous) => ({
+                              ...previous,
+                              mode: event.target.value as typeof previous.mode
+                            }))
+                          }
+                        >
+                          <option value="full">Largura total</option>
+                          <option value="reading">Leitura</option>
+                          <option value="focus">Foco</option>
+                        </select>
+                      </label>
+                      <div className="editor-view-menu-field">
+                        <span>Tamanho da fonte</span>
+                        <div className="editor-view-font-row">
+                          <button
+                            type="button"
+                            className="icon-btn"
+                            aria-label="Diminuir fonte"
+                            disabled={editorPreferences.fontSize <= 14}
+                            onClick={() =>
+                              setEditorPreferences((previous) => ({
+                                ...previous,
+                                fontSize: previous.fontSize - 1
+                              }))
+                            }
+                          >
+                            A−
+                          </button>
+                          <select
+                            aria-label="Tamanho da fonte"
+                            value={editorPreferences.fontSize}
+                            onChange={(event) =>
+                              setEditorPreferences((previous) => ({
+                                ...previous,
+                                fontSize: Number(event.target.value)
+                              }))
+                            }
+                          >
+                            {Array.from({ length: 15 }, (_, i) => i + 14).map((size) => (
+                              <option key={size} value={size}>
+                                {size} px
+                              </option>
+                            ))}
+                          </select>
+                          <button
+                            type="button"
+                            className="icon-btn"
+                            aria-label="Aumentar fonte"
+                            disabled={editorPreferences.fontSize >= 28}
+                            onClick={() =>
+                              setEditorPreferences((previous) => ({
+                                ...previous,
+                                fontSize: previous.fontSize + 1
+                              }))
+                            }
+                          >
+                            A+
+                          </button>
+                          <button
+                            type="button"
+                            className="zoom-reset"
+                            title="Restaurar fonte de 18px"
+                            onClick={() =>
+                              setEditorPreferences((previous) => ({ ...previous, fontSize: 18 }))
+                            }
+                          >
+                            {Math.round((editorPreferences.fontSize / 18) * 100)}%
+                          </button>
+                        </div>
+                      </div>
+                      {nonFolderPages.length > 1 && (
+                        <button
+                          type="button"
+                          className={`btn sm ${splitId || splitAsset ? 'primary' : 'secondary'} editor-view-split-btn`}
+                          title={
+                            splitId || splitAsset
+                              ? 'Fechar visualização dividida'
+                              : 'Dividir tela com outra nota'
+                          }
+                          aria-label="Dividir tela"
+                          aria-pressed={!!(splitId || splitAsset)}
+                          onClick={() => {
+                            if (splitAsset) {
+                              setSplitAsset(null)
+                              return
+                            }
+                            if (splitId) {
+                              void closeSplit()
+                              return
+                            }
+                            const candidate =
+                              openTabs.find((id) => id !== selected) ||
+                              nonFolderPages.find((p) => p.id !== selected)?.id ||
+                              null
+                            if (candidate) void openInSplit(candidate)
+                          }}
+                        >
+                          <Columns2 size={15} aria-hidden="true" />
+                          <span>{splitId || splitAsset ? 'Fechar tela dividida' : 'Dividir tela'}</span>
+                        </button>
+                      )}
+                    </div>
+                  </details>
                 </div>
               )}
               <AIHeaderToggle />
@@ -3489,6 +3588,16 @@ export default function App() {
                     >
                       <ScanText size={14} /> OCR / Extrair
                     </button>
+                    {splitAsset.name.toLowerCase().endsWith('.pdf') && (
+                      <button
+                        type="button"
+                        className="btn secondary sm"
+                        title="Salvar trecho do PDF como nota ou flashcard com referência de página"
+                        onClick={() => setPdfExcerptOpen(true)}
+                      >
+                        <NotebookPen size={14} /> Trecho → Nota/Card
+                      </button>
+                    )}
                     <button
                       type="button"
                       className="btn quiet sm"
@@ -4612,6 +4721,34 @@ export default function App() {
                 await openPage(res.page.id)
                 message(`Rascunho salvo como nota "${res.page.title}".`)
               }}
+            />
+          </Suspense>
+        )}
+        {quickCapture.open && (
+          <Suspense fallback={null}>
+            <QuickCaptureModal
+              initial={quickCapture.initial}
+              onSaved={(pageId, label) => {
+                void refreshList()
+                void openPage(pageId)
+                message(label)
+              }}
+              onClose={() => setQuickCapture({ open: false })}
+            />
+          </Suspense>
+        )}
+        {pdfExcerptOpen && splitAsset && (
+          <Suspense fallback={null}>
+            <PdfExcerptDialog
+              fileName={splitAsset.name}
+              href={splitAsset.href}
+              currentPageId={selected}
+              onCreatedNote={(pageId) => {
+                void refreshList()
+                void openPage(pageId)
+              }}
+              onFeedback={(msg) => message(msg)}
+              onClose={() => setPdfExcerptOpen(false)}
             />
           </Suspense>
         )}
