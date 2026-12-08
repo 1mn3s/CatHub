@@ -21,6 +21,7 @@ import {
   Bot,
   CalendarDays,
   NotebookPen,
+  Presentation,
   RefreshCw,
   ScanText,
   Sparkles,
@@ -202,6 +203,11 @@ const PdfExcerptDialog = lazy(() =>
     default: module.PdfExcerptDialog
   }))
 )
+const PresentationModal = lazy(() =>
+  import('./features/presentation/PresentationModal').then((module) => ({
+    default: module.PresentationModal
+  }))
+)
 const loadStudies = () =>
   import('./features/studies/StudiesWorkspace').then((module) => ({
     default: module.StudiesWorkspace
@@ -290,6 +296,7 @@ export default function App() {
   const [splitEditMode, setSplitEditMode] = useState(true)
   const [splitAsset, setSplitAsset] = useState<{ href: string; name: string } | null>(null)
   const [pdfExcerptOpen, setPdfExcerptOpen] = useState(false)
+  const [presentationOpen, setPresentationOpen] = useState(false)
   const [quickCapture, setQuickCapture] = useState<{
     open: boolean
     initial?: { mode?: 'inbox' | 'clip'; url?: string; title?: string; excerpt?: string }
@@ -3341,6 +3348,18 @@ export default function App() {
                           <span>{splitId || splitAsset ? 'Fechar tela dividida' : 'Dividir tela'}</span>
                         </button>
                       )}
+                      <button
+                        type="button"
+                        className="btn sm secondary editor-view-split-btn"
+                        title="Apresentar esta nota como slides (Reveal.js)"
+                        onClick={() => {
+                          if (editorViewMenuRef.current) editorViewMenuRef.current.open = false
+                          setPresentationOpen(true)
+                        }}
+                      >
+                        <Presentation size={15} aria-hidden="true" />
+                        <span>Apresentar slides</span>
+                      </button>
                     </div>
                   </details>
                 </div>
@@ -4749,6 +4768,22 @@ export default function App() {
               }}
               onFeedback={(msg) => message(msg)}
               onClose={() => setPdfExcerptOpen(false)}
+            />
+          </Suspense>
+        )}
+        {presentationOpen && current && (
+          <Suspense fallback={null}>
+            <PresentationModal
+              rootNote={{
+                id: current.id,
+                title: current.title,
+                tags: current.tags,
+                content: current.content
+              }}
+              childIds={pages
+                .filter((p) => p.parentId === current.id && libraryMetadata[p.id]?.kind !== 'folder')
+                .map((p) => p.id)}
+              onClose={() => setPresentationOpen(false)}
             />
           </Suspense>
         )}

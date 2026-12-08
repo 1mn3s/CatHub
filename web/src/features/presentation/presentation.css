@@ -1,0 +1,311 @@
+.cathub-pres-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 950;
+  display: flex;
+  flex-direction: column;
+  background: var(--bg);
+  color: var(--text);
+}
+
+.cathub-pres-overlay[data-pres-theme='cinema'] {
+  --pres-bg: #0b0f19;
+  --pres-surface: #151c2c;
+  --pres-text: #eef2ff;
+  --pres-muted: #9aa7c7;
+  --pres-border: rgba(255, 255, 255, 0.14);
+  --pres-accent: #818cf8;
+  background: var(--pres-bg);
+  color: var(--pres-text);
+}
+
+.cathub-pres-overlay[data-pres-theme='paper'] {
+  --pres-bg: #fbfaf7;
+  --pres-surface: #f2efe9;
+  --pres-text: #1c1917;
+  --pres-muted: #57534e;
+  --pres-border: rgba(28, 25, 23, 0.14);
+  --pres-accent: #4f46e5;
+  background: var(--pres-bg);
+  color: var(--pres-text);
+}
+
+.cathub-pres-overlay[data-pres-theme='cathub'] {
+  --pres-bg: var(--bg);
+  --pres-surface: var(--surface);
+  --pres-text: var(--text);
+  --pres-muted: var(--muted);
+  --pres-border: var(--border);
+  --pres-accent: var(--accent);
+}
+
+.cathub-pres-topbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px 14px;
+  border-bottom: 1px solid var(--pres-border);
+  background: var(--pres-surface);
+  color: var(--pres-text);
+  flex-shrink: 0;
+  flex-wrap: wrap;
+}
+
+.cathub-pres-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13.5px;
+  font-weight: 600;
+  min-width: 0;
+}
+
+.cathub-pres-title span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  max-width: 260px;
+}
+
+.cathub-pres-controls {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.cathub-pres-controls select {
+  padding: 4px 8px;
+  border-radius: 6px;
+  border: 1px solid var(--pres-border);
+  background: var(--pres-bg);
+  color: var(--pres-text);
+  font-size: 12px;
+}
+
+.cathub-pres-stage {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  width: 100%;
+  overflow: hidden;
+}
+
+.cathub-pres-stage .reveal {
+  width: 100%;
+  height: 100%;
+  background: var(--pres-bg);
+  color: var(--pres-text);
+  font-family: var(--ui-font, system-ui, -apple-system, sans-serif);
+}
+
+.cathub-pres-stage .reveal .slides {
+  text-align: left;
+}
+
+.cathub-pres-stage .reveal .slides section {
+  color: var(--pres-text);
+  padding: 24px 36px;
+  box-sizing: border-box;
+}
+
+.cathub-pres-stage .reveal h1,
+.cathub-pres-stage .reveal h2,
+.cathub-pres-stage .reveal h3,
+.cathub-pres-stage .reveal h4 {
+  color: var(--pres-text);
+  font-family: var(--display-font, var(--ui-font, system-ui, sans-serif));
+  margin: 0 0 0.55em;
+  line-height: 1.2;
+  letter-spacing: -0.025em;
+}
+
+.cathub-pres-stage .reveal h1 {
+  font-size: 2.1em;
+}
+
+.cathub-pres-stage .reveal h2 {
+  font-size: 1.55em;
+}
+
+.cathub-pres-stage .reveal h3 {
+  font-size: 1.2em;
+}
+
+.cathub-pres-stage .reveal p,
+.cathub-pres-stage .reveal li {
+  font-size: 0.92em;
+  line-height: 1.55;
+  margin: 0.35em 0;
+}
+
+.cathub-pres-stage .reveal ul,
+.cathub-pres-stage .reveal ol {
+  margin: 0.4em 0 0.4em 1.2em;
+}
+
+.cathub-pres-stage .reveal ul.cathub-slide-tasks {
+  list-style: none;
+  margin-left: 0;
+  padding-left: 0;
+}
+
+.cathub-pres-stage .reveal ul.cathub-slide-tasks li {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+}
+
+.cathub-pres-stage .reveal ul.cathub-slide-tasks li.is-done {
+  opacity: 0.7;
+  text-decoration: line-through;
+}
+
+.cathub-pres-stage .reveal blockquote {
+  margin: 0.6em 0;
+  padding: 0.6em 1em;
+  border-left: 4px solid var(--pres-accent);
+  background: var(--pres-surface);
+  border-radius: 0 8px 8px 0;
+}
+
+.cathub-pres-stage .reveal pre {
+  margin: 0.6em 0;
+  padding: 14px 18px;
+  border-radius: 10px;
+  border: 1px solid var(--pres-border);
+  background: var(--pres-surface);
+  font-size: 0.65em;
+  line-height: 1.45;
+  overflow: auto;
+  max-height: 420px;
+}
+
+.cathub-pres-stage .reveal code {
+  font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+}
+
+.cathub-pres-stage .reveal p code,
+.cathub-pres-stage .reveal li code {
+  padding: 2px 6px;
+  border-radius: 5px;
+  background: var(--pres-surface);
+  font-size: 0.85em;
+}
+
+.cathub-pres-stage .reveal .cathub-slide-cover {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  min-height: 420px;
+  gap: 16px;
+}
+
+.cathub-pres-stage .reveal .cathub-slide-tags {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+}
+
+.cathub-pres-stage .reveal .cathub-slide-tags span {
+  padding: 4px 12px;
+  border-radius: 999px;
+  font-size: 0.55em;
+  background: var(--pres-surface);
+  border: 1px solid var(--pres-border);
+  color: var(--pres-muted);
+}
+
+.cathub-pres-stage .reveal .cathub-slide-figure {
+  margin: 0.5em auto;
+  text-align: center;
+}
+
+.cathub-pres-stage .reveal .cathub-slide-figure img {
+  max-width: 100%;
+  max-height: 440px;
+  object-fit: contain;
+  border-radius: 10px;
+  border: 1px solid var(--pres-border);
+}
+
+.cathub-pres-stage .reveal .cathub-slide-figure figcaption {
+  font-size: 0.55em;
+  color: var(--pres-muted);
+  margin-top: 6px;
+}
+
+.cathub-pres-stage .reveal .cathub-slide-table-wrap {
+  overflow: auto;
+  max-height: 440px;
+}
+
+.cathub-pres-stage .reveal table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.72em;
+}
+
+.cathub-pres-stage .reveal th,
+.cathub-pres-stage .reveal td {
+  border: 1px solid var(--pres-border);
+  padding: 8px 12px;
+  text-align: left;
+}
+
+.cathub-pres-stage .reveal th {
+  background: var(--pres-surface);
+}
+
+.cathub-pres-stage .reveal .cathub-slide-callout {
+  padding: 12px 16px;
+  border-radius: 10px;
+  border: 1px solid var(--pres-border);
+  border-left: 4px solid var(--pres-accent);
+  background: var(--pres-surface);
+  margin: 0.6em 0;
+}
+
+.cathub-pres-stage .reveal .controls {
+  color: var(--pres-accent);
+}
+
+.cathub-pres-stage .reveal .progress {
+  color: var(--pres-accent);
+  height: 4px;
+}
+
+.cathub-pres-stage .reveal .slide-number {
+  background: var(--pres-surface);
+  color: var(--pres-muted);
+  border: 1px solid var(--pres-border);
+  border-radius: 6px;
+  padding: 3px 8px;
+  font-size: 12px;
+}
+
+.cathub-pres-notes-bar {
+  border-top: 1px solid var(--pres-border);
+  background: var(--pres-surface);
+  color: var(--pres-text);
+  padding: 10px 18px;
+  max-height: 150px;
+  overflow-y: auto;
+  font-size: 13px;
+  line-height: 1.5;
+  flex-shrink: 0;
+}
+
+.cathub-pres-notes-bar small {
+  display: block;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--pres-muted);
+  margin-bottom: 4px;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}

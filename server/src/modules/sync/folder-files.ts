@@ -20,6 +20,7 @@ import { createHash, randomBytes, randomUUID } from 'node:crypto'
 import { hostname } from 'node:os'
 import { DATA_DIR } from '../../config.js'
 import { AppError } from '../../http/errors.js'
+import { APP_VERSION } from '../../version.js'
 import {
   atomicPrivateWrite,
   offlineVault,
@@ -586,7 +587,7 @@ export function writeDeviceHeartbeat(
     workspaceId,
     deviceId,
     deviceName: hostname() || 'Este computador',
-    appVersion: info.appVersion || process.env.npm_package_version || '1.9.0',
+    appVersion: info.appVersion || process.env.npm_package_version || APP_VERSION,
     lastSyncAt: info.lastSyncAt,
     latestSnapshotId: info.latestSnapshotId,
     pendingChanges: info.pendingChanges ?? 0,
@@ -636,7 +637,7 @@ export function listFolderDevices(
         devices.push({
           deviceId: raw.deviceId,
           deviceName: typeof raw.deviceName === 'string' && raw.deviceName ? raw.deviceName : raw.deviceId.slice(0, 8),
-          appVersion: typeof raw.appVersion === 'string' && raw.appVersion ? raw.appVersion : '1.9.0',
+          appVersion: typeof raw.appVersion === 'string' && raw.appVersion ? raw.appVersion : APP_VERSION,
           lastSyncAt: raw.lastSyncAt,
           latestSnapshotId: typeof raw.latestSnapshotId === 'string' ? raw.latestSnapshotId : null,
           pendingChanges: typeof raw.pendingChanges === 'number' ? raw.pendingChanges : 0,

@@ -1,11 +1,12 @@
 import { AppError } from '../../http/errors.js'
 import { safeOutboundFetch, type OutboundPolicyOptions } from '../../http/outbound-policy.js'
+import { APP_VERSION } from '../../version.js'
 
 export const CLIP_MAX_BYTES = 2 * 1024 * 1024
 export async function fetchClipPage(rawUrl: string, policy: OutboundPolicyOptions = {}) {
   if (!rawUrl || rawUrl.length > 4096) throw new AppError('Informe uma URL válida.', 400)
   const { response, finalUrl } = await safeOutboundFetch(rawUrl, {
-    headers: { 'user-agent': 'CatHubWebClipper/1.9', accept: 'text/html,application/xhtml+xml,text/plain;q=0.9' },
+    headers: { 'user-agent': `CatHubWebClipper/${APP_VERSION}`, accept: 'text/html,application/xhtml+xml,text/plain;q=0.9' },
     signal: AbortSignal.timeout(8000)
   }, { ...policy, allowLocalhost: false, allowPrivateNetwork: false, maxRedirects: 5 })
   if (!response.ok) {
