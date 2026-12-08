@@ -10,6 +10,7 @@ export type Message = { role: 'user' | 'assistant'; content: string }
 export type Model = { name: string; size: number }
 export type Action = 'chat' | 'correct' | 'summarize' | 'explain' | 'translate'
 export type ChatSource = {
+  web?: { readStatus: 'page' | 'snippet'; retrievedAt: string }
   citations?: NotebookCitation[]
   id: string
   title: string
@@ -108,6 +109,7 @@ export type ChatInput = {
   regenerate?: boolean
 }
 export type GenerateContext = {
+  localResearch?: boolean
   profile: ModelProfile
   sources: ChatSource[]
   onActivity?: () => void

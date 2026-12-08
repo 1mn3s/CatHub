@@ -992,6 +992,11 @@ export function ChatWorkspace({
                                       >
                                         {src.origin === 'web' ? <Globe size={12} aria-hidden="true" /> : <FileText size={12} aria-hidden="true" />}
                                         <span>{src.title}</span>
+                                        {src.web && (
+                                          <span className={`ai-source-badge ${src.web.readStatus === 'page' ? 'is-page' : 'is-snippet'}`}>
+                                            {src.web.readStatus === 'page' ? 'trechos lidos' : 'só busca'}
+                                          </span>
+                                        )}
                                         <ExternalLink size={10} aria-hidden="true" />
                                       </a>
                                     ) : (
@@ -1015,6 +1020,23 @@ export function ChatWorkspace({
                                       Ver ocorrências ({src.retrieval!.occurrences})
                                     </a>
                                   ))}
+                                  {(() => {
+                                    const readWeb = message.sources.filter(src => src.origin === 'web' && src.web?.readStatus === 'page' && src.snippet)
+                                    if (!readWeb.length) return null
+                                    return (
+                                      <details className="ai-web-evidence">
+                                        <summary>Ver trechos lidos ({readWeb.length})</summary>
+                                        <div className="ai-web-evidence-list">
+                                          {readWeb.map(src => (
+                                            <article key={`ev-${src.id}`} className="ai-web-evidence-item">
+                                              <a href={src.url} target="_blank" rel="noopener noreferrer"><strong>{src.title}</strong></a>
+                                              <pre>{src.snippet}</pre>
+                                            </article>
+                                          ))}
+                                        </div>
+                                      </details>
+                                    )
+                                  })()}
                                 </div>
                               )}
                               <div className="chat-turn-actions">
@@ -1098,6 +1120,11 @@ export function ChatWorkspace({
                                   >
                                     <Globe size={12} aria-hidden="true" />
                                     <span>{src.title}</span>
+                                    {src.web && (
+                                      <span className={`ai-source-badge ${src.web.readStatus === 'page' ? 'is-page' : 'is-snippet'}`}>
+                                        {src.web.readStatus === 'page' ? 'trechos lidos' : 'só busca'}
+                                      </span>
+                                    )}
                                     <ExternalLink size={10} aria-hidden="true" />
                                   </a>
                                 ) : (
@@ -1259,7 +1286,7 @@ export function ChatWorkspace({
                 </label>
                 <label
                   className={`ai-context-chip ${ai.useWebSearch ? 'is-active' : ''}`}
-                  title="Busca rápida na web (substituída automaticamente se Pesquisa Profunda estiver ativa)"
+                  title="Busca na web; modelos locais também recebem trechos das páginas. Para direcionar os sites, escreva site:dominio na pergunta."
                 >
                   <input
                     type="checkbox"
@@ -1272,7 +1299,7 @@ export function ChatWorkspace({
                 </label>
                 <label
                   className={`ai-context-chip ${ai.useDeepResearch ? 'is-active' : ''}`}
-                  title="Pesquisa Profunda: já inclui busca na Web + notas locais, leitura completa de artigos e relatório estruturado com citações"
+                  title="Pesquisa Profunda: consultas por ângulos diferentes, busca na web e nas notas, leitura de trechos relevantes e síntese com fontes."
                 >
                   <input
                     type="checkbox"

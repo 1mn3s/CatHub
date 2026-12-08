@@ -79,6 +79,7 @@ export function describeActiveProvider(info: Info | null): {
   return { active: true, isCloud: false, label: 'Servidor local', model: info.settings.model }
 }
 export type ChatSource = {
+  web?: { readStatus: 'page' | 'snippet'; retrievedAt: string }
   citations?: Array<{ id: string; sourceId: string; url: string; page: number | null; line: number; quote?: string }>
   id: string
   title: string

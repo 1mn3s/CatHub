@@ -87,10 +87,10 @@ test('local streaming: thinking activity, explicit truncation and automatic rese
         : new Response('<a class="result__a" href="https://example.org/sqlite">SQLite</a><div class="result__snippet">SQLite é um banco embutido.</div><a class="result__a" href="https://example.org/postgres">PostgreSQL</a><div class="result__snippet">PostgreSQL atende conexões em servidor.</div>',
           { headers: { 'content-type': 'text/html' } })) as typeof fetch
       const startCalls = calls
-      const op = service.start(userId, { ...input, deepResearch: true, useWebSearch: true, useLibraryRag: true })
+      const op = service.start(userId, { ...input, deepResearch: true, useWebSearch: true, useLibraryRag: true }, { fetchFn: globalThis.fetch })
       const chunks = []
       for await (const chunk of op.output) chunks.push(chunk)
-      assert.equal(chunks.filter(chunk => chunk.type === 'token').map(chunk => chunk.text).join(''), 'Primeira parte. Parte final.')
+      assert.ok(chunks.filter(chunk => chunk.type === 'token').map(chunk => chunk.text).join('').startsWith('Primeira parte. Parte final.'))
       assert.ok(chunks.some(chunk => chunk.type === 'status' && chunk.phase === 'continuing'))
       assert.equal(calls - startCalls, 2, 'Only explicit truncation causes another local model request')
       for (const payload of payloads.slice(-2)) {

@@ -10,6 +10,8 @@ Consulte as [notas da versão 1.2.1](docs/RELEASE-v1.2.1.md), as [notas da vers�
 
 ## Funcionalidades
 
+Veja também o [funcionamento da pesquisa web com modelos locais](docs/LOCAL-WEB-RESEARCH.md), com leitura de passagens relevantes e filtros por site.
+
 O Chat inclui [cadernos de análise com várias fontes](docs/ANALYSIS-NOTEBOOKS.md): fontes persistentes, busca textual/semântica, resumo por leitura completa, comparação de documentos, referências verificáveis e materiais de estudo com revisão de flashcards.
 
 A sincronização automática de notas por pasta (Google Drive, OneDrive ou Syncthing) está descrita no [guia de sincronização por pasta](docs/folder-sync.md). Com Drive/OneDrive cada pessoa usa a própria conta; com Syncthing dispensa conta em nuvem, mas precisa dos dispositivos conectados ao mesmo tempo para transferir — sem banco hospedado, e-mail ou servidor central do CatHub.

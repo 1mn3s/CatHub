@@ -111,6 +111,7 @@ function SourceChips({
   onOpenPage?: (id: string) => void
 }) {
   if (!sources.length) return null
+  const readWebSources = sources.filter(src => src.origin === 'web' && src.web?.readStatus === 'page' && src.snippet)
   return (
     <div className="ai-sources" aria-label="Fontes usadas">
       <span className="ai-sources-label">Fontes:</span>
@@ -126,6 +127,11 @@ function SourceChips({
           >
             {src.origin === 'web' ? <Globe size={12} aria-hidden="true" /> : <FileText size={12} aria-hidden="true" />}
             <span>{src.title}</span>
+            {src.web && (
+              <span className={`ai-source-badge ${src.web.readStatus === 'page' ? 'is-page' : 'is-snippet'}`}>
+                {src.web.readStatus === 'page' ? 'trechos lidos' : 'só busca'}
+              </span>
+            )}
             <ExternalLink size={10} aria-hidden="true" />
           </a>
         ) : (
@@ -149,6 +155,19 @@ function SourceChips({
           Ver ocorrências ({src.retrieval!.occurrences})
         </a>
       ))}
+      {readWebSources.length > 0 && (
+        <details className="ai-web-evidence">
+          <summary>Ver trechos lidos ({readWebSources.length})</summary>
+          <div className="ai-web-evidence-list">
+            {readWebSources.map(src => (
+              <article key={`ev-${src.id}`} className="ai-web-evidence-item">
+                <a href={src.url} target="_blank" rel="noopener noreferrer"><strong>{src.title}</strong></a>
+                <pre>{src.snippet}</pre>
+              </article>
+            ))}
+          </div>
+        </details>
+      )}
     </div>
   )
 }
@@ -1074,7 +1093,7 @@ export function AIPanel() {
                 </label>
                 <label
                   className={`ai-context-chip ${ai.useWebSearch ? 'is-active' : ''}`}
-                  title="Busca rápida na web (substituída automaticamente se Pesquisa Profunda estiver ativa)"
+                  title="Busca na web; modelos locais também recebem trechos das páginas. Use site:dominio na pergunta para direcionar os sites."
                 >
                   <input
                     type="checkbox"
@@ -1087,7 +1106,7 @@ export function AIPanel() {
                 </label>
                 <label
                   className={`ai-context-chip ${ai.useDeepResearch ? 'is-active' : ''}`}
-                  title="Pesquisa Profunda: já inclui busca na Web + notas locais, leitura completa de artigos e relatório estruturado com citações"
+                  title="Pesquisa Profunda: várias consultas, notas locais e leitura de trechos relevantes dos sites, com fontes."
                 >
                   <input
                     type="checkbox"

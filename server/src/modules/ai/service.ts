@@ -26,7 +26,9 @@ import {
 import { OllamaAdapter } from './ollama.js'
 import { OpenAICompatAdapter } from './openai-compat.js'
 import { searchWebForAi } from './web-search.js'
+import type { WebSearchOptions } from './web-search.js'
 import { runDeepResearch } from './deep-research.js'
+import { verifyWebResearchLinks } from './research-ranking.js'
 import { AIError, MAX_DEEP_RESEARCH_RESPONSE, MAX_RESPONSE } from './types.js'
 import { MAX_GENERATION_MS } from './response-limits.js'
 import type { AISettings, ChatInput, ChatSource, Model, ProviderAdapter } from './types.js'
@@ -356,7 +358,7 @@ export type StreamChunk =
   | { type: 'sources'; sources: ChatSource[] }
   | { type: 'token'; text: string }
 
-export function start(uid: string, input: ChatInput) {
+export function start(uid: string, input: ChatInput, researchOptions?: WebSearchOptions) {
   const value = repo.readSettings(uid)
   providerFor(value, uid)
   if (!value.model) throw new AppError('Selecione um modelo instalado e salve a configuração', 400)
@@ -446,6 +448,7 @@ export function start(uid: string, input: ChatInput) {
 
   async function* output(): AsyncGenerator<StreamChunk> {
     let response = ''
+    let researchNotices: string[] = []
     try {
       let notebookSources: ChatSource[] = []
       let notebookAdapter: ProviderAdapter | undefined
@@ -500,6 +503,8 @@ export function start(uid: string, input: ChatInput) {
           attachedSources,
           signal: controller.signal,
           localModelBudget: isLocal,
+          contextBudget: isLocal ? contextBudget : undefined,
+          webOptions: researchOptions,
           onProgress: (p) => {
             if (controller.signal.aborted) return
             resetTimer()
@@ -541,15 +546,25 @@ export function start(uid: string, input: ChatInput) {
         if (researchError) throw researchError
 
         sources = researchResult?.sources || attachedSources
+        researchNotices = researchResult?.notices || []
+        if (researchNotices.length) yield { type: 'status', phase: 'coverage', detail: researchNotices.join(' ') }
         // Local context size and sampling are hardware/user choices. Forcing a
         // larger context here can exhaust memory precisely when research starts.
         effectiveProfile = profile
       } else {
-        const webSources =
-          input.useWebSearch && lastUserMessage.trim()
-            ? await searchWebForAi(lastUserMessage, controller.signal)
-            : []
-        sources = input.notebookId ? notebookSources : [...localSources, ...webSources]
+        if (value.mode === 'LOCAL_SERVER' && input.useWebSearch && lastUserMessage.trim()) {
+          yield { type: 'status', phase: 'searching', detail: 'Buscando sites e lendo as páginas mais relevantes para a pergunta…' }
+          const research = await runDeepResearch({ uid, question: lastUserMessage, attachedSources: localSources,
+            signal: controller.signal, depth: 'quick', localModelBudget: true, contextBudget, useLibrary: false, webOptions: researchOptions })
+          resetTimer()
+          sources = research.sources
+          researchNotices = research.notices
+          yield { type: 'status', phase: 'synthesizing', detail: `Preparando evidências de ${research.pagesRead} páginas. ${research.notices.join(' ')}` }
+        } else {
+          const webSources = input.useWebSearch && lastUserMessage.trim()
+            ? await searchWebForAi(lastUserMessage, controller.signal) : []
+          sources = input.notebookId ? notebookSources : [...localSources, ...webSources]
+        }
       }
       const cached = modelsCache.get(value.endpoint)
       let installed: Model[]
@@ -585,6 +600,7 @@ export function start(uid: string, input: ChatInput) {
           for await (const token of adapter.generate(value, generationInput, controller.signal, {
             profile: effectiveProfile,
             sources,
+            localResearch: value.mode === 'LOCAL_SERVER' && Boolean(input.deepResearch || input.useWebSearch),
             onActivity: resetTimer
           })) {
             resetTimer()
@@ -609,6 +625,16 @@ export function start(uid: string, input: ChatInput) {
       }
       if (controller.signal.aborted) throw controller.signal.reason
       if (!response.trim()) throw new AIError('EMPTY', 'O modelo não retornou texto.')
+      if (!input.notebookId && (input.deepResearch || input.useWebSearch)) {
+        const { unverifiedUrls } = verifyWebResearchLinks(response, sources)
+        if (unverifiedUrls.length) {
+          researchNotices.push(`${unverifiedUrls.length} link(s) citado(s) na resposta não pertencem às fontes consultadas nesta pesquisa; confira antes de abrir.`)
+        }
+      }
+      if (researchNotices.length) {
+        const notice = '\n\n---\nCobertura da pesquisa: ' + researchNotices.join(' ')
+        if (response.length + notice.length <= responseLimit) { response += notice; yield { type: 'token', text: notice } }
+      }
       if (input.notebookId) {
         if (notebookSnapshot) notebooks.assertSnapshot(uid, input.notebookId, notebookSnapshot, true, Boolean(input.notebookBaseText))
         const references = new Map(sources.flatMap(source => source.citations || []).map(ref => [ref.id, ref]))

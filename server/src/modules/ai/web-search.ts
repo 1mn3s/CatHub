@@ -1,5 +1,7 @@
 import type { ChatSource } from './types.js'
 import { APP_VERSION } from '../../version.js'
+import { isSafePublicUrl } from './public-page.js'
+import { rankResearchSources } from './research-ranking.js'
 
 export type WebSearchOptions = {
   maxResults?: number
@@ -11,6 +13,7 @@ export type WebSearchOptions = {
 
 const DEFAULT_DDG_HTML = 'https://html.duckduckgo.com/html/'
 const DEFAULT_WIKI_PT = 'https://pt.wikipedia.org/w/api.php'
+const DEFAULT_WIKI_EN = 'https://en.wikipedia.org/w/api.php'
 
 function decodeEntities(input: string): string {
   return input
@@ -48,7 +51,7 @@ export function sanitizeExternalUrl(raw: string): string | null {
       if (target) candidate = target
     }
     const finalUrl = new URL(candidate)
-    if (!['http:', 'https:'].includes(finalUrl.protocol)) return null
+    if (!isSafePublicUrl(finalUrl.toString())) return null
     return finalUrl.toString()
   } catch {
     return null
@@ -198,27 +201,44 @@ export async function searchWebForAi(
   const limit = Math.max(1, Math.min(options.maxResults ?? 5, 8))
   const fetchFn = options.fetchFn || fetch
   const searxngUrl = options.searxngUrl || process.env.CATSTUDY_SEARXNG_URL || ''
-  const deadline = AbortSignal.timeout(8500)
+  const sites = [...query.matchAll(/\bsite:([a-z0-9.-]+)/gi)].map(match => match[1].toLowerCase())
+  const scoped = (sources: ChatSource[]) => sources.filter(source => {
+    if (!sites.length) return true
+    try {
+      const host = source.url ? new URL(source.url).hostname.toLowerCase() : ''
+      return sites.some(site => host === site || host.endsWith('.' + site))
+    } catch { return false }
+  })
+  const deadline = AbortSignal.timeout(12000)
   const combined = AbortSignal.any([signal, deadline])
 
   try {
     if (searxngUrl) {
-      const searx = await searchSearXNG(searxngUrl, query, limit, combined, fetchFn).catch(() => [])
-      if (searx.length > 0) return searx
+      const searx = await searchSearXNG(searxngUrl, query, limit, AbortSignal.any([combined, AbortSignal.timeout(3500)]), fetchFn).catch(() => [])
+      if (scoped(searx).length > 0) return rankResearchSources(scoped(searx), query, limit)
     }
 
-    const ddg = await searchDuckDuckGo(query, limit, combined, fetchFn, options.ddgEndpoint).catch(
+    const ddg = await searchDuckDuckGo(query, limit, AbortSignal.any([combined, AbortSignal.timeout(5000)]), fetchFn, options.ddgEndpoint).catch(
       () => []
     )
-    if (ddg.length >= 2) return ddg
+    if (scoped(ddg).length >= 2) return rankResearchSources(scoped(ddg), query, limit)
 
-    const wiki = await searchWikipedia(
+    let wiki = await searchWikipedia(
       query,
       Math.max(1, limit - ddg.length),
-      combined,
+      AbortSignal.any([combined, AbortSignal.timeout(3000)]),
       fetchFn,
       options.wikiEndpoint
     ).catch(() => [])
+    if (!wiki.length && !options.wikiEndpoint) {
+      wiki = await searchWikipedia(
+        query,
+        Math.max(1, limit - ddg.length),
+        AbortSignal.any([combined, AbortSignal.timeout(3000)]),
+        fetchFn,
+        DEFAULT_WIKI_EN
+      ).catch(() => [])
+    }
 
     const merged = [...ddg]
     const seenUrls = new Set(merged.map((m) => m.url))
@@ -227,8 +247,10 @@ export async function searchWebForAi(
       if (w.url && seenUrls.has(w.url)) continue
       merged.push({ ...w, id: `web-${merged.length + 1}` })
     }
-    return merged
+    signal.throwIfAborted()
+    return rankResearchSources(scoped(merged), query, limit)
   } catch {
+    signal.throwIfAborted()
     return []
   }
 }
