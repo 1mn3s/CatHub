@@ -6,7 +6,6 @@ import {
   CheckCircle2,
   Code2,
   Download,
-  Eye,
   FolderOpen,
   Globe,
   HardDrive,
@@ -98,7 +97,6 @@ export function PluginsCatalogView({ embedded = false, onLaunchPlugin }: Plugins
   const [notice, setNotice] = useState('')
   const [configPluginId, setConfigPluginId] = useState<string | null>(null)
   const [detailPlugin, setDetailPlugin] = useState<PluginRecord | null>(null)
-  const [expandedDescIds, setExpandedDescIds] = useState<Record<string, boolean>>({})
   const [confirmInstallPlugin, setConfirmInstallPlugin] = useState<PluginRecord | null>(null)
   const [confirmUninstallPlugin, setConfirmUninstallPlugin] = useState<PluginRecord | null>(null)
   const [showCatalogConfig, setShowCatalogConfig] = useState(false)
@@ -329,20 +327,36 @@ export function PluginsCatalogView({ embedded = false, onLaunchPlugin }: Plugins
             aria-label={`Ver detalhes de ${plugin.name}`}
           >
             <div className={`pm-icon ${isActive ? 'is-active' : ''}`}>
-              <PluginIconGlyph icon={plugin.icon} size={21} />
+              <PluginIconGlyph icon={plugin.icon} size={19} />
             </div>
             <div className="pm-title-col">
               <div className="pm-title-row">
                 <h3>{plugin.name}</h3>
-                <span className="pm-version">v{plugin.version}</span>
                 {plugin.tier === 'featured' && (
                   <span className="pm-pill featured">
                     <Star size={10} /> Destaque
                   </span>
                 )}
-                {isCore && <span className="pm-pill core">Módulo incluído</span>}
+                {isCore && <span className="pm-pill core">Núcleo</span>}
               </div>
-              <p className="pm-tagline">{plugin.tagline}</p>
+              <div className="pm-meta">
+                <span>{CATEGORY_META[plugin.category]?.label ?? plugin.category}</span>
+                <span className="pm-meta-dot" aria-hidden="true" />
+                <span className={`pm-meta-item ${plugin.connectivity === 'offline' ? 'ok' : ''}`}>
+                  {plugin.connectivity === 'offline' ? <WifiOff size={11} /> : <Wifi size={11} />}
+                  {plugin.connectivity === 'offline'
+                    ? 'Offline'
+                    : plugin.connectivity === 'hybrid'
+                      ? 'Híbrido'
+                      : 'Online'}
+                </span>
+                {Boolean(plugin.sizeBytes) && (
+                  <>
+                    <span className="pm-meta-dot" aria-hidden="true" />
+                    <span>{formatBytesShort(plugin.sizeBytes || 0)}</span>
+                  </>
+                )}
+              </div>
             </div>
           </button>
 
@@ -359,21 +373,9 @@ export function PluginsCatalogView({ embedded = false, onLaunchPlugin }: Plugins
           )}
         </div>
 
-        <p className={`pm-desc ${expandedDescIds[plugin.id] ? 'is-expanded' : ''}`}>
-          {plugin.description}
+        <p className="pm-desc" title={plugin.description}>
+          {plugin.description || plugin.tagline}
         </p>
-        {plugin.description.length > 90 && (
-          <button
-            type="button"
-            className="pm-desc-toggle"
-            aria-expanded={Boolean(expandedDescIds[plugin.id])}
-            onClick={() =>
-              setExpandedDescIds((prev) => ({ ...prev, [plugin.id]: !prev[plugin.id] }))
-            }
-          >
-            {expandedDescIds[plugin.id] ? 'Mostrar menos' : 'Ver descrição completa'}
-          </button>
-        )}
 
         {visibleModules.length > 0 && (
           <div className="pm-modules" aria-label="Módulos incluídos">
@@ -388,35 +390,6 @@ export function PluginsCatalogView({ embedded = false, onLaunchPlugin }: Plugins
             )}
           </div>
         )}
-
-        <div className="pm-meta">
-          <span>{CATEGORY_META[plugin.category]?.label ?? plugin.category}</span>
-          <span className="pm-meta-dot" aria-hidden="true" />
-          <span className={`pm-meta-item ${plugin.connectivity === 'offline' ? 'ok' : ''}`}>
-            {plugin.connectivity === 'offline' ? <WifiOff size={11} /> : <Wifi size={11} />}
-            {plugin.connectivity === 'offline'
-              ? 'Offline'
-              : plugin.connectivity === 'hybrid'
-                ? 'Híbrido'
-                : 'Online'}
-          </span>
-          {Boolean(plugin.sizeBytes) && (
-            <>
-              <span className="pm-meta-dot" aria-hidden="true" />
-              <span>{formatBytesShort(plugin.sizeBytes || 0)}</span>
-            </>
-          )}
-          <span className="pm-meta-dot" aria-hidden="true" />
-          <span>{plugin.license.spdx}</span>
-          {plugin.readOnly && (
-            <>
-              <span className="pm-meta-dot" aria-hidden="true" />
-              <span className="pm-meta-item">
-                <Eye size={11} /> Leitura
-              </span>
-            </>
-          )}
-        </div>
 
         <div className="pm-card-footer">
           <div className="pm-footer-left">
@@ -461,8 +434,8 @@ export function PluginsCatalogView({ embedded = false, onLaunchPlugin }: Plugins
               </>
             ) : (
               <>
-                <span className="pm-trust-note">
-                  <ShieldCheck size={13} /> Sandbox · SHA-256
+                <span className="pm-trust-note" title="Executado em sandbox isolado com verificação SHA-256">
+                  <ShieldCheck size={13} /> Sandbox
                 </span>
                 <button
                   type="button"
@@ -485,7 +458,7 @@ export function PluginsCatalogView({ embedded = false, onLaunchPlugin }: Plugins
                 disabled={busyId !== null}
                 onClick={() => void handleDownloadInstall(plugin)}
               >
-                Atualizar {plugin.availableVersion}
+                Atualizar
               </button>
             )}
             {isInstalled ? (
@@ -500,11 +473,11 @@ export function PluginsCatalogView({ embedded = false, onLaunchPlugin }: Plugins
               ) : (
                 <button
                   type="button"
-                  className="hub-btn primary sm"
+                  className="hub-btn sm"
                   disabled={busyId !== null}
                   onClick={() => void handleToggle(plugin)}
                 >
-                  {isCore ? 'Ativar módulo' : 'Ativar plugin'}
+                  Ativar
                 </button>
               )
             ) : (
@@ -514,7 +487,7 @@ export function PluginsCatalogView({ embedded = false, onLaunchPlugin }: Plugins
                 disabled={busyId !== null}
                 onClick={() => setConfirmInstallPlugin(plugin)}
               >
-                <Download size={13} /> {isDownloading ? 'Baixando…' : 'Baixar plugin'}
+                <Download size={13} /> {isDownloading ? 'Baixando…' : 'Baixar'}
               </button>
             )}
           </div>

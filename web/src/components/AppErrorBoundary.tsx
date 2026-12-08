@@ -6,6 +6,11 @@ type State = {
   componentStack: string
 }
 
+function isChunkLoadError(error: Error): boolean {
+  const msg = `${error.name || ''} ${error.message || ''}`
+  return /Failed to fetch dynamically imported module|Importing a module script failed|ChunkLoadError|Loading chunk \d+ failed/i.test(msg)
+}
+
 export class AppErrorBoundary extends React.Component<{ children: React.ReactNode }, State> {
   state: State = { error: null, componentStack: '' }
 
@@ -14,6 +19,19 @@ export class AppErrorBoundary extends React.Component<{ children: React.ReactNod
   }
 
   componentDidCatch(error: Error, info: React.ErrorInfo) {
+    if (isChunkLoadError(error)) {
+      try {
+        const key = 'cathub_chunk_reload_at'
+        const last = Number(sessionStorage.getItem(key) || '0')
+        if (Date.now() - last > 15_000) {
+          sessionStorage.setItem(key, String(Date.now()))
+          window.location.reload()
+          return
+        }
+      } catch {
+        // ignore storage errors and fall through to boundary UI
+      }
+    }
     const componentStack = info?.componentStack || ''
     this.setState({ componentStack })
     reportClientLog({

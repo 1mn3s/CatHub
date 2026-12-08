@@ -201,9 +201,11 @@
 
 .hub-btn.sm {
   height: 32px;
-  padding: 0 10px;
+  padding: 0 12px;
   font-size: 0.8rem;
   border-radius: 8px;
+  white-space: nowrap;
+  flex-shrink: 0;
 }
 
 /* Segmented Tabs */
@@ -1334,24 +1336,24 @@
 
 .pm-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(min(100%, 310px), 1fr));
-  gap: 12px;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr));
+  gap: 14px;
 }
 
 .pm-root.is-embedded .pm-grid {
-  grid-template-columns: repeat(auto-fill, minmax(min(100%, 290px), 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 285px), 1fr));
 }
 
 .pm-card {
   position: relative;
   display: flex;
   flex-direction: column;
-  gap: 10px;
-  padding: 15px 16px;
-  border-radius: 14px;
-  border: 1px solid var(--border);
+  gap: 12px;
+  padding: 16px 18px;
+  border-radius: 12px;
+  border: 1px solid color-mix(in srgb, var(--border) 82%, transparent);
   background: var(--surface);
-  transition: border-color 150ms ease, box-shadow 150ms ease, transform 150ms ease;
+  transition: border-color 150ms ease, box-shadow 150ms ease, background-color 150ms ease;
 }
 
 .pm-root.is-embedded .pm-card {
@@ -1359,53 +1361,44 @@
 }
 
 .pm-card:hover {
-  border-color: color-mix(in srgb, var(--accent) 42%, var(--border));
-  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.06);
-  transform: translateY(-1px);
+  border-color: color-mix(in srgb, var(--accent) 36%, var(--border));
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.05);
 }
 
 .pm-card.is-enabled {
-  border-color: color-mix(in srgb, var(--accent) 34%, var(--border));
-  background: linear-gradient(
-    180deg,
-    color-mix(in srgb, var(--accent) 5%, var(--surface)) 0%,
-    var(--surface) 42%
-  );
+  border-color: color-mix(in srgb, var(--accent) 26%, var(--border));
+  background: var(--surface);
 }
 
 .pm-root.is-embedded .pm-card.is-enabled {
-  background: linear-gradient(
-    180deg,
-    color-mix(in srgb, var(--accent) 6%, var(--bg)) 0%,
-    var(--bg) 45%
-  );
+  background: var(--bg);
 }
 
 .pm-card-head {
   display: flex;
-  align-items: flex-start;
+  align-items: center;
   justify-content: space-between;
   gap: 10px;
 }
 
 .pm-card-identity {
   display: flex;
-  align-items: flex-start;
+  align-items: center;
   gap: 11px;
   min-width: 0;
   flex: 1;
 }
 
 .pm-icon {
-  width: 42px;
-  height: 42px;
-  border-radius: 12px;
+  width: 38px;
+  height: 38px;
+  border-radius: 10px;
   display: grid;
   place-items: center;
   flex-shrink: 0;
   background: var(--surface2);
   color: var(--muted);
-  border: 1px solid var(--border);
+  border: 1px solid color-mix(in srgb, var(--border) 75%, transparent);
   transition: background-color 150ms ease, color 150ms ease, border-color 150ms ease;
 }
 
@@ -1556,6 +1549,11 @@
   display: flex;
   align-items: center;
   gap: 6px;
+  min-width: 0;
+}
+
+.pm-footer-right {
+  flex-shrink: 0;
 }
 
 .pm-status-dot {
@@ -1566,6 +1564,7 @@
   font-weight: 600;
   color: var(--muted);
   padding-right: 4px;
+  white-space: nowrap;
 }
 
 .pm-status-dot i {
@@ -1590,8 +1589,9 @@
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  font-size: 0.73rem;
+  font-size: 0.74rem;
   color: var(--muted);
+  white-space: nowrap;
 }
 
 .pm-icon-action {
@@ -2402,48 +2402,34 @@
 
 /* ---- Plugin Readability & Touch Targets ---- */
 .hub-btn.sm {
-  min-height: 36px;
-  height: auto;
-  padding: 6px 12px;
-  font-size: 0.85rem;
+  min-height: 32px;
+  height: 32px;
+  padding: 0 12px;
+  font-size: 0.8rem;
+  white-space: nowrap;
+  flex-shrink: 0;
 }
 .pm-icon-action {
-  min-width: 36px;
-  min-height: 36px;
+  min-width: 30px;
+  min-height: 30px;
 }
 .pm-desc {
-  font-size: 0.88rem;
-  line-height: 1.55;
-  color: color-mix(in srgb, var(--text) 82%, var(--muted));
+  font-size: 0.83rem;
+  line-height: 1.5;
+  color: color-mix(in srgb, var(--text) 72%, var(--muted));
 }
-.pm-desc.is-expanded {
-  display: block;
-  -webkit-line-clamp: unset;
-  overflow: visible;
+.pm-meta {
+  margin-top: 3px;
+  font-size: 0.74rem;
 }
-.pm-desc-toggle {
-  align-self: flex-start;
-  border: 0;
-  background: transparent;
-  padding: 2px 0;
-  min-height: 28px;
-  font-size: 0.82rem;
-  font-weight: 600;
-  color: var(--accent);
-  cursor: pointer;
-}
-.pm-desc-toggle:hover {
-  text-decoration: underline;
-}
-.pm-meta,
 .pm-trust-note,
 .pm-module-chip {
-  font-size: 0.8rem;
+  font-size: 0.74rem;
 }
 @media (max-width: 780px) {
   .hub-btn.sm,
   .pm-icon-action {
-    min-height: 40px;
-    min-width: 40px;
+    min-height: 38px;
+    min-width: 38px;
   }
 }
