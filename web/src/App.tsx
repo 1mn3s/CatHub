@@ -910,18 +910,21 @@ export default function App() {
 
   const pageById = useMemo(() => new Map(pages.map((p) => [p.id, p])), [pages])
 
-  recoverLockedSave.current = (id, error) => {
+  recoverLockedSave.current = (_id, error) => {
     const folderId = error.data?.lockedFolderId
     if (typeof folderId !== 'string') return false
     const folder = pageById.get(folderId)
     if (!folder) return false
-    setFolderPwdDialog({
-      folder,
-      mode: 'unlock',
-      afterUnlock: () => {
-        void saves.current?.flush(id).then(ok => {
-          if (ok) setAlert('')
-        })
+    setFolderPwdDialog((prev) => {
+      if (prev && prev.mode === 'unlock' && prev.folder.id === folder.id) return prev
+      return {
+        folder,
+        mode: 'unlock',
+        afterUnlock: () => {
+          void saves.current?.flushAll().then((ok) => {
+            if (ok) setAlert('')
+          })
+        }
       }
     })
     message('A pasta foi bloqueada. Desbloqueie para salvar; suas alterações continuam nesta aba.')
@@ -1291,7 +1294,7 @@ export default function App() {
   const togglePageFolderKind = useCallback(
     async (page: PageMeta) => {
       const currentlyFolder = libraryMetadata[page.id]?.kind === 'folder'
-      const nextKind = currentlyFolder ? 'note' : 'folder'
+      const nextKind = currentlyFolder ? 'document' : 'folder'
       const nextIcon = nextKind === 'folder' ? 'folder' : 'file'
       try {
         if (!currentlyFolder) {

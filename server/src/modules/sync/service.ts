@@ -821,14 +821,18 @@ export async function handleServerPush(
 
 type FetchLike = (url: string, init?: RequestInit) => Promise<Response>
 
+const SYNC_HANDSHAKE_TIMEOUT_MS = 30_000
+const SYNC_TRANSFER_TIMEOUT_MS = 10 * 60 * 1000
+
 async function remoteJson<T>(
   fetchFn: FetchLike,
   url: string,
   body: unknown,
-  token?: string
+  token?: string,
+  timeoutMs = SYNC_HANDSHAKE_TIMEOUT_MS
 ): Promise<T> {
   const controller = new AbortController()
-  const timeout = setTimeout(() => controller.abort(), 30_000)
+  const timeout = setTimeout(() => controller.abort(), timeoutMs)
   try {
     const res = await fetchFn(url, {
       method: 'POST',
@@ -958,7 +962,8 @@ export async function runClientSync(userId: string, fetchFn: FetchLike = fetch) 
           includeAssets,
           knownAssetIds: localAssetIds
         },
-        token
+        token,
+        SYNC_TRANSFER_TIMEOUT_MS
       )
 
       const pullApplied = await applyIncomingStandardDelta(userId, {
@@ -1003,7 +1008,8 @@ export async function runClientSync(userId: string, fetchFn: FetchLike = fetch) 
           libraryMeta: pushMeta,
           lastSyncAt: prevSyncAt
         },
-        token
+        token,
+        SYNC_TRANSFER_TIMEOUT_MS
       )
       pushed = pushRes.applied
       conflicts += pushRes.conflicts
@@ -1016,7 +1022,8 @@ export async function runClientSync(userId: string, fetchFn: FetchLike = fetch) 
         fetchFn,
         `${serverUrl}/api/sync/pull`,
         { since: prevSyncAt },
-        token
+        token,
+        SYNC_TRANSFER_TIMEOUT_MS
       )
 
       const decryptedPages: SyncPagePayload[] = []
@@ -1128,7 +1135,8 @@ export async function runClientSync(userId: string, fetchFn: FetchLike = fetch) 
         fetchFn,
         `${serverUrl}/api/sync/push`,
         { vaultItems: vaultOut, lastSyncAt: prevSyncAt },
-        token
+        token,
+        SYNC_TRANSFER_TIMEOUT_MS
       )
       pushed = pushRes.applied
       conflicts += pushRes.conflicts

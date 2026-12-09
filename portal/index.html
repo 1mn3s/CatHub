@@ -131,15 +131,20 @@
         </section>
 
         <section class="card linux-terminal">
-          <h2>Instalar pelo terminal no Linux (EndeavourOS / Arch / Debian / Fedora)</h2>
-          <p>O instalador detecta Arch Linux / EndeavourOS, Debian/Ubuntu, Fedora/openSUSE ou usa AppImage. É necessário acesso ao repositório privado pelo GitHub CLI.</p>
-          <pre><code># Arch Linux / EndeavourOS: sudo pacman -Syu github-cli
-# Debian/Ubuntu: sudo apt install gh
-# Fedora: sudo dnf install gh
-gh auth login
-gh release download --repo 1mn3s/CatHub --pattern install-linux.sh --dir cathub-install --clobber
-bash cathub-install/install-linux.sh</code></pre>
-          <p>Para escolher o formato, acrescente <code>--arch</code>, <code>--deb</code>, <code>--rpm</code> ou <code>--appimage</code>. O download é verificado com SHA-256 antes da instalação.</p>
+          <h2>Instalar pelo terminal no Linux (comando a comando)</h2>
+          <p>Não precisa de login no GitHub nem de FUSE2. O instalador detecta automaticamente Arch/EndeavourOS, Ubuntu/Debian, Fedora/openSUSE e instala o pacote nativo verificado por SHA-256:</p>
+          <pre><code># 1) Baixar o instalador oficial (sempre na última versão)
+curl -fsSL https://github.com/1mn3s/CatHub/releases/latest/download/install-linux.sh -o install-linux.sh
+
+# 2) Executar (detecta sua distro automaticamente)
+bash install-linux.sh
+
+# Ou escolha o formato manualmente:
+# Arch / EndeavourOS / Manjaro:  bash install-linux.sh --arch
+# Ubuntu / Debian / Mint / Pop:  bash install-linux.sh --deb
+# Fedora / openSUSE:             bash install-linux.sh --rpm
+# AppImage (sem precisar FUSE2): bash install-linux.sh --appimage</code></pre>
+          <p>Se você já baixou um <code>.AppImage</code> manualmente e ele não abre ao clicar, rode no terminal: <code>chmod +x CatHub-*.AppImage &amp;&amp; APPIMAGE_EXTRACT_AND_RUN=1 ./CatHub-*.AppImage</code>.</p>
         </section>
 
         <section class="card permalinks-card" id="permalinks-section">

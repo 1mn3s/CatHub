@@ -394,6 +394,75 @@ export default function CatChessView({ config, saveConfig, host }: PluginViewPro
     setTopLines([])
   }, [])
 
+  const resumeSavedGame = useCallback(
+    (saved: {
+      fen?: string
+      moves?: string[]
+      playerSide?: Color
+      aiLevel?: AiLevel
+      boardTheme?: BoardTheme
+    }): boolean => {
+      const savedMoves = Array.isArray(saved?.moves) ? saved.moves.map(String) : []
+      if (!savedMoves.length) return false
+      clearAiTimer()
+      let st = parseFen(INITIAL_FEN)
+      const records: MoveRecord[] = []
+      for (const uci of savedMoves) {
+        const mv = findMoveByUci(st, uci)
+        if (!mv) break
+        const san = moveToSan(st, mv)
+        st = applyMove(st, mv)
+        records.push({
+          san,
+          uci,
+          from: mv.from,
+          to: mv.to,
+          fenAfter: toFen(st),
+          keyAfter: positionKey(st)
+        })
+      }
+      if (!records.length) return false
+      const side: Color = saved.playerSide === 'b' ? 'b' : 'w'
+      setInitialFen(INITIAL_FEN)
+      setState(st)
+      setHistory(records)
+      setViewPly(records.length)
+      setPlayerSide(side)
+      setFlipped(side === 'b')
+      if (saved.aiLevel && ['beginner', 'casual', 'club', 'master'].includes(saved.aiLevel)) {
+        setAiLevel(saved.aiLevel)
+      }
+      if (saved.boardTheme && ['classic', 'tournament', 'slate'].includes(saved.boardTheme)) {
+        setBoardTheme(saved.boardTheme)
+      }
+      setSelectedSq(null)
+      setPendingPromo(null)
+      setArrowHint(null)
+      setAiMoveNote('')
+      setAiThinking(false)
+      setTimeoutWinner(null)
+      setClockRunning(false)
+      setEvalScore({ cp: evaluatePosition(st) })
+      setTopLines([])
+      return true
+    },
+    []
+  )
+
+  const initialRestoredRef = useRef(false)
+  useEffect(() => {
+    if (initialRestoredRef.current) return
+    initialRestoredRef.current = true
+    const saved = config.savedGame as
+      | { fen?: string; moves?: string[]; playerSide?: Color; aiLevel?: AiLevel; boardTheme?: BoardTheme }
+      | undefined
+    if (config.backgroundDock === true && saved?.moves?.length) {
+      if (resumeSavedGame(saved)) {
+        setTab('play')
+      }
+    }
+  }, [config.backgroundDock, config.savedGame, resumeSavedGame])
+
   const startPlayGame = useCallback(
     (side: Color = playerSide, preset: ClockPreset = clockPreset) => {
       clearAiTimer()
@@ -490,7 +559,14 @@ export default function CatChessView({ config, saveConfig, host }: PluginViewPro
     setAiThinking(false)
     setCoachError('')
     if (next === 'tactics') loadPuzzle(activePuzzle)
-    else if (next === 'play') startPlayGame(playerSide, clockPreset)
+    else if (next === 'play') {
+      const saved = config.savedGame as
+        | { fen?: string; moves?: string[]; playerSide?: Color; aiLevel?: AiLevel; boardTheme?: BoardTheme }
+        | undefined
+      if (!saved?.moves?.length || !resumeSavedGame(saved)) {
+        startPlayGame(playerSide, clockPreset)
+      }
+    }
     else if (next === 'openings') loadOpening(activeOpening)
     else if (next === 'endgames') loadEndgame(activeEndgame)
     else if (next === 'analysis') loadAnalysisFen(toFen(displayedState))
