@@ -1,0 +1,7 @@
+.tiptap-body .editor-spelling-error {
+  text-decoration-line: underline;
+  text-decoration-style: wavy;
+  text-decoration-color: #ef4444;
+  text-decoration-skip-ink: none;
+  text-underline-offset: 3px;
+}

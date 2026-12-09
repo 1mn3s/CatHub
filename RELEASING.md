@@ -1,5 +1,7 @@
 # Guia de Empacotamento, Releases e Atualizações do CatHub
 
+Ao preparar uma nova versão, publique sempre pelo canal de atualizações do aplicativo. Gerar um instalador local não conclui a entrega: envie as alterações para o GitHub, acompanhe o workflow até a publicação e confirme que o atualizador detecta a nova versão e o instalador correspondente.
+
 ## 1. Gerar uma nova versão (Windows `.exe`, Linux `.AppImage`/`.deb` e Android `.apk`)
 
 1. Sincronize a versão em todos os manifestos (`package.json`, servidor, Tauri e Android):

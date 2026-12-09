@@ -1,8 +1,19 @@
 import { defineConfig } from 'vite'
 import react from '@vitejs/plugin-react'
+import { createRequire } from 'node:module'
+import { dirname } from 'node:path'
+
+const require = createRequire(import.meta.url)
 
 export default defineConfig({
   plugins: [react()],
+  worker: { format: 'es' },
+  resolve: {
+    alias: {
+      '@dictionary-pt': dirname(require.resolve('dictionary-pt')),
+      '@dictionary-en': dirname(require.resolve('dictionary-en'))
+    }
+  },
   server: {
     host: '127.0.0.1',
     port: 5173,

@@ -35,6 +35,7 @@ import {
   normalizeSearchText
 } from './features/library/editorKeyboardFlow'
 import { SearchHighlight, searchHighlightKey } from './features/library/searchHighlight'
+import { BilingualSpellcheck, type SpellingMenu } from './features/library/BilingualSpellcheck'
 import { EditorBlockHandle } from './features/library/EditorBlockHandle'
 import { usePlugins } from './features/plugins/PluginsContext'
 import type { EditorHeading, EditorMetrics, EditorPaneProps } from './EditorPane'
@@ -257,6 +258,7 @@ export function EditorPane({
     initialUrl: string
     insertAfterPos: number | null
   }>({ open: false, initialUrl: '', insertAfterPos: null })
+  const [spellingMenu, setSpellingMenu] = useState<SpellingMenu | null>(null)
   const [linkContextMenu, setLinkContextMenu] = useState<{
     x: number
     y: number
@@ -384,6 +386,7 @@ export function EditorPane({
       HighlightedCode,
       VideoBlock,
       SearchHighlight,
+      BilingualSpellcheck.configure({ onMenu: setSpellingMenu }),
       EditorKeyboardFlow.configure({
         onFocusTitle: () => onFocusTitleRef.current?.()
       }),
@@ -396,7 +399,7 @@ export function EditorPane({
     editorProps: {
       attributes: {
         class: 'tiptap-body',
-        spellcheck: 'true',
+        spellcheck: 'false',
         role: 'textbox',
         'aria-multiline': 'true',
         'aria-label': 'Conteúdo do editor',
@@ -2269,6 +2272,14 @@ export function EditorPane({
       <div className="sr-only" id={hintId}>
         Ctrl+B negrito, Ctrl+I itálico, Tab para recuar, Ctrl+Enter para sair de blocos, barra para blocos e colchetes duplos para vincular notas.
       </div>
+      {spellingMenu && (
+        <ContextMenu x={spellingMenu.x} y={spellingMenu.y} label="Correção em português e inglês"
+          onClose={() => setSpellingMenu(null)}>
+          {spellingMenu.suggestions.length ? spellingMenu.suggestions.map(word => (
+            <button key={word} type="button" role="menuitem" onClick={() => spellingMenu.replace(word)}>{word}</button>
+          )) : <span role="status">Nenhuma sugestão em português ou inglês.</span>}
+        </ContextMenu>
+      )}
       {catVideoEnabled && linkContextMenu && (
         <ContextMenu
           x={linkContextMenu.x}
