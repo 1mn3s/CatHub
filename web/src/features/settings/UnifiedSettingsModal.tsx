@@ -31,6 +31,7 @@ import { useAppearance } from '../appearance/AppearanceContext'
 import { usePlugins } from '../plugins/PluginsContext'
 import { THEME_PRESETS } from '../appearance/appearance'
 import { formatBytes } from '../library/docMetrics'
+import { clearPersonalDictionary, readPersonalDictionary } from '../library/spelling'
 import type { Preferences } from '../../../../server/src/modules/local-workspace/model'
 import './settings.css'
 
@@ -213,15 +214,16 @@ const NAV_GROUPS: Array<{ title: string; items: NavItem[] }> = [
 
 const ALL_NAV_ITEMS: NavItem[] = NAV_GROUPS.flatMap((g) => g.items)
 
-function readEditorPrefs(): { mode: 'full' | 'reading' | 'focus'; fontSize: number } {
+function readEditorPrefs(): { mode: 'full' | 'reading' | 'focus'; fontSize: number; spellcheck: boolean } {
   try {
     const raw = JSON.parse(localStorage.getItem('cathub.editor.v1') || 'null')
     return {
       mode: ['full', 'reading', 'focus'].includes(raw?.mode) ? raw.mode : 'reading',
-      fontSize: Number.isInteger(raw?.fontSize) ? Math.max(14, Math.min(28, raw.fontSize)) : 18
+      fontSize: Number.isInteger(raw?.fontSize) ? Math.max(14, Math.min(28, raw.fontSize)) : 18,
+      spellcheck: raw?.spellcheck !== false
     }
   } catch {
-    return { mode: 'reading', fontSize: 18 }
+    return { mode: 'reading', fontSize: 18, spellcheck: true }
   }
 }
 
@@ -261,6 +263,7 @@ export function UnifiedSettingsModal({
 
   const importBackupRef = useRef<HTMLInputElement>(null)
   const [editorPrefs, setEditorPrefs] = useState(readEditorPrefs)
+  const [personalWordCount, setPersonalWordCount] = useState(() => readPersonalDictionary().length)
   const [studyDraft, setStudyDraft] = useState<Preferences | null>(
     () => learning.data?.preferences || null
   )
@@ -282,7 +285,7 @@ export function UnifiedSettingsModal({
     }
   }, [learning.data?.preferences, studyDraft])
 
-  const updateEditorPrefs = (next: { mode: 'full' | 'reading' | 'focus'; fontSize: number }) => {
+  const updateEditorPrefs = (next: { mode: 'full' | 'reading' | 'focus'; fontSize: number; spellcheck: boolean }) => {
     setEditorPrefs(next)
     try {
       localStorage.setItem('cathub.editor.v1', JSON.stringify(next))
@@ -789,6 +792,34 @@ export function UnifiedSettingsModal({
                     />
                     <span>Prévia automática de LaTeX e Mermaid</span>
                   </label>
+                  <label className="usm-check">
+                    <input
+                      type="checkbox"
+                      checked={editorPrefs.spellcheck}
+                      onChange={(e) =>
+                        updateEditorPrefs({ ...editorPrefs, spellcheck: e.target.checked })
+                      }
+                    />
+                    <span>Corretor ortográfico offline (Português e Inglês)</span>
+                  </label>
+                  {personalWordCount > 0 && (
+                    <div className="usm-field-row">
+                      <span className="usm-field-label">
+                        Dicionário pessoal: <strong>{personalWordCount}</strong>{' '}
+                        {personalWordCount === 1 ? 'palavra' : 'palavras'}
+                      </span>
+                      <button
+                        type="button"
+                        className="btn secondary"
+                        onClick={() => {
+                          clearPersonalDictionary()
+                          setPersonalWordCount(0)
+                        }}
+                      >
+                        Limpar dicionário pessoal
+                      </button>
+                    </div>
+                  )}
                 </section>
 
                 <section className="usm-card">

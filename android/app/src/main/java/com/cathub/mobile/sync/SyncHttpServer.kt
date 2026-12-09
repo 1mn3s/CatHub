@@ -44,7 +44,7 @@ class SyncHttpServer(
                 if (now - failureWindow >= 900_000) { failures = 0; failureWindow = now }
                 if (failures >= 30) return error(Response.Status.TOO_MANY_REQUESTS, "Aguarde 15 minutos para tentar novamente.")
             }
-            val max = if (session.uri == "/api/sync/push") 45 * 1024 * 1024 else 2 * 1024 * 1024
+            val max = if (session.uri == "/api/sync/push") Int.MAX_VALUE else 2 * 1024 * 1024
             val length = session.headers["content-length"]?.toIntOrNull()
                 ?: return error(Response.Status.BAD_REQUEST, "Content-Length obrigatório.")
             if (length !in 1..max) return error(Response.Status.PAYLOAD_TOO_LARGE, "Payload muito grande.")

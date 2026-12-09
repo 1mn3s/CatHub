@@ -135,3 +135,77 @@ test('interrupted book uploads leave no partial file or registered attachment', 
     rmSync(directory, { recursive: true, force: true })
   }
 })
+
+test('note synchronization has no 45 MB or 64 MB size limit', async () => {
+  const { isUnlimitedLibraryWrite } = await import('./http/middleware.js')
+  assert.equal(isUnlimitedLibraryWrite('POST', '/api/sync/push'), true)
+  assert.equal(isUnlimitedLibraryWrite('POST', '/api/pages/offline-import'), true)
+
+  const directory = mkdtempSync(join(tmpdir(), 'cathub-large-note-sync-'))
+  const { DATA_DIR } = await import('./config.js')
+  const { mkdirSync } = await import('node:fs')
+  mkdirSync(DATA_DIR, { recursive: true })
+  try {
+    const {
+      connectFolderPath,
+      appendFolderOperation,
+      writeFolderSnapshot,
+      scanFolderState
+    } = await import('./modules/sync/folder-files.js')
+    const { recordHash } = await import('./modules/sync/folder-model.js')
+    const { root: syncRoot, workspace } = connectFolderPath(directory)
+    const workspaceId = workspace.id
+    const deviceId = '22222222-2222-4222-8222-222222222222'
+    const opId = '33333333-3333-4333-8333-333333333333'
+    const snapId = '44444444-4444-4444-8444-444444444444'
+    const nowIso = '2026-12-09T12:00:00.000Z'
+    const bigText = 'a'.repeat(65 * 1024 * 1024)
+    const record = {
+      kind: 'page' as const,
+      page: {
+        id: 'large-note-1',
+        parentId: null,
+        title: 'Nota grande sem limite',
+        content: {
+          type: 'doc',
+          content: [{ type: 'paragraph', content: [{ type: 'text', text: bigText }] }]
+        },
+        tags: [],
+        pinned: false,
+        createdAt: nowIso,
+        updatedAt: nowIso
+      },
+      meta: null
+    }
+    const operation = {
+      format: 'cathub-folder-operation' as const,
+      version: 1 as const,
+      workspaceId,
+      id: opId,
+      deviceId,
+      noteId: 'large-note-1',
+      parents: [],
+      at: nowIso,
+      record,
+      hash: recordHash(record)
+    }
+    appendFolderOperation(syncRoot, operation)
+    writeFolderSnapshot(syncRoot, {
+      format: 'cathub-folder-snapshot',
+      version: 1,
+      workspaceId,
+      id: snapId,
+      deviceId,
+      createdAt: nowIso,
+      coveredIds: [opId],
+      operations: [operation]
+    })
+    const state = await scanFolderState(syncRoot, workspaceId)
+    assert.equal(state.operations.length, 1)
+    assert.equal(state.snapshots.length, 1)
+    assert.equal(state.operations[0].id, opId)
+  } finally {
+    assert.ok(resolve(directory).startsWith(resolve(tmpdir()) + sep + 'cathub-large-note-sync-'))
+    rmSync(directory, { recursive: true, force: true })
+  }
+})

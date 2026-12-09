@@ -2278,6 +2278,10 @@ export function EditorPane({
           {spellingMenu.suggestions.length ? spellingMenu.suggestions.map(word => (
             <button key={word} type="button" role="menuitem" onClick={() => spellingMenu.replace(word)}>{word}</button>
           )) : <span role="status">Nenhuma sugestão em português ou inglês.</span>}
+          <hr className="context-menu-sep" />
+          <button type="button" role="menuitem" onClick={() => spellingMenu.addToDictionary()}>
+            Adicionar &ldquo;{spellingMenu.word}&rdquo; ao dicionário
+          </button>
         </ContextMenu>
       )}
       {catVideoEnabled && linkContextMenu && (

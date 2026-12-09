@@ -78,7 +78,6 @@ export function syncRoutes() {
 
   route.post(
     '/sync/push',
-    bodyLimit({ maxSize: 45 * 1024 * 1024, onError: (c) => c.json({ error: 'Payload de sync excede 45 MB' }, 413) }),
     async (c) => {
       const session = requireSyncBearer(c.req.header('authorization'))
       const body = await c.req.json().catch(() => ({}))

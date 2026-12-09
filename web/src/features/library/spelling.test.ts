@@ -3,10 +3,10 @@ import assert from 'node:assert/strict'
 import { createHunspellFromStrings } from 'hunspell-wasm'
 import pt from 'dictionary-pt'
 import en from 'dictionary-en'
-import { createBilingualSpelling, spellingWords } from './spelling'
+import { createBilingualSpelling, spellingWords, type SpellingDictionary } from './spelling'
 
 const decoder = new TextDecoder()
-const dictionaries = []
+const dictionaries: SpellingDictionary[] = []
 for (const dictionary of [pt, en]) {
   const hunspell = await createHunspellFromStrings(decoder.decode(dictionary.aff), decoder.decode(dictionary.dic))
   dictionaries.push({
@@ -36,4 +36,14 @@ test('keeps accents, contractions and offsets; excludes URLs and email', () => {
   assert.deepEqual(spellingWords(text), [
     { word: 'Você', offset: 3 }, { word: 'doesn’t', offset: 8 }
   ])
+})
+
+test('accepts personal dictionary words case-insensitively without affecting other mistakes', () => {
+  const withCustom = createBilingualSpelling(dictionaries, ['CatHub'])
+  assert.equal(withCustom.correct('CatHub'), true)
+  assert.equal(withCustom.correct('cathub'), true)
+  assert.equal(withCustom.correct('studdy'), false)
+  withCustom.addWord('ProseMirror')
+  assert.equal(withCustom.correct('ProseMirror'), true)
+  assert.equal(withCustom.hasCustomWord('prosemirror'), true)
 })

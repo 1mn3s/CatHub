@@ -1,13 +1,77 @@
 import { Extension } from '@tiptap/core'
 import { Plugin, PluginKey } from '@tiptap/pm/state'
 import { Decoration, DecorationSet } from '@tiptap/pm/view'
-import { spellingWords } from './spelling'
+import {
+  addPersonalDictionaryWord,
+  isSpellcheckEnabled,
+  normalizeSpellingWord,
+  readPersonalDictionary,
+  SPELLING_DICTIONARY_EVENT,
+  spellingWords
+} from './spelling'
 import './spelling.css'
 
 export type SpellingMenu = {
-  x: number; y: number; suggestions: string[]; replace: (word: string) => void
+  x: number
+  y: number
+  word: string
+  suggestions: string[]
+  replace: (word: string) => void
+  addToDictionary: () => void
 }
+
+type WorkerResponse = { id: number; kind: string; words: string[] }
+type PendingHandler = (data: WorkerResponse) => void
+
 const key = new PluginKey<DecorationSet>('bilingualSpellcheck')
+
+// Share a single Hunspell WASM worker across split-view editors and note switches.
+let sharedWorker: Worker | null = null
+let workerFailed = false
+let nextRequestId = 1
+const pendingRequests = new Map<number, PendingHandler>()
+const errorListeners = new Set<() => void>()
+
+function getSharedWorker(): Worker | null {
+  if (workerFailed) return null
+  if (!sharedWorker) {
+    try {
+      sharedWorker = new Worker(new URL('./spelling.worker.ts', import.meta.url), { type: 'module' })
+      sharedWorker.onmessage = ({ data }: MessageEvent<WorkerResponse>) => {
+        if (data.kind === 'error') {
+          workerFailed = true
+          pendingRequests.clear()
+          for (const listener of errorListeners) listener()
+          return
+        }
+        const handler = pendingRequests.get(data.id)
+        if (handler) {
+          pendingRequests.delete(data.id)
+          handler(data)
+        }
+      }
+      sharedWorker.onerror = () => {
+        workerFailed = true
+        pendingRequests.clear()
+        for (const listener of errorListeners) listener()
+      }
+    } catch {
+      workerFailed = true
+      return null
+    }
+  }
+  return sharedWorker
+}
+
+function buildPersonalWordSet() {
+  const set = new Set<string>()
+  for (const word of readPersonalDictionary()) {
+    const normalized = normalizeSpellingWord(word)
+    set.add(normalized)
+    set.add(normalized.toLocaleLowerCase())
+  }
+  return set
+}
 
 export const BilingualSpellcheck = Extension.create<{
   onMenu: (menu: SpellingMenu | null) => void
@@ -24,28 +88,72 @@ export const BilingualSpellcheck = Extension.create<{
       },
       props: { decorations: state => key.getState(state) },
       view(view) {
-        const worker = new Worker(new URL('./spelling.worker.ts', import.meta.url), { type: 'module' })
-        let id = 0
         let timer: ReturnType<typeof setTimeout>
         let checkId = 0
         let menuId = 0
         let snapshot = view.state.doc
+        let lastEditable = view.editable
+        let enabled = isSpellcheckEnabled()
+        let personalWords = buildPersonalWordSet()
         let occurrences: { word: string; from: number; to: number }[] = []
-        let menu: { from: number; to: number; x: number; y: number; doc: typeof snapshot } | null = null
-        const fallback = () => {
-          view.dom.setAttribute('spellcheck', 'true')
-          view.dispatch(view.state.tr.setMeta(key, DecorationSet.empty))
-          onMenu(null)
+        let menu: { word: string; from: number; to: number; x: number; y: number; doc: typeof snapshot } | null = null
+        let destroyed = false
+
+        const clearPending = () => {
+          if (checkId) {
+            pendingRequests.delete(checkId)
+            checkId = 0
+          }
+          if (menuId) {
+            pendingRequests.delete(menuId)
+            menuId = 0
+          }
         }
-        const schedule = () => {
+
+        const clearDecorations = () => {
           clearTimeout(timer)
-          checkId = ++id
+          clearPending()
           menu = null
           onMenu(null)
+          if (!destroyed && key.getState(view.state)?.find().length) {
+            view.dispatch(view.state.tr.setMeta(key, DecorationSet.empty))
+          }
+        }
+
+        const fallback = () => {
+          if (destroyed) return
+          clearDecorations()
+          view.dom.setAttribute('spellcheck', enabled ? 'true' : 'false')
+        }
+
+        const isPersonal = (word: string) => {
+          const normalized = normalizeSpellingWord(word)
+          return personalWords.has(normalized) || personalWords.has(normalized.toLocaleLowerCase())
+        }
+
+        const schedule = () => {
+          clearTimeout(timer)
+          clearPending()
+          menu = null
+          onMenu(null)
+          if (!enabled || !view.editable) {
+            if (!destroyed && key.getState(view.state)?.find().length) {
+              view.dispatch(view.state.tr.setMeta(key, DecorationSet.empty))
+            }
+            return
+          }
+          const worker = getSharedWorker()
+          if (!worker) {
+            fallback()
+            return
+          }
+          const requestId = nextRequestId++
+          checkId = requestId
           timer = setTimeout(() => {
+            if (destroyed || !enabled || !view.editable) return
             snapshot = view.state.doc
             occurrences = []
-            if (!view.editable) return
+            const uniqueWords = new Set<string>()
             snapshot.descendants((node, pos) => {
               if (node.type.spec.code || node.type.name === 'inlineMath') return false
               if (node.isTextblock) {
@@ -58,60 +166,112 @@ export const BilingualSpellcheck = Extension.create<{
                   }
                 })
                 for (const { word, offset } of spellingWords(text.join(''))) {
+                  if (isPersonal(word)) continue
                   occurrences.push({ word, from: pos + 1 + offset, to: pos + 1 + offset + word.length })
+                  uniqueWords.add(word)
                 }
                 return false
               }
             })
-            worker.postMessage({ id: checkId, kind: 'check', words: [...new Set(occurrences.map(hit => hit.word))] })
+            if (!uniqueWords.size) {
+              if (key.getState(view.state)?.find().length) {
+                view.dispatch(view.state.tr.setMeta(key, DecorationSet.empty))
+              }
+              return
+            }
+            pendingRequests.set(requestId, (data) => {
+              if (destroyed || data.id !== checkId || snapshot !== view.state.doc || !enabled || !view.editable) return
+              const wrong = new Set(data.words)
+              const decorations = occurrences
+                .filter(hit => wrong.has(hit.word) && !isPersonal(hit.word))
+                .map(hit => Decoration.inline(hit.from, hit.to, { class: 'editor-spelling-error' }))
+              view.dispatch(view.state.tr.setMeta(key, DecorationSet.create(snapshot, decorations)))
+            })
+            worker.postMessage({ id: requestId, kind: 'check', words: [...uniqueWords] })
           }, 400)
         }
-        worker.onmessage = ({ data }: MessageEvent<{ id: number; kind: string; words: string[] }>) => {
-          if (data.kind === 'error') {
-            fallback()
-          } else if (data.kind === 'check' && data.id === checkId && snapshot === view.state.doc) {
-            const wrong = new Set(data.words)
-            const decorations = occurrences.filter(hit => wrong.has(hit.word)).map(hit =>
-              Decoration.inline(hit.from, hit.to, { class: 'editor-spelling-error' }))
-            view.dispatch(view.state.tr.setMeta(key, DecorationSet.create(snapshot, decorations)))
-          } else if (data.kind === 'suggest' && data.id === menuId && menu && menu.doc === view.state.doc) {
-            const target = menu
-            onMenu({ x: target.x, y: target.y, suggestions: data.words, replace(word) {
-              if (view.editable && view.state.doc === target.doc) {
-                view.dispatch(view.state.tr.insertText(word, target.from, target.to))
-                view.focus()
-              }
-              onMenu(null)
-            } })
-          }
-        }
-        // Retain native checking if dictionaries cannot be loaded.
-        worker.onerror = fallback
+
         const contextmenu = (event: MouseEvent) => {
-          if (event.defaultPrevented || !view.editable) return
+          if (event.defaultPrevented || !enabled || !view.editable) return
           const element = (event.target as HTMLElement).closest('.editor-spelling-error')
           if (!element) return
+          const worker = getSharedWorker()
+          if (!worker) return
           const position = view.posAtDOM(element, 0)
           const decoration = key.getState(view.state)?.find(position, position + 1)[0]
           if (!decoration) return
           const { from, to } = decoration
+          const word = view.state.doc.textBetween(from, to)
           event.preventDefault()
-          menu = { from, to, x: event.clientX, y: event.clientY, doc: view.state.doc }
-          menuId = ++id
+          if (menuId) pendingRequests.delete(menuId)
+          const requestId = nextRequestId++
+          menuId = requestId
+          menu = { word, from, to, x: event.clientX, y: event.clientY, doc: view.state.doc }
           onMenu(null)
-          worker.postMessage({ id: menuId, kind: 'suggest', words: [view.state.doc.textBetween(from, to)] })
+          pendingRequests.set(requestId, (data) => {
+            if (destroyed || data.id !== menuId || !menu || menu.doc !== view.state.doc) return
+            const target = menu
+            onMenu({
+              x: target.x,
+              y: target.y,
+              word: target.word,
+              suggestions: data.words,
+              replace(replacement) {
+                if (view.editable && view.state.doc === target.doc) {
+                  view.dispatch(view.state.tr.insertText(replacement, target.from, target.to))
+                  view.focus()
+                }
+                onMenu(null)
+              },
+              addToDictionary() {
+                addPersonalDictionaryWord(target.word)
+                onMenu(null)
+              }
+            })
+          })
+          worker.postMessage({ id: requestId, kind: 'suggest', words: [word] })
         }
-        view.dom.setAttribute('spellcheck', 'false')
+
+        const onPrefsChanged = (event: Event) => {
+          const detail = (event as CustomEvent<{ spellcheck?: boolean }>).detail
+          const nextEnabled = detail?.spellcheck !== undefined ? detail.spellcheck !== false : isSpellcheckEnabled()
+          if (nextEnabled === enabled) return
+          enabled = nextEnabled
+          view.dom.setAttribute('spellcheck', workerFailed && enabled ? 'true' : 'false')
+          if (!enabled) clearDecorations()
+          else schedule()
+        }
+
+        const onDictionaryChanged = () => {
+          personalWords = buildPersonalWordSet()
+          schedule()
+        }
+
+        errorListeners.add(fallback)
+        view.dom.setAttribute('spellcheck', workerFailed && enabled ? 'true' : 'false')
         view.dom.addEventListener('contextmenu', contextmenu)
+        window.addEventListener('cathub:editor-prefs-changed', onPrefsChanged)
+        window.addEventListener(SPELLING_DICTIONARY_EVENT, onDictionaryChanged)
         schedule()
         return {
           update(_view, previous) {
+            const editableChanged = view.editable !== lastEditable
+            lastEditable = view.editable
+            if (editableChanged) {
+              if (!view.editable) clearDecorations()
+              else schedule()
+              return
+            }
             if (previous.doc !== view.state.doc) schedule()
           },
           destroy() {
+            destroyed = true
             clearTimeout(timer)
-            worker.terminate()
+            clearPending()
+            errorListeners.delete(fallback)
             view.dom.removeEventListener('contextmenu', contextmenu)
+            window.removeEventListener('cathub:editor-prefs-changed', onPrefsChanged)
+            window.removeEventListener(SPELLING_DICTIONARY_EVENT, onDictionaryChanged)
           }
         }
       }

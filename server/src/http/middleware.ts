@@ -14,10 +14,10 @@ const publicOrigin = config.publicOrigin
 export const isLibraryAssetUpload = (method: string, path: string) =>
   method === 'POST' && path === '/api/workspace/assets'
 
-// Books and OCR documents must retain their complete text, regardless of length.
+// Books, OCR documents, and synced notes must retain their complete text, regardless of length.
 export const isUnlimitedLibraryWrite = (method: string, path: string) =>
   isLibraryAssetUpload(method, path) ||
-  (method === 'POST' && ['/api/pages', '/api/knowledge/documents'].includes(path)) ||
+  (method === 'POST' && ['/api/pages', '/api/pages/offline-import', '/api/knowledge/documents', '/api/sync/push'].includes(path)) ||
   (method === 'PATCH' && /^\/api\/pages\/[^/]+$/.test(path))
 
 export const apiMiddleware: MiddlewareHandler<AppEnv> = async (c, next) => {

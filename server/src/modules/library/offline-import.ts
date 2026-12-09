@@ -6,11 +6,11 @@ import { addPage, editPage } from './service.js'
 export function importOfflineNote(userId: string, raw: unknown) {
   const data = raw as { id?: unknown; title?: unknown; body?: unknown; tags?: unknown }
   if (!data || typeof data.id !== 'string' || !/^[a-zA-Z0-9_-]{1,100}$/.test(data.id) ||
-      typeof data.body !== 'string' || data.body.length > 500_000 ||
+      typeof data.body !== 'string' ||
       typeof data.title !== 'string' || data.title.length > 300 ||
       (data.tags !== undefined && (!Array.isArray(data.tags) || data.tags.length > 100 ||
         data.tags.some(t => typeof t !== 'string' || t.length > 100))))
-    throw new AppError('Nota offline inválida ou maior que o limite de importação.', 400)
+    throw new AppError('Nota offline inválida.', 400)
   const tags = [...new Set([...(data.tags as string[] || []), 'offline-mobile'])]
   const body = data.body
   const hash = createHash('sha256').update(JSON.stringify([data.title, data.body, tags])).digest('hex')

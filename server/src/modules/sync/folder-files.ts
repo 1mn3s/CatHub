@@ -360,11 +360,11 @@ export function verifyFolder(root: string, workspaceId?: string) {
 
 async function parseEncryptedJsonFile(
   path: string,
-  maxBytes: number,
+  maxBytes: number | null,
   password?: string
 ): Promise<unknown> {
   const bytes = await readFile(path)
-  if (bytes.length > maxBytes)
+  if (maxBytes !== null && bytes.length > maxBytes)
     throw new AppError(`Arquivo de sincronização maior que ${Math.round(maxBytes / (1024 * 1024))} MB.`, 409)
   let parsed: unknown
   try {
@@ -424,8 +424,8 @@ export async function scanFolderState(root: string, workspaceId: string, passwor
         )
       const path = join(snapshotsRoot, entry.name),
         stat = await lstat(path)
-      if (stat.isSymbolicLink() || !stat.isFile() || stat.size > 64 * 1024 * 1024)
-        throw new AppError('Arquivo de snapshot inválido ou maior que 64 MB.', 409)
+      if (stat.isSymbolicLink() || !stat.isFile())
+        throw new AppError('Arquivo de snapshot inválido.', 409)
       seenSnapshotPaths.add(path)
       const cached = snapshotCache.get(path)
       if (
@@ -439,7 +439,7 @@ export async function scanFolderState(root: string, workspaceId: string, passwor
         snapshots.push(cached.snapshot)
         continue
       }
-      const value = await parseEncryptedJsonFile(path, 64 * 1024 * 1024, password)
+      const value = await parseEncryptedJsonFile(path, null, password)
       const validated = validateSnapshot(value, workspaceId)
       snapshotCache.set(path, {
         mtimeMs: stat.mtimeMs,
@@ -472,8 +472,8 @@ export async function scanFolderState(root: string, workspaceId: string, passwor
         )
       const path = join(devicePath, entry.name),
         stat = await lstat(path)
-      if (stat.isSymbolicLink() || !stat.isFile() || stat.size > 64 * 1024 * 1024)
-        throw new AppError('Arquivo de sincronização inválido ou maior que 64 MB.', 409)
+      if (stat.isSymbolicLink() || !stat.isFile())
+        throw new AppError('Arquivo de sincronização inválido.', 409)
       seenPaths.add(path)
       const cached = scanCache.get(path)
       if (
@@ -488,7 +488,7 @@ export async function scanFolderState(root: string, workspaceId: string, passwor
         operationFileMap.set(cached.op.id, path)
         continue
       }
-      const value = await parseEncryptedJsonFile(path, 64 * 1024 * 1024, password)
+      const value = await parseEncryptedJsonFile(path, null, password)
       const validated = validateOperation(value, workspaceId)
       scanCache.set(path, {
         mtimeMs: stat.mtimeMs,
@@ -520,8 +520,6 @@ export function writeFolderSnapshot(root: string, snapshot: FolderSnapshot) {
   safeDirectory(directory)
   const path = join(directory, snapshot.id + '.json')
   const bytes = Buffer.from(JSON.stringify(offlineVault.exportValue(snapshot)))
-  if (bytes.length > 64 * 1024 * 1024)
-    throw new AppError('O snapshot excede 64 MB e não pôde ser compactado.', 413)
   atomicPrivateWrite(path, bytes)
   return path
 }
@@ -1274,10 +1272,5 @@ export function appendFolderOperation(root: string, operation: FolderOperation) 
       409
     )
   const bytes = Buffer.from(JSON.stringify(offlineVault.exportValue(operation)))
-  if (bytes.length > 64 * 1024 * 1024)
-    throw new AppError(
-      'Uma nota excede 64 MB por arquivo de sincronização. Ela continua salva neste computador.',
-      413
-    )
   atomicPrivateWrite(path, bytes)
 }
