@@ -3,13 +3,14 @@ import { lazy, Suspense, useCallback, useEffect, useId, useMemo, useRef, useStat
 import { useEditor, useEditorState, EditorContent } from '@tiptap/react'
 import StarterKit from '@tiptap/starter-kit'
 import { RichImage, ParagraphIndent } from './features/library/RichImage'
+import { readAutoImageLayout, setAutoImageLayoutPref } from './features/library/editorPreferences'
 import Placeholder from '@tiptap/extension-placeholder'
 import { TableKit } from '@tiptap/extension-table'
 import { TaskList, TaskItem } from '@tiptap/extension-list'
 import { Details, DetailsSummary, DetailsContent } from '@tiptap/extension-details'
 import { BubbleMenu } from '@tiptap/react/menus'
 import { undoDepth, redoDepth } from '@tiptap/pm/history'
-import { TextSelection } from '@tiptap/pm/state'
+import { NodeSelection, TextSelection } from '@tiptap/pm/state'
 import type { ChainedCommands, Editor } from '@tiptap/core'
 import {
   HighlightedCode,
@@ -259,6 +260,17 @@ export function EditorPane({
     insertAfterPos: number | null
   }>({ open: false, initialUrl: '', insertAfterPos: null })
   const [spellingMenu, setSpellingMenu] = useState<SpellingMenu | null>(null)
+  const [autoImageLayout, setAutoImageLayout] = useState(readAutoImageLayout)
+  useEffect(() => {
+    const onPrefs = (event: Event) => {
+      const detail = (event as CustomEvent<{ autoImageLayout?: boolean }>).detail
+      setAutoImageLayout(
+        detail?.autoImageLayout !== undefined ? detail.autoImageLayout !== false : readAutoImageLayout()
+      )
+    }
+    window.addEventListener('cathub:editor-prefs-changed', onPrefs)
+    return () => window.removeEventListener('cathub:editor-prefs-changed', onPrefs)
+  }, [])
   const [linkContextMenu, setLinkContextMenu] = useState<{
     x: number
     y: number
@@ -1612,6 +1624,14 @@ export function EditorPane({
             redoDepth(editor.state) === 0
           )}
           {item(
+            autoImageLayout
+              ? 'Auto imagens: ATIVO (lado a lado automático — clique para modo livre)'
+              : 'Auto imagens: DESATIVADO (modo livre — clique para organizar lado a lado)',
+            Columns2,
+            () => setAutoImageLayoutPref(!autoImageLayout),
+            autoImageLayout
+          )}
+          {item(
             'Localizar e substituir (Ctrl+F)',
             Search,
             () => {
@@ -2040,7 +2060,13 @@ export function EditorPane({
       <BubbleMenu
         editor={editor}
         className="context-formatting"
-        shouldShow={({ state }) => !state.selection.empty && !editor.isActive('codeBlock')}
+        shouldShow={({ state }) =>
+          !state.selection.empty &&
+          !(state.selection instanceof NodeSelection) &&
+          !editor.isActive('codeBlock') &&
+          !editor.isActive('image') &&
+          !editor.isActive('video')
+        }
       >
         <EditorAISelectionBar selectedText={selectedText} onOffer={offer} />
         <div className="bubble-turn-wrap">

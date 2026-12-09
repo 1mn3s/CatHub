@@ -1,0 +1,181 @@
+.bg-chess-pill {
+  position: fixed;
+  right: 18px;
+  bottom: 18px;
+  z-index: 65;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 12px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--surface) 94%, transparent);
+  backdrop-filter: blur(12px);
+  border: 1px solid var(--quiet-line, var(--border));
+  box-shadow: var(--float-shadow, 0 12px 32px rgb(0 0 0 / 24%));
+  color: var(--text);
+  font-size: 12.5px;
+  font-weight: 550;
+}
+.bg-chess-pill-main {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  background: transparent;
+  border: 0;
+  padding: 0;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+.bg-chess-turn-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 999px;
+  background: var(--accent);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 26%, transparent);
+}
+.bg-chess-pill-status {
+  color: var(--muted);
+  font-weight: 450;
+}
+.bg-chess-icon-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+  transition: background-color 120ms ease, color 120ms ease;
+}
+.bg-chess-icon-btn:hover {
+  background: var(--surface2);
+  color: var(--text);
+}
+.bg-chess-card {
+  position: fixed;
+  right: 18px;
+  bottom: 18px;
+  z-index: 65;
+  width: min(316px, calc(100vw - 24px));
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px;
+  border-radius: var(--radius-md, 14px);
+  background: color-mix(in srgb, var(--surface) 96%, transparent);
+  backdrop-filter: blur(14px);
+  border: 1px solid var(--quiet-line, var(--border));
+  box-shadow: var(--float-shadow, 0 16px 40px rgb(0 0 0 / 32%));
+  color: var(--text);
+}
+.bg-chess-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+.bg-chess-title {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  font-size: 13px;
+  font-weight: 600;
+}
+.bg-chess-sub {
+  font-size: 11.5px;
+  color: var(--muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.bg-chess-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  flex-shrink: 0;
+}
+.bg-chess-board {
+  display: grid;
+  grid-template-columns: repeat(8, 1fr);
+  width: 100%;
+  aspect-ratio: 1 / 1;
+  border-radius: 8px;
+  overflow: hidden;
+  border: 1px solid var(--quiet-line, var(--border));
+  user-select: none;
+}
+.bg-chess-sq {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 0;
+  padding: 0;
+  cursor: pointer;
+}
+.bg-chess-sq svg {
+  width: 86%;
+  height: 86%;
+  pointer-events: none;
+}
+.bg-chess-sq.is-selected {
+  box-shadow: inset 0 0 0 2.5px var(--accent);
+}
+.bg-chess-sq.is-last::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: rgba(250, 204, 21, 0.28);
+  pointer-events: none;
+}
+.bg-chess-sq.is-check::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(circle, rgba(239, 68, 68, 0.65) 0%, rgba(239, 68, 68, 0.15) 75%);
+  pointer-events: none;
+}
+.bg-chess-dot {
+  position: absolute;
+  width: 28%;
+  height: 28%;
+  border-radius: 999px;
+  background: rgba(15, 23, 42, 0.34);
+  pointer-events: none;
+  z-index: 2;
+}
+.bg-chess-ring {
+  position: absolute;
+  inset: 6%;
+  border-radius: 999px;
+  border: 3px solid rgba(15, 23, 42, 0.36);
+  pointer-events: none;
+  z-index: 2;
+}
+.bg-chess-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+.bg-chess-foot select {
+  height: 27px;
+  padding: 2px 7px;
+  font-size: 11.5px;
+  background: var(--surface2);
+  color: var(--text);
+  border: 1px solid var(--quiet-line, var(--border));
+  border-radius: 6px;
+}
+@media (max-width: 640px) {
+  .bg-chess-pill,
+  .bg-chess-card {
+    right: 10px;
+    bottom: 12px;
+  }
+}

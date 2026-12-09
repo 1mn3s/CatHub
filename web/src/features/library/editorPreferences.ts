@@ -4,8 +4,39 @@ export type EditorPreferences = {
   mode: 'full' | 'reading' | 'focus'
   fontSize: number
   spellcheck: boolean
+  autoImageLayout: boolean
 }
-const defaults: EditorPreferences = { mode: 'reading', fontSize: 18, spellcheck: true }
+const defaults: EditorPreferences = {
+  mode: 'reading',
+  fontSize: 18,
+  spellcheck: true,
+  autoImageLayout: true
+}
+export function readAutoImageLayout(): boolean {
+  try {
+    const value = JSON.parse(localStorage.getItem('cathub.editor.v1') || 'null')
+    return value?.autoImageLayout !== false
+  } catch {
+    return true
+  }
+}
+export function setAutoImageLayoutPref(enabled: boolean): void {
+  try {
+    const raw = JSON.parse(localStorage.getItem('cathub.editor.v1') || 'null') || {}
+    const next = {
+      mode: ['full', 'reading', 'focus'].includes(raw?.mode) ? raw.mode : defaults.mode,
+      fontSize: Number.isInteger(raw?.fontSize)
+        ? Math.max(14, Math.min(28, raw.fontSize))
+        : defaults.fontSize,
+      spellcheck: raw?.spellcheck !== false,
+      autoImageLayout: enabled
+    }
+    localStorage.setItem('cathub.editor.v1', JSON.stringify(next))
+    window.dispatchEvent(new CustomEvent('cathub:editor-prefs-changed', { detail: next }))
+  } catch {
+    /* optional */
+  }
+}
 export function useEditorPreferences() {
   const [preferences, setPreferences] = useState<EditorPreferences>(() => {
     try {
@@ -15,7 +46,8 @@ export function useEditorPreferences() {
         fontSize: Number.isInteger(value?.fontSize)
           ? Math.max(14, Math.min(28, value.fontSize))
           : defaults.fontSize,
-        spellcheck: value?.spellcheck !== false
+        spellcheck: value?.spellcheck !== false,
+        autoImageLayout: value?.autoImageLayout !== false
       }
     } catch {
       return defaults
@@ -36,11 +68,16 @@ export function useEditorPreferences() {
         const next: EditorPreferences = {
           mode: detail.mode ?? prev.mode,
           fontSize: detail.fontSize ?? prev.fontSize,
-          spellcheck: detail.spellcheck !== undefined ? detail.spellcheck !== false : prev.spellcheck
+          spellcheck: detail.spellcheck !== undefined ? detail.spellcheck !== false : prev.spellcheck,
+          autoImageLayout:
+            detail.autoImageLayout !== undefined
+              ? detail.autoImageLayout !== false
+              : prev.autoImageLayout
         }
         return prev.mode === next.mode &&
           prev.fontSize === next.fontSize &&
-          prev.spellcheck === next.spellcheck
+          prev.spellcheck === next.spellcheck &&
+          prev.autoImageLayout === next.autoImageLayout
           ? prev
           : next
       })

@@ -148,6 +148,7 @@ export function LibraryHome({
   onError,
   onBatch,
   onChangeView,
+  onToggleFolderKind,
   onManageFolderLock,
   loading
 }: {
@@ -165,6 +166,7 @@ export function LibraryHome({
   onError: (text: string) => void
   onBatch: (batch: LibraryBatch) => Promise<void>
   onChangeView: (id: string, view: DocumentView) => void
+  onToggleFolderKind?: (page: PageMeta) => void
   onManageFolderLock?: (page: PageMeta, mode: 'set' | 'change' | 'remove' | 'relock') => void
   loading: boolean
 }) {
@@ -1307,6 +1309,20 @@ export function LibraryHome({
                     onChange={view => { onChangeView(selected.id, view); setMenu(null) }} />
                   <button role="menuitem" onClick={() => { onAdd(selected.id); setMenu(null) }}>Nova subnota</button>
                 </>}
+                {onToggleFolderKind && (
+                  <button
+                    role="menuitem"
+                    onClick={() => {
+                      const target = selected
+                      setMenu(null)
+                      onToggleFolderKind(target)
+                    }}
+                  >
+                    {metadata[selected.id]?.kind === 'folder'
+                      ? 'Transformar em nota'
+                      : 'Transformar em pasta'}
+                  </button>
+                )}
                 <button
                   role="menuitem"
                   onClick={() => {

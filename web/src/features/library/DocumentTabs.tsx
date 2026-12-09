@@ -40,6 +40,18 @@ export const DocumentTabs = memo(function DocumentTabs({
               event.dataTransfer.effectAllowed = 'move'
               event.dataTransfer.setData(PAGE_DRAG_TYPE, JSON.stringify([id]))
             }}
+            onMouseDown={(event) => {
+              if (event.button === 1) {
+                event.preventDefault()
+              }
+            }}
+            onAuxClick={(event) => {
+              if (event.button === 1) {
+                event.preventDefault()
+                event.stopPropagation()
+                onClose(id)
+              }
+            }}
             onContextMenu={(event) => {
               if (!onContextMenu) return
               event.preventDefault()
@@ -57,12 +69,6 @@ export const DocumentTabs = memo(function DocumentTabs({
               title={title}
               onClick={() => onSelect(id)}
               onMouseEnter={() => onPrefetch?.(id)}
-              onAuxClick={(event) => {
-                if (event.button === 1) {
-                  event.preventDefault()
-                  onClose(id)
-                }
-              }}
               onKeyDown={(event) => {
                 const offset = { ArrowLeft: -1, ArrowRight: 1 }[event.key]
                 const next =

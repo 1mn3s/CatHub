@@ -1,7 +1,7 @@
 {
   "name": "lm-study-hub",
   "private": true,
-  "version": "1.10.10",
+  "version": "1.10.11",
   "description": "Base pessoal de conhecimento e estudos, self-hosted.",
   "workspaces": [
     "server",

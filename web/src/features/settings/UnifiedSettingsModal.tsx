@@ -214,16 +214,17 @@ const NAV_GROUPS: Array<{ title: string; items: NavItem[] }> = [
 
 const ALL_NAV_ITEMS: NavItem[] = NAV_GROUPS.flatMap((g) => g.items)
 
-function readEditorPrefs(): { mode: 'full' | 'reading' | 'focus'; fontSize: number; spellcheck: boolean } {
+function readEditorPrefs(): { mode: 'full' | 'reading' | 'focus'; fontSize: number; spellcheck: boolean; autoImageLayout: boolean } {
   try {
     const raw = JSON.parse(localStorage.getItem('cathub.editor.v1') || 'null')
     return {
       mode: ['full', 'reading', 'focus'].includes(raw?.mode) ? raw.mode : 'reading',
       fontSize: Number.isInteger(raw?.fontSize) ? Math.max(14, Math.min(28, raw.fontSize)) : 18,
-      spellcheck: raw?.spellcheck !== false
+      spellcheck: raw?.spellcheck !== false,
+      autoImageLayout: raw?.autoImageLayout !== false
     }
   } catch {
-    return { mode: 'reading', fontSize: 18, spellcheck: true }
+    return { mode: 'reading', fontSize: 18, spellcheck: true, autoImageLayout: true }
   }
 }
 
@@ -285,7 +286,7 @@ export function UnifiedSettingsModal({
     }
   }, [learning.data?.preferences, studyDraft])
 
-  const updateEditorPrefs = (next: { mode: 'full' | 'reading' | 'focus'; fontSize: number; spellcheck: boolean }) => {
+  const updateEditorPrefs = (next: { mode: 'full' | 'reading' | 'focus'; fontSize: number; spellcheck: boolean; autoImageLayout: boolean }) => {
     setEditorPrefs(next)
     try {
       localStorage.setItem('cathub.editor.v1', JSON.stringify(next))

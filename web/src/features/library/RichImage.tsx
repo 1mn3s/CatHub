@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Extension } from '@tiptap/core'
 import Image from '@tiptap/extension-image'
 import { NodeViewWrapper, ReactNodeViewRenderer } from '@tiptap/react'
@@ -7,17 +7,22 @@ import {
   AlignCenter,
   AlignLeft,
   AlignRight,
+  Columns2,
   Frame,
+  LockOpen,
   MessageSquareText,
   PanelLeft,
   PanelRight,
+  Sparkles,
   Trash2
 } from 'lucide-react'
+import { readAutoImageLayout, setAutoImageLayoutPref } from './editorPreferences'
 
-export type ImageAlign = 'left' | 'center' | 'right' | 'float-left' | 'float-right'
+export type ImageAlign = 'left' | 'center' | 'right' | 'float-left' | 'float-right' | 'inline'
 export type ImageFrame = 'none' | 'subtle' | 'shadow' | 'polaroid'
 
 const ALIGN_OPTIONS: Array<{ value: ImageAlign; label: string; icon: typeof AlignLeft }> = [
+  { value: 'inline', label: 'Lado a lado (imagens juntas)', icon: Columns2 },
   { value: 'float-left', label: 'Contornar texto à esquerda', icon: PanelLeft },
   { value: 'float-right', label: 'Contornar texto à direita', icon: PanelRight },
   { value: 'left', label: 'Bloco à esquerda', icon: AlignLeft },
@@ -39,7 +44,7 @@ function RichImageNodeView({ node, updateAttributes, deleteNode, selected, edito
   const alt = typeof node.attrs.alt === 'string' ? node.attrs.alt : ''
   const title = typeof node.attrs.title === 'string' ? node.attrs.title : undefined
   const align: ImageAlign =
-    ['left', 'center', 'right', 'float-left', 'float-right'].includes(node.attrs.align)
+    ['left', 'center', 'right', 'float-left', 'float-right', 'inline'].includes(node.attrs.align)
       ? node.attrs.align
       : 'left'
   const frame: ImageFrame =
@@ -56,14 +61,26 @@ function RichImageNodeView({ node, updateAttributes, deleteNode, selected, edito
       ? node.attrs.widthPct
       : null
 
+  const [autoLayout, setAutoLayout] = useState(readAutoImageLayout)
   const [draggingWidth, setDraggingWidth] = useState<number | null>(null)
   const [editingCaption, setEditingCaption] = useState(false)
   const [captionDraft, setCaptionDraft] = useState(caption)
   const figureRef = useRef<HTMLElement | null>(null)
   const editable = editor.isEditable
 
+  useEffect(() => {
+    const onPrefs = (event: Event) => {
+      const detail = (event as CustomEvent<{ autoImageLayout?: boolean }>).detail
+      setAutoLayout(
+        detail?.autoImageLayout !== undefined ? detail.autoImageLayout !== false : readAutoImageLayout()
+      )
+    }
+    window.addEventListener('cathub:editor-prefs-changed', onPrefs)
+    return () => window.removeEventListener('cathub:editor-prefs-changed', onPrefs)
+  }, [])
+
   const startResize = (direction: -1 | 1) => (event: React.PointerEvent<HTMLButtonElement>) => {
-    if (!editable) return
+    if (!editable || autoLayout) return
     event.preventDefault()
     event.stopPropagation()
     const el = figureRef.current
@@ -105,21 +122,25 @@ function RichImageNodeView({ node, updateAttributes, deleteNode, selected, edito
 
   const currentFrameLabel = FRAME_CYCLE.find((f) => f.value === frame)?.label || 'Borda sutil'
 
-  const figureStyle: React.CSSProperties = draggingWidth
-    ? { width: `${draggingWidth}px` }
-    : widthPct
-      ? { width: `${widthPct}%` }
-      : widthPx
-        ? { width: `${widthPx}px` }
-        : {}
+  const effectiveAlign: ImageAlign = autoLayout ? 'inline' : align
+  const figureStyle: React.CSSProperties = autoLayout
+    ? {}
+    : draggingWidth
+      ? { width: `${draggingWidth}px` }
+      : widthPct
+        ? { width: `${widthPct}%` }
+        : widthPx
+          ? { width: `${widthPx}px` }
+          : {}
 
   return (
     <NodeViewWrapper
       as="figure"
       ref={figureRef}
-      className={`cathub-rich-image align-${align} frame-${frame}${selected ? ' is-selected' : ''}${draggingWidth ? ' is-resizing' : ''}`}
-      data-align={align}
+      className={`cathub-rich-image align-${effectiveAlign} frame-${frame}${autoLayout ? ' is-auto-layout' : ''}${selected ? ' is-selected' : ''}${draggingWidth ? ' is-resizing' : ''}`}
+      data-align={effectiveAlign}
       data-frame={frame}
+      data-width-pct={!autoLayout && widthPct ? String(widthPct) : undefined}
       style={figureStyle}
       contentEditable={false}
     >
@@ -130,48 +151,66 @@ function RichImageNodeView({ node, updateAttributes, deleteNode, selected, edito
           aria-label="Opções de imagem"
           onMouseDown={(e) => e.preventDefault()}
         >
-          <div className="cathub-image-toolbar-group">
-            {ALIGN_OPTIONS.map((opt) => {
-              const Icon = opt.icon
-              return (
-                <button
-                  key={opt.value}
-                  type="button"
-                  className={align === opt.value ? 'active' : ''}
-                  title={opt.label}
-                  aria-label={opt.label}
-                  onClick={() => {
-                    const nextAttrs: Record<string, unknown> = { align: opt.value }
-                    // When switching to text-wrap (float), give a comfortable default width if none set
-                    if (
-                      (opt.value === 'float-left' || opt.value === 'float-right') &&
-                      !widthPx &&
-                      !widthPct
-                    ) {
-                      nextAttrs.widthPct = 40
-                    }
-                    updateAttributes(nextAttrs)
-                  }}
-                >
-                  <Icon size={14} />
-                </button>
-              )
-            })}
-          </div>
-          <span className="cathub-image-toolbar-sep" aria-hidden="true" />
-          <div className="cathub-image-toolbar-group">
-            {WIDTH_PRESETS.map((pct) => (
+          {autoLayout ? (
+            <div className="cathub-image-toolbar-group">
               <button
-                key={pct}
                 type="button"
-                className={widthPct === pct && !widthPx ? 'active' : ''}
-                title={`Largura ${pct}%`}
-                onClick={() => updateAttributes({ widthPct: pct, width: null, height: null })}
+                className="active"
+                title="Desativar organização automática para redimensionar e posicionar livremente"
+                onClick={() => setAutoImageLayoutPref(false)}
               >
-                {pct}%
+                <Sparkles size={13} />
+                <span>Auto (lado a lado) · Liberar</span>
+                <LockOpen size={12} />
               </button>
-            ))}
-          </div>
+            </div>
+          ) : (
+            <>
+              <div className="cathub-image-toolbar-group">
+                {ALIGN_OPTIONS.map((opt) => {
+                  const Icon = opt.icon
+                  return (
+                    <button
+                      key={opt.value}
+                      type="button"
+                      className={align === opt.value ? 'active' : ''}
+                      title={opt.label}
+                      aria-label={opt.label}
+                      onClick={() => {
+                        const nextAttrs: Record<string, unknown> = { align: opt.value }
+                        if (
+                          (opt.value === 'float-left' || opt.value === 'float-right') &&
+                          !widthPx &&
+                          !widthPct
+                        ) {
+                          nextAttrs.widthPct = 40
+                        } else if (opt.value === 'inline' && !widthPx && !widthPct) {
+                          nextAttrs.widthPct = 48
+                        }
+                        updateAttributes(nextAttrs)
+                      }}
+                    >
+                      <Icon size={14} />
+                    </button>
+                  )
+                })}
+              </div>
+              <span className="cathub-image-toolbar-sep" aria-hidden="true" />
+              <div className="cathub-image-toolbar-group">
+                {WIDTH_PRESETS.map((pct) => (
+                  <button
+                    key={pct}
+                    type="button"
+                    className={widthPct === pct && !widthPx ? 'active' : ''}
+                    title={`Largura ${pct}%`}
+                    onClick={() => updateAttributes({ widthPct: pct, width: null, height: null })}
+                  >
+                    {pct}%
+                  </button>
+                ))}
+              </div>
+            </>
+          )}
           <span className="cathub-image-toolbar-sep" aria-hidden="true" />
           <div className="cathub-image-toolbar-group">
             <button
@@ -210,7 +249,7 @@ function RichImageNodeView({ node, updateAttributes, deleteNode, selected, edito
 
       <div className="cathub-image-stage">
         <img src={src} alt={alt} title={title} loading="lazy" draggable={false} />
-        {editable && (
+        {editable && !autoLayout && (
           <>
             <button
               type="button"

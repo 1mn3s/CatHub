@@ -328,6 +328,50 @@ export default function CatChessView({ config, saveConfig, host }: PluginViewPro
     [saveConfig]
   )
 
+  const [bgDockEnabled, setBgDockEnabled] = useState<boolean>(() => config.backgroundDock === true)
+
+  // Auto-save ongoing Play match so it resumes seamlessly and syncs with the floating background dock.
+  useEffect(() => {
+    if (tab !== 'play') return
+    if (!history.length && toFen(state) === INITIAL_FEN) return
+    const timer = window.setTimeout(() => {
+      persistProgress({
+        savedGame: {
+          fen: toFen(state),
+          moves: history.map((h) => h.uci),
+          playerSide,
+          aiLevel,
+          boardTheme,
+          updatedAt: new Date().toISOString()
+        }
+      })
+    }, 350)
+    return () => window.clearTimeout(timer)
+  }, [tab, state, history, playerSide, aiLevel, boardTheme, persistProgress])
+
+  const toggleBackgroundDock = useCallback(() => {
+    const next = !bgDockEnabled
+    setBgDockEnabled(next)
+    const patch: Record<string, unknown> = { backgroundDock: next }
+    if (next && tab === 'play') {
+      patch.savedGame = {
+        fen: toFen(state),
+        moves: history.map((h) => h.uci),
+        playerSide,
+        aiLevel,
+        boardTheme,
+        updatedAt: new Date().toISOString()
+      }
+    }
+    persistProgress(patch)
+    host.notify(
+      next
+        ? 'CatChess em segundo plano ativado! Volte às notas para jogar no mini-tabuleiro.'
+        : 'Mini-tabuleiro em segundo plano desativado.',
+      'ok'
+    )
+  }, [bgDockEnabled, tab, state, history, playerSide, aiLevel, boardTheme, persistProgress, host])
+
   const loadPuzzle = useCallback((puzzle: ChessPuzzle) => {
     clearAiTimer()
     const st = parseFen(puzzle.fen)
@@ -1213,6 +1257,18 @@ export default function CatChessView({ config, saveConfig, host }: PluginViewPro
               </option>
             ))}
           </select>
+          <button
+            type="button"
+            className={`btn sm ${bgDockEnabled ? 'primary' : 'ghost'}`}
+            title={
+              bgDockEnabled
+                ? 'Mini-tabuleiro em segundo plano ativo (clique para desativar)'
+                : 'Manter partida em segundo plano enquanto usa as notas'
+            }
+            onClick={toggleBackgroundDock}
+          >
+            <Layers size={14} /> {bgDockEnabled ? '2º plano: ON' : '2º plano'}
+          </button>
           <button
             type="button"
             className="btn ghost sm"

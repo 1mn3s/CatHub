@@ -92,6 +92,7 @@ import { LoadingState } from './components/LoadingState'
 import { NoteDetailsToggle } from './components/DetailsPanel'
 import { NoteDocView } from './components/NoteDocView'
 import { UpdateNotificationBanner } from './components/UpdateNotificationBanner'
+import { BackgroundChessHost } from './features/chess/BackgroundChessHost'
 import type { CommandPalette as CommandPaletteComponent } from './components/CommandPalette'
 import { AIProvider, useAI, useAIActions } from './features/ai/AIContext'
 import type { AIAdminTab } from './features/ai/AIContext'
@@ -1261,6 +1262,40 @@ export default function App() {
   const handleEditorReady = useCallback((controls: EditorControls | null) => {
     editorControlsRef.current = controls
   }, [])
+
+  const togglePageFolderKind = useCallback(
+    async (page: PageMeta) => {
+      const currentlyFolder = libraryMetadata[page.id]?.kind === 'folder'
+      const nextKind = currentlyFolder ? 'note' : 'folder'
+      const nextIcon = nextKind === 'folder' ? 'folder' : 'file'
+      try {
+        if (!currentlyFolder) {
+          if (!(await flush(page.id))) return
+        }
+        await api('/workspace/library', {
+          method: 'PATCH',
+          body: JSON.stringify({ id: page.id, kind: nextKind, icon: nextIcon })
+        })
+        if (nextKind === 'folder') {
+          setOpenTabs((tabs) => tabs.filter((tabId) => tabId !== page.id))
+          if (splitId === page.id) setSplitId(null)
+          if (selected === page.id) {
+            setLibraryFolder(page.id)
+            showLibrary()
+          }
+        }
+        await refreshList()
+        message(
+          nextKind === 'folder'
+            ? `"${page.title}" agora é uma pasta. Suas subnotas foram preservadas.`
+            : `"${page.title}" agora é uma nota.`
+        )
+      } catch (error) {
+        message(error instanceof Error ? error.message : 'Não foi possível alterar o tipo do item.')
+      }
+    },
+    [libraryMetadata, flush, setOpenTabs, splitId, selected, showLibrary, refreshList, message]
+  )
 
   const setDocumentView = useCallback(async (id: string, view: DocumentView) => {
     if (changingDocumentView) return
@@ -3460,6 +3495,7 @@ export default function App() {
               onError={message}
               onBatch={organizePages}
               onChangeView={(id, view) => void setDocumentView(id, view)}
+              onToggleFolderKind={(page) => void togglePageFolderKind(page)}
               onManageFolderLock={handleManageFolderLock}
             />
           ) : (
@@ -4105,6 +4141,18 @@ export default function App() {
                     Importar .md aqui
                   </button>
                 )}
+                <button
+                  role="menuitem"
+                  onClick={() => {
+                    const page = treeMenu.page
+                    setTreeMenu(null)
+                    void togglePageFolderKind(page)
+                  }}
+                >
+                  {libraryMetadata[treeMenu.page.id]?.kind === 'folder'
+                    ? 'Transformar em nota'
+                    : 'Transformar em pasta'}
+                </button>
                 <button
                   role="menuitem"
                   onClick={() => {
@@ -4975,6 +5023,7 @@ export default function App() {
           userId={auth?.user?.id}
           onOpenDetails={() => openSettings('updates', true)}
         />
+        <BackgroundChessHost />
         </AIProvider>
       </PluginsProvider>
     </LearningProvider>

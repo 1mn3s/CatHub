@@ -76,7 +76,7 @@ const validAttrs = new Set([
   'widthPct',
   'indent'
 ])
-const validImageAligns = new Set(['left', 'center', 'right', 'float-left', 'float-right'])
+const validImageAligns = new Set(['left', 'center', 'right', 'float-left', 'float-right', 'inline'])
 const validImageFrames = new Set(['none', 'subtle', 'shadow', 'polaroid'])
 const validCalloutVariants = new Set(['note', 'tip', 'warning', 'important', 'definition'])
 const validHighlightColors = new Set(['yellow', 'green', 'blue', 'pink', 'purple'])

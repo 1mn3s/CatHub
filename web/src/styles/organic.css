@@ -3,9 +3,16 @@
 :root {
   font-family: var(--ui-font, system-ui);
   --display-font: var(--ui-font, system-ui);
-  --quiet-surface: color-mix(in srgb, var(--surface) 65%, var(--bg));
-  --quiet-line: color-mix(in srgb, var(--border) 76%, transparent);
-  --soft-shadow: 0 2px 6px rgb(0 0 0 / 3%);
+  --quiet-surface: color-mix(in srgb, var(--surface) 60%, var(--bg));
+  --quiet-line: color-mix(in srgb, var(--border) 62%, transparent);
+  --soft-shadow: 0 2px 8px rgb(0 0 0 / 5%);
+  --float-shadow: 0 12px 32px rgb(0 0 0 / 20%);
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+:root * {
+  scrollbar-width: thin;
+  scrollbar-color: color-mix(in srgb, var(--muted) 30%, transparent) transparent;
 }
 :root dialog { font-family: var(--ui-font, system-ui); }
 :root:is([data-ui-font='system'], [data-ui-font='modern']) {
@@ -27,9 +34,11 @@
 :root .header-nav-btn.active { background: var(--accent-dim); color: var(--accent); border-color: transparent; box-shadow: none; }
 :root .header-nav-btn:hover { box-shadow: none; transform: none; }
 :root .sidebar-section-title { text-transform: none; letter-spacing: .015em; font-size: 12px; font-weight: 600; color: var(--muted); }
-:root .sidebar-search { background: color-mix(in srgb, var(--surface) 65%, var(--sidebar)); box-shadow: none; border: 1px solid var(--quiet-line); }
-:root .tree-item { border-radius: var(--radius-sm); }
-:root .tree-item.selected { background: var(--accent-dim); box-shadow: none; }
+:root .sidebar-search { background: color-mix(in srgb, var(--surface) 58%, var(--sidebar)); box-shadow: none; border: 1px solid var(--quiet-line); transition: border-color 140ms ease, background-color 140ms ease; }
+:root .sidebar-search:focus-within { border-color: color-mix(in srgb, var(--accent) 55%, var(--border)); background: var(--surface); }
+:root .tree-item { border-radius: var(--radius-sm); transition: background-color 120ms ease, color 120ms ease; }
+:root .tree-item:hover:not(.selected) { background: color-mix(in srgb, var(--surface2) 65%, transparent); }
+:root .tree-item.selected { background: var(--accent-dim); box-shadow: none; font-weight: 550; }
 :root .sidebar-tools { border-top-color: var(--quiet-line); }
 :root .sidebar-tools .btn { font-weight: 450; }
 
@@ -46,7 +55,14 @@
 :root :is(.btn, .hub-btn):hover:not(:disabled) { transform: none; box-shadow: none; }
 :root :is(.btn.secondary, .hub-btn:not(.primary)):hover:not(:disabled) { background: var(--surface2); }
 :root :is(button, summary, a, select, input, textarea):focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
-:root :is(input:not([type='checkbox']):not([type='radio']):not([type='range']):not([type='color']), textarea, select) { border-radius: var(--radius-sm); }
+:root :is(input:not([type='checkbox']):not([type='radio']):not([type='range']):not([type='color']), textarea, select) {
+  border-radius: var(--radius-sm);
+  border-color: var(--quiet-line);
+  transition: border-color 140ms ease, background-color 140ms ease;
+}
+:root :is(input:not([type='checkbox']):not([type='radio']):not([type='range']):not([type='color']), textarea, select):hover:not(:disabled) {
+  border-color: var(--border);
+}
 
 /* Library: an editorial heading and useful content, without a dashboard hero. */
 :root .library-home .library-workspace { max-width: 1216px; padding: clamp(24px, 3vw, 40px) clamp(20px, 3vw, 44px) 48px; }
@@ -80,11 +96,62 @@
 :root .library-home .knowledge-entries.list .knowledge-entry-footer { border-top: 0; padding-top: 0; }
 
 /* The editor keeps its font, layout, selection and sticky toolbar behavior. */
-:root .document-tabs { background: var(--bg); border-bottom-color: var(--quiet-line); }
-:root .editor-toolbar { background: var(--surface); border-color: var(--quiet-line); box-shadow: none; border-radius: var(--radius-sm); }
-:root .editor-toolbar button { border-radius: 5px; }
+:root .document-tabs {
+  background: var(--bg);
+  border-bottom: 1px solid var(--quiet-line);
+  gap: 2px;
+  padding: 4px 10px 0;
+}
+:root .document-tab {
+  border-right: 0;
+  border-radius: var(--radius-sm) var(--radius-sm) 0 0;
+  transition: background-color 120ms ease, border-color 120ms ease;
+}
+:root .document-tab:hover:not(.active) {
+  background: color-mix(in srgb, var(--surface2) 55%, transparent);
+}
+:root .document-tab.active {
+  background: var(--quiet-surface);
+  border-bottom-color: var(--accent);
+}
+:root .document-tab .tab-close {
+  opacity: 0.32;
+  border-radius: 5px;
+  padding: 5px;
+  margin-right: 4px;
+  transition: opacity 120ms ease, background-color 120ms ease;
+}
+:root .document-tab:hover .tab-close,
+:root .document-tab.active .tab-close {
+  opacity: 0.85;
+}
+:root .document-tab .tab-close:hover {
+  opacity: 1;
+  background: color-mix(in srgb, var(--surface2) 85%, transparent);
+}
+:root .editor-toolbar {
+  background: color-mix(in srgb, var(--bg) 90%, transparent);
+  backdrop-filter: blur(8px);
+  border: 0;
+  border-bottom: 1px solid var(--quiet-line);
+  box-shadow: none;
+  border-radius: 0;
+}
+:root .editor-toolbar button {
+  border-radius: 6px;
+  transition: background-color 120ms ease, color 120ms ease;
+}
 :root .editor-toolbar button:hover { background: var(--surface2); }
 :root .note-title { letter-spacing: -.035em; }
+:root .context-formatting,
+:root .floating-caret-menu,
+:root .context-menu,
+:root .cathub-image-toolbar {
+  background: color-mix(in srgb, var(--surface) 94%, transparent);
+  backdrop-filter: blur(10px);
+  border-color: var(--quiet-line);
+  box-shadow: var(--float-shadow);
+}
 :root .data-status-bar { background: var(--bg); border-color: var(--quiet-line); }
 :root .data-status-pill { border-color: transparent; background: transparent; font-size: 11px; }
 :root button.data-status-pill:hover { background: var(--surface2); border-color: var(--border); }
