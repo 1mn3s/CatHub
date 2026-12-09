@@ -58,6 +58,22 @@ export const TreeItem = memo(function TreeItem({
 
   useEffect(() => () => window.clearTimeout(expandTimer.current), [])
 
+  useEffect(() => {
+    if (!dropTarget) return
+    const reset = () => {
+      setDropTarget(false)
+      clearExpandTimer()
+    }
+    window.addEventListener('dragend', reset, true)
+    window.addEventListener('drop', reset, true)
+    window.addEventListener('blur', reset)
+    return () => {
+      window.removeEventListener('dragend', reset, true)
+      window.removeEventListener('drop', reset, true)
+      window.removeEventListener('blur', reset)
+    }
+  }, [dropTarget])
+
   const clearExpandTimer = () => {
     window.clearTimeout(expandTimer.current)
     expandTimer.current = undefined

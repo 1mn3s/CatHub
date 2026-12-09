@@ -443,6 +443,18 @@ export default function App() {
     return () => window.removeEventListener('keydown', closeOnEscape)
   }, [treeMenu])
   const [treeRootDrop, setTreeRootDrop] = useState(false)
+  useEffect(() => {
+    if (!treeRootDrop) return
+    const reset = () => setTreeRootDrop(false)
+    window.addEventListener('dragend', reset, true)
+    window.addEventListener('drop', reset, true)
+    window.addEventListener('blur', reset)
+    return () => {
+      window.removeEventListener('dragend', reset, true)
+      window.removeEventListener('drop', reset, true)
+      window.removeEventListener('blur', reset)
+    }
+  }, [treeRootDrop])
   const [treeSelected, setTreeSelected] = useState<Set<string>>(new Set())
   const [treeSelectMode, setTreeSelectMode] = useState(false)
   const [treeMoveDialog, setTreeMoveDialog] = useState<{
@@ -3043,6 +3055,9 @@ export default function App() {
                 )
               }
             }}
+            onDragOverCapture={(event) => {
+              if (event.target !== event.currentTarget) setTreeRootDrop(false)
+            }}
             onDragOver={(event) => {
               if (event.target !== event.currentTarget) return
               if (
@@ -3057,9 +3072,13 @@ export default function App() {
               }
             }}
             onDragLeave={(event) => {
-              if (!event.currentTarget.contains(event.relatedTarget as Node | null))
+              if (
+                event.target === event.currentTarget ||
+                !event.currentTarget.contains(event.relatedTarget as Node | null)
+              )
                 setTreeRootDrop(false)
             }}
+            onDropCapture={() => setTreeRootDrop(false)}
             onDrop={(event) => {
               if (event.target !== event.currentTarget) return
               event.preventDefault()
