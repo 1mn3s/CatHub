@@ -1649,6 +1649,79 @@ export const ECOSYSTEM_PLUGINS: readonly PluginManifest[] = [
       pending: ['Transcrição automática de áudio do vídeo para notas via Whisper']
     }
   },
+  {
+    id: 'catchess',
+    name: 'CatChess',
+    shortName: 'Xadrez',
+    tagline: 'Estudo prático de xadrez offline + Treinador/Adversário opcional com IA Local (Ollama) e Google Gemini',
+    description:
+      'Academia completa de xadrez no CatHub: treine 22 táticas clássicas com rating ELO, pratique aberturas e finais essenciais, jogue contra o motor tático offline (4 níveis), contra sua IA Local (Ollama/LM Studio) ou Google Gemini com explicação lance a lance, analise posições em FEN/PGN e salve direto como Notas ou Flashcards SM-2.',
+    category: 'productivity',
+    version: '1.1.0',
+    lifecycle: 'stable',
+    icon: 'crown',
+    route: '#/plugins/catchess',
+    defaultEnabled: false,
+    connectivity: 'hybrid',
+    platforms: ALL_FULL,
+    license: {
+      spdx: 'MIT',
+      name: 'CatHub MIT',
+      redistributionNotes: 'Motor de regras, IA alfa-beta e acervo didático de táticas/aberturas/finais implementados nativamente sem dependências externas.'
+    },
+    dependencies: [],
+    permissions: ['storage', 'notes:write', 'flashcards:write'],
+    capabilities: [
+      'Tabuleiro interativo completo com arrastar/soltar, clique, setas de dica, promoção e regras FIDE completas (roque, en passant, 50 lances, repetição)',
+      'Treinador de Táticas com rating ELO, sequência de acertos, filtros por motivo tático (garfo, cravada, espeto, sacrifício, descoberto, mates em 1-3) e explicação de cada lance',
+      'Repertório de Aberturas interativo (Italiana, Ruy Lopez, Siciliana, Gambito da Dama, Francesa, Londres, Caro-Kann, Índia do Rei) com explicação estratégica lance a lance',
+      'Treino de Finais Essenciais (Lucena, Philidor, Oposição, Mate de Torre/Dama/Dois Bispos) contra motor IA local',
+      'Partida contra IA (4 níveis) ou 2 jogadores com relógio (Bullet/Blitz/Rápida/Clássico), barra de avaliação em tempo real, dicas de melhor lance e análise PGN/FEN',
+      'Exportação direta de posições, partidas e táticas para Notas Markdown e Flashcards SM-2 do CatHub'
+    ],
+    integrations: ['notes', 'flashcards'],
+    settingsSchema: [
+      {
+        key: 'defaultAiLevel',
+        label: 'Nível padrão da IA',
+        type: 'select',
+        defaultValue: 'club',
+        options: [
+          { value: 'beginner', label: 'Iniciante (~800)' },
+          { value: 'casual', label: 'Intermediário (~1200)' },
+          { value: 'club', label: 'Clube (~1550)' },
+          { value: 'master', label: 'Mestre (~1900)' }
+        ]
+      },
+      {
+        key: 'boardTheme',
+        label: 'Tema do tabuleiro',
+        type: 'select',
+        defaultValue: 'classic',
+        options: [
+          { value: 'classic', label: 'Madeira Clássica' },
+          { value: 'tournament', label: 'Torneio Verde' },
+          { value: 'slate', label: 'Ardósia Escura' }
+        ]
+      },
+      {
+        key: 'soundEnabled',
+        label: 'Sons do tabuleiro (lances, capturas e xeque)',
+        type: 'boolean',
+        defaultValue: true
+      }
+    ],
+    resourceIds: [],
+    distribution: makeDist('catchess'),
+    statusNotes: {
+      implemented: [
+        'Motor completo de regras FIDE, parser/exportador FEN e SAN/PGN, IA local alfa-beta com avaliação em tempo real',
+        'Treinador de Táticas por motivo com ELO, Repertório de Aberturas, Finais Essenciais, Jogar vs IA/2P com relógio e Análise FEN/PGN',
+        'Integração direta com Notas Markdown e Flashcards SM-2 do CatHub'
+      ],
+      pending: []
+    }
+  },
 
   // ======================== 7. DADOS E ECONOMIA ========================
   {

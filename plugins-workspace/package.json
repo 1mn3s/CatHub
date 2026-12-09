@@ -8,7 +8,7 @@
     "create-plugin": "node scripts/create-plugin.mjs",
     "build:plugin": "node scripts/build-plugins.mjs",
     "build:all": "node scripts/build-plugins.mjs --all",
-    "test": "node --import tsx --test catalog/knowledge-languages.test.ts catalog/geography-science.test.ts catalog/tech-media-data.test.ts",
+    "test": "node --import tsx --test catalog/knowledge-languages.test.ts catalog/geography-science.test.ts catalog/tech-media-data.test.ts catalog/catchess/catchess.test.ts",
     "typecheck": "tsc --noEmit -p tsconfig.json"
   },
   "dependencies": {

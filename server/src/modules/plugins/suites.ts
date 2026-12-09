@@ -149,6 +149,18 @@ const SUITE_DEFINITIONS: readonly SuiteDefinition[] = [
     memberIds: ['catvideo']
   },
   {
+    id: 'catchess',
+    name: 'CatChess',
+    shortName: 'Xadrez',
+    tagline: 'Estudo prático de xadrez offline + Treinador e Adversário opcional com IA Local (Ollama) e Google Gemini',
+    description:
+      'Academia completa de xadrez no CatHub: treine táticas clássicas com ELO, aberturas e finais essenciais, jogue contra o motor offline ou contra sua IA Local (Ollama/LM Studio) / Google Gemini com explicações em português, analise em FEN/PGN e exporte para Notas e Flashcards SM-2.',
+    category: 'productivity',
+    tier: 'featured',
+    icon: 'crown',
+    memberIds: ['catchess']
+  },
+  {
     id: 'catatlas',
     name: 'CatAtlas',
     shortName: 'Atlas & Clima',

@@ -11,6 +11,7 @@ import {
   CloudSun,
   Code2,
   Coins,
+  Crown,
   Database,
   FileText,
   Film,
@@ -87,6 +88,7 @@ const ICON_MAP: Record<string, typeof Puzzle> = {
   'audio-waveform': AudioWaveform,
   landmark: Landmark,
   coins: Coins,
+  crown: Crown,
   'table-2': Table2,
   'pie-chart': PieChart
 }

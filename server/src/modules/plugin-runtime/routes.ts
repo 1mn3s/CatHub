@@ -3,6 +3,7 @@ import type { AppEnv } from '../../http/types.js'
 import { getPlugin } from '../plugins/service.js'
 import * as service from './service.js'
 import * as video from './video.js'
+import * as chess from './chess.js'
 
 export function pluginRuntimeRoutes() {
   const routes = new Hono<AppEnv>()
@@ -71,6 +72,20 @@ export function pluginRuntimeRoutes() {
   routes.post('/plugin-runtime/terminal/exec', async (c) => {
     const body = await c.req.json().catch(() => null)
     return c.json(await service.runRestrictedLocalTerminalCommand(c.get('userId'), body))
+  })
+
+  routes.get('/plugin-runtime/chess/ai-providers', async (c) => {
+    return c.json(await chess.getChessAiProviders(c.get('userId')))
+  })
+
+  routes.post('/plugin-runtime/chess/analyze', async (c) => {
+    const body = await c.req.json().catch(() => null)
+    return c.json(await chess.analyzeChessPosition(c.get('userId'), body))
+  })
+
+  routes.post('/plugin-runtime/chess/play-move', async (c) => {
+    const body = await c.req.json().catch(() => null)
+    return c.json(await chess.chooseChessMoveWithAi(c.get('userId'), body))
   })
 
   return routes

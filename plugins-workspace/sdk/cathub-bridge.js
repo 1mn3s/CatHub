@@ -131,7 +131,11 @@
       callHost(
         'runtimeRequest',
         { path, method, body },
-        typeof path === 'string' && path.startsWith('/plugin-runtime/video/download') ? 600000 : 30000
+        typeof path === 'string' && path.startsWith('/plugin-runtime/video/download')
+          ? 600000
+          : typeof path === 'string' && path.startsWith('/plugin-runtime/chess/')
+            ? 90000
+            : 30000
       ),
     getCapabilities: () => callHost('getCapabilities', {}),
     loadInstalledResourceText: (resourceId) =>
