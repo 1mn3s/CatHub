@@ -2,6 +2,18 @@ import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { cleanTags, normalizeDoc, plainText, toMarkdown } from './content.js'
 
+test('legendas e texto alternativo de imagens permanecem pesquisáveis e na exportação', () => {
+  const image = { type: 'image', attrs: {
+    src: '/api/uploads/12345678-1234-1234-1234-123456789abc', alt: 'Microscópio', caption: 'Estrutura celular',
+    align: 'inline', frame: 'shadow', widthPct: 50
+  } }
+  const doc = normalizeDoc({ type: 'doc', content: [image] })
+  assert.ok(plainText(doc).includes('Microscópio'))
+  assert.ok(plainText(doc).includes('Estrutura celular'))
+  assert.ok(toMarkdown(doc).includes('Estrutura celular'))
+  assert.deepEqual(doc.content?.[0].attrs, image.attrs)
+})
+
 test('livros completos preservam trechos longos e todos os blocos sem cortar o texto pesquisável', () => {
   const longText = 'Texto integral de OCR. '.repeat(60000) + 'ULTIMA_PALAVRA_DO_LIVRO'
   const single = normalizeDoc({ type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text: longText }] }] })

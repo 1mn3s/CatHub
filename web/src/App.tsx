@@ -56,6 +56,7 @@ import { Logo } from './components/Logo'
 import { TreeItem } from './features/library/PageTree'
 import { LearningProvider, LearningIndicator, useLearning } from './features/learning/LearningContext'
 import { LibraryHome, libraryIcon } from './features/library/LibraryHome'
+import { NoteIconDialog } from './features/library/NoteIconDialog'
 import type { LibraryMetadata } from './features/library/LibraryHome'
 import type { FolderPasswordMode } from './features/library/FolderPasswordDialog'
 import { SaveQueue } from './features/library/saveQueue'
@@ -368,6 +369,8 @@ export default function App() {
     [scratchpadOpen, setScratchpadOpen] = useState(false),
     [loadingPage, setLoadingPage] = useState(false)
   const [libraryMetadata, setLibraryMetadata] = useState<LibraryMetadata>({})
+  const [iconPage, setIconPage] = useState<Pick<PageMeta, 'id' | 'title'> | null>(null)
+  const recoverLockedSave = useRef<(id: string, error: ApiError) => boolean>(() => false)
   const [libraryLoading, setLibraryLoading] = useState(true)
   const [libraryFolder, setLibraryFolder] = useState<string | null>(null)
   const [folderPwdDialog, setFolderPwdDialog] = useState<{
@@ -824,6 +827,7 @@ export default function App() {
         if (splitIdRef.current === id) setSplitSaveState(state)
       },
       error: (id, error) => {
+        if (error instanceof ApiError && error.status === 423 && recoverLockedSave.current(id, error)) return
         if (
           error instanceof ApiError &&
           error.status === 409 &&
@@ -906,6 +910,24 @@ export default function App() {
 
   const pageById = useMemo(() => new Map(pages.map((p) => [p.id, p])), [pages])
 
+  recoverLockedSave.current = (id, error) => {
+    const folderId = error.data?.lockedFolderId
+    if (typeof folderId !== 'string') return false
+    const folder = pageById.get(folderId)
+    if (!folder) return false
+    setFolderPwdDialog({
+      folder,
+      mode: 'unlock',
+      afterUnlock: () => {
+        void saves.current?.flush(id).then(ok => {
+          if (ok) setAlert('')
+        })
+      }
+    })
+    message('A pasta foi bloqueada. Desbloqueie para salvar; suas alterações continuam nesta aba.')
+    return true
+  }
+
   const findBlockingLockedFolder = useCallback(
     (id: string | null): PageMeta | null => {
       let cursor = id
@@ -945,7 +967,10 @@ export default function App() {
   const handleManageFolderLock = useCallback(
     (page: PageMeta, mode: 'set' | 'change' | 'remove' | 'relock') => {
       if (mode === 'relock') {
-        void api(`/pages/${encodeURIComponent(page.id)}/lock-session`, { method: 'POST' })
+        void saves.current!.flushAll().then(async ok => {
+          if (!ok) throw new Error('Salve as alterações pendentes antes de trancar a pasta.')
+          return api(`/pages/${encodeURIComponent(page.id)}/lock-session`, { method: 'POST' })
+        })
           .then(async () => {
             pageCache.current.clear()
             setLibraryFolder((curr) => {
@@ -3565,6 +3590,9 @@ export default function App() {
                     <div className="document-heading-toolbar">
                       <DocumentViewSelect value={documentView(current.content)} disabled={changingDocumentView}
                         onChange={view => void setDocumentView(current.id, view)} />
+                      <button type="button" className="btn secondary" onClick={() => setIconPage(current)}>
+                        Alterar ícone
+                      </button>
                       <button type="button" className="btn secondary" onClick={() => void addPage(current.id)}>
                         <Plus size={16} /> Nova subnota
                       </button>
@@ -4164,6 +4192,10 @@ export default function App() {
                 >
                   Renomear
                 </button>
+                <button role="menuitem" onClick={() => {
+                  setIconPage(treeMenu.page)
+                  setTreeMenu(null)
+                }}>Alterar ícone</button>
                 <button
                   role="menuitem"
                   onClick={() => {
@@ -4948,6 +4980,8 @@ export default function App() {
             }}
           />
         )}
+        {iconPage && <NoteIconDialog page={iconPage} metadata={libraryMetadata}
+          onClose={() => setIconPage(null)} onSaved={refreshList} />}
         {folderPwdDialog && (
           <Suspense fallback={null}>
             <FolderPasswordDialog

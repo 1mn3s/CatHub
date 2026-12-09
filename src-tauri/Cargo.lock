@@ -293,7 +293,7 @@ dependencies = [
 
 [[package]]
 name = "cathub-desktop"
-version = "1.10.11"
+version = "1.10.12"
 dependencies = [
  "flate2",
  "open",

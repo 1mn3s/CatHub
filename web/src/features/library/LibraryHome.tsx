@@ -110,7 +110,7 @@ export function libraryIcon(page: PageMeta, metadata: LibraryMetadata) {
   const viewIcon = page.documentView && page.documentView !== 'note' && metadata[page.id]?.kind !== 'folder'
     ? DOCUMENT_VIEW_ICONS[page.documentView] : undefined
   return (
-    libraryIcons[(viewIcon || metadata[page.id]?.icon) as keyof typeof libraryIcons] ||
+    libraryIcons[(metadata[page.id]?.icon || viewIcon) as keyof typeof libraryIcons] ||
     (metadata[page.id]?.kind === 'folder' ? Folder : FileText)
   )
 }

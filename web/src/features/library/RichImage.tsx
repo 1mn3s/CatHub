@@ -39,7 +39,7 @@ const FRAME_CYCLE: Array<{ value: ImageFrame; label: string }> = [
 
 const WIDTH_PRESETS = [25, 40, 50, 75, 100] as const
 
-function RichImageNodeView({ node, updateAttributes, deleteNode, selected, editor }: NodeViewProps) {
+function RichImageNodeView({ node, updateAttributes, deleteNode, selected, editor, getPos }: NodeViewProps) {
   const src = typeof node.attrs.src === 'string' ? node.attrs.src : ''
   const alt = typeof node.attrs.alt === 'string' ? node.attrs.alt : ''
   const title = typeof node.attrs.title === 'string' ? node.attrs.title : undefined
@@ -66,7 +66,11 @@ function RichImageNodeView({ node, updateAttributes, deleteNode, selected, edito
   const [editingCaption, setEditingCaption] = useState(false)
   const [captionDraft, setCaptionDraft] = useState(caption)
   const figureRef = useRef<HTMLElement | null>(null)
+  const resizeCleanup = useRef<(() => void) | null>(null)
+  const captionFinished = useRef(false)
   const editable = editor.isEditable
+
+  useEffect(() => () => resizeCleanup.current?.(), [])
 
   useEffect(() => {
     const onPrefs = (event: Event) => {
@@ -85,6 +89,7 @@ function RichImageNodeView({ node, updateAttributes, deleteNode, selected, edito
     event.stopPropagation()
     const el = figureRef.current
     if (!el) return
+    resizeCleanup.current?.()
     const startX = event.clientX
     const startW = el.getBoundingClientRect().width
     const maxW = el.parentElement?.getBoundingClientRect().width || 1200
@@ -98,17 +103,30 @@ function RichImageNodeView({ node, updateAttributes, deleteNode, selected, edito
       latest = next
       setDraggingWidth(next)
     }
-    const onUp = () => {
+    const cleanup = () => {
       window.removeEventListener('pointermove', onMove)
       window.removeEventListener('pointerup', onUp)
-      setDraggingWidth(null)
-      updateAttributes({ width: latest, widthPct: null, height: null })
+      window.removeEventListener('pointercancel', onCancel)
+      resizeCleanup.current = null
     }
+    const onUp = () => {
+      cleanup()
+      setDraggingWidth(null)
+      if (!editor.isDestroyed && editor.isEditable) updateAttributes({ width: latest, widthPct: null, height: null })
+    }
+    const onCancel = () => {
+      cleanup()
+      setDraggingWidth(null)
+    }
+    resizeCleanup.current = cleanup
     window.addEventListener('pointermove', onMove)
     window.addEventListener('pointerup', onUp)
+    window.addEventListener('pointercancel', onCancel)
   }
 
   const commitCaption = () => {
+    if (captionFinished.current) return
+    captionFinished.current = true
     setEditingCaption(false)
     const next = captionDraft.trim().slice(0, 500)
     if (next !== caption) updateAttributes({ caption: next || null })
@@ -228,6 +246,7 @@ function RichImageNodeView({ node, updateAttributes, deleteNode, selected, edito
               title="Adicionar ou editar legenda"
               aria-label="Legenda da imagem"
               onClick={() => {
+                captionFinished.current = false
                 setCaptionDraft(caption)
                 setEditingCaption(true)
               }}
@@ -248,7 +267,16 @@ function RichImageNodeView({ node, updateAttributes, deleteNode, selected, edito
       )}
 
       <div className="cathub-image-stage">
-        <img src={src} alt={alt} title={title} loading="lazy" draggable={false} />
+        <img src={src} alt={alt} title={title} loading="lazy" draggable={false}
+          onMouseDown={event => {
+            if (!editor.isEditable) return
+            const position = getPos()
+            if (typeof position !== 'number') return
+            event.preventDefault()
+            event.stopPropagation()
+            editor.commands.setNodeSelection(position)
+            editor.view.focus()
+          }} />
         {editable && !autoLayout && (
           <>
             <button
@@ -273,6 +301,7 @@ function RichImageNodeView({ node, updateAttributes, deleteNode, selected, edito
         <figcaption className="cathub-image-caption">
           <input
             type="text"
+            aria-label="Legenda da imagem"
             value={captionDraft}
             onChange={(e) => setCaptionDraft(e.target.value)}
             onBlur={commitCaption}
@@ -281,6 +310,9 @@ function RichImageNodeView({ node, updateAttributes, deleteNode, selected, edito
                 e.preventDefault()
                 commitCaption()
               } else if (e.key === 'Escape') {
+                e.preventDefault()
+                e.stopPropagation()
+                captionFinished.current = true
                 setCaptionDraft(caption)
                 setEditingCaption(false)
               }
@@ -295,6 +327,7 @@ function RichImageNodeView({ node, updateAttributes, deleteNode, selected, edito
           className="cathub-image-caption"
           onClick={() => {
             if (!editable) return
+            captionFinished.current = false
             setCaptionDraft(caption)
             setEditingCaption(true)
           }}

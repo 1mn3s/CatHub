@@ -1,7 +1,7 @@
 {
   "name": "lm-study-hub",
   "private": true,
-  "version": "1.10.11",
+  "version": "1.10.12",
   "description": "Base pessoal de conhecimento e estudos, self-hosted.",
   "workspaces": [
     "server",
@@ -41,8 +41,9 @@
     "test:ocr-retrieval": "npm run build && node scripts/verify-ocr-retrieval.mjs",
     "test:notebooks": "npm run build && node scripts/verify-notebooks.mjs",
     "test:folder-sync-browser": "npm run build && node scripts/verify-folder-sync.mjs",
-    "test:release-browser": "node scripts/verify-large-text.mjs && node scripts/verify-ocr-retrieval.mjs && node scripts/verify-document-views.mjs && node scripts/verify-folder-sync.mjs && node scripts/verify-capture.mjs",
-    "test:capture-browser": "npm run build && node scripts/verify-capture.mjs"
+    "test:release-browser": "node scripts/verify-large-text.mjs && node scripts/verify-ocr-retrieval.mjs && node scripts/verify-document-views.mjs && node scripts/verify-folder-sync.mjs && node scripts/verify-capture.mjs && node scripts/verify-note-recovery-images.mjs",
+    "test:capture-browser": "npm run build && node scripts/verify-capture.mjs",
+    "test:note-recovery": "npm run build && node scripts/verify-note-recovery-images.mjs"
   },
   "devDependencies": {
     "@types/node": "^22.18.0",

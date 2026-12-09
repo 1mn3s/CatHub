@@ -281,7 +281,8 @@ export function plainText(node: RichNode): string {
     if (current.text) parts.push(current.text)
     if (current.type === 'inlineMath' && typeof current.attrs?.formula === 'string' && current.attrs.formula)
       parts.push(current.attrs.formula)
-    if (current.type === 'video') {
+      if (current.type === 'image' && typeof current.attrs?.alt === 'string' && current.attrs.alt) parts.push(current.attrs.alt)
+      if (current.type === 'video' || current.type === 'image') {
       if (typeof current.attrs?.title === 'string' && current.attrs.title) parts.push(current.attrs.title)
       if (typeof current.attrs?.caption === 'string' && current.attrs.caption) parts.push(current.attrs.caption)
     }
@@ -376,7 +377,10 @@ export function toMarkdown(node: RichNode, depth = 0): string {
     return [`> [!${tag}]`, ...lines.map((s) => '> ' + s)].join('\n') + '\n\n'
   }
   if (node.type === 'horizontalRule') return '---\n\n'
-  if (node.type === 'image') return inline(node) + '\n\n'
+    if (node.type === 'image') {
+      const caption = typeof node.attrs?.caption === 'string' ? node.attrs.caption.trim() : ''
+      return inline(node) + (caption ? `\n\n${escapeMd(caption)}` : '') + '\n\n'
+    }
   if (node.type === 'video') {
     const title = escapeMd(String(node.attrs?.title || 'Vídeo'))
     const src = String(node.attrs?.src || '')

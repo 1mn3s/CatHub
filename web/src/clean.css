@@ -1515,6 +1515,12 @@ progress {
   text-align: center;
 }
 @media (max-width: 640px) {
+  .tiptap-body .node-image:has(> .is-auto-layout) {
+    display: block;
+    width: 100%;
+    max-width: 100%;
+    margin: 12px 0;
+  }
   .tiptap-body .cathub-rich-image.align-float-left,
   .tiptap-body .cathub-rich-image.align-float-right,
   .tiptap-body .cathub-rich-image.is-auto-layout {
