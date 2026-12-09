@@ -70,8 +70,14 @@ const validAttrs = new Set([
   'color',
   'sourceUrl',
   'caption',
-  'mimeType'
+  'mimeType',
+  'align',
+  'frame',
+  'widthPct',
+  'indent'
 ])
+const validImageAligns = new Set(['left', 'center', 'right', 'float-left', 'float-right'])
+const validImageFrames = new Set(['none', 'subtle', 'shadow', 'polaroid'])
 const validCalloutVariants = new Set(['note', 'tip', 'warning', 'important', 'definition'])
 const validHighlightColors = new Set(['yellow', 'green', 'blue', 'pink', 'purple'])
 const safeLink = (href: string) =>
@@ -128,7 +134,7 @@ function sanitizeNode(node: unknown, depth = 0): RichNode {
       } else if (key === 'sourceUrl' && n.type === 'video') {
         if (typeof value === 'string' && value.length < 1800 && /^https?:\/\//i.test(value))
           attrs.sourceUrl = value
-      } else if (key === 'caption' && n.type === 'video') {
+      } else if (key === 'caption' && (n.type === 'video' || n.type === 'image')) {
         if (typeof value === 'string' && value.length <= 500) attrs.caption = value
       } else if (key === 'mimeType' && n.type === 'video') {
         if (typeof value === 'string' && /^video\/[a-z0-9.+-]{1,40}$/i.test(value))
@@ -164,6 +170,36 @@ function sanitizeNode(node: unknown, depth = 0): RichNode {
         Number(value) <= 4096
       )
         attrs[key] = value
+      else if (
+        key === 'widthPct' &&
+        n.type === 'image' &&
+        Number.isInteger(value) &&
+        Number(value) >= 15 &&
+        Number(value) <= 100
+      )
+        attrs.widthPct = value
+      else if (
+        key === 'align' &&
+        n.type === 'image' &&
+        typeof value === 'string' &&
+        validImageAligns.has(value)
+      )
+        attrs.align = value
+      else if (
+        key === 'frame' &&
+        n.type === 'image' &&
+        typeof value === 'string' &&
+        validImageFrames.has(value)
+      )
+        attrs.frame = value
+      else if (
+        key === 'indent' &&
+        (n.type === 'paragraph' || n.type === 'heading') &&
+        Number.isInteger(value) &&
+        Number(value) >= 0 &&
+        Number(value) <= 6
+      )
+        attrs.indent = value
       else if (
         key === 'width' &&
         n.type === 'video' &&

@@ -1,5 +1,17 @@
-import { useCallback, useEffect, useState } from 'react'
-import { Download, ExternalLink, FilePlus2, Film, NotebookPen, RefreshCw, Trash2, Upload } from 'lucide-react'
+import { useCallback, useEffect, useRef, useState } from 'react'
+import {
+  Download,
+  ExternalLink,
+  FilePlus2,
+  Film,
+  ListVideo,
+  NotebookPen,
+  Play,
+  RefreshCw,
+  Square,
+  Trash2,
+  Upload
+} from 'lucide-react'
 import type { PluginViewProps } from '../../sdk/types'
 import { formatBytesShort } from '../../sdk/host'
 
@@ -20,6 +32,7 @@ type VideoCapabilities = {
   ytDlp: { available: boolean; version: string | null }
   ffmpeg: { available: boolean; version: string | null }
   installHint: string
+  supportedCookieBrowsers?: string[]
 }
 
 type NoteSummary = {
@@ -48,18 +61,35 @@ function formatDuration(sec: number | null): string {
   return `${m}:${String(s).padStart(2, '0')}`
 }
 
+function parseUrlsInput(raw: string): string[] {
+  const seen = new Set<string>()
+  const out: string[] = []
+  for (const line of raw.split(/\r?\n/)) {
+    const trimmed = line.trim()
+    if (!trimmed || !/^https?:\/\//i.test(trimmed)) continue
+    if (!seen.has(trimmed)) {
+      seen.add(trimmed)
+      out.push(trimmed)
+    }
+  }
+  return out
+}
+
 export default function CatVideoView({ config, host }: PluginViewProps) {
   const [caps, setCaps] = useState<VideoCapabilities | null>(null)
   const [videos, setVideos] = useState<VideoItem[]>([])
   const [notes, setNotes] = useState<NoteSummary[]>([])
   const [selectedNoteId, setSelectedNoteId] = useState('')
-  const [url, setUrl] = useState('')
+  const [urlInput, setUrlInput] = useState('')
   const [title, setTitle] = useState('')
   const [quality, setQuality] = useState(String(config.defaultQuality || '720'))
+  const [cookiesFromBrowser, setCookiesFromBrowser] = useState('')
   const [search, setSearch] = useState('')
+  const [previewId, setPreviewId] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const [status, setStatus] = useState('')
   const [error, setError] = useState('')
+  const cancelQueueRef = useRef(false)
 
   const refresh = useCallback(async () => {
     const bridge = getBridge()
@@ -84,55 +114,148 @@ export default function CatVideoView({ config, host }: PluginViewProps) {
     void refresh()
   }, [])
 
-  const handleDownload = async (event: React.FormEvent) => {
-    event.preventDefault()
-    const trimmed = url.trim()
-    if (!trimmed) return
+  const parsedUrls = parseUrlsInput(urlInput)
+
+  const handleResolvePlaylist = async () => {
+    const firstUrl = parsedUrls[0]
+    if (!firstUrl) {
+      setError('Cole a URL de uma playlist primeiro.')
+      return
+    }
     setBusy(true)
     setError('')
-    setStatus('Baixando vídeo para o armazenamento local do CatHub…')
+    setStatus('Lendo vídeos da playlist…')
     try {
-      const bridge = getBridge()
-      const res = await bridge.runtimeRequest<{ video: VideoItem }>(
-        '/plugin-runtime/video/download',
+      const res = await getBridge().runtimeRequest<{
+        title: string | null
+        items: Array<{ url: string; title: string }>
+      }>(
+        '/plugin-runtime/video/resolve',
         'POST',
         JSON.stringify({
-          url: trimmed,
-          title: title.trim() || undefined,
-          quality
+          url: firstUrl,
+          limit: 20,
+          cookiesFromBrowser: cookiesFromBrowser || undefined
         })
       )
-      setUrl('')
-      setTitle('')
+      if (!res.items.length) {
+        setError('Nenhum vídeo encontrado nessa playlist.')
+      } else {
+        setUrlInput(res.items.map((item) => item.url).join('\n'))
+        host.notify(`${res.items.length} vídeo(s) carregado(s) na fila!`, 'ok')
+      }
       setStatus('')
-      setVideos((prev) => [res.video, ...prev.filter((v) => v.id !== res.video.id)])
-      host.notify(`Vídeo "${res.video.title}" salvo no CatHub!`, 'ok')
     } catch (e) {
       setStatus('')
-      setError(e instanceof Error ? e.message : 'Não foi possível baixar o vídeo.')
+      setError(e instanceof Error ? e.message : 'Não foi possível ler a playlist.')
     } finally {
       setBusy(false)
     }
   }
 
-  const handleLocalUpload = async (event: React.ChangeEvent<HTMLInputElement>) => {
-    const file = event.target.files?.[0]
-    event.target.value = ''
-    if (!file) return
+  const handleDownload = async (event: React.FormEvent) => {
+    event.preventDefault()
+    const queue = parseUrlsInput(urlInput)
+    if (!queue.length) {
+      setError('Cole ao menos uma URL válida começando com http:// ou https://.')
+      return
+    }
+    cancelQueueRef.current = false
     setBusy(true)
     setError('')
-    setStatus(`Enviando "${file.name}" para o armazenamento local…`)
+    const bridge = getBridge()
+    let succeeded = 0
+    const failedUrls: string[] = []
+    let lastError = ''
+
     try {
-      const bridge = getBridge()
-      const res = await bridge.uploadVideoAsset(file, title.trim() || undefined)
+      for (let index = 0; index < queue.length; index++) {
+        if (cancelQueueRef.current) break
+        const currentUrl = queue[index]
+        setStatus(
+          queue.length === 1
+            ? 'Baixando vídeo para o armazenamento local do CatHub…'
+            : `Baixando vídeo ${index + 1} de ${queue.length}…`
+        )
+        try {
+          const res = await bridge.runtimeRequest<{ video: VideoItem }>(
+            '/plugin-runtime/video/download',
+            'POST',
+            JSON.stringify({
+              url: currentUrl,
+              title: queue.length === 1 ? title.trim() || undefined : undefined,
+              quality,
+              cookiesFromBrowser: cookiesFromBrowser || undefined
+            })
+          )
+          succeeded++
+          setVideos((prev) => [res.video, ...prev.filter((v) => v.id !== res.video.id)])
+        } catch (e) {
+          failedUrls.push(currentUrl)
+          lastError = e instanceof Error ? e.message : 'Falha ao baixar vídeo.'
+        }
+      }
+
+      if (failedUrls.length) {
+        setUrlInput(failedUrls.join('\n'))
+        setError(
+          succeeded > 0
+            ? `${succeeded} vídeo(s) baixado(s), mas ${failedUrls.length} falhou(aram): ${lastError}`
+            : lastError
+        )
+      } else {
+        setUrlInput('')
+        setTitle('')
+      }
+      if (succeeded > 0) {
+        host.notify(
+          succeeded === 1
+            ? 'Vídeo salvo no armazenamento local do CatHub!'
+            : `${succeeded} vídeos salvos no CatHub!`,
+          'ok'
+        )
+      }
+    } finally {
+      setStatus('')
+      setBusy(false)
+      cancelQueueRef.current = false
+    }
+  }
+
+  const handleLocalUpload = async (event: React.ChangeEvent<HTMLInputElement>) => {
+    const files = Array.from(event.target.files || [])
+    event.target.value = ''
+    if (!files.length) return
+    setBusy(true)
+    setError('')
+    const bridge = getBridge()
+    let uploaded = 0
+    try {
+      for (let i = 0; i < files.length; i++) {
+        const file = files[i]
+        setStatus(
+          files.length === 1
+            ? `Enviando "${file.name}" para o armazenamento local…`
+            : `Enviando ${i + 1} de ${files.length}: "${file.name}"…`
+        )
+        const res = await bridge.uploadVideoAsset(
+          file,
+          files.length === 1 ? title.trim() || undefined : undefined
+        )
+        uploaded++
+        setVideos((prev) => [res.video, ...prev.filter((v) => v.id !== res.video.id)])
+      }
       setTitle('')
-      setStatus('')
-      setVideos((prev) => [res.video, ...prev.filter((v) => v.id !== res.video.id)])
-      host.notify(`Vídeo "${res.video.title}" salvo na biblioteca!`, 'ok')
+      host.notify(
+        uploaded === 1
+          ? 'Vídeo salvo na biblioteca!'
+          : `${uploaded} vídeos enviados para a biblioteca!`,
+        'ok'
+      )
     } catch (e) {
-      setStatus('')
       setError(e instanceof Error ? e.message : 'Falha ao enviar vídeo local.')
     } finally {
+      setStatus('')
       setBusy(false)
     }
   }
@@ -163,6 +286,7 @@ export default function CatVideoView({ config, host }: PluginViewProps) {
     try {
       await getBridge().runtimeRequest(`/plugin-runtime/video/${encodeURIComponent(video.id)}`, 'DELETE')
       setVideos((prev) => prev.filter((v) => v.id !== video.id))
+      if (previewId === video.id) setPreviewId(null)
       host.notify(`Vídeo "${video.title}" removido do armazenamento local.`, 'info')
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Falha ao remover vídeo.')
@@ -200,16 +324,16 @@ export default function CatVideoView({ config, host }: PluginViewProps) {
         </div>
 
         <p style={{ margin: 0, fontSize: '0.84rem', color: 'var(--muted)' }}>
-          Baixe vídeos da sua pesquisa para manter uma cópia offline no CatHub. Com o CatVideo ativo, você também
-          pode digitar <code>/video</code> ou clicar no ícone de vídeo direto no editor para baixar e embutir o
-          player exatamente onde está o cursor.
+          Baixe vídeos únicos, vários links em lote (um por linha) ou playlists inteiras para manter cópias
+          offline no CatHub (até 4 GB por vídeo). Também funciona em páginas com vídeo embutido, links diretos
+          e uploads locais múltiplos.
         </p>
 
         {caps && !caps.ytDlp.available && (
           <div className="hub-alert" style={{ padding: '10px 12px', borderRadius: 10, border: '1px solid var(--border)', background: 'var(--surface2)' }}>
-            <strong>Dica para YouTube/Vimeo:</strong> instale o <code>yt-dlp</code> com{' '}
-            <code>{caps.installHint}</code>. Links diretos (<code>.mp4</code>, <code>.webm</code>) e arquivos
-            locais já funcionam sem ele.
+            <strong>Dica para YouTube/Instagram/TikTok/Vimeo:</strong> instale o <code>yt-dlp</code> com{' '}
+            <code>{caps.installHint}</code>. Links diretos (<code>.mp4</code>, <code>.webm</code>, <code>.mkv</code>),
+            páginas com vídeo HTML5 e arquivos locais já funcionam sem ele.
           </div>
         )}
 
@@ -219,29 +343,42 @@ export default function CatVideoView({ config, host }: PluginViewProps) {
           </div>
         )}
         {status && (
-          <div className="hub-alert" role="status">
-            {status}
+          <div className="hub-alert" role="status" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10 }}>
+            <span>{status}</span>
+            {busy && parsedUrls.length > 1 && (
+              <button
+                type="button"
+                className="hub-btn sm"
+                onClick={() => {
+                  cancelQueueRef.current = true
+                  setStatus('Cancelando após o vídeo atual…')
+                }}
+              >
+                <Square size={12} /> Parar fila
+              </button>
+            )}
           </div>
         )}
 
         <form onSubmit={handleDownload} className="eco-stack">
           <div className="hub-form-grid">
             <label className="hub-field" style={{ gridColumn: '1 / -1' }}>
-              <span>URL do vídeo (YouTube, Vimeo, sites suportados pelo yt-dlp ou link direto .mp4/.webm)</span>
-              <input
-                type="url"
+              <span>URL(s) do vídeo — cole um link ou vários (um por linha) para baixar em lote</span>
+              <textarea
+                rows={3}
                 required
                 disabled={busy}
-                placeholder="https://www.youtube.com/watch?v=... ou https://.../video.mp4"
-                value={url}
-                onChange={(e) => setUrl(e.target.value)}
+                placeholder={'https://www.youtube.com/watch?v=...\nhttps://vimeo.com/...\nhttps://.../video.mp4'}
+                value={urlInput}
+                onChange={(e) => setUrlInput(e.target.value)}
+                style={{ width: '100%', resize: 'vertical', fontFamily: 'inherit' }}
               />
             </label>
             <label className="hub-field">
-              <span>Título personalizado (opcional)</span>
+              <span>Título personalizado (opcional, para vídeo único)</span>
               <input
                 type="text"
-                disabled={busy}
+                disabled={busy || parsedUrls.length > 1}
                 placeholder="Usa o título original do vídeo se vazio"
                 value={title}
                 onChange={(e) => setTitle(e.target.value)}
@@ -256,16 +393,49 @@ export default function CatVideoView({ config, host }: PluginViewProps) {
                 <option value="best">Melhor disponível</option>
               </select>
             </label>
+            <label className="hub-field">
+              <span>Cookies do navegador (opcional, para vídeos restritos)</span>
+              <select
+                value={cookiesFromBrowser}
+                disabled={busy || !caps?.ytDlp.available}
+                onChange={(e) => setCookiesFromBrowser(e.target.value)}
+              >
+                <option value="">Não usar cookies</option>
+                <option value="chrome">Google Chrome</option>
+                <option value="edge">Microsoft Edge</option>
+                <option value="firefox">Mozilla Firefox</option>
+                <option value="brave">Brave</option>
+                <option value="opera">Opera</option>
+                <option value="vivaldi">Vivaldi</option>
+              </select>
+            </label>
           </div>
           <div className="hub-actions">
             <button type="submit" className="hub-btn primary" disabled={busy}>
-              <Download size={14} /> {busy ? 'Processando…' : 'Baixar vídeo para o CatHub'}
+              <Download size={14} />{' '}
+              {busy
+                ? 'Processando…'
+                : parsedUrls.length > 1
+                  ? `Baixar ${parsedUrls.length} vídeos em lote`
+                  : 'Baixar vídeo para o CatHub'}
             </button>
+            {caps?.ytDlp.available && parsedUrls.length === 1 && (
+              <button
+                type="button"
+                className="hub-btn"
+                disabled={busy}
+                onClick={() => void handleResolvePlaylist()}
+                title="Extrair lista de vídeos de uma playlist para a fila"
+              >
+                <ListVideo size={14} /> Extrair playlist
+              </button>
+            )}
             <label className="hub-btn" style={{ cursor: busy ? 'not-allowed' : 'pointer' }}>
-              <Upload size={14} /> Enviar vídeo local (.mp4 / .webm)
+              <Upload size={14} /> Enviar vídeo(s) local(is)
               <input
                 type="file"
-                accept="video/mp4,video/webm,video/quicktime,video/ogg,.mp4,.webm,.mov,.m4v,.ogv"
+                multiple
+                accept="video/mp4,video/webm,video/quicktime,video/ogg,video/x-matroska,.mp4,.webm,.mov,.m4v,.ogv,.mkv"
                 hidden
                 disabled={busy}
                 onChange={handleLocalUpload}
@@ -305,7 +475,7 @@ export default function CatVideoView({ config, host }: PluginViewProps) {
 
         {filtered.length === 0 ? (
           <p style={{ margin: 0, color: 'var(--muted)', fontSize: '0.86rem' }}>
-            Nenhum vídeo salvo ainda. Cole um link acima ou envie um arquivo local para começar.
+            Nenhum vídeo salvo ainda. Cole um ou mais links acima ou envie arquivos locais para começar.
           </p>
         ) : (
           <div className="eco-stack">
@@ -314,55 +484,87 @@ export default function CatVideoView({ config, host }: PluginViewProps) {
                 key={video.id}
                 style={{
                   display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'space-between',
-                  gap: 12,
-                  flexWrap: 'wrap',
+                  flexDirection: 'column',
+                  gap: 10,
                   padding: '12px 14px',
                   borderRadius: 10,
                   border: '1px solid var(--border)',
                   background: 'var(--surface2)'
                 }}
               >
-                <div style={{ minWidth: 0, flex: '1 1 240px' }}>
-                  <div style={{ fontWeight: 600, fontSize: '0.92rem' }}>{video.title}</div>
-                  <div style={{ fontSize: '0.78rem', color: 'var(--muted)', display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 3 }}>
-                    <span>{formatBytesShort(video.size)}</span>
-                    {video.duration ? <span>· {formatDuration(video.duration)}</span> : null}
-                    {video.uploader ? <span>· {video.uploader}</span> : null}
-                    {video.sourceUrl ? (
-                      <a href={video.sourceUrl} target="_blank" rel="noopener noreferrer" style={{ display: 'inline-flex', alignItems: 'center', gap: 3 }}>
-                        <ExternalLink size={12} /> Fonte original
-                      </a>
-                    ) : null}
+                <div
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    gap: 12,
+                    flexWrap: 'wrap'
+                  }}
+                >
+                  <div style={{ minWidth: 0, flex: '1 1 240px' }}>
+                    <div style={{ fontWeight: 600, fontSize: '0.92rem' }}>{video.title}</div>
+                    <div style={{ fontSize: '0.78rem', color: 'var(--muted)', display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 3 }}>
+                      <span>{formatBytesShort(video.size)}</span>
+                      {video.duration ? <span>· {formatDuration(video.duration)}</span> : null}
+                      {video.uploader ? <span>· {video.uploader}</span> : null}
+                      {video.sourceUrl ? (
+                        <a href={video.sourceUrl} target="_blank" rel="noopener noreferrer" style={{ display: 'inline-flex', alignItems: 'center', gap: 3 }}>
+                          <ExternalLink size={12} /> Fonte original
+                        </a>
+                      ) : null}
+                    </div>
                   </div>
-                </div>
-                <div className="hub-actions">
-                  {notes.length > 0 && (
+                  <div className="hub-actions">
                     <button
                       type="button"
-                      className="hub-btn sm primary"
-                      onClick={() => void handleInsertIntoNote(video)}
+                      className="hub-btn sm"
+                      onClick={() => setPreviewId((cur) => (cur === video.id ? null : video.id))}
                     >
-                      <NotebookPen size={14} /> Inserir na nota
+                      <Play size={14} /> {previewId === video.id ? 'Ocultar' : 'Assistir'}
                     </button>
-                  )}
-                  <button
-                    type="button"
-                    className="hub-btn sm"
-                    onClick={() => void handleCreateNoteWithVideo(video)}
-                  >
-                    <FilePlus2 size={14} /> Nova nota
-                  </button>
-                  <button
-                    type="button"
-                    className="hub-btn sm danger"
-                    onClick={() => void handleDelete(video)}
-                    title="Remover vídeo do armazenamento local"
-                  >
-                    <Trash2 size={14} />
-                  </button>
+                    <a
+                      href={video.src.replace('?inline=1', '')}
+                      download={video.fileName}
+                      className="hub-btn sm"
+                      title="Baixar arquivo de vídeo para este computador"
+                      style={{ textDecoration: 'none' }}
+                    >
+                      <Download size={14} /> Salvar
+                    </a>
+                    {notes.length > 0 && (
+                      <button
+                        type="button"
+                        className="hub-btn sm primary"
+                        onClick={() => void handleInsertIntoNote(video)}
+                      >
+                        <NotebookPen size={14} /> Inserir na nota
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      className="hub-btn sm"
+                      onClick={() => void handleCreateNoteWithVideo(video)}
+                    >
+                      <FilePlus2 size={14} /> Nova nota
+                    </button>
+                    <button
+                      type="button"
+                      className="hub-btn sm danger"
+                      onClick={() => void handleDelete(video)}
+                      title="Remover vídeo do armazenamento local"
+                    >
+                      <Trash2 size={14} />
+                    </button>
+                  </div>
                 </div>
+                {previewId === video.id && (
+                  <video
+                    src={video.src}
+                    controls
+                    preload="metadata"
+                    style={{ width: '100%', maxHeight: 360, borderRadius: 8, background: '#000' }}
+                  />
+                )}
               </div>
             ))}
           </div>

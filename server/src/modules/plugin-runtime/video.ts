@@ -1,6 +1,6 @@
 import { execFile } from 'node:child_process'
-import { createReadStream, mkdtempSync, readdirSync, rmSync, statSync } from 'node:fs'
-import { tmpdir, platform } from 'node:os'
+import { createReadStream, existsSync, mkdtempSync, readdirSync, rmSync, statSync } from 'node:fs'
+import { homedir, tmpdir, platform } from 'node:os'
 import { extname, join } from 'node:path'
 import { Readable } from 'node:stream'
 import { promisify } from 'node:util'
@@ -16,7 +16,12 @@ const VIDEO_EXT_TO_MIME: Record<string, string> = {
   webm: 'video/webm',
   m4v: 'video/mp4',
   mov: 'video/quicktime',
-  ogv: 'video/ogg'
+  ogv: 'video/ogg',
+  mkv: 'video/x-matroska',
+  avi: 'video/x-msvideo',
+  ts: 'video/mp2t',
+  '3gp': 'video/3gpp',
+  flv: 'video/x-flv'
 }
 
 const MIME_TO_EXT: Record<string, string> = {
@@ -24,12 +29,42 @@ const MIME_TO_EXT: Record<string, string> = {
   'video/webm': 'webm',
   'video/quicktime': 'mov',
   'video/x-m4v': 'm4v',
-  'video/ogg': 'ogv'
+  'video/ogg': 'ogv',
+  'video/x-matroska': 'mkv',
+  'video/x-msvideo': 'avi',
+  'video/mp2t': 'ts',
+  'video/3gpp': '3gp',
+  'video/x-flv': 'flv'
 }
 
-const MAX_VIDEO_BYTES = 1536 * 1024 * 1024 // 1.5 GB safety cap
+const ALLOWED_COOKIE_BROWSERS = new Set([
+  'chrome',
+  'edge',
+  'firefox',
+  'brave',
+  'opera',
+  'vivaldi',
+  'safari',
+  'chromium'
+])
+
+const BROWSER_USER_AGENT =
+  'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36'
+
+const MAX_VIDEO_BYTES = 4096 * 1024 * 1024 // 4 GB safety cap
+const MAX_HTML_SNIFF_BYTES = 512 * 1024
 
 export type VideoQuality = '480' | '720' | '1080' | 'best'
+export type CookieBrowser =
+  | ''
+  | 'chrome'
+  | 'edge'
+  | 'firefox'
+  | 'brave'
+  | 'opera'
+  | 'vivaldi'
+  | 'safari'
+  | 'chromium'
 
 export type VideoRecord = {
   id: string
@@ -85,11 +120,49 @@ async function probeBinary(
   }
 }
 
+type BinaryInvocation = {
+  cmd: string
+  prefixArgs: string[]
+  available: boolean
+  version: string | null
+}
+
+async function resolveYtDlp(): Promise<BinaryInvocation> {
+  const candidates: Array<{ cmd: string; prefixArgs: string[] }> = [{ cmd: 'yt-dlp', prefixArgs: [] }]
+  const os = platform()
+  if (os === 'win32') {
+    const localAppData = process.env.LOCALAPPDATA || ''
+    const home = homedir()
+    const winPaths = [
+      localAppData ? join(localAppData, 'Microsoft', 'WinGet', 'Links', 'yt-dlp.exe') : '',
+      home ? join(home, 'scoop', 'shims', 'yt-dlp.exe') : '',
+      home ? join(home, '.local', 'bin', 'yt-dlp.exe') : ''
+    ].filter((p) => p && existsSync(p))
+    for (const p of winPaths) candidates.push({ cmd: p, prefixArgs: [] })
+    candidates.push({ cmd: 'py', prefixArgs: ['-m', 'yt_dlp'] })
+    candidates.push({ cmd: 'python', prefixArgs: ['-m', 'yt_dlp'] })
+  } else {
+    const home = homedir()
+    const unixPaths = [
+      home ? join(home, '.local', 'bin', 'yt-dlp') : '',
+      '/usr/local/bin/yt-dlp',
+      '/opt/homebrew/bin/yt-dlp'
+    ].filter((p) => p && existsSync(p))
+    for (const p of unixPaths) candidates.push({ cmd: p, prefixArgs: [] })
+    candidates.push({ cmd: 'python3', prefixArgs: ['-m', 'yt_dlp'] })
+  }
+
+  for (const candidate of candidates) {
+    const res = await probeBinary(candidate.cmd, [...candidate.prefixArgs, '--version'])
+    if (res.available) {
+      return { ...candidate, available: true, version: res.version }
+    }
+  }
+  return { cmd: 'yt-dlp', prefixArgs: [], available: false, version: null }
+}
+
 export async function probeVideoCapabilities() {
-  const [ytDlp, ffmpeg] = await Promise.all([
-    probeBinary('yt-dlp', ['--version']),
-    probeBinary('ffmpeg', ['-version'])
-  ])
+  const [ytDlp, ffmpeg] = await Promise.all([resolveYtDlp(), probeBinary('ffmpeg', ['-version'])])
   const os = platform()
   const installHint =
     os === 'win32'
@@ -98,11 +171,12 @@ export async function probeVideoCapabilities() {
         ? 'brew install yt-dlp'
         : 'sudo pacman -S yt-dlp  # ou: pip install -U yt-dlp'
   return {
-    ytDlp,
+    ytDlp: { available: ytDlp.available, version: ytDlp.version },
     ffmpeg,
     platform: os,
     installHint,
-    supportedDirectExtensions: Object.keys(VIDEO_EXT_TO_MIME)
+    supportedDirectExtensions: Object.keys(VIDEO_EXT_TO_MIME),
+    supportedCookieBrowsers: [...ALLOWED_COOKIE_BROWSERS]
   }
 }
 
@@ -142,6 +216,62 @@ function normalizeSourceUrl(raw: unknown): string | null {
 function normalizeQuality(raw: unknown): VideoQuality {
   if (raw === '480' || raw === '720' || raw === '1080' || raw === 'best') return raw
   return '720'
+}
+
+function normalizeCookieBrowser(raw: unknown): CookieBrowser {
+  if (typeof raw !== 'string') return ''
+  const clean = raw.trim().toLowerCase()
+  return ALLOWED_COOKIE_BROWSERS.has(clean) ? (clean as CookieBrowser) : ''
+}
+
+function decodeHtmlAttr(raw: string): string {
+  return raw
+    .replace(/&amp;/gi, '&')
+    .replace(/&quot;/gi, '"')
+    .replace(/&#39;/gi, "'")
+    .replace(/&lt;/gi, '<')
+    .replace(/&gt;/gi, '>')
+    .trim()
+}
+
+export function extractVideoUrlsFromHtml(html: string, baseUrl: string): {
+  title: string | null
+  candidates: string[]
+} {
+  const titleMatch =
+    html.match(/<meta[^>]+(?:property|name)=["']og:title["'][^>]+content=["']([^"']{1,300})["']/i) ||
+    html.match(/<title[^>]*>([^<]{1,300})<\/title>/i)
+  const title = titleMatch ? decodeHtmlAttr(titleMatch[1]) : null
+
+  const found = new Set<string>()
+  const add = (raw: string | undefined) => {
+    if (!raw) return
+    const cleaned = decodeHtmlAttr(raw)
+    if (!cleaned || cleaned.startsWith('blob:') || cleaned.startsWith('data:')) return
+    try {
+      const resolved = new URL(cleaned, baseUrl)
+      if (resolved.protocol === 'http:' || resolved.protocol === 'https:') {
+        found.add(resolved.toString())
+      }
+    } catch {}
+  }
+
+  const patterns = [
+    /<meta[^>]+(?:property|name)=["'](?:og:video:secure_url|og:video:url|og:video|twitter:player:stream)["'][^>]+content=["']([^"']+)["']/gi,
+    /<meta[^>]+content=["']([^"']+)["'][^>]+(?:property|name)=["'](?:og:video:secure_url|og:video:url|og:video|twitter:player:stream)["']/gi,
+    /<video[^>]+src=["']([^"']+)["']/gi,
+    /<source[^>]+src=["']([^"']+)["'][^>]*>/gi
+  ]
+
+  for (const re of patterns) {
+    let match: RegExpExecArray | null
+    while ((match = re.exec(html)) !== null) {
+      add(match[1])
+      if (found.size >= 12) break
+    }
+  }
+
+  return { title, candidates: [...found] }
 }
 
 function looksLikeDirectVideoUrl(url: URL): string | null {
@@ -300,16 +430,27 @@ async function downloadDirectVideo(
   userId: string,
   url: string,
   customTitle: string | null,
-  options?: { allowLocalhost?: boolean; resolveDns?: boolean; fetchFn?: typeof fetch }
+  options?: {
+    allowLocalhost?: boolean
+    resolveDns?: boolean
+    fetchFn?: typeof fetch
+    allowHtmlExtract?: boolean
+    referer?: string
+  }
 ): Promise<VideoRecord | null> {
   const controller = new AbortController()
-  const timer = setTimeout(() => controller.abort(), 5 * 60 * 1000)
+  const timer = setTimeout(() => controller.abort(), 10 * 60 * 1000)
   try {
+    const parsedInitial = new URL(url)
     const { response, finalUrl } = await safeOutboundFetch(
       url,
       {
         method: 'GET',
-        headers: { 'user-agent': 'CatHub-CatVideo/1.0' },
+        headers: {
+          'user-agent': BROWSER_USER_AGENT,
+          accept: 'video/*,text/html,application/xhtml+xml,*/*;q=0.8',
+          referer: options?.referer || `${parsedInitial.origin}/`
+        },
         signal: controller.signal
       },
       {
@@ -329,6 +470,45 @@ async function downloadDirectVideo(
     const isVideoResponse = Boolean(mimeExt || (urlExt && (rawMime === '' || rawMime === 'application/octet-stream' || rawMime.startsWith('video/'))))
 
     if (!isVideoResponse) {
+      if (options?.allowHtmlExtract && (rawMime === 'text/html' || rawMime === 'application/xhtml+xml')) {
+        const reader = response.body.getReader()
+        const chunks: Uint8Array[] = []
+        let readBytes = 0
+        try {
+          while (readBytes < MAX_HTML_SNIFF_BYTES) {
+            const { done, value } = await reader.read()
+            if (done) break
+            if (value) {
+              chunks.push(value)
+              readBytes += value.byteLength
+            }
+          }
+        } finally {
+          await reader.cancel().catch(() => {})
+          reader.releaseLock()
+        }
+        const html = Buffer.concat(chunks).toString('utf8')
+        const extracted = extractVideoUrlsFromHtml(html, finalUrl)
+        for (const candidate of extracted.candidates) {
+          if (candidate === url || candidate === finalUrl) continue
+          try {
+            await assertOutboundUrlAllowed(candidate, {
+              allowLocalhost: options?.allowLocalhost,
+              resolveDns: options?.resolveDns
+            })
+            const result = await downloadDirectVideo(
+              userId,
+              candidate,
+              customTitle || extracted.title,
+              { ...options, allowHtmlExtract: false, referer: finalUrl }
+            )
+            if (result) return { ...result, sourceUrl: url }
+          } catch {
+            /* try next candidate */
+          }
+        }
+        return null
+      }
       await response.body.cancel().catch(() => {})
       return null
     }
@@ -336,7 +516,7 @@ async function downloadDirectVideo(
     const contentLength = Number(response.headers.get('content-length') || 0)
     if (Number.isFinite(contentLength) && contentLength > MAX_VIDEO_BYTES) {
       await response.body.cancel().catch(() => {})
-      throw new AppError('O vídeo ultrapassa o limite de 1,5 GB.', 413)
+      throw new AppError('O vídeo ultrapassa o limite de 4 GB.', 413)
     }
 
     const ext = mimeExt || urlExt || 'mp4'
@@ -405,23 +585,28 @@ export async function downloadVideoFromUrl(
 
   const customTitle = typeof body.title === 'string' ? body.title.trim() || null : null
   const quality = normalizeQuality(body.quality)
+  const cookiesFromBrowser = normalizeCookieBrowser(body.cookiesFromBrowser)
   const parsedUrl = new URL(rawUrl)
 
-  // 1. Direct video file (.mp4/.webm/.mov/.m4v/.ogv or video/* response) works without yt-dlp
+  // 1. Direct video file (.mp4/.webm/.mov/.m4v/.ogv/.mkv or video/* response) works without yt-dlp
   if (looksLikeDirectVideoUrl(parsedUrl)) {
     const direct = await downloadDirectVideo(userId, rawUrl, customTitle, options)
     if (direct) return direct
   }
 
   // 2. Check yt-dlp availability for YouTube, Vimeo, social/research video pages
-  const caps = await probeVideoCapabilities()
-  if (!caps.ytDlp.available) {
-    // One last try in case the URL redirects to a direct video/* stream without an extension
-    const directFallback = await downloadDirectVideo(userId, rawUrl, customTitle, options)
+  const [ytDlp, ffmpeg] = await Promise.all([resolveYtDlp(), probeBinary('ffmpeg', ['-version'])])
+  if (!ytDlp.available) {
+    // Try direct video stream OR HTML <video> / og:video extraction before requiring yt-dlp
+    const directFallback = await downloadDirectVideo(userId, rawUrl, customTitle, {
+      ...options,
+      allowHtmlExtract: true
+    })
     if (directFallback) return directFallback
 
+    const caps = await probeVideoCapabilities()
     throw new AppError(
-      `yt-dlp não encontrado neste computador. Instale com "${caps.installHint}" para baixar vídeos de sites como YouTube/Vimeo, ou use links diretos (.mp4/.webm) e upload local.`,
+      `yt-dlp não encontrado neste computador. Instale com "${caps.installHint}" para baixar vídeos de sites como YouTube/Vimeo/Instagram/TikTok, ou use links diretos (.mp4/.webm) e upload local.`,
       400
     )
   }
@@ -429,13 +614,24 @@ export async function downloadVideoFromUrl(
   const tmpDir = mkdtempSync(join(tmpdir(), 'cathub-video-'))
   try {
     const args = [
+      ...ytDlp.prefixArgs,
       '--no-playlist',
       '--no-warnings',
       '--restrict-filenames',
+      '--retries',
+      '4',
+      '--fragment-retries',
+      '4',
+      '--extractor-retries',
+      '3',
+      '--concurrent-fragments',
+      '4',
+      '--geo-bypass',
       '--print-json',
+      ...(cookiesFromBrowser ? ['--cookies-from-browser', cookiesFromBrowser] : []),
       '-f',
-      buildYtDlpFormat(quality, caps.ffmpeg.available),
-      ...(caps.ffmpeg.available ? ['--merge-output-format', 'mp4'] : []),
+      buildYtDlpFormat(quality, ffmpeg.available),
+      ...(ffmpeg.available ? ['--merge-output-format', 'mp4', '--remux-video', 'mp4'] : []),
       '-o',
       join(tmpDir, 'video.%(ext)s'),
       '--',
@@ -444,13 +640,20 @@ export async function downloadVideoFromUrl(
 
     let stdout = ''
     try {
-      const result = await execFileAsync('yt-dlp', args, {
-        timeout: 10 * 60 * 1000,
+      const result = await execFileAsync(ytDlp.cmd, args, {
+        timeout: 15 * 60 * 1000,
         windowsHide: true,
-        maxBuffer: 16 * 1024 * 1024
+        maxBuffer: 32 * 1024 * 1024
       })
       stdout = result.stdout
     } catch (error) {
+      // If yt-dlp fails on a regular web page, try direct/HTML video extraction as a rescue fallback.
+      const htmlFallback = await downloadDirectVideo(userId, rawUrl, customTitle, {
+        ...options,
+        allowHtmlExtract: true
+      }).catch(() => null)
+      if (htmlFallback) return htmlFallback
+
       const err = error as { stderr?: string; message?: string }
       const detail = (err.stderr || err.message || 'Falha ao executar yt-dlp')
         .split(/\r?\n/)
@@ -487,7 +690,7 @@ export async function downloadVideoFromUrl(
       throw new AppError('O yt-dlp concluiu sem gerar um arquivo de vídeo reproduzível.', 502)
     }
     if (picked.size > MAX_VIDEO_BYTES) {
-      throw new AppError('O vídeo baixado ultrapassa o limite de 1,5 GB.', 413)
+      throw new AppError('O vídeo baixado ultrapassa o limite de 4 GB.', 413)
     }
 
     const ext = extname(picked.name).replace(/^\./, '').toLowerCase()
@@ -538,5 +741,76 @@ export async function downloadVideoFromUrl(
     }
   } finally {
     rmSync(tmpDir, { recursive: true, force: true })
+  }
+}
+
+export async function resolvePlaylistUrls(
+  rawBody: unknown,
+  options?: { allowLocalhost?: boolean; resolveDns?: boolean }
+): Promise<{ title: string | null; items: Array<{ url: string; title: string }> }> {
+  const body =
+    rawBody && typeof rawBody === 'object' && !Array.isArray(rawBody)
+      ? (rawBody as Record<string, unknown>)
+      : {}
+  const rawUrl = typeof body.url === 'string' ? body.url.trim() : ''
+  if (!rawUrl) throw new AppError('Informe a URL da playlist para listar os vídeos.', 400)
+  await assertOutboundUrlAllowed(rawUrl, options)
+
+  const limit = Math.max(1, Math.min(25, Math.floor(Number(body.limit) || 15)))
+  const cookiesFromBrowser = normalizeCookieBrowser(body.cookiesFromBrowser)
+  const ytDlp = await resolveYtDlp()
+  if (!ytDlp.available) {
+    throw new AppError('Instale o yt-dlp para extrair vídeos de playlists.', 400)
+  }
+
+  try {
+    const args = [
+      ...ytDlp.prefixArgs,
+      '--flat-playlist',
+      '--dump-single-json',
+      '--no-warnings',
+      '--playlist-end',
+      String(limit),
+      ...(cookiesFromBrowser ? ['--cookies-from-browser', cookiesFromBrowser] : []),
+      '--',
+      rawUrl
+    ]
+    const { stdout } = await execFileAsync(ytDlp.cmd, args, {
+      timeout: 60_000,
+      windowsHide: true,
+      maxBuffer: 16 * 1024 * 1024
+    })
+    const parsed = JSON.parse(stdout) as {
+      title?: string
+      webpage_url?: string
+      entries?: Array<{ url?: string; webpage_url?: string; id?: string; title?: string }>
+    }
+    const entries = Array.isArray(parsed.entries) ? parsed.entries : []
+    const items: Array<{ url: string; title: string }> = []
+    for (const entry of entries) {
+      const candidate = entry.webpage_url || entry.url || ''
+      let resolvedUrl = ''
+      if (/^https?:\/\//i.test(candidate)) {
+        resolvedUrl = candidate
+      } else if (entry.id && /youtube\.com|youtu\.be/i.test(rawUrl)) {
+        resolvedUrl = `https://www.youtube.com/watch?v=${encodeURIComponent(entry.id)}`
+      }
+      if (!resolvedUrl) continue
+      items.push({
+        url: resolvedUrl,
+        title: sanitizeTitle(entry.title, `Vídeo ${items.length + 1}`)
+      })
+      if (items.length >= limit) break
+    }
+    if (!items.length) {
+      return {
+        title: sanitizeTitle(parsed.title, 'Vídeo'),
+        items: [{ url: parsed.webpage_url || rawUrl, title: sanitizeTitle(parsed.title, 'Vídeo') }]
+      }
+    }
+    return { title: typeof parsed.title === 'string' ? parsed.title.trim() || null : null, items }
+  } catch (error) {
+    if (error instanceof AppError) throw error
+    throw new AppError('Não foi possível ler os vídeos desta playlist.', 502)
   }
 }

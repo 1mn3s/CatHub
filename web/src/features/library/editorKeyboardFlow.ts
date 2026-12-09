@@ -378,6 +378,34 @@ export function handleEditorTab(editor: Editor, outdent: boolean): boolean {
   if (editor.isActive('codeBlock')) {
     return handleCodeBlockIndent(editor, outdent)
   }
+  const { state, view } = editor
+  const { selection } = state
+  const { $from } = selection
+  if (
+    ($from.parent.type.name === 'paragraph' || $from.parent.type.name === 'heading') &&
+    ($from.parentOffset === 0 || !selection.empty || (outdent && Number($from.parent.attrs.indent || 0) > 0))
+  ) {
+    const delta = outdent ? -1 : 1
+    let changed = false
+    const tr = state.tr
+    state.doc.nodesBetween(selection.from, selection.to, (node, pos) => {
+      if (node.type.name === 'paragraph' || node.type.name === 'heading') {
+        const cur = typeof node.attrs.indent === 'number' ? node.attrs.indent : 0
+        const next = Math.max(0, Math.min(6, cur + delta))
+        if (next !== cur) {
+          tr.setNodeMarkup(pos, undefined, { ...node.attrs, indent: next })
+          changed = true
+        }
+        return false
+      }
+      return true
+    })
+    if (changed) {
+      view.dispatch(tr.scrollIntoView())
+      return true
+    }
+    if (!outdent) return true
+  }
   return handleTextblockTab(editor, outdent)
 }
 

@@ -30,6 +30,13 @@ export function pluginRuntimeRoutes() {
     return c.json({ video: item }, 201)
   })
 
+  routes.post('/plugin-runtime/video/resolve', async (c) => {
+    const uid = c.get('userId')
+    video.requireCatVideoEnabled(uid)
+    const body = await c.req.json().catch(() => null)
+    return c.json(await video.resolvePlaylistUrls(body))
+  })
+
   routes.post('/plugin-runtime/video/register', async (c) => {
     const uid = c.get('userId')
     video.requireCatVideoEnabled(uid)

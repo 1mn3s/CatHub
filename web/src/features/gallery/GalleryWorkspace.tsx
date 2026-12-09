@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import {
   CheckSquare,
+  ChevronLeft,
+  ChevronRight,
   Download,
   File,
   Film,
@@ -32,11 +34,12 @@ type SortKey = 'name-asc' | 'name-desc' | 'size-desc' | 'size-asc' | 'kind'
 
 function kind(item: Item): Kind {
   if (item.mime.startsWith('image/') || /\.(png|jpe?g|gif|webp|avif)$/i.test(item.name)) return 'image'
-  if (/\.(mp4|webm|mov|m4v|ogv)$/i.test(item.name)) return 'video'
-  if (/\.(mp3|wav|ogg|m4a|flac|aac|opus)$/i.test(item.name)) return 'audio'
+  if (item.mime.startsWith('video/') || /\.(mp4|webm|mov|m4v|ogv|mkv|avi|ts|3gp|flv)$/i.test(item.name)) return 'video'
+  if (item.mime.startsWith('audio/') || /\.(mp3|wav|ogg|m4a|flac|aac|opus)$/i.test(item.name)) return 'audio'
   return 'document'
 }
 function bytes(size: number) {
+  if (size >= 1024 * 1024 * 1024) return `${(size / 1024 / 1024 / 1024).toFixed(2)} GB`
   return size < 1024 * 1024
     ? `${(size / 1024).toFixed(1)} KB`
     : `${(size / 1024 / 1024).toFixed(1)} MB`
@@ -140,7 +143,45 @@ export function GalleryWorkspace({
     })
   }
 
-  const save = async (options?: { item?: Item; ids?: string[]; folderPath?: string }) => {
+  const kindCounts = useMemo(() => {
+    const counts = { image: 0, video: 0, audio: 0, document: 0 }
+    for (const item of items) {
+      const k = kind(item)
+      if (k !== 'all') counts[k]++
+    }
+    return counts
+  }, [items])
+
+  const selectedBytes = useMemo(
+    () => items.filter((item) => selectedIds.has(item.id)).reduce((sum, item) => sum + item.size, 0),
+    [items, selectedIds]
+  )
+
+  const previewIndex = preview ? visible.findIndex((item) => item.id === preview.id) : -1
+
+  useEffect(() => {
+    if (!preview) return
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'ArrowRight' && previewIndex >= 0 && previewIndex < visible.length - 1) {
+        event.preventDefault()
+        setPreview(visible[previewIndex + 1])
+      } else if (event.key === 'ArrowLeft' && previewIndex > 0) {
+        event.preventDefault()
+        setPreview(visible[previewIndex - 1])
+      }
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [preview, previewIndex, visible])
+
+  const hasActiveFilter = Boolean(query.trim() || filter !== 'all' || folder)
+
+  const save = async (options?: {
+    item?: Item
+    ids?: string[]
+    folderPath?: string
+    kindFilter?: Kind
+  }) => {
     downloadAbortRef.current?.abort()
     const controller = new AbortController()
     downloadAbortRef.current = controller
@@ -152,22 +193,39 @@ export function GalleryWorkspace({
         ? `Seleção (${options.ids.length} arquivos)`
         : options?.folderPath
           ? `Pasta ${options.folderPath === '__unlinked' ? 'Sem nota' : options.folderPath}`
-          : 'Galeria completa (ZIP)'
-    setDownloadProgress({ loaded: 0, total: 0, label })
+          : options?.kindFilter && options.kindFilter !== 'all'
+            ? `Filtro (${options.kindFilter})`
+            : 'Galeria completa (ZIP)'
+    const estimatedBytes = options?.item
+      ? options.item.size
+      : options?.ids?.length
+        ? items.filter((it) => options.ids!.includes(it.id)).reduce((s, it) => s + it.size, 0)
+        : options?.folderPath || (options?.kindFilter && options.kindFilter !== 'all')
+          ? visible.reduce((s, it) => s + it.size, 0)
+          : items.reduce((s, it) => s + it.size, 0)
+    setDownloadProgress({ loaded: 0, total: estimatedBytes, label })
     const dlOpts = {
       signal: controller.signal,
+      estimatedBytes,
       onProgress: (p: { loaded: number; total: number }) =>
-        setDownloadProgress({ loaded: p.loaded, total: p.total, label })
+        setDownloadProgress({ loaded: p.loaded, total: p.total || estimatedBytes, label })
     }
     try {
       if (options?.item) {
         await download(options.item.url.slice(4), options.item.name, dlOpts)
       } else if (options?.ids?.length) {
-        const qs = new URLSearchParams({ ids: options.ids.join(',') })
-        await download(`/gallery/download?${qs.toString()}`, 'cathub-galeria-selecao.zip', dlOpts)
+        await download('/gallery/download', 'cathub-galeria-selecao.zip', {
+          ...dlOpts,
+          method: 'POST',
+          body: { ids: options.ids }
+        })
       } else if (options?.folderPath) {
         const qs = new URLSearchParams({ folder: options.folderPath })
+        if (options.kindFilter && options.kindFilter !== 'all') qs.set('kind', options.kindFilter)
         await download(`/gallery/download?${qs.toString()}`, 'cathub-galeria-pasta.zip', dlOpts)
+      } else if (options?.kindFilter && options.kindFilter !== 'all') {
+        const qs = new URLSearchParams({ kind: options.kindFilter })
+        await download(`/gallery/download?${qs.toString()}`, `cathub-galeria-${options.kindFilter}.zip`, dlOpts)
       } else {
         await download('/gallery/download', 'cathub-galeria.zip', dlOpts)
       }
@@ -241,14 +299,22 @@ export function GalleryWorkspace({
             >
               <RefreshCw size={16} /> Atualizar
             </button>
-            {folder && (
+            {hasActiveFilter && visible.length > 0 && visible.length < items.length && (
               <button
                 type="button"
                 className="btn secondary"
-                disabled={busy || loading || !visible.length}
-                onClick={() => void save({ folderPath: folder })}
+                disabled={busy || loading}
+                onClick={() =>
+                  void save(
+                    query.trim()
+                      ? { ids: visible.map((v) => v.id) }
+                      : folder
+                        ? { folderPath: folder, kindFilter: filter }
+                        : { kindFilter: filter }
+                  )
+                }
               >
-                <Download size={16} /> Baixar esta pasta
+                <Download size={16} /> Baixar filtrados ({visible.length})
               </button>
             )}
             <button
@@ -288,11 +354,11 @@ export function GalleryWorkspace({
             value={filter}
             onChange={(e) => setFilter(e.target.value as Kind)}
           >
-            <option value="all">Todos os tipos</option>
-            <option value="image">Imagens</option>
-            <option value="video">Vídeos</option>
-            <option value="audio">Áudios</option>
-            <option value="document">Documentos e outros</option>
+            <option value="all">Todos os tipos ({items.length})</option>
+            <option value="image">Imagens ({kindCounts.image})</option>
+            <option value="video">Vídeos ({kindCounts.video})</option>
+            <option value="audio">Áudios ({kindCounts.audio})</option>
+            <option value="document">Documentos e outros ({kindCounts.document})</option>
           </select>
           <select
             aria-label="Pasta ou nota de origem"
@@ -380,7 +446,7 @@ export function GalleryWorkspace({
                     disabled={busy}
                     onClick={() => void save({ ids: [...selectedIds] })}
                   >
-                    <Download size={14} /> Baixar selecionados ({selectedIds.size})
+                    <Download size={14} /> Baixar selecionados ({selectedIds.size} · {bytes(selectedBytes)})
                   </button>
                   <button
                     type="button"
@@ -436,6 +502,14 @@ export function GalleryWorkspace({
                         src={item.url + (item.url.includes('/workspace/') ? '?inline=1' : '')}
                         alt={item.name}
                       />
+                    ) : kind(item) === 'video' ? (
+                      <video
+                        preload="metadata"
+                        muted
+                        playsInline
+                        src={`${item.url}?inline=1#t=0.5`}
+                        className="gallery-video-thumb"
+                      />
                     ) : (
                       renderThumbIcon(item)
                     )}
@@ -481,8 +555,33 @@ export function GalleryWorkspace({
             onClose={() => setPreview(null)}
           >
             <div className="gallery-preview-header">
-              <strong id="gallery-preview-title">{preview.name}</strong>
+              <strong id="gallery-preview-title">
+                {preview.name}
+                {previewIndex >= 0 ? ` (${previewIndex + 1}/${visible.length})` : ''}
+              </strong>
               <div className="gallery-preview-controls">
+                {visible.length > 1 && (
+                  <div className="gallery-zoom-controls" role="group" aria-label="Navegar na galeria">
+                    <button
+                      type="button"
+                      className="btn sm"
+                      aria-label="Arquivo anterior"
+                      disabled={previewIndex <= 0}
+                      onClick={() => setPreview(visible[previewIndex - 1])}
+                    >
+                      <ChevronLeft size={15} />
+                    </button>
+                    <button
+                      type="button"
+                      className="btn sm"
+                      aria-label="Próximo arquivo"
+                      disabled={previewIndex < 0 || previewIndex >= visible.length - 1}
+                      onClick={() => setPreview(visible[previewIndex + 1])}
+                    >
+                      <ChevronRight size={15} />
+                    </button>
+                  </div>
+                )}
                 {kind(preview) === 'image' && (
                   <div className="gallery-zoom-controls" role="group" aria-label="Zoom da imagem">
                     <button

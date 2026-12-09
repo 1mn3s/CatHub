@@ -2,7 +2,7 @@ import { readPrivateText, removePrivateText } from './features/security/browserV
 import { lazy, Suspense, useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
 import { useEditor, useEditorState, EditorContent } from '@tiptap/react'
 import StarterKit from '@tiptap/starter-kit'
-import Image from '@tiptap/extension-image'
+import { RichImage, ParagraphIndent } from './features/library/RichImage'
 import Placeholder from '@tiptap/extension-placeholder'
 import { TableKit } from '@tiptap/extension-table'
 import { TaskList, TaskItem } from '@tiptap/extension-list'
@@ -358,11 +358,11 @@ export function EditorPane({
           HTMLAttributes: { target: '_blank', rel: 'noopener noreferrer nofollow' }
         }
       }),
-      Image.configure({
+      RichImage.configure({
         allowBase64: false,
-        resize: { enabled: true, alwaysPreserveAspectRatio: true },
         HTMLAttributes: { loading: 'lazy' }
       }),
+      ParagraphIndent,
       TableKit.configure({ table: { resizable: true } }),
       TaskList,
       TaskItem.configure({

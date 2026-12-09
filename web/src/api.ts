@@ -70,17 +70,49 @@ export async function uploadImage(file: File): Promise<string> {
   return res.url
 }
 
+export function triggerNativeDownload(path: string, fileName: string) {
+  const a = document.createElement('a')
+  a.href = `/api${path}`
+  a.download = fileName
+  a.rel = 'noopener'
+  document.body.appendChild(a)
+  a.click()
+  a.remove()
+}
+
 export async function download(
   path: string,
   fileName: string,
   options?: {
+    method?: 'GET' | 'POST'
+    body?: unknown
     signal?: AbortSignal
+    estimatedBytes?: number
     onProgress?: (progress: { loaded: number; total: number }) => void
   }
 ) {
+  // For very large GET downloads (>256 MB), stream straight to disk via the browser's
+  // native download manager so multi-GB videos and gallery ZIPs never exhaust JS heap RAM.
+  if (
+    (!options?.method || options.method === 'GET') &&
+    options?.estimatedBytes &&
+    options.estimatedBytes > 256 * 1024 * 1024
+  ) {
+    triggerNativeDownload(path, fileName)
+    return
+  }
+
+  const method = options?.method || 'GET'
   const res = await fetch(`/api${path}`, {
+    method,
     credentials: 'same-origin',
-    signal: options?.signal
+    signal: options?.signal,
+    ...(options?.body !== undefined
+      ? {
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(options.body)
+        }
+      : {})
   })
   if (!res.ok) {
     const d = await res.json().catch(() => ({ error: 'Falha no download' }))
@@ -92,7 +124,7 @@ export async function download(
   let blob: Blob
   if (res.body && options?.onProgress) {
     const reader = res.body.getReader()
-    const chunks: Uint8Array<ArrayBuffer>[] = []
+    const chunks: BlobPart[] = []
     let loaded = 0
     options.onProgress({ loaded: 0, total: totalHeader })
     try {
@@ -100,9 +132,7 @@ export async function download(
         const { done, value } = await reader.read()
         if (done) break
         if (value) {
-          const copy = new Uint8Array(new ArrayBuffer(value.byteLength))
-          copy.set(value)
-          chunks.push(copy)
+          chunks.push(value)
           loaded += value.byteLength
           options.onProgress({ loaded, total: totalHeader })
         }
@@ -121,5 +151,5 @@ export async function download(
   document.body.appendChild(a)
   a.click()
   a.remove()
-  window.setTimeout(() => URL.revokeObjectURL(url), 1500)
+  window.setTimeout(() => URL.revokeObjectURL(url), 5000)
 }
