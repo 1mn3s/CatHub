@@ -1,3 +1,4 @@
+import type {SourcePreview} from './types'
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react'
 import type { ReactNode, Dispatch, SetStateAction } from 'react'
 import type { Runtime, RuntimeStatus } from '../ai/InstalledModels'
@@ -84,6 +85,8 @@ type ChatContextValue = {
   setConversationModel: (id: string, model: string) => Promise<boolean>
   setConversationArchived: (id: string, archived: boolean) => Promise<boolean>
   deleteConversation: (id: string) => Promise<boolean>
+  sourcePreview:SourcePreview|null
+  setSourcePreview:(preview:SourcePreview|null)=>void
   sendMessage: (mode?: 'generate' | 'manual') => Promise<boolean>
   retryLastUserMessage: () => Promise<boolean>
   regenerate: () => Promise<boolean>
@@ -150,6 +153,12 @@ export function ChatProvider({
   const [working, setWorking] = useState(false)
   const [error, setError] = useState('')
   const [status, setStatus] = useState('')
+
+  const [sourcePreviews,setSourcePreviews]=useState<Record<string,SourcePreview>>({})
+  const sourcePreview=activeId?sourcePreviews[activeId]??null:null
+  const sourcePreviewRef=useRef(sourcePreview)
+  sourcePreviewRef.current=sourcePreview
+  const setSourcePreview=(preview:SourcePreview|null)=>{const id=activeIdRef.current;if(id)setSourcePreviews(v=>{const next={...v};if(preview)next[id]=preview;else delete next[id];return next})}
 
   const activeOperation = useRef<{
     requestId: string
@@ -629,6 +638,7 @@ export function ChatProvider({
       payload: Record<string, unknown>,
       isRegenerate: boolean
     ): Promise<boolean> => {
+      if(sourcePreviewRef.current && activeIdRef.current===conversationId)payload={...payload,sourceApproval:sourcePreviewRef.current.approval}
       const requestId = String(payload.requestId)
       const controller = new AbortController()
       activeOperation.current = { requestId, conversationId, controller }
@@ -1040,6 +1050,8 @@ export function ChatProvider({
     setConversationModel,
     setConversationArchived,
     deleteConversation,
+    sourcePreview,
+    setSourcePreview,
     sendMessage,
     retryLastUserMessage,
     regenerate,

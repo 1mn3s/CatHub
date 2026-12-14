@@ -1,3 +1,4 @@
+import type {SourceReference} from '../knowledge-sources/contracts.js'
 import { randomUUID } from 'node:crypto'
 import type Database from 'better-sqlite3'
 import { AppError } from '../../http/errors.js'
@@ -77,6 +78,7 @@ export class ChatRepository {
     if (!row) throw new AppError('Conversation not found', 404)
     const messages = this.db.prepare(`SELECT ${messageColumns} FROM chat_messages
       WHERE conversation_id=? AND user_id=? ORDER BY position`).all(id, uid) as Message[]
+    for(const m of messages){const r=this.db.prepare('SELECT sources_json FROM chat_message_sources WHERE message_id=? AND user_id=?').get(m.id,uid) as {sources_json:string}|undefined;if(r)m.sources=JSON.parse(r.sources_json)}
     return { owner: uid, conversation: { ...row, archived: !!row.archived, storage: 'persistent' }, messages }
   }
   list(uid: string, query: PageQuery) {
@@ -106,7 +108,7 @@ export class ChatRepository {
   private write(thread: Thread, message?: Message, replaceId?: string) {
     const c = thread.conversation
     if (c.storage === 'temporary') {
-      const chars = thread.messages.reduce((sum, message) => sum + message.content.length, 0)
+      const chars = thread.messages.reduce((sum, message) => sum + message.content.length + (message.sources?JSON.stringify(message.sources).length:0), 0)
       const total = [...this.temporary.entries()].reduce((sum, [id, value]) => sum + (id === c.id ? 0 : value.chars), chars)
       if (chars > 1000000 || total > 8000000) throw new AppError('Temporary chat memory capacity reached', 429)
       this.temporary.set(c.id, { thread: structuredClone(thread), expires: Date.now() + 3600000, chars })
@@ -122,9 +124,10 @@ export class ChatRepository {
         this.db.prepare('INSERT INTO chat_messages VALUES(?,?,?,?,?,?,?,?,?)')
           .run(message.id, c.id, thread.owner, message.position, message.role, message.content,
             message.model, message.createdAt, message.updatedAt)
+      if(message?.sources?.length)this.db.prepare('INSERT INTO chat_message_sources VALUES(?,?,?)').run(message.id,thread.owner,JSON.stringify(message.sources))
     })()
   }
-  append(uid: string, id: string, role: Message['role'], content: string, model = '', replaceId?: string) {
+  append(uid: string, id: string, role: Message['role'], content: string, model = '', replaceId?: string, sources?:SourceReference[]) {
     const thread = this.get(uid, id)
     if (replaceId) {
       if (thread.messages.at(-1)?.id !== replaceId) throw new AppError('Conversation changed', 409)
@@ -134,6 +137,7 @@ export class ChatRepository {
     const now = new Date().toISOString()
     const message: Message = { id: randomUUID(), conversationId: id,
       position: (thread.messages.at(-1)?.position ?? 0) + 1, role, content, model, createdAt: now, updatedAt: now }
+    if(sources?.length)message.sources=sources
     thread.messages.push(message)
     thread.conversation.updatedAt = now
     this.write(thread, message, replaceId)
@@ -145,7 +149,7 @@ export class ChatRepository {
     else this.db.prepare('DELETE FROM chat_conversations WHERE id=? AND user_id=?').run(id, uid)
   }
   exportPersistent(uid: string) {
-    const totals = this.db.prepare(`SELECT COUNT(*) AS count,COALESCE(SUM(length(content)),0) AS size
+    const totals = this.db.prepare(`SELECT COUNT(*) AS count,COALESCE(SUM(length(content)+COALESCE((SELECT length(sources_json) FROM chat_message_sources s WHERE s.message_id=chat_messages.id AND s.user_id=chat_messages.user_id),0)),0) AS size
       FROM chat_messages WHERE user_id=?`).get(uid) as { count: number; size: number }
     const count = this.db.prepare('SELECT COUNT(*) AS count FROM chat_conversations WHERE user_id=?').get(uid) as { count: number }
     if (count.count > 1000 || totals.count > 10000 || totals.size > 10000000)
@@ -157,11 +161,11 @@ export class ChatRepository {
   importPersistent(uid: string, rows: ImportedConversation[]) {
     return this.db.transaction(() => {
       const existing = this.db.prepare(`SELECT COUNT(*) AS count FROM chat_conversations WHERE user_id=?`).get(uid) as { count: number }
-      const totals = this.db.prepare(`SELECT COUNT(*) AS count,COALESCE(SUM(length(content)),0) AS size
+      const totals = this.db.prepare(`SELECT COUNT(*) AS count,COALESCE(SUM(length(content)+COALESCE((SELECT length(sources_json) FROM chat_message_sources s WHERE s.message_id=chat_messages.id AND s.user_id=chat_messages.user_id),0)),0) AS size
         FROM chat_messages WHERE user_id=?`).get(uid) as { count: number; size: number }
       const messages = rows.flatMap((c) => c.messages)
       if (existing.count + rows.length > 1000 || totals.count + messages.length > 10000 ||
-          totals.size + messages.reduce((sum, m) => sum + Array.from(m.content).length, 0) > 10000000)
+          totals.size + messages.reduce((sum, m) => sum + Array.from(m.content).length+(m.sources?JSON.stringify(m.sources).length:0), 0) > 10000000)
         throw new AppError('Importação excede a capacidade exportável do Cat Chat; nenhum registro foi importado', 413)
       const mapping: { originalId: string; id: string }[] = []
       let importedMessages = 0
@@ -172,7 +176,9 @@ export class ChatRepository {
         mapping.push({ originalId: c.id, id })
         insertConversation.run(id, uid, c.title, c.model, +c.archived, c.createdAt, c.updatedAt)
         for (const m of c.messages) {
-          insertMessage.run(randomUUID(), id, uid, m.position, m.role, m.content, m.model, m.createdAt, m.updatedAt)
+          const messageId=randomUUID()
+          insertMessage.run(messageId, id, uid, m.position, m.role, m.content, m.model, m.createdAt, m.updatedAt)
+          if(m.sources?.length)this.db.prepare('INSERT INTO chat_message_sources VALUES(?,?,?)').run(messageId,uid,JSON.stringify(m.sources))
           importedMessages++
         }
       }

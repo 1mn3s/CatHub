@@ -1,4 +1,4 @@
-import { allDocuments } from '../knowledge-ingest/repository.js'
+import { hasDocuments } from '../knowledge-ingest/repository.js'
 import { allPages, revisions, db } from '../knowledge/repository.js'
 import { trashList } from '../knowledge/service.js'
 import { exportImportMetadata, importImportMetadata } from '../curriculum-import/backup.js'
@@ -20,7 +20,7 @@ import { validateBackup } from './validation.js'
 import { exportCurriculum, prepareCurriculum, insertCurriculum } from '../curriculum/backup.js'
 
 export function exportBackup(uid: string, bundle = false) {
-  if(!bundle && allDocuments(uid).length)throw new AppError('Documentos presentes. Exporte o pacote completo em Conhecimento > Backup com arquivos.',409)
+  if(!bundle && hasDocuments(uid))throw new AppError('Documentos presentes. Exporte o pacote completo em Conhecimento > Backup com arquivos.',409)
   const pages = allPages(uid).map((p) => ({
     id: p.id,
     parentId: p.parent_id,

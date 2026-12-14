@@ -21,6 +21,8 @@ import type { ChatSettings } from './types'
 import { AsyncFeature } from '../../components/AsyncFeature'
 import { copyChatSelection } from './clipboard'
 
+const loadSources = () => import('./ChatSourcePicker').then(m=>({default:m.ChatSourcePicker}))
+
 const loadProfile = () => import('./ChatModelProfile').then((m) => ({ default: m.ChatModelProfile }))
 
 const defaultSettings: ChatSettings = {
@@ -449,6 +451,7 @@ export function ChatThreadView({ compact = false }: { compact?: boolean }) {
                 <ChatMarkdown content={msg.content} />
               </div>
 
+              {msg.sources?.length ? <details className="chat-message-sources"><summary>Fontes enviadas - resposta não verificada</summary>{[...msg.content.matchAll(/\[S\d+\]/g)].some(m=>!msg.sources!.some(s=>'['+s.key+']'===m[0]))&&<p role="note">O modelo incluiu marcadores sem fonte correspondente. Essas citacoes nao foram reconhecidas.</p>}{msg.sources.map(s=><section key={s.key}><a href={s.href} target="_blank" rel="noreferrer">[{s.key}] {s.title}</a><p>{s.imported?'Referência importada, sem verificação de procedência':s.cited?'Marcador citado pelo modelo; afirmações não verificadas':'Trecho enviado; não citado na resposta'}</p><blockquote>{s.excerpt}</blockquote></section>)}</details>:null}
               <footer className="chat-msg-actions">
                 <CopyMessage content={msg.content} />
                 {isLast && !chat.busy && !chat.activeConversation?.archived && <>
@@ -518,6 +521,7 @@ export function ChatConversationPagination() {
 }
 
 export function ChatComposer({ compact = false }: { compact?: boolean }) {
+  const [sourcesOpen,setSourcesOpen]=useState(false)
   const chat = useCatChat()
   const inputId = useId()
   const enabled = chat.info?.settings.mode === 'LOCAL_SERVER' && chat.info.settings.consent
@@ -525,6 +529,7 @@ export function ChatComposer({ compact = false }: { compact?: boolean }) {
   const activeModel = chat.activeConversation ? chat.activeConversation.model : (chat.info?.settings.model || '')
 
   return (
+    <>
     <form
       className={`chat-composer ${compact ? 'is-compact' : ''}`}
       onSubmit={(e) => {
@@ -536,6 +541,8 @@ export function ChatComposer({ compact = false }: { compact?: boolean }) {
         }
       }}
     >
+      <div className="knowledge-actions"><button type="button" className="chat-action-link" disabled={chat.busy||chat.working} onClick={()=>{void (async()=>{if(!chat.activeId && !await chat.createConversation())return;setSourcesOpen(true)})()}}>Usar fontes do Cat Study</button>{chat.sourcePreview&&<><span>{chat.sourcePreview.sources.length} fontes aprovadas</span><button type="button" className="chat-action-link" disabled={chat.busy} onClick={()=>chat.setSourcePreview(null)}>Remover fontes</button></>}</div>
+
       {(!enabled || !activeModel) && (
         <div className="chat-off-discrete">
           <span>{enabled ? 'Nenhum modelo selecionado.' : 'Nenhuma IA ativa. Continue em modo manual ou'}</span>
@@ -641,5 +648,7 @@ export function ChatComposer({ compact = false }: { compact?: boolean }) {
         </div>
       </div>
     </form>
+      {sourcesOpen&&<AsyncFeature loader={loadSources} label="Fontes do Cat Study">{(SourcePicker)=><SourcePicker onClose={()=>setSourcesOpen(false)}/>}</AsyncFeature>}
+    </>
   )
 }

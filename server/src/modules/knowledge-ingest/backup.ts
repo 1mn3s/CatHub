@@ -8,11 +8,12 @@ import * as r from './repository.js'
 import * as s from './service.js'
 export const MAX_BUNDLE=256*1024*1024
 export function exportBundle(uid:string){
- const docs=r.allDocuments(uid),files=r.db.prepare('SELECT * FROM knowledge_files WHERE user_id=?').all(uid) as r.FileRow[]
+ const stats=r.documentStats(uid);if(stats.count>5000||stats.bytes>40*1024*1024)throw new AppError('Biblioteca excede manifesto; use backup completo do diretorio',413)
+ const {docs,files,base}=r.db.transaction(()=>({docs:r.allDocuments(uid).map(d=>({...d,pageIds:r.links(d.id)})),files:r.db.prepare('SELECT * FROM knowledge_files WHERE user_id=?').all(uid) as r.FileRow[],base:exportBackup(uid,true)}))()
  if(docs.length>5000||files.length>500)throw new AppError('Use backup completo do diretorio de dados',413)
  let total=0
  for(const f of files){let b;try{b=readFileSync(s.filePath(f.id))}catch{throw new AppError('Arquivo ausente: backup interrompido',409)}if(b.length!==f.size||s.hash(b)!==f.sha256)throw new AppError('Arquivo corrompido: backup interrompido',409);total+=f.size}
- const manifest=JSON.stringify({format:'cat-knowledge-bundle',version:1,base:exportBackup(uid,true),documents:docs.map(d=>({...d,pageIds:r.links(d.id)})),files})
+ const manifest=JSON.stringify({format:'cat-knowledge-bundle',version:1,base,documents:docs,files})
  if(Buffer.byteLength(manifest)>64*1024*1024||total+Buffer.byteLength(manifest)>MAX_BUNDLE-2*1024*1024)throw new AppError('Pacote excede 256 MiB; use copia completa dos dados',413)
  const pack=tar.pack()
  void(async()=>{try{await entry('manifest.json',Buffer.from(manifest));for(const f of files)await entry(`files/${f.id}`,readFileSync(s.filePath(f.id)));pack.finalize()}catch(e){pack.destroy(e as Error)}})()
@@ -21,7 +22,7 @@ export function exportBundle(uid:string){
 }
 export async function importBundle(uid:string,body:ReadableStream<Uint8Array>){
  const extract=tar.extract(),seen=new Set<string>(),staged=new Map<string,{id:string;bytes:number;sha:string;mime:string}>(),written:string[]=[]
- let manifest:any,total=0
+ let manifest:any,total=0,failed=false
  extract.on('entry',(header,stream,next)=>{void(async()=>{try{
   if(header.type!=='file'||seen.has(header.name)||seen.size>501||!(header.name==='manifest.json'||/^files\/[a-f0-9-]{36}$/.test(header.name)))throw new AppError('Entrada invalida no pacote',400)
   seen.add(header.name);const max=header.name==='manifest.json'?64*1024*1024:s.MAX_FILE
@@ -30,9 +31,9 @@ export async function importBundle(uid:string,body:ReadableStream<Uint8Array>){
   for await(const chunk of stream){size+=chunk.length;if(size>max)throw new AppError('Entrada excede limite',413);chunks.push(chunk)}
   const bytes=Buffer.concat(chunks)
   if(header.name==='manifest.json')manifest=JSON.parse(bytes.toString('utf8'))
-  else{const mime=await s.verifyBytes(bytes),id=randomUUID();mkdirSync(s.FILE_DIR,{recursive:true});writeFileSync(s.filePath(id),bytes,{flag:'wx'});written.push(id);staged.set(header.name.slice(6),{id,bytes:size,sha:s.hash(bytes),mime})}
+  else{const mime=await s.verifyBytes(bytes),id=randomUUID();if(failed)throw new AppError('Importacao cancelada',400);mkdirSync(s.FILE_DIR,{recursive:true});writeFileSync(s.filePath(id),bytes,{flag:'wx'});written.push(id);staged.set(header.name.slice(6),{id,bytes:size,sha:s.hash(bytes),mime})}
   next()
- }catch(e){extract.destroy(e as Error)}})()})
+ }catch(e){failed=true;extract.destroy(e as Error)}})()})
  try{
   const source=Readable.from((async function*(){for await(const bytes of body as any){total+=bytes.length;if(total>MAX_BUNDLE)throw new AppError('Pacote excede 256 MiB',413);yield bytes}})())
   const {pipeline}=await import('node:stream/promises');await pipeline(source,extract)
@@ -47,5 +48,5 @@ export async function importBundle(uid:string,body:ReadableStream<Uint8Array>){
    }
   })
   return {...result,importedDocuments:docMap.size}
- }catch(e){for(const id of written)try{unlinkSync(s.filePath(id))}catch{}if(e instanceof AppError)throw e;throw new AppError('Pacote invalido; nenhuma alteracao importada',400)}
+ }catch(e){failed=true;for(const id of written)try{unlinkSync(s.filePath(id))}catch{}if(e instanceof AppError)throw e;throw new AppError('Pacote invalido; nenhuma alteracao importada',400)}
 }

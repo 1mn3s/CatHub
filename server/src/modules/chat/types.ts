@@ -1,3 +1,4 @@
+import type {SourceReference} from '../knowledge-sources/contracts.js'
 export type ChatSettings = {
   mode: 'OFF' | 'LOCAL_SERVER'
   endpoint: string
@@ -15,6 +16,7 @@ export type Conversation = {
   updatedAt: string
 }
 export type Message = {
+  sources?: SourceReference[]
   id: string
   conversationId: string
   position: number
@@ -26,7 +28,7 @@ export type Message = {
 }
 export type Thread = { owner: string; conversation: Conversation; messages: Message[] }
 export type PageQuery = { limit: number; offset: number; q: string; archived: 'all' | 'true' | 'false' }
-export type GenerationInput = { requestId: string; consent: true; content?: string }
+export type GenerationInput = { requestId: string; consent: true; content?: string; sourceApproval?:string }
 export type ChatEvent =
   | { type: 'start'; requestId: string; conversationId: string; model: string; omittedMessages: number }
   | { type: 'token'; text: string }

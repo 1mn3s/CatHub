@@ -37,6 +37,8 @@ try {
   const before = files(uploads).map((path) => ({ path, sha256: hash(join(uploads, path)) }))
   const knowledgeDir = join(source, 'knowledge-files')
   const knowledgeFiles = files(knowledgeDir).map((path) => ({ path, sha256: hash(join(knowledgeDir,path)) }))
+  const languageDir = join(source,'ocr-languages')
+  const ocrLanguages = files(languageDir).map(path=>({path,sha256:hash(join(languageDir,path))}))
   await db.backup(join(target, 'study-hub.sqlite'))
   for (const entry of before) {
     const destination = join(target, 'uploads', entry.path)
@@ -54,6 +56,8 @@ try {
     if(hash(destination)!==entry.sha256)throw Error('Knowledge file changed during backup')
   }
   if(JSON.stringify(knowledgeFiles)!==JSON.stringify(files(knowledgeDir).map(path=>({path,sha256:hash(join(knowledgeDir,path))}))))throw Error('Knowledge files changed; repeat backup')
+  for(const entry of ocrLanguages){const destination=join(target,'ocr-languages',entry.path);mkdirSync(dirname(destination),{recursive:true});copyFileSync(join(languageDir,entry.path),destination);if(hash(destination)!==entry.sha256)throw Error('OCR language changed during backup')}
+  if(JSON.stringify(ocrLanguages)!==JSON.stringify(files(languageDir).map(path=>({path,sha256:hash(join(languageDir,path))}))))throw Error('OCR language files changed; repeat backup')
   const copy = new Database(join(target, 'study-hub.sqlite'), { readonly: true })
   try {
     if (copy.pragma('integrity_check', { simple: true }) !== 'ok')
@@ -70,6 +74,7 @@ try {
         database: { path: 'study-hub.sqlite', sha256: hash(join(target, 'study-hub.sqlite')) },
         uploads: before,
         knowledgeFiles,
+        ocrLanguages,
         integrity: 'ok'
       },
       null,

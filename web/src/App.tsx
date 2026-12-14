@@ -167,7 +167,7 @@ export default function App() {
   )
   const [tagText, setTagText] = useState(''),
     [restoreBusy, setRestoreBusy] = useState(false)
-  const [intelligence,setIntelligence]=useState(false)
+  const [intelligence,setIntelligence]=useState(()=>!!new URLSearchParams(location.search).get('document'))
   const [knowledge, setKnowledge] = useState<'history' | 'trash' | null>(null)
   const versions = useRef(new Map<string, string>())
   const [editorGeneration, setEditorGeneration] = useState(0)
@@ -315,6 +315,7 @@ export default function App() {
     }
   }
   useEffect(()=>{const open=(e:Event)=>{const id=(e as CustomEvent<string>).detail;if(typeof id==='string')void openPage(id)};window.addEventListener('cat-open-note',open);return()=>window.removeEventListener('cat-open-note',open)},[selected])
+  useEffect(()=>{const id=new URLSearchParams(location.search).get('note');if(auth?.user&&id&&/^[a-f0-9-]{36}$/.test(id))void openPage(id)},[auth?.user?.id])
   const goHome = async () => {
     if (!(await saves.current!.flushAll())) return
     pageRequest.current++
@@ -1098,7 +1099,7 @@ export default function App() {
               </button>
             </div>
           )}
-          {intelligence && <AsyncFeature loader={loadKnowledge} label="Conhecimento">{(KnowledgeWorkspace)=><KnowledgeWorkspace onClose={()=>setIntelligence(false)}/>}</AsyncFeature>}
+          {intelligence && <AsyncFeature loader={loadKnowledge} label="Conhecimento">{(KnowledgeWorkspace)=><KnowledgeWorkspace initialDocumentId={new URLSearchParams(location.search).get('document')||undefined} onClose={()=>setIntelligence(false)}/>}</AsyncFeature>}
           {knowledge && (
             <KnowledgeDialog
               page={knowledge === 'history' ? current : null}

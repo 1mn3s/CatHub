@@ -1,3 +1,5 @@
+import { sourceContext,SOURCE_GUARD,citations } from '../knowledge-sources/contracts.js'
+import type {SourceReference} from '../knowledge-sources/contracts.js'
 import { AppError } from '../../http/errors.js'
 import { OllamaAdapter } from '../ai/ollama.js'
 import { approvedEndpoint, approvedEndpoints } from '../ai/validation.js'
@@ -15,7 +17,7 @@ import { conversationContext, validateProfile, profileOptions } from './model-pr
 export class ChatService {
   private active = new Map<string, { conversationId: string; requestId: string; controller: AbortController; storage: 'temporary' | 'persistent' }>()
   readonly modelManager
-  constructor(private repo: ChatRepository, private adapter: ProviderAdapter = new OllamaAdapter()) {
+  constructor(private repo: ChatRepository, private adapter: ProviderAdapter = new OllamaAdapter(), private knowledge?:{approved:(uid:string,approval:unknown)=>SourceReference[]}) {
     this.modelManager = createModelManager('chat', {
       readSettings: (uid) => ({ ...repo.settings(uid), historyEnabled: false }),
       writeSettings: (uid, value) => repo.configure(uid, { ...repo.settings(uid), model: value.model })
@@ -148,6 +150,9 @@ export class ChatService {
     const model = thread.conversation.model
     if (!model) throw new AppError('Select a conversation model', 400)
     if (this.active.has(uid)) throw new AppError('One active chat generation per owner', 409)
+    if(input.sourceApproval&&!this.knowledge)throw new AppError('Fontes indisponiveis neste servico',409)
+    const sources = input.sourceApproval ? this.knowledge!.approved(uid,input.sourceApproval) : []
+    const knowledgeContext = sources.length ? sourceContext(sources) : undefined
     let replaceId: string | undefined
     const history = [...thread.messages]
     if (regenerate) {
@@ -160,7 +165,7 @@ export class ChatService {
     if (history.at(-1)?.role !== 'user') throw new AppError('Save a user message first', 409)
     if (history.length >= MAX_MESSAGES) throw new AppError('Message limit (1000)', 409)
     const profile = this.repo.modelProfile(uid, settings.endpoint, model)
-    const context = conversationContext(history, profile)
+    const context = conversationContext(history, profile, knowledgeContext ? Buffer.byteLength(knowledgeContext+SOURCE_GUARD)+64 : 0)
     const controller = new AbortController()
     this.active.set(uid, { conversationId: id, requestId: input.requestId, controller, storage: thread.conversation.storage })
     const rawTimeout = Number(process.env.CATSTUDY_AI_TIMEOUT_MS || 60000)
@@ -171,7 +176,7 @@ export class ChatService {
       if (this.active.get(uid)?.controller === controller) this.active.delete(uid)
     }
     const cancel = () => controller.abort(new AIError('CANCELLED', 'Generation cancelled'))
-    const adapter = this.adapter, repo = this.repo
+    const adapter = this.adapter, repo = this.repo, knowledge=this.knowledge
     const value: AISettings = { ...settings, model, historyEnabled: false }
     async function* output(): AsyncGenerator<ChatEvent> {
       let response = ''
@@ -191,9 +196,11 @@ export class ChatService {
             throw new AIError('CONFIGURATION', 'Provedor sem metadados para aplicar este perfil')
           options = { contextTokens: profile.contextTokens, keepAliveSeconds: profile.keepAliveSeconds }
         }
+        if(input.sourceApproval)knowledge!.approved(uid,input.sourceApproval)
         for await (const token of adapter.generate(value, { requestId: input.requestId,
           action: 'chat', selection: '', language: 'português',
           purpose: 'general-chat', runtimeOptions: options,
+          ...(knowledgeContext?{sourceContext:knowledgeContext,sourceGuard:SOURCE_GUARD}:{}),
           messages: context.map(({ role, content }) => ({ role, content })) }, controller.signal)) {
           controller.signal.throwIfAborted()
           if (response.length + token.length > MAX_RESPONSE) throw new AIError('LIMIT', 'Answer exceeds 16000 characters')
@@ -202,12 +209,12 @@ export class ChatService {
         }
         controller.signal.throwIfAborted()
         if (!response.trim()) throw new AIError('EMPTY', 'Empty answer')
-        const message = repo.append(uid, id, 'assistant', response, model, replaceId)
+        const message = repo.append(uid, id, 'assistant', response, model, replaceId, sources.length?citations(sources,response):undefined)
         yield { type: 'done', message }
       } catch (error) {
         const cause: unknown = controller.signal.aborted ? controller.signal.reason : error
         const safe = cause instanceof AIError ? cause : cause instanceof AppError
-          ? new AIError('STORAGE', 'Unable to save the answer; export or free chat capacity and retry')
+          ? input.sourceApproval ? new AIError('SOURCE',cause.message) : new AIError('STORAGE', 'Unable to save the answer; export or free chat capacity and retry')
           : new AIError('UNAVAILABLE', 'Local provider unavailable')
         yield { type: 'error', code: safe.code, error: safe.message }
       } finally { dispose() }
@@ -216,16 +223,17 @@ export class ChatService {
   }
   exportConversation(uid: string, id: string, format: string) {
     const { conversation, messages } = this.repo.get(uid, id)
-    if (format === 'json') return { format: 'cat-chat-conversation', version: 1,
+    if (format === 'json') return { format: 'cat-chat-conversation', version: messages.some(m=>m.sources?.length)?2:1,
       exportedAt: new Date().toISOString(), conversation, messages }
     if (format !== 'markdown') throw new AppError('format must be json or markdown', 400)
     // This is a text artifact; consumers must sanitize Markdown/HTML before rendering.
     return `# ${conversation.title.replace(/[\r\n]/g, ' ')}\n\n` +
-      messages.map((m) => `## ${m.role === 'user' ? 'User' : 'Assistant'}${m.model ? ` (${m.model})` : ''}\n\n${m.content}\n`).join('\n')
+      messages.map((m) => `## ${m.role === 'user' ? 'User' : 'Assistant'}${m.model ? ` (${m.model})` : ''}\n\n${m.content}\n` +
+        (m.sources?.length ? '\nFontes enviadas; resposta nao verificada:\n' + m.sources.map(s=>`[${s.key}] ${s.title.replace(/[\r\n]/g,' ')} (${s.href})\n> ${s.excerpt.replaceAll('\n','\n> ')}\n`).join('\n') : '')).join('\n')
   }
   exportAll(uid: string) {
-    return { format: 'cat-chat-backup', version: 1, exportedAt: new Date().toISOString(),
-      conversations: this.repo.exportPersistent(uid) }
+    const conversations=this.repo.exportPersistent(uid)
+    return { format: 'cat-chat-backup', version: conversations.some(c=>c.messages.some(m=>m.sources?.length))?2:1, exportedAt: new Date().toISOString(), conversations }
   }
   importAll(uid: string, input: unknown) {
     if (!this.repo.settings(uid).persistenceEnabled)

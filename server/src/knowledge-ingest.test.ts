@@ -1,6 +1,8 @@
 import {test} from 'node:test'
 import assert from 'node:assert/strict'
-import {mkdtempSync,rmSync,writeFileSync} from 'node:fs'
+import {mkdtempSync,rmSync,writeFileSync,readdirSync} from 'node:fs'
+import tar from 'tar-stream'
+import {Readable} from 'node:stream'
 import {tmpdir} from 'node:os'
 import {join,resolve,sep} from 'node:path'
 test('ingest: ownership, verified MIME, deduplication, subtree visibility and recoverable file bundle',async()=>{
@@ -20,6 +22,12 @@ test('ingest: ownership, verified MIME, deduplication, subtree visibility and re
   s.trashDocument('a',d.document.id);assert.throws(()=>s.purgeDocument('a',d.document.id,'EXCLUIR'));s.trashDocument('a',d.document.id,true)
   const result=await backup.importBundle('b',backup.exportBundle('a'));assert.equal(result.importedDocuments,2)
   const imported=r.documents('b').find(d=>d.kind==='text')!;assert.equal(s.readDocumentFile('b',imported.id).bytes.toString(),'local document');assert.notEqual(imported.file_id,file.document.file_id)
+  const beforeFiles=readdirSync(s.FILE_DIR).sort(),beforeRows=r.allDocuments('b').length
+  await assert.rejects(()=>backup.importBundle('b',backup.exportBundle('a')),'Duplicate bundle cannot overwrite existing documents')
+  assert.equal(r.allDocuments('b').length,beforeRows);assert.deepEqual(readdirSync(s.FILE_DIR).sort(),beforeFiles)
+  const hostile=tar.pack();hostile.entry({name:'../outside.txt'},'escape');hostile.finalize()
+  await assert.rejects(()=>backup.importBundle('b',Readable.toWeb(hostile) as ReadableStream<Uint8Array>));assert.deepEqual(readdirSync(s.FILE_DIR).sort(),beforeFiles)
+  await assert.rejects(()=>s.ingest('a',{kind:'text',title:'Too long'},new File(['x'.repeat(1000001)],'large.txt',{type:'text/plain'})))
   const f=r.file('a',file.document.file_id!)!;writeFileSync(s.filePath(f.id),'corrupted');assert.throws(()=>backup.exportBundle('a'));assert.throws(()=>s.readDocumentFile('a',file.document.id))
   assert.deepEqual(db.pragma('foreign_key_check'),[])
  }finally{db.close();if(resolve(dir).startsWith(resolve(tmpdir())+sep))rmSync(dir,{recursive:true,force:true})}
