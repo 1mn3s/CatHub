@@ -4,6 +4,7 @@ import { getPlugin } from '../plugins/service.js'
 import * as service from './service.js'
 import * as video from './video.js'
 import * as chess from './chess.js'
+import { videoDownloads } from './video-downloads.js'
 
 export function pluginRuntimeRoutes() {
   const routes = new Hono<AppEnv>()
@@ -20,6 +21,21 @@ export function pluginRuntimeRoutes() {
   routes.get('/plugin-runtime/video/library', (c) => {
     video.requireCatVideoEnabled(c.get('userId'))
     return c.json({ videos: video.listVideos(c.get('userId')) })
+  })
+
+  routes.post('/plugin-runtime/video/downloads', async (c) => {
+    const uid = c.get('userId')
+    video.requireCatVideoEnabled(uid)
+    const body = await c.req.json().catch(() => null)
+    c.header('Cache-Control', 'no-store')
+    return c.json({ download: videoDownloads.start(uid, body) }, 202)
+  })
+
+  routes.get('/plugin-runtime/video/downloads/:id', (c) => {
+    const uid = c.get('userId')
+    video.requireCatVideoEnabled(uid)
+    c.header('Cache-Control', 'no-store')
+    return c.json({ download: videoDownloads.get(uid, c.req.param('id')) })
   })
 
   routes.post('/plugin-runtime/video/download', async (c) => {

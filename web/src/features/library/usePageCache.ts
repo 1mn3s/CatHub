@@ -1,9 +1,10 @@
 import { useCallback, useRef } from 'react'
 import { api } from '../../api'
 import type { Page, PageMeta } from '../../types'
+import { PageCache } from './pageCache'
 
 export function usePageCache() {
-  const pageCache = useRef<Map<string, Page>>(new Map())
+  const pageCache = useRef(new PageCache())
   const prefetching = useRef<Set<string>>(new Set())
   const pageVersionsRef = useRef<Map<string, number>>(new Map())
 
@@ -21,6 +22,9 @@ export function usePageCache() {
         pageVersionsRef.current.delete(cachedId)
       }
     }
+    for (const id of pageVersionsRef.current.keys()) {
+      if (!existingIds.has(id)) pageVersionsRef.current.delete(id)
+    }
   }, [])
 
   const syncListVersions = useCallback(
@@ -28,7 +32,7 @@ export function usePageCache() {
       for (const item of items) {
         // A list refresh does not load document content. Advancing a cached
         // document's base version here would conceal another device's edits.
-        if (typeof item.version === 'number' && !hasPending(item.id) && !pageCache.current.has(item.id)) {
+        if (typeof item.version === 'number' && !hasPending(item.id) && !pageVersionsRef.current.has(item.id)) {
           pageVersionsRef.current.set(item.id, item.version)
         }
       }
@@ -37,21 +41,18 @@ export function usePageCache() {
   )
 
   const prefetchPage = useCallback((id: string, isFolder: boolean) => {
-    if (isFolder || pageCache.current.has(id) || prefetching.current.has(id)) return
+    if (isFolder || pageCache.current.has(id) || prefetching.current.has(id) || prefetching.current.size >= 2) return
     prefetching.current.add(id)
     void api<{ page: Page }>(`/pages/${id}`)
       .then((res) => {
         if (pageCache.current.has(id)) return
-        pageCache.current.set(id, res.page)
-        if (typeof res.page.version === 'number') {
-          pageVersionsRef.current.set(id, res.page.version)
-        }
+        setCachedPage(res.page)
       })
       .catch(() => {})
       .finally(() => {
         prefetching.current.delete(id)
       })
-  }, [])
+  }, [setCachedPage])
 
   return {
     pageCache,

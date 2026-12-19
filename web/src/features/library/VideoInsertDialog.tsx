@@ -1,8 +1,10 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { Download, Film, FolderOpen, Upload, X } from 'lucide-react'
 import { api } from '../../api'
 import { Dialog } from '../../components/Dialog'
 import { uploadWorkspaceAsset } from './fileImport'
+import { VideoDownloadStatus } from './VideoDownloadStatus'
+import type { VideoDownloadJob } from './VideoDownloadStatus'
 
 export type VideoLibraryItem = {
   id: string
@@ -68,6 +70,21 @@ export function VideoInsertDialog({ open, initialUrl = '', insertHint, onClose, 
   const [caps, setCaps] = useState<VideoCapabilities | null>(null)
   const [videos, setVideos] = useState<VideoLibraryItem[]>([])
   const [search, setSearch] = useState('')
+  const [downloadJob, setDownloadJob] = useState<VideoDownloadJob | null>(null)
+  const [downloading, setDownloading] = useState(false)
+  const [now, setNow] = useState(Date.now())
+  const mounted = useRef(true)
+
+  useEffect(() => {
+    mounted.current = true
+    return () => { mounted.current = false }
+  }, [])
+
+  useEffect(() => {
+    if (!downloading) return
+    const timer = setInterval(() => setNow(Date.now()), 1000)
+    return () => clearInterval(timer)
+  }, [downloading])
 
   useEffect(() => {
     if (!open) return
@@ -103,8 +120,10 @@ export function VideoInsertDialog({ open, initialUrl = '', insertHint, onClose, 
     }
     setBusy(true)
     setError('')
+    setDownloading(true)
+    setDownloadJob(null)
     try {
-      const res = await api<{ video: VideoLibraryItem }>('/plugin-runtime/video/download', {
+      const res = await api<{ download: VideoDownloadJob }>('/plugin-runtime/video/downloads', {
         method: 'POST',
         body: JSON.stringify({
           url: trimmed,
@@ -112,16 +131,31 @@ export function VideoInsertDialog({ open, initialUrl = '', insertHint, onClose, 
           quality
         })
       })
+      let job = res.download as VideoDownloadJob & { video?: VideoLibraryItem }
+      while (mounted.current) {
+        setDownloadJob(job)
+        if (job.state === 'failed') throw new Error(job.error || 'Falha ao baixar o vídeo.')
+        if (job.state === 'completed') break
+        await new Promise((resolve) => setTimeout(resolve, 1000))
+        if (!mounted.current) return
+        const status = await api<{ download: typeof job }>(`/plugin-runtime/video/downloads/${encodeURIComponent(job.id)}`, { cache: 'no-store' })
+        job = status.download
+      }
+      if (!mounted.current) return
+      if (!job.video) throw new Error('O download terminou sem retornar um vídeo.')
       setUrl('')
       setTitle('')
       const finalCaption = caption.trim()
       setCaption('')
-      onInsert({ video: res.video, width, caption: finalCaption })
+      onInsert({ video: job.video, width, caption: finalCaption })
       onClose()
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'Falha ao baixar o vídeo.')
+      if (mounted.current) setError(`${e instanceof Error ? e.message : 'Falha ao baixar o vídeo.'} Se o acompanhamento foi interrompido, consulte a biblioteca antes de tentar novamente.`)
     } finally {
-      setBusy(false)
+      if (mounted.current) {
+        setBusy(false)
+        setDownloading(false)
+      }
     }
   }
 
@@ -214,6 +248,8 @@ export function VideoInsertDialog({ open, initialUrl = '', insertHint, onClose, 
           {error}
         </div>
       )}
+
+      {downloading && <VideoDownloadStatus job={downloadJob} now={now} />}
 
       {tab === 'url' && (
         <form className="video-insert-form" onSubmit={handleDownload}>

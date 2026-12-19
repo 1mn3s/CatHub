@@ -8,6 +8,15 @@ import { AppError } from '../../http/errors.js'
 import { assertOutboundUrlAllowed, safeOutboundFetch } from '../../http/outbound-policy.js'
 import { workspaceServiceFor, workspaceStoreFor } from '../local-workspace/routes.js'
 import { getPlugin } from '../plugins/service.js'
+import { initialVideoProgress, parseVideoProgress } from './video-progress.js'
+import type { VideoDownloadProgress } from './video-progress.js'
+
+type DownloadOptions = {
+  allowLocalhost?: boolean
+  resolveDns?: boolean
+  fetchFn?: typeof fetch
+  onProgress?: (progress: VideoDownloadProgress) => void
+}
 
 const execFileAsync = promisify(execFile)
 
@@ -407,7 +416,8 @@ export async function deleteVideo(userId: string, id: string) {
 
 function limitByteStream(
   source: ReadableStream<Uint8Array>,
-  maxBytes: number
+  maxBytes: number,
+  onBytes?: (bytes: number) => void
 ): ReadableStream<Uint8Array> {
   let seen = 0
   return source.pipeThrough(
@@ -420,6 +430,7 @@ function limitByteStream(
           )
           return
         }
+        onBytes?.(seen)
         controller.enqueue(chunk)
       }
     })
@@ -430,10 +441,7 @@ async function downloadDirectVideo(
   userId: string,
   url: string,
   customTitle: string | null,
-  options?: {
-    allowLocalhost?: boolean
-    resolveDns?: boolean
-    fetchFn?: typeof fetch
+  options?: DownloadOptions & {
     allowHtmlExtract?: boolean
     referer?: string
   }
@@ -526,10 +534,21 @@ async function downloadDirectVideo(
     const title = sanitizeTitle(customTitle, fallbackTitle)
     const fileName = sanitizeFileName(title, ext)
 
+    const started = Date.now()
+    const totalBytes = Number.isFinite(contentLength) && contentLength > 0 ? contentLength : null
+    options?.onProgress?.({ ...initialVideoProgress(), stage: 'downloading', totalBytes })
     const saved = await workspaceServiceFor(userId).saveAssetStream(
-      limitByteStream(response.body, MAX_VIDEO_BYTES),
+      limitByteStream(response.body, MAX_VIDEO_BYTES, (downloadedBytes) => {
+        const speed = downloadedBytes / Math.max(0.001, (Date.now() - started) / 1000)
+        options?.onProgress?.({
+          stage: 'downloading', downloadedBytes, totalBytes,
+          speedBytesPerSecond: speed,
+          etaSeconds: totalBytes ? Math.max(0, (totalBytes - downloadedBytes) / speed) : null
+        })
+      }),
       fileName
     )
+    options?.onProgress?.({ ...initialVideoProgress(), stage: 'saving' })
     const info = await workspaceServiceFor(userId).assetInfo(saved.id)
     const meta: StoredVideoMeta = {
       title,
@@ -569,8 +588,9 @@ function buildYtDlpFormat(quality: VideoQuality, hasFfmpeg: boolean): string {
 export async function downloadVideoFromUrl(
   userId: string,
   rawBody: unknown,
-  options?: { allowLocalhost?: boolean; resolveDns?: boolean; fetchFn?: typeof fetch }
+  options?: DownloadOptions
 ): Promise<VideoRecord> {
+  options?.onProgress?.(initialVideoProgress())
   const body =
     rawBody && typeof rawBody === 'object' && !Array.isArray(rawBody)
       ? (rawBody as Record<string, unknown>)
@@ -627,7 +647,17 @@ export async function downloadVideoFromUrl(
       '--concurrent-fragments',
       '4',
       '--geo-bypass',
-      '--print-json',
+      '--no-simulate',
+      '--print',
+      'after_move:{"title":%(title|null)j,"duration":%(duration|null)j,"uploader":%(uploader|null)j,"channel":%(channel|null)j,"webpage_url":%(webpage_url|null)j}',
+      '--progress',
+      '--newline',
+      '--progress-delta',
+      '1',
+      '--progress-template',
+      'download:cathub-progress:{"status":%(progress.status|null)j,"downloaded_bytes":%(progress.downloaded_bytes|0)j,"total_bytes":%(progress.total_bytes|null)j,"total_bytes_estimate":%(progress.total_bytes_estimate|null)j,"speed":%(progress.speed|null)j,"eta":%(progress.eta|null)j}',
+      '--progress-template',
+      'postprocess:cathub-progress:{"status":"processing"}',
       ...(cookiesFromBrowser ? ['--cookies-from-browser', cookiesFromBrowser] : []),
       '-f',
       buildYtDlpFormat(quality, ffmpeg.available),
@@ -640,10 +670,30 @@ export async function downloadVideoFromUrl(
 
     let stdout = ''
     try {
-      const result = await execFileAsync(ytDlp.cmd, args, {
-        timeout: 15 * 60 * 1000,
-        windowsHide: true,
-        maxBuffer: 32 * 1024 * 1024
+      const result = await new Promise<{ stdout: string }>((resolve, reject) => {
+        const child = execFile(ytDlp.cmd, args, {
+          timeout: 15 * 60 * 1000,
+          windowsHide: true,
+          maxBuffer: 2 * 1024 * 1024
+        }, (error, stdout, stderr) => {
+          if (error) reject(Object.assign(error, { stderr }))
+          else resolve({ stdout })
+        })
+        // yt-dlp sends progress to stderr (some versions use stdout).
+        for (const output of [child.stdout, child.stderr]) {
+          let pending = ''
+          output?.on('data', (chunk: string | Buffer) => {
+            pending += chunk.toString()
+            const lines = pending.split(/[\r\n]+/)
+            pending = lines.pop() || ''
+            for (const line of lines) {
+              const progress = parseVideoProgress(line)
+              if (progress) options?.onProgress?.(progress)
+            }
+            // Metadata lines can be huge; only progress lines need parsing.
+            if (pending.length > 64 * 1024) pending = ''
+          })
+        }
       })
       stdout = result.stdout
     } catch (error) {
@@ -712,6 +762,7 @@ export async function downloadVideoFromUrl(
           : null
     const sourceUrl = normalizeSourceUrl(infoJson.webpage_url) || rawUrl
 
+    options?.onProgress?.({ ...initialVideoProgress(), stage: 'saving' })
     const webStream = Readable.toWeb(createReadStream(picked.full)) as ReadableStream<Uint8Array>
     const saved = await workspaceServiceFor(userId).saveAssetStream(webStream, fileName)
     const assetInfo = await workspaceServiceFor(userId).assetInfo(saved.id)

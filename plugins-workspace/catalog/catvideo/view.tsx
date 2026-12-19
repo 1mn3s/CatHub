@@ -14,6 +14,8 @@ import {
 } from 'lucide-react'
 import type { PluginViewProps } from '../../sdk/types'
 import { formatBytesShort } from '../../sdk/host'
+import { VideoDownloadStatus } from '../../../web/src/features/library/VideoDownloadStatus'
+import type { VideoDownloadJob } from '../../../web/src/features/library/VideoDownloadStatus'
 
 type VideoItem = {
   id: string
@@ -90,6 +92,20 @@ export default function CatVideoView({ config, host }: PluginViewProps) {
   const [status, setStatus] = useState('')
   const [error, setError] = useState('')
   const cancelQueueRef = useRef(false)
+  const mounted = useRef(true)
+  const [downloadJob, setDownloadJob] = useState<VideoDownloadJob | null>(null)
+  const [now, setNow] = useState(Date.now())
+
+  useEffect(() => {
+    mounted.current = true
+    return () => { mounted.current = false }
+  }, [])
+
+  useEffect(() => {
+    if (!downloadJob) return
+    const timer = setInterval(() => setNow(Date.now()), 1000)
+    return () => clearInterval(timer)
+  }, [Boolean(downloadJob)])
 
   const refresh = useCallback(async () => {
     const bridge = getBridge()
@@ -170,7 +186,12 @@ export default function CatVideoView({ config, host }: PluginViewProps) {
 
     try {
       for (let index = 0; index < queue.length; index++) {
-        if (cancelQueueRef.current) break
+        if (!mounted.current) return
+        if (cancelQueueRef.current) {
+          failedUrls.push(...queue.slice(index))
+          lastError = 'Fila interrompida após o vídeo atual. Os links restantes foram preservados.'
+          break
+        }
         const currentUrl = queue[index]
         setStatus(
           queue.length === 1
@@ -178,8 +199,9 @@ export default function CatVideoView({ config, host }: PluginViewProps) {
             : `Baixando vídeo ${index + 1} de ${queue.length}…`
         )
         try {
-          const res = await bridge.runtimeRequest<{ video: VideoItem }>(
-            '/plugin-runtime/video/download',
+          setDownloadJob(null)
+          const res = await bridge.runtimeRequest<{ download: VideoDownloadJob & { video?: VideoItem } }>(
+            '/plugin-runtime/video/downloads',
             'POST',
             JSON.stringify({
               url: currentUrl,
@@ -188,11 +210,28 @@ export default function CatVideoView({ config, host }: PluginViewProps) {
               cookiesFromBrowser: cookiesFromBrowser || undefined
             })
           )
+          let job = res.download
+          while (mounted.current) {
+            setDownloadJob(job)
+            if (job.state === 'failed') throw new Error(job.error || 'Falha ao baixar vídeo.')
+            if (job.state === 'completed') break
+            await new Promise((resolve) => setTimeout(resolve, 1000))
+            if (!mounted.current) return
+            const result = await bridge.runtimeRequest<{ download: typeof job }>(
+              `/plugin-runtime/video/downloads/${encodeURIComponent(job.id)}`, 'GET'
+            )
+            job = result.download
+          }
+          if (!mounted.current) return
+          const video = job.video
+          if (!video) throw new Error('O download terminou sem retornar um vídeo.')
           succeeded++
-          setVideos((prev) => [res.video, ...prev.filter((v) => v.id !== res.video.id)])
+          setVideos((prev) => [video, ...prev.filter((v) => v.id !== video.id)])
         } catch (e) {
           failedUrls.push(currentUrl)
           lastError = e instanceof Error ? e.message : 'Falha ao baixar vídeo.'
+        } finally {
+          if (mounted.current) setDownloadJob(null)
         }
       }
 
@@ -216,8 +255,10 @@ export default function CatVideoView({ config, host }: PluginViewProps) {
         )
       }
     } finally {
-      setStatus('')
-      setBusy(false)
+      if (mounted.current) {
+        setStatus('')
+        setBusy(false)
+      }
       cancelQueueRef.current = false
     }
   }
@@ -359,6 +400,7 @@ export default function CatVideoView({ config, host }: PluginViewProps) {
             )}
           </div>
         )}
+        {downloadJob && <VideoDownloadStatus job={downloadJob} now={now} />}
 
         <form onSubmit={handleDownload} className="eco-stack">
           <div className="hub-form-grid">

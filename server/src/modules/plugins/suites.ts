@@ -267,7 +267,7 @@ export const SUITE_PLUGINS: readonly PluginManifest[] = SUITE_DEFINITIONS.map((d
     tagline: def.tagline,
     description: def.description,
     category: def.category,
-    version: '0.3.0',
+    version: def.id === 'catvideo' ? '0.3.1' : '0.3.0',
     lifecycle: 'experimental',
     tier: def.tier,
     modules: members.map((m) => ({

@@ -1,6 +1,9 @@
 import assert from 'node:assert/strict'
 import test, { after } from 'node:test'
-import { mkdtempSync, rmSync } from 'node:fs'
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { execFileSync } from 'node:child_process'
+import { createServer } from 'node:http'
+import { once } from 'node:events'
 import { tmpdir } from 'node:os'
 import { join, resolve, sep } from 'node:path'
 import { normalizeDoc, plainText, toMarkdown } from './content.js'
@@ -11,9 +14,13 @@ process.env.DATA_DIR = directory
 process.env.UPLOAD_DIR = join(directory, 'uploads')
 process.env.CATSTUDY_LOCAL_OWNER_ID = ' '
 process.env.CATSTUDY_MODE = 'PERSONAL_LOCAL'
-const { downloadVideoFromUrl, listVideos, deleteVideo } = await import('./modules/plugin-runtime/video.js')
+const { downloadVideoFromUrl, listVideos, deleteVideo, probeVideoCapabilities } = await import('./modules/plugin-runtime/video.js')
 const { createApp } = await import('./app.js')
 const { db } = await import('./persistence/connection.js')
+const { VideoDownloads } = await import('./modules/plugin-runtime/video-downloads.js')
+const { initialVideoProgress } = await import('./modules/plugin-runtime/video-progress.js')
+import type { VideoDownloadProgress } from './modules/plugin-runtime/video-progress.js'
+import type { VideoRecord } from './modules/plugin-runtime/video.js'
 after(() => {
   db.close()
   assert.ok(resolve(directory).startsWith(resolve(tmpdir()) + sep + 'cathub-video-test-'))
@@ -76,6 +83,8 @@ test('video runtime routes require catvideo plugin to be installed and enabled',
   const app = createApp()
   const res = await app.request('/api/plugin-runtime/video/library')
   assert.equal(res.status, 403)
+  assert.equal((await app.request('/api/plugin-runtime/video/downloads', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' })).status, 403)
+  assert.equal((await app.request('/api/plugin-runtime/video/downloads/unknown')).status, 403)
 })
 
 test('direct mp4 download saves to workspace assets and supports byte-range streaming', async () => {
@@ -90,21 +99,90 @@ test('direct mp4 download saves to workspace assets and supports byte-range stre
     })
 
   const userId = `test-video-${Date.now()}`
+  const progress: VideoDownloadProgress[] = []
   const saved = await downloadVideoFromUrl(
     userId,
     { url: 'https://cdn.example.org/research-clip.mp4', title: 'Clip Teste' },
-    { fetchFn: mockFetch, resolveDns: false }
+    { fetchFn: mockFetch, resolveDns: false, onProgress: (event) => progress.push(event) }
   )
 
   try {
     assert.equal(saved.title, 'Clip Teste')
     assert.equal(saved.mimeType, 'video/mp4')
     assert.equal(saved.size, fakeMp4.byteLength)
+    assert.ok(progress.some((event) => event.stage === 'preparing'))
+    assert.ok(progress.some((event) => event.stage === 'downloading' && event.downloadedBytes === fakeMp4.byteLength && event.totalBytes === fakeMp4.byteLength))
+    assert.equal(progress.at(-1)?.stage, 'saving')
     assert.match(saved.src, /^\/api\/workspace\/assets\/.+\?inline=1$/)
 
     const listed = listVideos(userId)
     assert.ok(listed.some((v) => v.id === saved.id))
   } finally {
     await deleteVideo(userId, saved.id)
+  }
+})
+
+test('download jobs return immediately, expose live progress, isolate users and complete', async () => {
+  let finish!: (video: VideoRecord) => void
+  const downloads = new VideoDownloads(async (_uid, _body, options) => {
+    options.onProgress({ ...initialVideoProgress(), stage: 'downloading', downloadedBytes: 20 })
+    return new Promise((resolve) => { finish = resolve })
+  })
+  const job = downloads.start('alice', { url: 'https://example.org/a.mp4' })
+  assert.equal(job.state, 'running')
+  assert.throws(() => downloads.start('alice', {}), /download em andamento/)
+  assert.throws(() => downloads.get('bob', job.id), /não encontrado/)
+  await new Promise((resolve) => setImmediate(resolve))
+  assert.equal(downloads.get('alice', job.id).progress.downloadedBytes, 20)
+  finish({ id: 'video-result' } as VideoRecord)
+  await new Promise((resolve) => setImmediate(resolve))
+  assert.equal(downloads.get('alice', job.id).state, 'completed')
+  assert.equal(downloads.get('alice', job.id).video?.id, 'video-result')
+})
+
+test('download jobs report failures and release their concurrency slot', async () => {
+  const downloads = new VideoDownloads(async () => { throw new Error('Origem indisponível') })
+  const job = downloads.start('alice', {})
+  await new Promise((resolve) => setImmediate(resolve))
+  assert.equal(downloads.get('alice', job.id).state, 'failed')
+  assert.equal(downloads.get('alice', job.id).error, 'Origem indisponível')
+  assert.doesNotThrow(() => downloads.start('alice', {}))
+  await new Promise((resolve) => setImmediate(resolve))
+})
+
+test('real yt-dlp reports progress and parses missing metadata using a local video fixture', async (t) => {
+  const capabilities = await probeVideoCapabilities()
+  if (!capabilities.ytDlp.available || !capabilities.ffmpeg.available) {
+    t.skip('Optional integration needs yt-dlp and FFmpeg installed')
+    return
+  }
+  const fixture = join(directory, 'fixture.mp4')
+  execFileSync('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'color=c=blue:s=160x90:d=1', '-c:v', 'mpeg4', '-y', fixture], { windowsHide: true })
+  const data = readFileSync(fixture)
+  const origin = createServer((req, res) => {
+    if (req.url === '/watch') {
+      res.writeHead(200, { 'content-type': 'text/html' })
+      res.end('<html><title>Local runtime fixture</title><video controls src="/clip.mp4"></video></html>')
+    } else {
+      res.writeHead(200, { 'content-type': 'video/mp4', 'content-length': data.length })
+      res.end(data)
+    }
+  }).listen(0, '127.0.0.1')
+  try {
+    await once(origin, 'listening')
+    const address = origin.address()
+    assert.ok(address && typeof address === 'object')
+    const progress: VideoDownloadProgress[] = []
+    const item = await downloadVideoFromUrl('ytdlp-fixture', {
+      url: `http://127.0.0.1:${address.port}/watch`
+    }, { allowLocalhost: true, resolveDns: false, onProgress: (event) => progress.push(event) })
+    assert.equal(item.size, data.length)
+    assert.match(item.title, /Local runtime fixture/)
+    assert.ok(progress.some((event) => event.stage === 'downloading' && event.downloadedBytes > 0))
+    // This event only comes from the subprocess, so HTML fallback cannot conceal a regression.
+    assert.ok(progress.some((event) => event.stage === 'processing'))
+    assert.equal(progress.at(-1)?.stage, 'saving')
+  } finally {
+    await new Promise<void>((resolve) => origin.close(() => resolve()))
   }
 })
