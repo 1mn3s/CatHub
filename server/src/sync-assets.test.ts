@@ -23,6 +23,7 @@ async function startNode(root: string, name: string) {
       DATA_DIR: dir,
       UPLOAD_DIR: join(dir, 'uploads'),
       CATSTUDY_MODE: 'AUTHENTICATED',
+      CATHUB_ENABLE_LEGACY_SYNC: '1',
       HOST: '127.0.0.1',
       PORT: String(port),
       PUBLIC_ORIGIN: base,
@@ -64,7 +65,7 @@ async function startNode(root: string, name: string) {
   return { child, base, req }
 }
 
-test('gallery assets (/workspace/assets) sync only when explicitly enabled, in both standard and E2E modes, while staying excluded from backups', async () => {
+test('notes-only sync preserves PDF links but never transfers attachments, including legacy opt-in and E2E', async () => {
   const root = mkdtempSync(join(tmpdir(), 'cathub-sync-assets-'))
   const children: Array<ReturnType<typeof spawn>> = []
   try {
@@ -127,7 +128,7 @@ test('gallery assets (/workspace/assets) sync only when explicitly enabled, in b
     assert.equal((await client.req('/sync/now', 'POST')).status, 200)
     assert.equal((await client.req(`/workspace/assets/${assetId}`)).status, 404)
 
-    // 2. Enable syncAssets explicitly on client: PDF asset now syncs and downloads identically!
+    // 2. Legacy opt-in cannot enable attachment transfers.
     const cfgOn = await client.req('/sync/config', 'PUT', {
       role: 'client',
       serverUrl: server.base,
@@ -136,13 +137,12 @@ test('gallery assets (/workspace/assets) sync only when explicitly enabled, in b
       syncAssets: true
     })
     assert.equal(cfgOn.status, 200)
-    assert.equal((await cfgOn.json()).syncAssets, true)
+    assert.equal((await cfgOn.json()).syncAssets, false)
     assert.equal((await client.req('/sync/now', 'POST')).status, 200)
     const pulledPdf = await client.req(`/workspace/assets/${assetId}`)
-    assert.equal(pulledPdf.status, 200)
-    assert.deepEqual(Buffer.from(await pulledPdf.arrayBuffer()), pdfBytes)
+    assert.equal(pulledPdf.status, 404)
 
-    // 3. E2E mode: client pushes encrypted note + PDF asset to server vault, clientE2e pulls & decrypts it
+    // 3. E2E transfers the note and PDF link without the PDF bytes.
     const e2ePdfBytes = Buffer.from('%PDF-1.4\n% E2E encrypted attachment test\n%%EOF\n', 'utf8')
     const e2eForm = new FormData()
     e2eForm.append('file', new Blob([e2ePdfBytes], { type: 'application/pdf' }), 'segredo.pdf')
@@ -184,7 +184,7 @@ test('gallery assets (/workspace/assets) sync only when explicitly enabled, in b
     )
     assert.equal((await client.req('/sync/now', 'POST')).status, 200)
 
-    // Second E2E client with syncAssets = true receives the encrypted PDF asset
+    // A second E2E client also receives only notes and links.
     assert.equal(
       (
         await clientE2e.req('/sync/config', 'PUT', {
@@ -199,8 +199,40 @@ test('gallery assets (/workspace/assets) sync only when explicitly enabled, in b
     )
     assert.equal((await clientE2e.req('/sync/now', 'POST')).status, 200)
     const e2eDownloaded = await clientE2e.req(`/workspace/assets/${e2eAssetId}`)
-    assert.equal(e2eDownloaded.status, 200)
-    assert.deepEqual(Buffer.from(await e2eDownloaded.arrayBuffer()), e2ePdfBytes)
+    assert.equal(e2eDownloaded.status, 404)
+    const notes = await (await clientE2e.req('/pages')).json()
+    assert.ok(notes.pages.some((page: { title: string }) => page.title === 'Nota E2E com PDF'))
+
+    // Paused transports reject requests before touching saved configurations.
+    for (const [path, method] of [
+      ['/folder-sync/status', 'GET'], ['/folder-sync/now', 'POST'],
+      ['/backup/cloud', 'GET'], ['/backup/cloud/supabase/push', 'POST'],
+      ['/drive-vault/status', 'GET'], ['/drive-vault/push', 'POST'], ['/drive-vault/oauth/start', 'POST']
+    ]) assert.equal((await client.req(path, method)).status, 409)
+
+    const handshake = await (await fetch(`${server.base}/api/sync/handshake`, {
+      method: 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ password: syncPassword, deviceId: 'notes-only-test', mode: 'standard' })
+    })).json()
+    assert.equal(handshake.notesOnly, true)
+    const encryptedHandshake = await (await fetch(`${server.base}/api/sync/handshake`, {
+      method: 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ password: syncPassword, deviceId: 'notes-only-e2e', mode: 'e2e' })
+    })).json()
+    const encryptedAttachment = await fetch(`${server.base}/api/sync/push`, {
+      method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${encryptedHandshake.token}` },
+      body: JSON.stringify({ vaultItems: [{ entityType: 'asset', entityId: 'pdf-1234', ciphertextJson: 'binary' }] })
+    })
+    assert.equal(encryptedAttachment.status, 409)
+
+    for (const payload of [{ uploads: [{ id: 'image-1234' }] }, { assets: [{ id: 'pdf-1234' }] }]) {
+      const response = await fetch(`${server.base}/api/sync/push`, {
+        method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${handshake.token}` },
+        body: JSON.stringify(payload)
+      })
+      assert.equal(response.status, 409)
+    }
+
   } finally {
     for (const child of children) {
       if (child.exitCode === null) child.kill()

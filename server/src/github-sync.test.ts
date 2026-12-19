@@ -1,0 +1,396 @@
+import { test } from 'node:test'
+import assert from 'node:assert/strict'
+import { createHash, randomUUID } from 'node:crypto'
+import { spawn } from 'node:child_process'
+import { once } from 'node:events'
+import { mkdtempSync, mkdirSync, rmSync, readdirSync, readFileSync, statSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join, resolve } from 'node:path'
+import { recordHash } from './modules/sync/folder-model.js'
+import { sanitize, allowedImage } from './modules/github-sync/attachment-policy.js'
+import { defaults, type Manifest } from './modules/github-sync/types.js'
+import { validateManifest, validateRemoteOperation } from './modules/github-sync/transport.js'
+import { GitHubClient } from './modules/github-sync/github-client.js'
+
+const png = Buffer.concat([Buffer.from([137,80,78,71,13,10,26,10]), Buffer.alloc(24)])
+class FakeGitHub {
+  head: string | null = null
+  blobs = new Map<string,Buffer>(); trees = new Map<string,Map<string,string>>()
+  commits = new Map<string,{ tree: string; parents: string[] }>()
+  privateRepo = true; offline = false; expired = false; rateLimit = false
+  race = false; delay = false; poll = 'authorized'; tokenLifetime = 3600; refreshes = 0
+  blobWrites=0; rateLimitAfterBlobs: number | null=null; loseRefConfirmation=false; lostRef=false
+  requests: { url: string; method: string; body: string | null }[] = []
+  newSha() { return createHash('sha1').update(randomUUID()).digest('hex') }
+  blob(bytes: Buffer) { const sha = createHash('sha1').update(bytes).digest('hex'); this.blobs.set(sha, bytes); return sha }
+  tree(files: Map<string,string>) { const sha = this.newSha(); this.trees.set(sha, files); return sha }
+  commit(tree: string, parents: string[]) { const sha = this.newSha(); this.commits.set(sha, { tree, parents }); this.head = sha; return sha }
+  files() { return this.head ? this.trees.get(this.commits.get(this.head)!.tree)! : new Map<string,string>() }
+  manifest() { return JSON.parse(this.blobs.get(this.files().get('cathub/manifest.json')!)!.toString()) as Manifest }
+  edit(id: string, text: string, deleted = false, meta?: {kind: string; icon: string}) {
+    const files = new Map(this.files()), m = this.manifest(), entry = m.notes[id]
+    const op = JSON.parse(this.blobs.get(files.get(entry.path)!)!.toString())
+    op.id = randomUUID(); op.at = new Date().toISOString()
+    op.record = deleted ? { kind: 'deleted', id, deletedAt: op.at } : { ...op.record, page: { ...op.record.page, title: text, content: { type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text }] }] } } }
+    if (meta && !deleted) op.record.meta=meta
+    op.hash = recordHash(op.record)
+    m.notes[id] = { ...entry, revision: op.id, hash: op.hash, deleted }
+    files.set(entry.path, this.blob(Buffer.from(JSON.stringify(op))))
+    files.set('cathub/manifest.json', this.blob(Buffer.from(JSON.stringify(m))))
+    this.commit(this.tree(files), [this.head!])
+  }
+  response(status: number, value: unknown, headers: Record<string,string> = {}) { return { status, body: JSON.stringify(value), headers: { 'content-type': 'application/json', ...headers } } }
+  async handle(request: any) {
+    this.requests.push(request)
+    if (this.delay) await new Promise(r => setTimeout(r, 300))
+    if (this.offline) return this.response(503, { message: 'secret remote detail must not leak' })
+    const url = new URL(request.url), path = url.pathname, method = request.method, body = request.body ? (url.hostname === 'github.com' ? Object.fromEntries(new URLSearchParams(request.body)) : JSON.parse(request.body)) : {}
+    if (path === '/login/device/code') return this.response(200, { device_code: 'fake-device-code-never-expose', user_code: 'TEST-CODE', verification_uri: 'https://github.com/login/device', expires_in: 900, interval: 5 })
+    if (path === '/login/oauth/access_token') {
+      if (body.grant_type === 'refresh_token') this.refreshes++
+      if (this.poll !== 'authorized') return this.response(200, { error: this.poll })
+      return this.response(200, { access_token: 'synthetic-access-token', refresh_token: 'synthetic-refresh-token', expires_in: this.tokenLifetime, refresh_token_expires_in: 1000000 })
+    }
+    if (this.rateLimitAfterBlobs!==null && this.blobWrites>=this.rateLimitAfterBlobs) this.rateLimit=true
+    if (this.expired) return this.response(401, { message: 'synthetic-access-token' })
+    if (this.rateLimit) return this.response(429, {}, { 'retry-after': '60' })
+    if (path === '/user') return this.response(200, { login: 'synthetic-user' })
+    if (path === '/user/installations') return this.response(200, { installations: [{ id: 1 }] })
+    if (path === '/user/installations/1/repositories') return this.response(200, { repositories: [{ full_name: 'test/vault', private: this.privateRepo, default_branch: 'main' }] })
+    const prefix = '/repos/test/vault'
+    assert.ok(path.startsWith(prefix), `Unexpected mock URL ${path}`)
+    const p = path.slice(prefix.length)
+    if (!p) return this.response(200, { full_name: 'test/vault', private: this.privateRepo, default_branch: 'main', permissions: { push: true } })
+    if (p === '/branches') return this.response(200, this.head ? [{ name: 'main' }] : [])
+    if (p === '/contents/cathub/manifest.json' && method === 'PUT') {
+      if (this.head) return this.response(422, {})
+      const file = this.blob(Buffer.from(body.content, 'base64')), tree = this.tree(new Map([['cathub/manifest.json', file]]))
+      return this.response(201, { commit: { sha: this.commit(tree, []) } })
+    }
+    if (p.startsWith('/git/ref/heads/')) {if(this.lostRef){this.lostRef=false;return this.response(503,{})}return this.head ? this.response(200, { object: { sha: this.head } }) : this.response(409, {})}
+    if (p === '/git/blobs' && method === 'POST') {this.blobWrites++;return this.response(201, { sha: this.blob(Buffer.from(body.content, body.encoding === 'base64' ? 'base64' : 'utf8')) })}
+    if (p.startsWith('/git/blobs/')) { const bytes = this.blobs.get(p.split('/').pop()!)!; return this.response(200, { content: bytes.toString('base64'), size: bytes.length, encoding: 'base64' }) }
+    if (p === '/git/trees' && method === 'POST') {
+      if (!this.head) return this.response(409, {})
+      const files = new Map<string,string>(body.base_tree ? this.trees.get(body.base_tree) : [])
+      for (const f of body.tree) f.sha === null ? files.delete(f.path) : files.set(f.path, f.sha)
+      return this.response(201, { sha: this.tree(files) })
+    }
+    if (p.startsWith('/git/trees/')) {
+      const files = this.trees.get(p.split('/').pop()!)!
+      return this.response(200, { truncated: false, tree: [...files].map(([path,sha]) => ({ path, sha, type: 'blob', mode: '100644', size: this.blobs.get(sha)!.length })) })
+    }
+    if (p === '/git/commits' && method === 'POST') { const sha = this.newSha(); this.commits.set(sha, { tree: body.tree, parents: body.parents }); return this.response(201, { sha }) }
+    if (p.startsWith('/git/commits/')) return this.response(200, { tree: { sha: this.commits.get(p.split('/').pop()!)!.tree } })
+    if (p.startsWith('/git/refs/heads/') && method === 'PATCH') {
+      assert.equal(body.force, false)
+      if (this.race) { this.race = false; this.commit(this.commits.get(this.head!)!.tree, [this.head!]); return this.response(422, {}) }
+      if (this.commits.get(body.sha)!.parents[0] !== this.head) return this.response(422, {})
+      this.head = body.sha
+      if(this.loseRefConfirmation){this.loseRefConfirmation=false;this.lostRef=true}
+      return this.response(200, { object: { sha: this.head } })
+    }
+    throw Error(`Unexpected mock endpoint ${method} ${p}`)
+  }
+}
+type Device = Awaited<ReturnType<typeof startDevice>>
+async function startDevice(root: string, name: string, remote: FakeGitHub) {
+  const dir = join(root, name), data = join(dir, 'data'); mkdirSync(data, { recursive: true })
+  const child = spawn(process.execPath, ['--import','tsx','scripts/github-sync-test-device.mjs'], { cwd: resolve(import.meta.dirname,'..'), windowsHide: true,
+    env: { ...process.env, CATSTUDY_MODE: 'PERSONAL_LOCAL', CATHUB_ENABLE_LEGACY_SYNC:'0', DATA_DIR: data, UPLOAD_DIR: join(data,'uploads'), CATHUB_GITHUB_SYNC_DIR: join(dir,'private'), CATHUB_GITHUB_CLIENT_ID: 'synthetic-client', CATHUB_GITHUB_SESSION_ONLY: '1' },
+    stdio: ['ignore','pipe','pipe','ipc'] })
+  let logs = '', seq = 0
+  const pending = new Map<number,{resolve: (value:any)=>void; reject:(error: Error)=>void}>()
+  child.stdout!.on('data', b => logs += b); child.stderr!.on('data', b => logs += b)
+  let readyResolve: () => void, readyReject: (error:Error) => void
+  const ready = new Promise<void>((res,rej) => { readyResolve = res; readyReject = rej })
+  child.on('exit', code => { if (code !== 0) { const e = Error(`Device exited ${code}: ${logs}`); readyReject(e); for (const p of pending.values()) p.reject(e) } })
+  child.on('message', async (m: any) => {
+    if (m.ready) { readyResolve(); return }
+    if (m.fetch) { const response = await remote.handle(m); if (child.connected) child.send({ response: m.fetch, ...response }); return }
+    const p = pending.get(m.rpc); if (!p) return; pending.delete(m.rpc); m.error ? p.reject(Error(JSON.stringify(m.error))) : p.resolve(m.result)
+  })
+  await ready
+  const rpc = (action: string, data?: unknown) => new Promise<any>((res,rej) => { const id = ++seq; pending.set(id, {resolve:res,reject:rej}); child.send({ rpc: id, action, data }) })
+  const request = (path: string, method = 'GET', body?: unknown) => rpc('request', {path,method,body})
+  return { child, dir, rpc, request, logs: () => logs }
+}
+async function login(device: Device) {
+  const start = await device.request('/auth/start','POST'); assert.equal(start.status,200)
+  await device.rpc('tick', { ms: 6000 })
+  const poll = await device.request(`/auth/status?sessionId=${start.data.sessionId}`); assert.equal(poll.data.state,'authorized')
+  assert.ok(!JSON.stringify(poll).includes('token'))
+}
+async function sync(device: Device) { const start = await device.request('/now','POST'); assert.equal(start.status,200,JSON.stringify(start)); return device.rpc('wait') }
+
+test('GitHub Sync: isolated devices, Git Data, privacy, failure recovery and API contract', {timeout:180000}, async t => {
+  const root = mkdtempSync(join(tmpdir(),'cathub-github-test-')), remote = new FakeGitHub()
+  let a = await startDevice(root,'a',remote)
+  let b = await startDevice(root,'b',remote)
+  t.after(async () => { await Promise.all([a,b].map(async d => { try { await d.rpc('stop'); await once(d.child,'exit') } catch { d.child.kill() } })); rmSync(root,{recursive:true,force:true}) })
+  const note = 'note-0001'
+  await t.test('legacy transfers are off by default and require an explicit feature flag', async () => {
+    assert.equal((await a.rpc('legacyRequest',{path:'/handshake',body:{password:'wrong'}})).data.code,'LEGACY_SYNC_DISABLED')
+    await a.rpc('legacyFlag',{enabled:true})
+    assert.equal((await a.rpc('legacyRequest',{path:'/handshake',body:{password:'wrong'}})).status,401)
+    await a.rpc('legacyFlag',{enabled:false})
+  })
+  await t.test('missing GitHub App configuration is reported without pretending authentication succeeded', async () => {
+    await a.rpc('appConfig',{clientId:''})
+    assert.equal((await a.request('/status')).data.available,false)
+    const start=await a.request('/auth/start','POST'); assert.equal(start.status,503); assert.equal(start.data.code,'APP_NOT_CONFIGURED')
+    await a.rpc('appConfig',{clientId:'synthetic-client'})
+  })
+  await t.test('Device Flow respects polling interval, slow_down, cancellation and no credential exposure', async () => {
+    const start = await a.request('/auth/start','POST'), id = start.data.sessionId
+    let before = remote.requests.filter(r=>r.url.includes('access_token')).length
+    assert.equal((await a.request(`/auth/status?sessionId=${id}`)).data.state,'pending')
+    assert.equal(remote.requests.filter(r=>r.url.includes('access_token')).length,before)
+    remote.poll = 'slow_down'; await a.rpc('tick',{ms:6000}); await a.request(`/auth/status?sessionId=${id}`)
+    before = remote.requests.filter(r=>r.url.includes('access_token')).length
+    await a.rpc('tick',{ms:6000}); await a.request(`/auth/status?sessionId=${id}`)
+    assert.equal(remote.requests.filter(r=>r.url.includes('access_token')).length,before)
+    await a.request('/auth/cancel','POST',{sessionId:id}); assert.equal((await a.request(`/auth/status?sessionId=${id}`)).data.state,'expired')
+    for(const [error,state] of [['access_denied','denied'],['expired_token','expired'],['incorrect_client_credentials','error']]) {
+      remote.poll=error
+      const session=await a.request('/auth/start','POST');await a.rpc('tick',{ms:6000})
+      assert.equal((await a.request(`/auth/status?sessionId=${session.data.sessionId}`)).data.state,state)
+    }
+    remote.poll = 'authorized'; await login(a); await login(b)
+    assert.equal((await a.request('/status')).data.authenticated,true)
+  })
+  await t.test('empty repository is initialized without Git and only allowlisted data is sent', async () => {
+    await a.rpc('seed',{id:note,text:'Original',meta:{kind:'document',icon:'file'}})
+    const legacy = await a.rpc('legacy'); assert.equal(legacy.target_dir,'synthetic-legacy-directory')
+    assert.equal((await a.request('/connect','POST',{repository:'test/vault',branch:'main',mode:'initialize'})).status,200)
+    await a.rpc('legacyFlag',{enabled:true})
+    assert.equal((await a.rpc('legacyRequest',{path:'/now'})).data.code,'LEGACY_SYNC_DISABLED')
+    await a.rpc('legacyFlag',{enabled:false})
+    const status = await sync(a); assert.equal(status.state,'idle',JSON.stringify(status))
+    assert.equal(Object.keys(remote.manifest().notes).length,1)
+    assert.deepEqual([...remote.files().keys()].sort(),['cathub/manifest.json',`cathub/notes/${note}.json`])
+    assert.ok(remote.requests.some(r=>r.method==='PUT' && r.url.includes('/contents/')))
+  })
+  await t.test('second device imports native notes and metadata', async () => {
+    assert.equal((await b.request('/connect','POST',{repository:'test/vault',branch:'main',mode:'import'})).status,200)
+    const status = await sync(b); assert.equal(status.state,'idle',JSON.stringify(status))
+    assert.equal((await b.rpc('page',{id:note})).title,'Synthetic note')
+    assert.equal((await b.rpc('metadata'))[note].icon,'file')
+  })
+  await t.test('refresh tokens renew expiring device-flow credentials without a client secret', async () => {
+    remote.tokenLifetime=120; await login(b); await b.rpc('tick',{ms:121000}); remote.tokenLifetime=3600
+    const before=remote.refreshes, result=await b.request('/repositories')
+    assert.equal(result.status,200); assert.equal(remote.refreshes,before+1); assert.equal(result.data.canCreate,false)
+    assert.ok(remote.requests.filter(r=>r.url.includes('access_token')).every(r=>!r.body?.includes('client_secret')))
+  })
+  await t.test('restart retains the confirmed baseline and produces no duplicate commit', async () => {
+    const head=remote.head
+    await b.rpc('stop'); await once(b.child,'exit')
+    b=await startDevice(root,'b',remote); assert.equal((await b.request('/status')).data.connected,true)
+    await login(b); assert.equal((await sync(b)).state,'idle'); assert.equal(remote.head,head)
+  })
+  await t.test('unchanged sync creates no commits and downloads no note bodies', async () => {
+    const head = remote.head, before = remote.requests.length
+    const files=()=>{const entries:[string,number][]=[];const walk=(p:string)=>{for(const f of readdirSync(p,{withFileTypes:true})){const path=join(p,f.name);f.isDirectory()?walk(path):entries.push([path,statSync(path).mtimeMs])}};walk(join(a.dir,'private'));return entries.sort(([x],[y])=>x.localeCompare(y))}
+    const initialFiles=files()
+    assert.equal((await sync(a)).state,'idle'); assert.equal(remote.head,head)
+    assert.deepEqual(files(),initialFiles,'An idle sync must not rewrite private note exports or journals')
+    assert.equal(remote.requests.slice(before).filter(r=>/\/git\/blobs\//.test(r.url)).length,1)
+  })
+  await t.test('local edit uploads and remote edit downloads incrementally', async () => {
+    await a.rpc('seed',{id:note,text:'Local edit',title:'Local title'}); assert.equal((await sync(a)).state,'idle')
+    assert.equal((await sync(b)).state,'idle'); assert.equal((await b.rpc('page',{id:note})).title,'Local title')
+    remote.edit(note,'Remote edit'); assert.equal((await sync(a)).state,'idle'); assert.equal((await a.rpc('page',{id:note})).title,'Remote edit')
+  })
+  await t.test('restart replays a confirmed metadata journal after interrupted local application', async () => {
+    remote.edit(note,'Recover metadata',false,{kind:'document',icon:'book'})
+    await a.rpc('failMetadataOnce'); assert.equal((await sync(a)).state,'error'); const head=remote.head
+    assert.equal((await a.rpc('page',{id:note})).title,'Recover metadata')
+    await a.rpc('stop'); await once(a.child,'exit'); a=await startDevice(root,'a',remote)
+    await login(a); assert.equal((await sync(a)).state,'idle'); assert.equal((await a.rpc('metadata'))[note].icon,'book'); assert.equal(remote.head,head)
+  })
+  await t.test('simultaneous edits preserve both versions until explicit both resolution', async () => {
+    await sync(b); await a.rpc('seed',{id:note,text:'A simultaneous',title:'A simultaneous'}); await b.rpc('seed',{id:note,text:'B simultaneous',title:'B simultaneous'})
+    await sync(a); assert.equal((await sync(b)).state,'conflict')
+    assert.equal((await b.rpc('page',{id:note})).title,'B simultaneous')
+    const conflicts = await b.request('/conflicts'); assert.equal(conflicts.data.conflicts.length,1)
+    remote.loseRefConfirmation=true
+    assert.equal((await b.request(`/conflicts/${conflicts.data.conflicts[0].id}/resolve`,'POST',{resolution:'both'})).status,200)
+    assert.equal((await b.rpc('wait')).state,'offline')
+    const publishedHead=remote.head, state=await sync(b)
+    assert.equal(state.state,'idle',JSON.stringify(state)); assert.equal(Object.keys(remote.manifest().notes).length,2); assert.equal(remote.head,publishedHead,'A lost confirmation must not duplicate the conflict copy or create an empty commit')
+  })
+  await t.test('deletion versus edit conflicts preserve local data and support local resolution', async () => {
+    await sync(a); await a.rpc('seed',{id:note,text:'Keep edit',title:'Keep edit'}); remote.edit(note,'',true)
+    assert.equal((await sync(a)).state,'conflict'); assert.equal((await a.rpc('page',{id:note})).title,'Keep edit')
+    const c = (await a.request('/conflicts')).data.conflicts[0]
+    await a.request(`/conflicts/${c.id}/resolve`,'POST',{resolution:'local'}); assert.equal((await a.rpc('wait')).state,'idle'); assert.equal(remote.manifest().notes[note].deleted,false)
+  })
+  await t.test('remote conflict resolution and explicit tombstones apply safely in both directions', async () => {
+    await sync(b); await b.rpc('seed',{id:note,title:'Conflicting local',text:'Conflicting local'}); remote.edit(note,'Chosen remote')
+    assert.equal((await sync(b)).state,'conflict'); const conflict=(await b.request('/conflicts')).data.conflicts[0]
+    await b.request(`/conflicts/${conflict.id}/resolve`,'POST',{resolution:'remote'}); assert.equal((await b.rpc('wait')).state,'idle'); assert.equal((await b.rpc('page',{id:note})).title,'Chosen remote')
+    await b.rpc('seed',{id:'deletable-note',text:'Delete synthetic note'}); await sync(b); await sync(a)
+    await b.rpc('delete',{id:'deletable-note'}); await sync(b); await sync(a); assert.equal(await a.rpc('page',{id:'deletable-note'}),null)
+  })
+  await t.test('remote descendants of excluded folders stay excluded and native JSON views round-trip intact', async () => {
+    const native=JSON.stringify({kanban:{columns:[{id:'column-1',title:'Synthetic',cards:[]}]},canvas:{nodes:[],edges:[]},mermaid:'graph TD; A-->B'})
+    await a.rpc('seed',{id:'excluded-folder',meta:{kind:'folder',icon:'folder'}})
+    await a.rpc('seed',{id:'excluded-child',parentId:'excluded-folder',text:native})
+    await sync(a); await b.request('/config','PUT',{excludedFolderIds:['excluded-folder']})
+    assert.equal((await sync(b)).state,'idle'); assert.equal(await b.rpc('page',{id:'excluded-folder'}),null); assert.equal(await b.rpc('page',{id:'excluded-child'}),null)
+    await b.request('/config','PUT',{excludedFolderIds:[]}); assert.equal((await sync(b)).state,'idle')
+    const child=await b.rpc('page',{id:'excluded-child'}); assert.equal(child.parent_id,'excluded-folder'); assert.ok(child.content_json.includes('kanban'))
+    assert.deepEqual(JSON.parse(JSON.parse(child.content_json).content[0].content[0].text),JSON.parse(native))
+  })
+  const image = randomUUID(), video = randomUUID(), big = randomUUID()
+  await t.test('eligible referenced image is uploaded and transferred to the other device', async () => {
+    await a.rpc('upload',{id:image,name:'synthetic.png',mime:'image/png',base64:png.toString('base64')})
+    await a.rpc('seed',{id:'image-note',content:{type:'doc',content:[{type:'image',attrs:{src:`/api/uploads/${image}`}}]}})
+    assert.equal((await sync(a)).state,'idle'); assert.equal(Object.keys(remote.manifest().attachments).length,1)
+    assert.equal((await sync(b)).state,'idle')
+  })
+  await t.test('global and per-attachment policies exclude images without deleting local originals', async () => {
+    await a.request('/config','PUT',{syncImages:false}); assert.equal((await sync(a)).state,'idle'); assert.equal(Object.keys(remote.manifest().attachments).length,0)
+    assert.ok((await a.rpc('page',{id:'image-note'})).content_json.includes(image))
+    await a.request(`/attachments/${image}/policy`,'PUT',{policy:'include'}); assert.equal((await sync(a)).state,'idle'); assert.equal(Object.keys(remote.manifest().attachments).length,1)
+    await a.request(`/attachments/${image}/policy`,'PUT',{policy:'local-only'}); await sync(a); assert.equal(Object.keys(remote.manifest().attachments).length,0)
+    await a.request('/config','PUT',{syncImages:true})
+  })
+  await t.test('large video and image above limit are ignored without reading their complete contents', async () => {
+    const memory=await a.rpc('memory')
+    await a.rpc('upload',{id:video,name:'synthetic.mp4',mime:'video/mp4',sparseSize:1024*1024*1024})
+    await a.rpc('upload',{id:big,name:'too-large.png',mime:'image/png',sparseSize:11*1024*1024})
+    await a.rpc('seed',{id:'video-note',content:{type:'doc',content:[{type:'video',attrs:{src:`/api/workspace/assets/${video}`,mimeType:'video/mp4'}},{type:'image',attrs:{src:`/api/uploads/${video}`}},{type:'image',attrs:{src:`/api/uploads/${big}`}}]}})
+    await a.request(`/attachments/${video}/policy`,'PUT',{policy:'include'})
+    const before = remote.blobs.size; assert.equal((await sync(a)).state,'idle'); assert.equal(Object.keys(remote.manifest().attachments).length,0)
+    assert.ok([...remote.blobs.values()].every(b=>b.length < 1024*1024)); assert.ok(remote.blobs.size >= before)
+    const after=await a.rpc('memory'); assert.ok(after.rss-memory.rss<128*1024*1024,'A 1 GiB video must not be buffered')
+    t.diagnostic(`Sparse 1 GiB video scenario: RSS delta ${after.rss-memory.rss} bytes; process heapUsed ${after.heapUsed} bytes (single test run, not a general benchmark).`)
+  })
+  await t.test('embedded images become deduplicated portable assets and excluded JSON video bytes never leave the device', async () => {
+    const imageUri=`data:image/png;base64,${png.toString('base64')}`, binary=Buffer.concat([Buffer.from([0,0,0,24]),Buffer.from('ftypisom'),Buffer.alloc(400)]).toString('base64')
+    await a.rpc('seed',{id:'inline-image',text:JSON.stringify({image:imageUri})})
+    await a.rpc('seed',{id:'inline-image-copy',text:JSON.stringify({image:imageUri})})
+    await a.rpc('seed',{id:'inline-video',text:JSON.stringify({type:'video',base64:binary,thumbnail:imageUri})})
+    const result=await sync(a); assert.equal(result.state,'idle',JSON.stringify(result))
+    const refs=remote.manifest().notes['inline-image'].attachments; assert.equal(refs.length,1)
+    assert.equal(Object.keys(remote.manifest().attachments).length,1)
+    assert.equal(await a.rpc('uploadExists',{id:refs[0].id}),true)
+    assert.ok((await a.rpc('page',{id:'inline-image'})).content_json.includes(imageUri))
+    assert.ok([...remote.blobs.values()].every(bytes=>!bytes.includes(Buffer.from(binary))))
+    assert.equal((await sync(b)).state,'idle'); assert.equal(await b.rpc('uploadExists',{id:refs[0].id}),true)
+  })
+  await t.test('public repository is rejected again before sending local changes', async () => {
+    remote.privateRepo=false; const before=remote.commits.size
+    const s=await sync(a); assert.equal(s.state,'error'); assert.equal(remote.commits.size,before)
+    assert.equal((await a.request('/preview','POST',{repository:'test/vault',branch:'main'})).data.code,'PUBLIC_REPOSITORY')
+    remote.privateRepo=true
+  })
+  await t.test('invalid manifest or unexpected repository file is rejected without local writes', async () => {
+    const head=remote.head, files=new Map(remote.files()); files.set('secrets.env',remote.blob(Buffer.from('never import'))); remote.commit(remote.tree(files),[head!])
+    const before=await a.rpc('page',{id:note}); assert.equal((await sync(a)).state,'error'); assert.deepEqual(await a.rpc('page',{id:note}),before); remote.head=head
+  })
+  await t.test('incompatible workspace is refused and preview reports incompatible repository contents', async () => {
+    const head=remote.head, files=new Map(remote.files()), m=remote.manifest(); m.workspaceId=randomUUID(); files.set('cathub/manifest.json',remote.blob(Buffer.from(JSON.stringify(m)))); remote.commit(remote.tree(files),[head!])
+    assert.equal((await sync(a)).state,'error'); assert.equal((await a.request('/preview','POST',{repository:'test/vault',branch:'main'})).data.compatible,false); remote.head=head
+    const badFiles=new Map(remote.files()); badFiles.set('unexpected.txt',remote.blob(Buffer.from('synthetic'))); remote.commit(remote.tree(badFiles),[head!])
+    assert.equal((await a.request('/preview','POST',{repository:'test/vault',branch:'main'})).data.compatible,false); remote.head=head
+  })
+  await t.test('concurrent branch changes are reread without force pushing', async () => {
+    await a.rpc('seed',{id:note,title:'Race-safe edit',text:'Race-safe edit'}); remote.race=true
+    const result=await sync(a); assert.equal(result.state,'idle',JSON.stringify(result)); assert.equal(remote.race,false)
+  })
+  await t.test('expired token errors are safe and never include credentials', async () => {
+    remote.expired=true; const result=await sync(a); assert.equal(result.state,'error'); assert.ok(!JSON.stringify(result).includes('synthetic-access-token')); remote.expired=false
+  })
+  await t.test('network/server unavailability keeps local notes intact', async () => {
+    remote.offline=true; const before=await a.rpc('page',{id:note}); assert.equal((await sync(a)).state,'offline'); assert.deepEqual(await a.rpc('page',{id:note}),before); remote.offline=false
+  })
+  await t.test('interruption is cancellable and a later sync recovers', async () => {
+    remote.delay=true; await a.request('/now','POST'); await a.request('/cancel','POST'); remote.delay=false
+    assert.equal((await sync(a)).state,'idle')
+  })
+  await t.test('legacy configuration survives and automatic transfers stay off by default', async () => {
+    const legacy=await a.rpc('legacy'); assert.equal(legacy.target_dir,'synthetic-legacy-directory'); assert.equal(legacy.activeIntervals,0); assert.equal(await a.rpc('timers'),0)
+    await a.request('/config','PUT',{autoSync:true}); assert.equal(await a.rpc('timers'),1)
+    await a.request('/config','PUT',{autoSync:true}); assert.equal(await a.rpc('timers'),1)
+    await a.request('/config','PUT',{autoSync:false}); assert.equal(await a.rpc('timers'),0)
+  })
+  await t.test('interrupted uploads resume already-created blobs after rate limiting', async () => {
+    for(let i=0;i<5;i++) await a.rpc('seed',{id:`resume-note-${i}`,text:`Resume synthetic ${i}`})
+    const head=remote.head, before=remote.blobWrites
+    remote.rateLimitAfterBlobs=before+2
+    assert.equal((await sync(a)).state,'error'); assert.equal(remote.head,head); assert.equal(remote.blobWrites,before+2)
+    remote.rateLimit=false;remote.rateLimitAfterBlobs=null;await a.rpc('tick',{ms:61000})
+    const posted=remote.blobWrites,result=await sync(a);assert.equal(result.state,'idle',JSON.stringify(result));assert.equal(remote.blobWrites-posted,4)
+    for(let i=0;i<5;i++) assert.ok(remote.manifest().notes[`resume-note-${i}`])
+  })
+  await t.test('GitHub rate limit creates a retry boundary and prevents aggressive retries', async () => {
+    remote.rateLimit=true; assert.equal((await sync(a)).state,'error'); const before=remote.requests.length
+    const result=await a.request('/now','POST'); assert.equal(result.status,429); assert.equal(result.data.code,'RATE_LIMIT'); assert.equal(remote.requests.length,before); remote.rateLimit=false
+  })
+  await t.test('disconnect retains notes, removes account credentials and disables timers', async () => {
+    const before=await b.rpc('page',{id:note})
+    await b.rpc('tick',{ms:3601000});remote.delay=true
+    const refreshing=b.request('/repositories')
+    assert.equal((await b.request('/disconnect','POST',{removeCredentials:true})).status,200)
+    assert.ok((await refreshing).status>=400,'Disconnect must abort an in-flight token renewal')
+    remote.delay=false
+    assert.deepEqual(await b.rpc('page',{id:note}),before); const status=(await b.request('/status')).data
+    assert.equal(status.connected,false); assert.equal(status.authenticated,false); assert.equal(await b.rpc('timers'),0)
+  })
+  await t.test('vault locking aborts tasks and clears scheduler and session credentials', async () => {
+    await a.request('/config','PUT',{autoSync:true}); await a.rpc('lock'); assert.equal(await a.rpc('timers'),0)
+    const status=await a.request('/status'); assert.equal(status.status,423); assert.equal(status.data.code,'LOCKED')
+    await a.rpc('unlock'); assert.equal((await a.request('/status')).data.authenticated,false)
+    const encryptedFiles:string[]=[]
+    const visit=(p:string)=>{for(const f of readdirSync(p,{withFileTypes:true})){const path=join(p,f.name);f.isDirectory()?visit(path):encryptedFiles.push(path)}}
+    visit(join(a.dir,'private'))
+    assert.ok(encryptedFiles.length>0); assert.ok(encryptedFiles.every(p=>readFileSync(p).subarray(0,8).toString()==='CATHUBV1'))
+  })
+  await t.test('tokens are absent from persistent files and logs', () => {
+    const visit=(path:string) => { for (const item of readdirSync(path,{withFileTypes:true})) {
+      const p=join(path,item.name); if (item.isDirectory()) visit(p)
+      else if (!item.name.endsWith('.png')) { const bytes=readFileSync(p); assert.ok(!bytes.includes(Buffer.from('synthetic-access-token'))); assert.ok(!bytes.includes(Buffer.from('synthetic-refresh-token'))) }
+    } }
+    visit(join(a.dir,'private')); visit(join(b.dir,'private'))
+    assert.ok(!a.logs().includes('synthetic-access-token')); assert.ok(!b.logs().includes('synthetic-access-token'))
+  })
+})
+
+test('embedded binary exclusions, portable references, thumbnails and malicious manifests', async () => {
+  const video=Buffer.concat([Buffer.from([0,0,0,24]),Buffer.from('ftypisom'),Buffer.alloc(400)]).toString('base64')
+  const payload={ type:'video',src:`data:video/mp4;base64,${video}`,json:JSON.stringify({base64:video}),thumbnail:`data:image/png;base64,${png.toString('base64')}`,path:'C:\\Users\\synthetic\\private.mp4' }
+  const clean=JSON.stringify(sanitize(payload,defaults,()=> 'inherit'))
+  assert.ok(!clean.includes(video)); assert.ok(!clean.includes('data:image')); assert.ok(!clean.includes('C:'))
+  const blocked=JSON.stringify(sanitize({image:`data:image/png;base64,${png.toString('base64')}`},{...defaults,syncImages:false},()=> 'inherit'))
+  assert.ok(!blocked.includes('data:image'))
+  assert.ok(JSON.stringify(sanitize(payload,defaults,()=> 'include')).includes('data:image/png'))
+  assert.ok(!JSON.stringify(sanitize(payload,defaults,()=> 'include')).includes(video))
+  assert.equal(allowedImage({name:'spoof.png',mime:'image/png',size:100},'include',defaults,Buffer.from(video,'base64')),false)
+  const m:Manifest={format:'cathub-github-sync',schemaVersion:1,workspaceId:randomUUID(),notes:{},attachments:{}}
+  assert.throws(()=>validateManifest({...m,schemaVersion:99}))
+  assert.throws(()=>validateManifest({...m,notes:{'../../escape':{}}}))
+  assert.throws(()=>validateManifest({...m,attachments:{'asset:test':{path:'../../escape'}}}))
+  const id='validation-note', stamp='2026-01-01T00:00:00.000Z'
+  const record={kind:'page' as const,page:{id,parentId:null,title:'Synthetic',content:{type:'doc',content:[{type:'paragraph',content:[{type:'text',text:'Synthetic'}]}]},tags:[],pinned:false,createdAt:stamp,updatedAt:stamp},meta:null}
+  const op={format:'cathub-folder-operation' as const,version:1 as const,workspaceId:m.workspaceId,id:randomUUID(),deviceId:randomUUID(),noteId:id,parents:[],at:stamp,record,hash:recordHash(record)}
+  m.notes[id]={hash:op.hash,path:`cathub/notes/${id}.json`,revision:op.id,deleted:false,parentId:null,attachments:[]}
+  assert.equal(validateRemoteOperation(op,m,id).hash,op.hash)
+  assert.throws(()=>validateRemoteOperation({...op,record:{...record,page:{...record.page,title:'Tampered'}}},m,id))
+  const unsafe=structuredClone(op);(unsafe.record.page.content as any).attrs={untrustedScript:'javascript:alert(1)'};unsafe.hash=recordHash(unsafe.record)
+  const unsafeManifest=structuredClone(m);unsafeManifest.notes[id].hash=unsafe.hash
+  assert.throws(()=>validateRemoteOperation(unsafe,unsafeManifest,id))
+  const cyclic=structuredClone(m);cyclic.notes[id].parentId=id
+  assert.throws(()=>validateManifest(cyclic))
+  const bytes=JSON.stringify(sanitize(JSON.stringify({type:'Buffer',data:[0,0,0,24,102,116,121,112,...new Array(128).fill(0)]}),defaults,()=> 'include'))
+  assert.ok(bytes.includes('cathub-local:'));assert.ok(!bytes.includes('102,116,121,112'))
+})
+
+test('HTTP network failures and oversized responses produce safe bounded errors', async () => {
+  const offline=new GitHubClient(async()=> 'fake',async()=>{throw new Error('secret response')})
+  await assert.rejects(()=>offline.request('/user'),(e:any)=>e.code==='OFFLINE' && !e.message.includes('secret'))
+  const tooLarge=new GitHubClient(async()=> 'fake',async()=>new Response('x'.repeat(200)))
+  await assert.rejects(()=>tooLarge.request('/user','GET',undefined,100),(e:any)=>e.code==='LIMIT_EXCEEDED')
+})

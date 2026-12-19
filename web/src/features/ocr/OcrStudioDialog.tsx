@@ -119,12 +119,24 @@ export function OcrStudioDialog({
   const dragStartRef = useRef<{ x: number; y: number } | null>(null)
   const fileInputRef = useRef<HTMLInputElement>(null)
   const abortRef = useRef<AbortController | null>(null)
+  const pdfSessionRef = useRef<PdfSession | null>(null)
+  const mountedRef = useRef(true)
 
   const clearPdf = useCallback(() => {
-    setPdfSession((prev) => {
-      prev?.destroy()
-      return null
-    })
+    pdfSessionRef.current?.destroy()
+    pdfSessionRef.current = null
+    setPdfSession(null)
+  }, [])
+
+  useEffect(() => {
+    mountedRef.current = true
+    return () => {
+      mountedRef.current = false
+      abortRef.current?.abort()
+      abortRef.current = null
+      pdfSessionRef.current?.destroy()
+      pdfSessionRef.current = null
+    }
   }, [])
 
   const renderPreviewFromRaw = useCallback((canvas: HTMLCanvasElement) => {
@@ -165,11 +177,19 @@ export function OcrStudioDialog({
         if (isPdf) {
           setSourceKind('pdf')
           const session = await loadPdfDocument(isFile ? input : `${input.href}?inline=1`)
+          if (!mountedRef.current) {
+            session.destroy()
+            return
+          }
+          pdfSessionRef.current?.destroy()
+          pdfSessionRef.current = session
           setPdfSession(session)
           setPdfPage(1)
           const canvas = await session.renderPageToCanvas(1)
+          if (!mountedRef.current) return
           renderPreviewFromRaw(canvas)
           const native = await session.extractPageText(1)
+          if (!mountedRef.current) return
           if (native) {
             setOutputText(`--- Página 1 ---\n${native}`)
             setTextOrigin('pdf-text')
@@ -180,6 +200,7 @@ export function OcrStudioDialog({
         } else {
           setSourceKind('image')
           const canvas = await loadImageToCanvas(isFile ? input : `${input.href}?inline=1`)
+          if (!mountedRef.current) return
           renderPreviewFromRaw(canvas)
           setStatus('Imagem carregada.')
         }
@@ -331,24 +352,38 @@ export function OcrStudioDialog({
 
   const runOfflineOcrAction = async () => {
     if (!rawCanvasRef.current || busy) return
+    abortRef.current?.abort()
+    const controller = new AbortController()
+    abortRef.current = controller
     setBusy(true)
     setStatus('Inicializando OCR offline…')
     try {
-      const processed = preprocessCanvas(rawCanvasRef.current, crop, enhanceContrast)
-      const text = await runLocalOcr(processed.canvas, ocrLang, (_pct, label) => setStatus(label))
+      const processed = preprocessCanvas(rawCanvasRef.current, crop, enhanceContrast, false)
+      const text = await runLocalOcr(
+        processed.canvas,
+        ocrLang,
+        (_pct, label) => {
+          if (mountedRef.current) setStatus(label)
+        },
+        controller.signal
+      )
+      if (!mountedRef.current || controller.signal.aborted) return
       const locatedText = text && sourceKind === 'pdf' ? `--- Página ${pdfPage} ---\n${text}` : text
       setOutputText(locatedText)
       setTextOrigin('ocr-local')
       if (locatedText.trim()) await indexExtractedText(locatedText, 'ocr-local')
+      if (!mountedRef.current) return
       setStatus(
         text
           ? `OCR concluído e disponível para a IA (${text.length.toLocaleString('pt-BR')} caracteres).`
           : 'Nenhum texto reconhecido.'
       )
     } catch (e) {
+      if (!mountedRef.current || controller.signal.aborted) return
       setStatus(e instanceof Error ? e.message : 'Falha no OCR offline')
     } finally {
-      setBusy(false)
+      if (abortRef.current === controller) abortRef.current = null
+      if (mountedRef.current) setBusy(false)
     }
   }
 

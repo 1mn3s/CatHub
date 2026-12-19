@@ -129,7 +129,12 @@ export function BackgroundChessDock({
   )
   const material = useMemo(() => getMaterialBalance(state), [state])
 
-  // Persist game to localStorage & plugin config
+  const saveConfigRef = useRef(onSavePluginConfig)
+  saveConfigRef.current = onSavePluginConfig
+  const expandedRef = useRef(expanded)
+  expandedRef.current = expanded
+
+  // Persist game to localStorage & plugin config (only when game/settings actually change)
   useEffect(() => {
     const payload: SavedBgGame = {
       fen: toFen(state),
@@ -146,10 +151,10 @@ export function BackgroundChessDock({
       /* ignore */
     }
     const timer = window.setTimeout(() => {
-      onSavePluginConfig({ savedGame: payload })
+      saveConfigRef.current({ savedGame: payload })
     }, 600)
     return () => window.clearTimeout(timer)
-  }, [state, moves, playerSide, aiLevel, boardTheme, soundEnabled, onSavePluginConfig])
+  }, [state, moves, playerSide, aiLevel, boardTheme, soundEnabled])
 
   // Background AI turn runner (continues even while minimized!)
   useEffect(() => {
@@ -164,7 +169,7 @@ export function BackgroundChessDock({
         const next = applyMove(state, result.bestMove)
         const uci = moveToUci(result.bestMove)
         setMoves((prev) => [...prev, uci])
-        if (!expanded) setUnreadReply(true)
+        if (!expandedRef.current) setUnreadReply(true)
         if (isInCheck(next, next.turn)) playChessSound('check', soundEnabled)
         else if (result.bestMove.captured) playChessSound('capture', soundEnabled)
         else playChessSound('move', soundEnabled)
@@ -177,7 +182,7 @@ export function BackgroundChessDock({
         aiTimerRef.current = null
       }
     }
-  }, [state, isOver, playerSide, aiLevel, soundEnabled, expanded])
+  }, [state, isOver, playerSide, aiLevel, soundEnabled])
 
   const selectedTargets = useMemo(() => {
     if (selectedSq === null) return new Map<number, Move>()

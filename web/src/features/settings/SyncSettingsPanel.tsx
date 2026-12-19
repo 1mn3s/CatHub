@@ -70,16 +70,17 @@ function fmtDate(iso: string | null) {
 }
 
 export function SyncSettingsPanel({
-  onSynced
+  onSynced,
+  onPrepareSync
 }: {
   onSynced?: (summary: string) => void
+  onPrepareSync?: () => Promise<boolean>
 }) {
   const [status, setStatus] = useState<SyncStatusPayload | null>(null)
   const [role, setRole] = useState<SyncRole>('off')
   const [serverUrl, setServerUrl] = useState('')
   const [password, setPassword] = useState('')
   const [e2eEnabled, setE2eEnabled] = useState(false)
-  const [syncAssets, setSyncAssets] = useState(false)
   const [tailscaleIp, setTailscaleIp] = useState('')
   const [savingNetwork, setSavingNetwork] = useState(false)
   const [copiedUrl, setCopiedUrl] = useState(false)
@@ -95,7 +96,6 @@ export function SyncSettingsPanel({
       setRole(data.role)
       setServerUrl(data.serverUrl)
       setE2eEnabled(data.e2eEnabled)
-      setSyncAssets(Boolean(data.syncAssets))
       setTailscaleIp(data.network?.tailscaleIp || data.network?.envTailscaleIp || '')
     } catch (e) {
       setFeedback({
@@ -120,14 +120,13 @@ export function SyncSettingsPanel({
           serverUrl,
           password: password || undefined,
           e2eEnabled,
-          syncAssets,
+          syncAssets: false,
           autoSyncMinutes: 0,
           resetCursor
         })
       })
       setStatus(next)
       setE2eEnabled(next.e2eEnabled)
-      setSyncAssets(Boolean(next.syncAssets))
       setPassword('')
       setFeedback({
         kind: 'ok',
@@ -179,6 +178,16 @@ export function SyncSettingsPanel({
     setSyncing(true)
     setFeedback(null)
     try {
+      if (onPrepareSync) {
+        const flushed = await onPrepareSync()
+        if (!flushed) {
+          setFeedback({
+            kind: 'err',
+            text: 'Salve ou resolva as alterações pendentes antes de sincronizar.'
+          })
+          return
+        }
+      }
       const res = await api<{
         ok: boolean
         summary: string
@@ -244,6 +253,7 @@ export function SyncSettingsPanel({
     <div className="usm-stack">
       <section className="usm-card">
         <h4><Lock size={16} /> Sincronização entre dispositivos (Rede / Tailscale)</h4>
+        <p>Sincronize somente notas e links com o celular. Arquivos da galeria ficam fora da transferência.</p>
         <p>Use a mesma senha mestra no cofre e no sincronizador de cada dispositivo. Com o cofre ativo, a transferência criptografada é obrigatória. Senhas diferentes interrompem a sincronização sem importar as notas.</p>
         <p className="usm-hint">Sincronização também replica exclusões. Para cópias versionadas nesta máquina, pendrive ou nuvem local, use a aba <strong>Dados &amp; Backup</strong>.</p>
         {status?.localVaultEnabled && <p className="usm-hint">Cofre local ativo: informe exatamente sua senha mestra, incluindo espaços. Para alterar a senha compartilhada, coordene a migração das notas em todos os dispositivos e no servidor.</p>}
@@ -439,30 +449,7 @@ export function SyncSettingsPanel({
             </p>
           </div>
 
-          <div className="usm-field-row">
-            <span className="usm-field-label">Anexos da Galeria</span>
-            <div className="usm-segmented">
-              <button
-                type="button"
-                className={!syncAssets ? 'active' : ''}
-                onClick={() => setSyncAssets(false)}
-              >
-                Somente imagens das notas
-              </button>
-              <button
-                type="button"
-                className={syncAssets ? 'active' : ''}
-                onClick={() => setSyncAssets(true)}
-              >
-                Incluir PDFs, vídeos e arquivos
-              </button>
-            </div>
-            <p className="usm-hint">
-              {syncAssets
-                ? 'Sincroniza anexos de /workspace/assets referenciados nas notas (até 25 MB por arquivo). Os backups JSON das notas continuam excluindo esses anexos.'
-                : 'Desativado por padrão. Apenas imagens coladas nas notas entram na sincronização; PDFs e vídeos ficam locais.'}
-            </p>
-          </div>
+          <p className="usm-hint">Somente notas, organização e links. Imagens, vídeos, PDFs, documentos e demais anexos não são enviados nem baixados pela sincronização. O envio de arquivos fica para uma solicitação manual futura.</p>
 
           <div className="usm-field-row">
             <span className="usm-field-label">Frequência</span>

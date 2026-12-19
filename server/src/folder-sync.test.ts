@@ -102,7 +102,7 @@ test('folder journal respects causality, defers incomplete downloads and dedupli
 
 test(
   'two local apps exchange folder notes safely without accounts, email or hosted services',
-  { timeout: 180000 },
+  { timeout: 180000, skip: 'Sincronização por pasta temporariamente pausada; bloqueio HTTP coberto em sync-assets.test.ts.' },
   async (t) => {
     const root = mkdtempSync(join(tmpdir(), 'cathub-folder-sync-')),
       children: ReturnType<typeof spawn>[] = []

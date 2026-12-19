@@ -1,9 +1,10 @@
-import { execFile } from 'node:child_process'
-import { createReadStream, existsSync, mkdtempSync, readdirSync, rmSync, statSync } from 'node:fs'
-import { homedir, tmpdir, platform } from 'node:os'
+import { execFile, spawn } from 'node:child_process'
+import type { ChildProcess } from 'node:child_process'
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, statSync } from 'node:fs'
+import { homedir, platform } from 'node:os'
 import { extname, join } from 'node:path'
-import { Readable } from 'node:stream'
 import { promisify } from 'node:util'
+import { DATA_DIR } from '../../config.js'
 import { AppError } from '../../http/errors.js'
 import { assertOutboundUrlAllowed, safeOutboundFetch } from '../../http/outbound-policy.js'
 import { workspaceServiceFor, workspaceStoreFor } from '../local-workspace/routes.js'
@@ -16,9 +17,73 @@ type DownloadOptions = {
   resolveDns?: boolean
   fetchFn?: typeof fetch
   onProgress?: (progress: VideoDownloadProgress) => void
+  signal?: AbortSignal
 }
 
 const execFileAsync = promisify(execFile)
+const MAX_CONCURRENT_RESOLVES = 2
+let activeResolves = 0
+const CAP_CACHE_TTL_MS = 5 * 60_000
+let cachedYtDlp: { value: BinaryInvocation; at: number } | null = null
+let cachedFfmpeg: { value: { available: boolean; version: string | null }; at: number } | null = null
+
+function videoTempRoot(): string {
+  const dir = join(DATA_DIR, '.cathub', 'tmp-video')
+  mkdirSync(dir, { recursive: true })
+  return dir
+}
+
+export function cleanupOrphanVideoTempDirs(): void {
+  const root = join(DATA_DIR, '.cathub', 'tmp-video')
+  if (!existsSync(root)) return
+  try {
+    for (const name of readdirSync(root)) {
+      if (!name.startsWith('cathub-video-')) continue
+      try {
+        rmSync(join(root, name), { recursive: true, force: true })
+      } catch {
+        /* ignore locked/busy entries */
+      }
+    }
+  } catch {
+    /* ignore */
+  }
+}
+
+function killProcessTree(child: ChildProcess): void {
+  const pid = child.pid
+  if (!pid) return
+  try {
+    if (process.platform === 'win32') {
+      const killer = spawn('taskkill', ['/PID', String(pid), '/T', '/F'], {
+        windowsHide: true,
+        stdio: 'ignore'
+      })
+      killer.unref()
+    } else {
+      try {
+        process.kill(-pid, 'SIGTERM')
+      } catch {
+        try { child.kill('SIGTERM') } catch { /* ignore */ }
+      }
+      setTimeout(() => {
+        try { process.kill(-pid, 'SIGKILL') } catch { /* ignore */ }
+      }, 1000).unref()
+    }
+  } catch {
+    try { child.kill('SIGKILL') } catch { /* ignore */ }
+  }
+}
+
+function safeRemoveTempDir(dir: string): void {
+  try {
+    rmSync(dir, { recursive: true, force: true })
+  } catch {
+    setTimeout(() => {
+      try { rmSync(dir, { recursive: true, force: true }) } catch { /* ignore */ }
+    }, 1500).unref()
+  }
+}
 
 const VIDEO_EXT_TO_MIME: Record<string, string> = {
   mp4: 'video/mp4',
@@ -137,6 +202,9 @@ type BinaryInvocation = {
 }
 
 async function resolveYtDlp(): Promise<BinaryInvocation> {
+  if (cachedYtDlp && Date.now() - cachedYtDlp.at < CAP_CACHE_TTL_MS) {
+    return cachedYtDlp.value
+  }
   const candidates: Array<{ cmd: string; prefixArgs: string[] }> = [{ cmd: 'yt-dlp', prefixArgs: [] }]
   const os = platform()
   if (os === 'win32') {
@@ -164,14 +232,27 @@ async function resolveYtDlp(): Promise<BinaryInvocation> {
   for (const candidate of candidates) {
     const res = await probeBinary(candidate.cmd, [...candidate.prefixArgs, '--version'])
     if (res.available) {
-      return { ...candidate, available: true, version: res.version }
+      const value = { ...candidate, available: true, version: res.version }
+      cachedYtDlp = { value, at: Date.now() }
+      return value
     }
   }
-  return { cmd: 'yt-dlp', prefixArgs: [], available: false, version: null }
+  const value = { cmd: 'yt-dlp', prefixArgs: [], available: false, version: null }
+  cachedYtDlp = { value, at: Date.now() }
+  return value
+}
+
+async function resolveFfmpeg(): Promise<{ available: boolean; version: string | null }> {
+  if (cachedFfmpeg && Date.now() - cachedFfmpeg.at < CAP_CACHE_TTL_MS) {
+    return cachedFfmpeg.value
+  }
+  const value = await probeBinary('ffmpeg', ['-version'])
+  cachedFfmpeg = { value, at: Date.now() }
+  return value
 }
 
 export async function probeVideoCapabilities() {
-  const [ytDlp, ffmpeg] = await Promise.all([resolveYtDlp(), probeBinary('ffmpeg', ['-version'])])
+  const [ytDlp, ffmpeg] = await Promise.all([resolveYtDlp(), resolveFfmpeg()])
   const os = platform()
   const installHint =
     os === 'win32'
@@ -447,6 +528,11 @@ async function downloadDirectVideo(
   }
 ): Promise<VideoRecord | null> {
   const controller = new AbortController()
+  const onExternalAbort = () => controller.abort()
+  if (options?.signal) {
+    if (options.signal.aborted) throw new AppError('Download cancelado.', 499 as 400)
+    options.signal.addEventListener('abort', onExternalAbort, { once: true })
+  }
   const timer = setTimeout(() => controller.abort(), 10 * 60 * 1000)
   try {
     const parsedInitial = new URL(url)
@@ -535,11 +621,15 @@ async function downloadDirectVideo(
     const fileName = sanitizeFileName(title, ext)
 
     const started = Date.now()
+    let lastProgressAt = 0
     const totalBytes = Number.isFinite(contentLength) && contentLength > 0 ? contentLength : null
     options?.onProgress?.({ ...initialVideoProgress(), stage: 'downloading', totalBytes })
     const saved = await workspaceServiceFor(userId).saveAssetStream(
       limitByteStream(response.body, MAX_VIDEO_BYTES, (downloadedBytes) => {
-        const speed = downloadedBytes / Math.max(0.001, (Date.now() - started) / 1000)
+        const nowMs = Date.now()
+        if (nowMs - lastProgressAt < 250 && (!totalBytes || downloadedBytes < totalBytes)) return
+        lastProgressAt = nowMs
+        const speed = downloadedBytes / Math.max(0.001, (nowMs - started) / 1000)
         options?.onProgress?.({
           stage: 'downloading', downloadedBytes, totalBytes,
           speedBytesPerSecond: speed,
@@ -549,31 +639,37 @@ async function downloadDirectVideo(
       fileName
     )
     options?.onProgress?.({ ...initialVideoProgress(), stage: 'saving' })
-    const info = await workspaceServiceFor(userId).assetInfo(saved.id)
-    const meta: StoredVideoMeta = {
-      title,
-      fileName,
-      mimeType,
-      sourceUrl: url,
-      duration: null,
-      uploader: new URL(finalUrl).hostname,
-      createdAt: new Date().toISOString()
-    }
-    await saveVideoMetadata(userId, saved.id, meta)
-    return {
-      id: saved.id,
-      title: meta.title,
-      fileName: meta.fileName,
-      mimeType: meta.mimeType,
-      size: info.size,
-      src: `/api/workspace/assets/${encodeURIComponent(saved.id)}?inline=1`,
-      sourceUrl: meta.sourceUrl,
-      duration: null,
-      uploader: meta.uploader,
-      createdAt: meta.createdAt
+    try {
+      const info = await workspaceServiceFor(userId).assetInfo(saved.id)
+      const meta: StoredVideoMeta = {
+        title,
+        fileName,
+        mimeType,
+        sourceUrl: url,
+        duration: null,
+        uploader: new URL(finalUrl).hostname,
+        createdAt: new Date().toISOString()
+      }
+      await saveVideoMetadata(userId, saved.id, meta)
+      return {
+        id: saved.id,
+        title: meta.title,
+        fileName: meta.fileName,
+        mimeType: meta.mimeType,
+        size: info.size,
+        src: `/api/workspace/assets/${encodeURIComponent(saved.id)}?inline=1`,
+        sourceUrl: meta.sourceUrl,
+        duration: null,
+        uploader: meta.uploader,
+        createdAt: meta.createdAt
+      }
+    } catch (error) {
+      await workspaceServiceFor(userId).deleteAsset(saved.id).catch(() => {})
+      throw error
     }
   } finally {
     clearTimeout(timer)
+    options?.signal?.removeEventListener('abort', onExternalAbort)
   }
 }
 
@@ -615,7 +711,7 @@ export async function downloadVideoFromUrl(
   }
 
   // 2. Check yt-dlp availability for YouTube, Vimeo, social/research video pages
-  const [ytDlp, ffmpeg] = await Promise.all([resolveYtDlp(), probeBinary('ffmpeg', ['-version'])])
+  const [ytDlp, ffmpeg] = await Promise.all([resolveYtDlp(), resolveFfmpeg()])
   if (!ytDlp.available) {
     // Try direct video stream OR HTML <video> / og:video extraction before requiring yt-dlp
     const directFallback = await downloadDirectVideo(userId, rawUrl, customTitle, {
@@ -631,13 +727,16 @@ export async function downloadVideoFromUrl(
     )
   }
 
-  const tmpDir = mkdtempSync(join(tmpdir(), 'cathub-video-'))
+  const tmpDir = mkdtempSync(join(videoTempRoot(), 'cathub-video-'))
   try {
+    if (options?.signal?.aborted) throw new AppError('Download cancelado.', 400)
     const args = [
       ...ytDlp.prefixArgs,
       '--no-playlist',
       '--no-warnings',
       '--restrict-filenames',
+      '--max-filesize',
+      '4G',
       '--retries',
       '4',
       '--fragment-retries',
@@ -668,35 +767,98 @@ export async function downloadVideoFromUrl(
       rawUrl
     ]
 
-    let stdout = ''
+    let infoJson: Record<string, unknown> = {}
     try {
-      const result = await new Promise<{ stdout: string }>((resolve, reject) => {
-        const child = execFile(ytDlp.cmd, args, {
-          timeout: 15 * 60 * 1000,
+      infoJson = await new Promise<Record<string, unknown>>((resolve, reject) => {
+        const child = spawn(ytDlp.cmd, args, {
           windowsHide: true,
-          maxBuffer: 2 * 1024 * 1024
-        }, (error, stdout, stderr) => {
-          if (error) reject(Object.assign(error, { stderr }))
-          else resolve({ stdout })
+          detached: process.platform !== 'win32',
+          stdio: ['ignore', 'pipe', 'pipe']
         })
-        // yt-dlp sends progress to stderr (some versions use stdout).
-        for (const output of [child.stdout, child.stderr]) {
+        let settled = false
+        let timedOut = false
+        let aborted = false
+        let lastJson: Record<string, unknown> = {}
+        let stderrTail = ''
+
+        const finish = (err?: Error) => {
+          if (settled) return
+          settled = true
+          clearTimeout(timeoutId)
+          options?.signal?.removeEventListener('abort', onAbort)
+          if (err) reject(err)
+          else resolve(lastJson)
+        }
+
+        const onAbort = () => {
+          aborted = true
+          killProcessTree(child)
+          finish(new AppError('Download cancelado.', 400))
+        }
+        if (options?.signal) {
+          if (options.signal.aborted) {
+            onAbort()
+            return
+          }
+          options.signal.addEventListener('abort', onAbort, { once: true })
+        }
+
+        const timeoutId = setTimeout(() => {
+          timedOut = true
+          killProcessTree(child)
+          finish(new Error('Tempo limite de 15 minutos excedido ao baixar o vídeo.'))
+        }, 15 * 60 * 1000)
+
+        const handleLine = (line: string, isStdout: boolean) => {
+          const trimmed = line.trim()
+          if (!trimmed) return
+          const progress = parseVideoProgress(trimmed)
+          if (progress) {
+            options?.onProgress?.(progress)
+            return
+          }
+          if (isStdout && trimmed.startsWith('{') && trimmed.endsWith('}')) {
+            try {
+              const parsed = JSON.parse(trimmed)
+              if (parsed && typeof parsed === 'object') {
+                lastJson = parsed as Record<string, unknown>
+              }
+            } catch { /* ignore non-JSON stdout lines */ }
+          } else if (!isStdout) {
+            stderrTail = (stderrTail + '\n' + trimmed).slice(-16 * 1024)
+          }
+        }
+
+        for (const [stream, isStdout] of [
+          [child.stdout, true] as const,
+          [child.stderr, false] as const
+        ]) {
           let pending = ''
-          output?.on('data', (chunk: string | Buffer) => {
+          stream?.on('data', (chunk: string | Buffer) => {
             pending += chunk.toString()
             const lines = pending.split(/[\r\n]+/)
             pending = lines.pop() || ''
-            for (const line of lines) {
-              const progress = parseVideoProgress(line)
-              if (progress) options?.onProgress?.(progress)
-            }
-            // Metadata lines can be huge; only progress lines need parsing.
+            for (const line of lines) handleLine(line, isStdout)
             if (pending.length > 64 * 1024) pending = ''
           })
+          stream?.on('end', () => {
+            if (pending) handleLine(pending, isStdout)
+            pending = ''
+          })
         }
+
+        child.on('error', (err) => finish(err))
+        child.on('close', (code) => {
+          if (aborted) return
+          if (timedOut) return
+          if (code === 0) finish()
+          else finish(Object.assign(new Error(`yt-dlp encerrou com código ${code}`), { stderr: stderrTail }))
+        })
       })
-      stdout = result.stdout
     } catch (error) {
+      if (options?.signal?.aborted || (error instanceof AppError && error.message === 'Download cancelado.')) {
+        throw new AppError('Download cancelado.', 400)
+      }
       // If yt-dlp fails on a regular web page, try direct/HTML video extraction as a rescue fallback.
       const htmlFallback = await downloadDirectVideo(userId, rawUrl, customTitle, {
         ...options,
@@ -712,21 +874,6 @@ export async function downloadVideoFromUrl(
         .join(' ')
         .slice(0, 320)
       throw new AppError(`Não foi possível baixar o vídeo: ${detail}`, 502)
-    }
-
-    let infoJson: Record<string, unknown> = {}
-    const lines = stdout
-      .split(/\r?\n/)
-      .map((l) => l.trim())
-      .filter(Boolean)
-    for (let i = lines.length - 1; i >= 0; i--) {
-      try {
-        const parsed = JSON.parse(lines[i])
-        if (parsed && typeof parsed === 'object') {
-          infoJson = parsed as Record<string, unknown>
-          break
-        }
-      } catch {}
     }
 
     const downloadedFiles = readdirSync(tmpDir)
@@ -763,42 +910,49 @@ export async function downloadVideoFromUrl(
     const sourceUrl = normalizeSourceUrl(infoJson.webpage_url) || rawUrl
 
     options?.onProgress?.({ ...initialVideoProgress(), stage: 'saving' })
-    const webStream = Readable.toWeb(createReadStream(picked.full)) as ReadableStream<Uint8Array>
-    const saved = await workspaceServiceFor(userId).saveAssetStream(webStream, fileName)
-    const assetInfo = await workspaceServiceFor(userId).assetInfo(saved.id)
+    const saved = await workspaceServiceFor(userId).saveAssetFromFile(picked.full, fileName)
+    try {
+      const assetInfo = await workspaceServiceFor(userId).assetInfo(saved.id)
 
-    const meta: StoredVideoMeta = {
-      title,
-      fileName,
-      mimeType,
-      sourceUrl,
-      duration,
-      uploader,
-      createdAt: new Date().toISOString()
-    }
-    await saveVideoMetadata(userId, saved.id, meta)
+      const meta: StoredVideoMeta = {
+        title,
+        fileName,
+        mimeType,
+        sourceUrl,
+        duration,
+        uploader,
+        createdAt: new Date().toISOString()
+      }
+      await saveVideoMetadata(userId, saved.id, meta)
 
-    return {
-      id: saved.id,
-      title: meta.title,
-      fileName: meta.fileName,
-      mimeType: meta.mimeType,
-      size: assetInfo.size,
-      src: `/api/workspace/assets/${encodeURIComponent(saved.id)}?inline=1`,
-      sourceUrl: meta.sourceUrl,
-      duration: meta.duration,
-      uploader: meta.uploader,
-      createdAt: meta.createdAt
+      return {
+        id: saved.id,
+        title: meta.title,
+        fileName: meta.fileName,
+        mimeType: meta.mimeType,
+        size: assetInfo.size,
+        src: `/api/workspace/assets/${encodeURIComponent(saved.id)}?inline=1`,
+        sourceUrl: meta.sourceUrl,
+        duration: meta.duration,
+        uploader: meta.uploader,
+        createdAt: meta.createdAt
+      }
+    } catch (error) {
+      await workspaceServiceFor(userId).deleteAsset(saved.id).catch(() => {})
+      throw error
     }
   } finally {
-    rmSync(tmpDir, { recursive: true, force: true })
+    safeRemoveTempDir(tmpDir)
   }
 }
 
 export async function resolvePlaylistUrls(
   rawBody: unknown,
-  options?: { allowLocalhost?: boolean; resolveDns?: boolean }
+  options?: { allowLocalhost?: boolean; resolveDns?: boolean; signal?: AbortSignal }
 ): Promise<{ title: string | null; items: Array<{ url: string; title: string }> }> {
+  if (activeResolves >= MAX_CONCURRENT_RESOLVES) {
+    throw new AppError('Muitas leituras de playlist em andamento. Aguarde um instante.', 429)
+  }
   const body =
     rawBody && typeof rawBody === 'object' && !Array.isArray(rawBody)
       ? (rawBody as Record<string, unknown>)
@@ -814,6 +968,7 @@ export async function resolvePlaylistUrls(
     throw new AppError('Instale o yt-dlp para extrair vídeos de playlists.', 400)
   }
 
+  activeResolves++
   try {
     const args = [
       ...ytDlp.prefixArgs,
@@ -829,7 +984,8 @@ export async function resolvePlaylistUrls(
     const { stdout } = await execFileAsync(ytDlp.cmd, args, {
       timeout: 60_000,
       windowsHide: true,
-      maxBuffer: 16 * 1024 * 1024
+      maxBuffer: 4 * 1024 * 1024,
+      signal: options?.signal
     })
     const parsed = JSON.parse(stdout) as {
       title?: string
@@ -863,5 +1019,7 @@ export async function resolvePlaylistUrls(
   } catch (error) {
     if (error instanceof AppError) throw error
     throw new AppError('Não foi possível ler os vídeos desta playlist.', 502)
+  } finally {
+    activeResolves = Math.max(0, activeResolves - 1)
   }
 }

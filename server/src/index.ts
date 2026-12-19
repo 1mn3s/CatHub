@@ -3,13 +3,53 @@ import { createApp } from './app.js'
 import { config, DATA_DIR, UPLOAD_DIR } from './config.js'
 import { closeDb } from './persistence/connection.js'
 import { stopFolderAutoSyncSchedule } from './modules/sync/folder-sync.js'
+import { githubSync } from './modules/github-sync/service.js'
+import { stopMirrorSchedule } from './modules/backup/mirror.js'
 import { getLogFilePath, logFatal, logInfo, logWarn } from './diagnostics/logger.js'
 import { APP_VERSION } from './version.js'
 import { startNotebookWorker, stopNotebookWorker } from './modules/notebooks/service.js'
+import { videoDownloads } from './modules/plugin-runtime/video-downloads.js'
+import { cleanupOrphanVideoTempDirs } from './modules/plugin-runtime/video.js'
+
+let closing = false
+let server: ReturnType<typeof serve> | null = null
+const shutdown = (exitCode = 0) => {
+  if (closing) return
+  closing = true
+  stopFolderAutoSyncSchedule()
+  githubSync.stop()
+  stopNotebookWorker()
+  stopMirrorSchedule()
+  videoDownloads.cancelAll()
+  logInfo('server.shutdown', 'Encerrando servidor CatHub')
+  const finish = () => {
+    try {
+      closeDb()
+    } catch {
+      /* ignore */
+    }
+    process.exit(exitCode)
+  }
+  if (server) {
+    server.close(finish)
+    setTimeout(() => {
+      try {
+        ;(server as { closeAllConnections?: () => void } | null)?.closeAllConnections?.()
+      } catch {
+        /* ignore */
+      }
+    }, 1500).unref()
+  } else {
+    finish()
+    return
+  }
+  setTimeout(finish, 3000).unref()
+}
 
 process.on('uncaughtException', (err) => {
   logFatal('process.uncaughtException', err.message || 'Exceção não tratada', err)
   console.error('[FATAL uncaughtException]', err)
+  shutdown(1)
 })
 
 process.on('unhandledRejection', (reason) => {
@@ -22,7 +62,8 @@ process.on('warning', (warning) => {
   logWarn('process.warning', `${warning.name}: ${warning.message}`)
 })
 
-const app = createApp()
+cleanupOrphanVideoTempDirs()
+const app = createApp({ onShutdown: () => shutdown(0) })
 startNotebookWorker()
 logInfo('server.startup', 'Servidor CatHub iniciado', {
   version: APP_VERSION,
@@ -38,23 +79,7 @@ logInfo('server.startup', 'Servidor CatHub iniciado', {
 console.info(
   `[LM Study Hub] http://${config.host}:${config.port}  |  data: ${DATA_DIR}  |  logs: ${getLogFilePath()}`
 )
-const server = serve({ fetch: app.fetch, port: config.port, hostname: config.host })
+server = serve({ fetch: app.fetch, port: config.port, hostname: config.host })
 
-let closing = false
-const shutdown = () => {
-  if (closing) return
-  closing = true
-  stopFolderAutoSyncSchedule()
-  stopNotebookWorker()
-  logInfo('server.shutdown', 'Encerrando servidor CatHub')
-  server.close(() => {
-    closeDb()
-    process.exit(0)
-  })
-  setTimeout(() => {
-    closeDb()
-    process.exit(0)
-  }, 3000).unref()
-}
-process.once('SIGINT', shutdown)
-process.once('SIGTERM', shutdown)
+process.once('SIGINT', () => shutdown(0))
+process.once('SIGTERM', () => shutdown(0))

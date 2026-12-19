@@ -1,8 +1,13 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { mergeAttributes, Node } from '@tiptap/core'
 import { NodeViewWrapper, ReactNodeViewRenderer } from '@tiptap/react'
 import type { NodeViewProps } from '@tiptap/react'
 import { Download, ExternalLink, Film, Trash2 } from 'lucide-react'
+import {
+  GitHubUnavailableMedia,
+  invalidateLocalAssetProbe,
+  probeLocalAssetAvailability
+} from '../github-sync/GitHubUnavailableMedia'
 
 export type VideoBlockAttrs = {
   src: string
@@ -11,6 +16,7 @@ export type VideoBlockAttrs = {
   caption?: string
   mimeType?: string
   width?: number
+  size?: number | null
 }
 
 function safeVideoSrc(raw: unknown): string {
@@ -34,10 +40,15 @@ function safeExternalUrl(raw: unknown): string | null {
 }
 
 function VideoNodeView({ node, updateAttributes, deleteNode, selected }: NodeViewProps) {
-  const src = safeVideoSrc(node.attrs.src)
+  const rawSrc = typeof node.attrs.src === 'string' ? node.attrs.src : ''
+  const src = safeVideoSrc(rawSrc)
   const title = typeof node.attrs.title === 'string' && node.attrs.title.trim() ? node.attrs.title : 'Vídeo'
   const sourceUrl = safeExternalUrl(node.attrs.sourceUrl)
   const caption = typeof node.attrs.caption === 'string' ? node.attrs.caption : ''
+  const attrSize =
+    typeof node.attrs.size === 'number' && Number.isFinite(node.attrs.size) && node.attrs.size > 0
+      ? node.attrs.size
+      : null
   const width =
     typeof node.attrs.width === 'number' && node.attrs.width >= 25 && node.attrs.width <= 100
       ? node.attrs.width
@@ -45,19 +56,49 @@ function VideoNodeView({ node, updateAttributes, deleteNode, selected }: NodeVie
 
   const [editingCaption, setEditingCaption] = useState(false)
   const [captionDraft, setCaptionDraft] = useState(caption)
+  const [availability, setAvailability] = useState<'checking' | 'available' | 'unavailable'>('checking')
+  const [probedSize, setProbedSize] = useState<number | null>(null)
+  const [probeTick, setProbeTick] = useState(0)
 
-  if (!src) {
+  useEffect(() => {
+    if (!src) {
+      setAvailability('unavailable')
+      return
+    }
+    let alive = true
+    setAvailability('checking')
+    void probeLocalAssetAvailability(src).then((res) => {
+      if (!alive) return
+      setProbedSize(res.sizeBytes)
+      setAvailability(res.available ? 'available' : 'unavailable')
+    })
+    return () => {
+      alive = false
+    }
+  }, [src, probeTick])
+
+  if (!src || availability === 'unavailable') {
     return (
-      <NodeViewWrapper className="cathub-video-block cathub-video-block-invalid" contentEditable={false}>
-        <div className="cathub-video-head">
-          <span className="cathub-video-title">
-            <Film size={15} aria-hidden="true" />
-            <span>Vídeo indisponível</span>
-          </span>
-          <button type="button" className="cathub-video-btn danger" onClick={deleteNode} title="Remover bloco">
-            <Trash2 size={14} aria-hidden="true" />
-          </button>
-        </div>
+      <NodeViewWrapper
+        className={`cathub-video-block${selected ? ' is-selected' : ''}`}
+        data-cathub-video=""
+        contentEditable={false}
+        style={{ maxWidth: `${width}%` }}
+      >
+        <GitHubUnavailableMedia
+          kind="video"
+          filename={title}
+          sizeBytes={attrSize ?? probedSize}
+          originalSrc={rawSrc || src}
+          onRetry={
+            src
+              ? () => {
+                  invalidateLocalAssetProbe(src)
+                  setProbeTick((n) => n + 1)
+                }
+              : undefined
+          }
+        />
       </NodeViewWrapper>
     )
   }
@@ -128,13 +169,29 @@ function VideoNodeView({ node, updateAttributes, deleteNode, selected }: NodeVie
         </div>
       </div>
       <div className="cathub-video-stage">
-        <video
-          className="cathub-video-player"
-          controls
-          preload="metadata"
-          playsInline
-          src={src}
-        />
+        {availability === 'checking' ? (
+          <div className="ghs-media-unavailable" role="status">
+            <div className="ghs-media-unavailable-icon" aria-hidden="true">
+              <Film size={16} />
+            </div>
+            <div className="ghs-media-unavailable-body">
+              <div className="ghs-media-unavailable-title">{title}</div>
+              <div className="ghs-media-unavailable-sub">Verificando disponibilidade local…</div>
+            </div>
+          </div>
+        ) : (
+          <video
+            className="cathub-video-player"
+            controls
+            preload="none"
+            playsInline
+            src={src}
+            onError={() => {
+              invalidateLocalAssetProbe(src)
+              setAvailability('unavailable')
+            }}
+          />
+        )}
       </div>
       <div className="cathub-video-foot">
         {editingCaption ? (
@@ -188,7 +245,8 @@ export const VideoBlock = Node.create({
       sourceUrl: { default: null },
       caption: { default: '' },
       mimeType: { default: 'video/mp4' },
-      width: { default: 100 }
+      width: { default: 100 },
+      size: { default: null }
     }
   },
 

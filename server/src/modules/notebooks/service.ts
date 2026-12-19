@@ -85,6 +85,7 @@ export function update(uid: string, id: string, input: unknown) {
     }
   })()
   for (const source of sources(id)) scopes.set(source.id, resolveFolderLockScope(uid))
+  wakeNotebookWorker()
   return detail(uid, id)
 }
 export function remove(uid: string, id: string) {
@@ -119,6 +120,7 @@ export function addSource(uid: string, id: string, input: unknown) {
     VALUES(?,?,?,?,?,?,?,?,?,?,?,?)`).run(sourceId, id, kind, original, title, text, text.length, asset, book.embedding_model ? 'queued' : 'off', digest(text), date, date)
   scopes.set(sourceId, resolveFolderLockScope(uid))
   stmt('UPDATE analysis_notebooks SET updated_at=? WHERE id=?').run(date, id)
+  wakeNotebookWorker()
   return detail(uid, id)
 }
 function sourceFor(uid: string, id: string, sourceId: string) {
@@ -133,6 +135,7 @@ function reset(source: Source, text: string, title: string, asset: string, seman
     stmt(`UPDATE analysis_sources SET text=?,text_length=?,title=?,asset_url=?,digest=?,status='queued',cursor=0,chunk_count=0,
       semantic_status=?,error='',revision=revision+1,updated_at=? WHERE id=?`).run(text, text.length, title, asset, digest(text), semantic ? 'queued' : 'off', now(), source.id)
   })()
+  wakeNotebookWorker()
 }
 export function changeSource(uid: string, id: string, sourceId: string, input: unknown) {
   const source = sourceFor(uid, id, sourceId), data = object(input)
@@ -183,17 +186,40 @@ async function embed(book: Notebook, texts: string[], signal?: AbortSignal): Pro
   })
 }
 
-let timer: ReturnType<typeof setInterval> | undefined
+let timer: ReturnType<typeof setTimeout> | undefined
+let workerStarted = false
 let busy = false, recoveredEpoch = -1
-export function startNotebookWorker() {
-  if (timer) return
-  timer = setInterval(() => { void processNotebookQueue().catch(() => { /* Locked/closed vault: resume next tick. */ }) }, 500)
+
+function scheduleNotebookTick(delayMs: number) {
+  if (!workerStarted) return
+  if (timer) clearTimeout(timer)
+  timer = setTimeout(() => {
+    timer = undefined
+    void processNotebookQueue()
+      .then((didWork) => scheduleNotebookTick(didWork ? 500 : 15_000))
+      .catch(() => scheduleNotebookTick(5_000))
+  }, delayMs)
   timer.unref()
 }
-export function stopNotebookWorker() { clearInterval(timer); timer = undefined }
+
+export function wakeNotebookWorker() {
+  if (!workerStarted) return
+  scheduleNotebookTick(50)
+}
+
+export function startNotebookWorker() {
+  if (workerStarted) return
+  workerStarted = true
+  scheduleNotebookTick(500)
+}
+export function stopNotebookWorker() {
+  workerStarted = false
+  if (timer) clearTimeout(timer)
+  timer = undefined
+}
 /** One bounded batch per tick; SQLite is the durable queue and checkpoint. */
-export async function processNotebookQueue() {
-  if (busy || offlineVault.locked || !db.open) return
+export async function processNotebookQueue(): Promise<boolean> {
+  if (busy || offlineVault.locked || !db.open) return false
   busy = true
   try {
     if (recoveredEpoch !== offlineVault.epoch) {
@@ -204,25 +230,27 @@ export async function processNotebookQueue() {
     const row = stmt(`SELECT s.*,n.user_id FROM analysis_sources s JOIN analysis_notebooks n ON n.id=s.notebook_id
       WHERE s.status IN ('queued','indexing') OR (s.status='ready' AND s.semantic_status IN ('queued','indexing'))
       ORDER BY CASE WHEN s.status='ready' THEN 1 ELSE 0 END,s.updated_at,s.id LIMIT 1`).get() as (Source & { user_id: string }) | undefined
-    if (!row) return
+    if (!row) return false
     await runWithFolderLockScope(scopes.get(row.id) || `local:${row.user_id}`, async () => {
       const book = notebook(row.user_id, row.notebook_id), epoch = offlineVault.epoch
       const valid = () => db.open && !offlineVault.locked && epoch === offlineVault.epoch &&
         (stmt('SELECT revision FROM analysis_sources WHERE id=?').get(row.id) as { revision: number } | undefined)?.revision === row.revision && readable(row.user_id, row)
-      if (!readable(row.user_id, row)) { stmt("UPDATE analysis_sources SET status='blocked',error='Desbloqueie ou restaure a fonte e reprocese.' WHERE id=?").run(row.id); return }
+      if (!readable(row.user_id, row)) { stmt("UPDATE analysis_sources SET status='blocked',error='Desbloqueie ou restaure a fonte e reprocese.' WHERE id=?").run(row.id); scopes.delete(row.id); return }
       try {
         if (row.status !== 'ready') {
           const batch = chunkText(row.text, row.cursor, 32)
+          const doneChunking = batch.cursor >= row.text.length
           db.transaction(() => {
             const current = stmt('SELECT cursor,revision,status FROM analysis_sources WHERE id=?').get(row.id) as { cursor: number; revision: number; status: string } | undefined
             if (!current || current.cursor !== row.cursor || current.revision !== row.revision || current.status === 'ready') return
             batch.chunks.forEach((chunk, i) => stmt(`INSERT OR IGNORE INTO analysis_chunks(id,source_id,ordinal,start,end,page,line,section,text)
               VALUES(?,?,?,?,?,?,?,?,?)`).run(randomUUID(), row.id, row.chunk_count + i, chunk.start, chunk.end, chunk.page, chunk.line, chunk.section, chunk.text))
-            stmt('UPDATE analysis_sources SET cursor=?,chunk_count=chunk_count+?,status=?,updated_at=? WHERE id=?').run(batch.cursor, batch.chunks.length, batch.cursor >= row.text.length ? 'ready' : 'indexing', now(), row.id)
+            stmt('UPDATE analysis_sources SET cursor=?,chunk_count=chunk_count+?,status=?,updated_at=? WHERE id=?').run(batch.cursor, batch.chunks.length, doneChunking ? 'ready' : 'indexing', now(), row.id)
           }).immediate()
+          if (doneChunking && !book.embedding_model) scopes.delete(row.id)
         } else if (book.embedding_model) {
           const batch = stmt('SELECT * FROM analysis_chunks WHERE source_id=? AND embedding_json IS NULL ORDER BY ordinal LIMIT 8').all(row.id) as Chunk[]
-          if (!batch.length) { stmt("UPDATE analysis_sources SET semantic_status='ready',error='' WHERE id=?").run(row.id); return }
+          if (!batch.length) { stmt("UPDATE analysis_sources SET semantic_status='ready',error='' WHERE id=?").run(row.id); scopes.delete(row.id); return }
           stmt("UPDATE analysis_sources SET semantic_status='indexing' WHERE id=?").run(row.id)
           const vectors = await embed(book, batch.map(chunk => chunk.text))
           if (!valid()) return
@@ -233,14 +261,19 @@ export async function processNotebookQueue() {
             batch.forEach((chunk, i) => stmt('UPDATE analysis_chunks SET embedding_json=? WHERE id=?').run(JSON.stringify(vectors[i]), chunk.id))
             stmt('UPDATE analysis_sources SET updated_at=? WHERE id=?').run(now(), row.id)
           })()
-        } else stmt("UPDATE analysis_sources SET semantic_status='off' WHERE id=?").run(row.id)
+        } else {
+          stmt("UPDATE analysis_sources SET semantic_status='off' WHERE id=?").run(row.id)
+          scopes.delete(row.id)
+        }
       } catch (error) {
         if (!valid()) return
+        scopes.delete(row.id)
         stmt(`UPDATE analysis_sources SET status=?,semantic_status=?,error=?,updated_at=? WHERE id=?`).run(
           row.status === 'ready' ? 'ready' : 'error', row.status === 'ready' ? 'error' : row.semantic_status,
           error instanceof Error ? error.message.slice(0, 300) : 'Falha no processamento', now(), row.id)
       }
     })
+    return true
   } finally { busy = false }
 }
 
@@ -278,14 +311,18 @@ export async function search(uid: string, id: string, query: string, maxChars = 
     try {
       const [vector] = await embed(book, [query.slice(0, 4000)], signal)
       const candidates: Array<{ chunk: Chunk; similarity: number }> = []
-      // Stream the vectors: do not materialize an entire notebook's embeddings in memory.
+      // Stream the vectors: prune in batches instead of re-sorting on every chunk.
       for (const row of stmt(`SELECT * FROM analysis_chunks WHERE source_id IN (${placeholders}) AND embedding_json IS NOT NULL`).iterate(...ids)) {
         const chunk = row as Chunk, similarity = cosine(vector, JSON.parse(chunk.embedding_json!) as number[])
         if (similarity <= 0) continue
         candidates.push({ chunk, similarity })
-        candidates.sort((a, b) => b.similarity - a.similarity)
-        if (candidates.length > 100) candidates.pop()
+        if (candidates.length >= 200) {
+          candidates.sort((a, b) => b.similarity - a.similarity)
+          candidates.length = 100
+        }
       }
+      candidates.sort((a, b) => b.similarity - a.similarity)
+      if (candidates.length > 100) candidates.length = 100
       rank(candidates.map(c => c.chunk), 1)
       mode = 'hybrid'
     } catch {

@@ -37,37 +37,45 @@ export async function loadPdfDocument(source: File | string): Promise<PdfSession
 
   const extractPageText = async (pageNum: number) => {
     const page = await pdf.getPage(pageNum)
-    const content = await page.getTextContent()
-    const lines: string[] = []
-    let currentLine = ''
-    for (const item of content.items) {
-      if (!('str' in item)) continue
-      currentLine += item.str
-      if ('hasEOL' in item && item.hasEOL) {
-        lines.push(currentLine.trimEnd())
-        currentLine = ''
-      } else {
-        currentLine += ' '
+    try {
+      const content = await page.getTextContent()
+      const lines: string[] = []
+      let currentLine = ''
+      for (const item of content.items) {
+        if (!('str' in item)) continue
+        currentLine += item.str
+        if ('hasEOL' in item && item.hasEOL) {
+          lines.push(currentLine.trimEnd())
+          currentLine = ''
+        } else {
+          currentLine += ' '
+        }
       }
+      if (currentLine.trim()) lines.push(currentLine.trimEnd())
+      return lines
+        .join('\n')
+        .replace(/[ \t]{2,}/g, ' ')
+        .replace(/\n{3,}/g, '\n\n')
+        .trim()
+    } finally {
+      try { page.cleanup() } catch { /* ignore */ }
     }
-    if (currentLine.trim()) lines.push(currentLine.trimEnd())
-    return lines
-      .join('\n')
-      .replace(/[ \t]{2,}/g, ' ')
-      .replace(/\n{3,}/g, '\n\n')
-      .trim()
   }
 
   const renderPageToCanvas = async (pageNum: number, scale = 1.75) => {
     const page = await pdf.getPage(pageNum)
-    const viewport = page.getViewport({ scale })
-    const canvas = document.createElement('canvas')
-    canvas.width = Math.max(1, Math.floor(viewport.width))
-    canvas.height = Math.max(1, Math.floor(viewport.height))
-    const ctx = canvas.getContext('2d')
-    if (!ctx) throw new Error('Canvas 2D indisponível no navegador.')
-    await page.render({ canvas, canvasContext: ctx, viewport }).promise
-    return canvas
+    try {
+      const viewport = page.getViewport({ scale })
+      const canvas = document.createElement('canvas')
+      canvas.width = Math.max(1, Math.floor(viewport.width))
+      canvas.height = Math.max(1, Math.floor(viewport.height))
+      const ctx = canvas.getContext('2d')
+      if (!ctx) throw new Error('Canvas 2D indisponível no navegador.')
+      await page.render({ canvas, canvasContext: ctx, viewport }).promise
+      return canvas
+    } finally {
+      try { page.cleanup() } catch { /* ignore */ }
+    }
   }
 
   const extractAllText = async (onProgress?: (done: number, total: number) => void) => {
@@ -119,7 +127,8 @@ export async function loadImageToCanvas(source: File | string): Promise<HTMLCanv
 export function preprocessCanvas(
   source: HTMLCanvasElement,
   crop: CropRect | null,
-  enhanceContrast: boolean
+  enhanceContrast: boolean,
+  encodeJpeg = true
 ): { canvas: HTMLCanvasElement; jpegBase64: string; dataUrl: string } {
   const sx = crop ? Math.max(0, Math.round(crop.x * source.width)) : 0
   const sy = crop ? Math.max(0, Math.round(crop.y * source.height)) : 0
@@ -150,6 +159,9 @@ export function preprocessCanvas(
     ctx.putImageData(imgData, 0, 0)
   }
 
+  if (!encodeJpeg) {
+    return { canvas: out, jpegBase64: '', dataUrl: '' }
+  }
   let quality = 0.86
   let dataUrl = out.toDataURL('image/jpeg', quality)
   while (dataUrl.length > 1_400_000 && quality > 0.4) {

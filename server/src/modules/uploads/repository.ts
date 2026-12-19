@@ -23,61 +23,35 @@ export function deleteUploadsByIds(userId: string, ids: string[]) {
   })()
   return count
 }
-export function listReferencedUploadStrings(userId: string): string[] {
-  const texts: string[] = []
-  const collect = (sql: string, ...params: unknown[]) => {
-    for (const row of stmt(sql).all(...params) as Array<{ t: string | null }>) {
-      if (row.t) texts.push(row.t)
+export function* iterateReferencedUploadStrings(userId: string): Generator<string> {
+  const queries: Array<[string, ...unknown[]]> = [
+    ['SELECT content_json AS t FROM pages WHERE user_id=?', userId],
+    ['SELECT content_json AS t FROM trashed_pages WHERE user_id=?', userId],
+    ['SELECT content_json AS t FROM note_snapshots WHERE user_id=?', userId],
+    ['SELECT snapshot_json AS t FROM page_revisions WHERE user_id=?', userId],
+    ['SELECT url AS t FROM knowledge_documents WHERE user_id=? AND deleted_at IS NULL', userId],
+    ['SELECT canonical_url AS t FROM knowledge_documents WHERE user_id=? AND deleted_at IS NULL', userId],
+    ['SELECT description AS t FROM knowledge_documents WHERE user_id=? AND deleted_at IS NULL', userId],
+    ['SELECT extracted_text AS t FROM knowledge_documents WHERE user_id=? AND deleted_at IS NULL', userId],
+    ['SELECT front AS t FROM flashcards WHERE user_id=?', userId],
+    ['SELECT back AS t FROM flashcards WHERE user_id=?', userId],
+    ['SELECT content AS t FROM chat_messages WHERE user_id=?', userId],
+    ['SELECT sources_json AS t FROM chat_message_sources WHERE user_id=?', userId],
+    ['SELECT l.content_json AS t FROM curriculum_lessons l JOIN curriculum_items i ON i.id=l.item_id WHERE i.user_id=?', userId],
+    ['SELECT r.data_json AS t FROM exercise_revisions r JOIN exercises e ON e.id=r.exercise_id WHERE e.user_id=?', userId],
+    ['SELECT answer_json AS t FROM exercise_attempts WHERE user_id=?', userId],
+    ['SELECT c.data_json AS t FROM exercise_corrections c JOIN exercise_attempts a ON a.id=c.attempt_id WHERE a.user_id=?', userId],
+    ['SELECT i.snapshot_json AS t FROM assessment_items i JOIN assessment_runs r ON r.id=i.run_id WHERE r.user_id=?', userId],
+    ['SELECT i.answer_json AS t FROM assessment_items i JOIN assessment_runs r ON r.id=i.run_id WHERE r.user_id=?', userId],
+    ['SELECT g.feedback AS t FROM assessment_grades g JOIN assessment_items i ON i.id=g.item_id JOIN assessment_runs r ON r.id=i.run_id WHERE r.user_id=?', userId]
+  ]
+  for (const [sql, ...params] of queries) {
+    for (const row of stmt(sql).iterate(...params) as Iterable<{ t: string | null }>) {
+      if (row.t) yield row.t
     }
   }
-  collect('SELECT content_json AS t FROM pages WHERE user_id=?', userId)
-  collect('SELECT content_json AS t FROM trashed_pages WHERE user_id=?', userId)
-  collect('SELECT content_json AS t FROM note_snapshots WHERE user_id=?', userId)
-  collect('SELECT snapshot_json AS t FROM page_revisions WHERE user_id=?', userId)
-  collect(
-    'SELECT url AS t FROM knowledge_documents WHERE user_id=? AND deleted_at IS NULL',
-    userId
-  )
-  collect(
-    'SELECT canonical_url AS t FROM knowledge_documents WHERE user_id=? AND deleted_at IS NULL',
-    userId
-  )
-  collect(
-    'SELECT description AS t FROM knowledge_documents WHERE user_id=? AND deleted_at IS NULL',
-    userId
-  )
-  collect(
-    'SELECT extracted_text AS t FROM knowledge_documents WHERE user_id=? AND deleted_at IS NULL',
-    userId
-  )
-  collect('SELECT front AS t FROM flashcards WHERE user_id=?', userId)
-  collect('SELECT back AS t FROM flashcards WHERE user_id=?', userId)
-  collect('SELECT content AS t FROM chat_messages WHERE user_id=?', userId)
-  collect('SELECT sources_json AS t FROM chat_message_sources WHERE user_id=?', userId)
-  collect(
-    'SELECT l.content_json AS t FROM curriculum_lessons l JOIN curriculum_items i ON i.id=l.item_id WHERE i.user_id=?',
-    userId
-  )
-  collect(
-    'SELECT r.data_json AS t FROM exercise_revisions r JOIN exercises e ON e.id=r.exercise_id WHERE e.user_id=?',
-    userId
-  )
-  collect('SELECT answer_json AS t FROM exercise_attempts WHERE user_id=?', userId)
-  collect(
-    'SELECT c.data_json AS t FROM exercise_corrections c JOIN exercise_attempts a ON a.id=c.attempt_id WHERE a.user_id=?',
-    userId
-  )
-  collect(
-    'SELECT i.snapshot_json AS t FROM assessment_items i JOIN assessment_runs r ON r.id=i.run_id WHERE r.user_id=?',
-    userId
-  )
-  collect(
-    'SELECT i.answer_json AS t FROM assessment_items i JOIN assessment_runs r ON r.id=i.run_id WHERE r.user_id=?',
-    userId
-  )
-  collect(
-    'SELECT g.feedback AS t FROM assessment_grades g JOIN assessment_items i ON i.id=g.item_id JOIN assessment_runs r ON r.id=i.run_id WHERE r.user_id=?',
-    userId
-  )
-  return texts
+}
+
+export function listReferencedUploadStrings(userId: string): string[] {
+  return [...iterateReferencedUploadStrings(userId)]
 }

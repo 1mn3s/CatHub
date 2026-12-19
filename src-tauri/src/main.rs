@@ -14,7 +14,7 @@ use std::{
 use tauri::{Manager, RunEvent, WebviewUrl, WebviewWindowBuilder, WindowEvent};
 
 #[cfg(unix)]
-use std::os::unix::fs::PermissionsExt;
+use std::os::unix::{fs::PermissionsExt, process::CommandExt as UnixCommandExt};
 #[cfg(windows)]
 use std::os::windows::{io::AsRawHandle, process::CommandExt};
 
@@ -86,18 +86,62 @@ fn attach_kill_on_close_job(child: &Child) -> Option<JobGuard> {
     }
 }
 
+fn generate_shutdown_token() -> String {
+    use std::collections::hash_map::RandomState;
+    use std::hash::{BuildHasher, Hasher};
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_nanos())
+        .unwrap_or(0);
+    let pid = std::process::id();
+    let mut out = String::with_capacity(64);
+    for i in 0u64..4 {
+        let mut h = RandomState::new().build_hasher();
+        h.write_u128(nanos);
+        h.write_u32(pid);
+        h.write_u64(i);
+        out.push_str(&format!("{:016x}", h.finish()));
+    }
+    out
+}
+
+fn request_graceful_shutdown(port: u16, token: &str) -> bool {
+    let addr = std::net::SocketAddr::from(([127, 0, 0, 1], port));
+    let Ok(mut stream) = TcpStream::connect_timeout(&addr, Duration::from_millis(400)) else {
+        return false;
+    };
+    let _ = stream.set_read_timeout(Some(Duration::from_millis(800)));
+    let _ = stream.set_write_timeout(Some(Duration::from_millis(500)));
+    if write!(
+        stream,
+        "POST /api/internal/shutdown HTTP/1.1\r\nHost: 127.0.0.1:{}\r\nOrigin: http://127.0.0.1:{}\r\nX-CatHub-Shutdown-Token: {}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
+        port, port, token
+    )
+    .is_err()
+    {
+        return false;
+    }
+    let mut response = String::new();
+    let _ = stream.take(1024).read_to_string(&mut response);
+    response.starts_with("HTTP/1.1 200 ")
+}
+
 struct Backend {
     child: Mutex<Option<Child>>,
+    port: u16,
+    shutdown_token: String,
     #[cfg(windows)]
     _job: Mutex<Option<JobGuard>>,
 }
 
 impl Backend {
-    fn new(child: Child) -> Self {
+    fn new(child: Child, port: u16, shutdown_token: String) -> Self {
         #[cfg(windows)]
         let job = attach_kill_on_close_job(&child);
         Self {
             child: Mutex::new(Some(child)),
+            port,
+            shutdown_token,
             #[cfg(windows)]
             _job: Mutex::new(job),
         }
@@ -106,8 +150,42 @@ impl Backend {
     fn stop(&self) {
         if let Ok(mut guard) = self.child.lock() {
             if let Some(mut child) = guard.take() {
-                let _ = child.kill();
-                let _ = child.wait();
+                if child.try_wait().ok().flatten().is_none() {
+                    if request_graceful_shutdown(self.port, &self.shutdown_token) {
+                        let deadline = Instant::now() + Duration::from_millis(3500);
+                        while Instant::now() < deadline {
+                            if child.try_wait().ok().flatten().is_some() {
+                                break;
+                            }
+                            thread::sleep(Duration::from_millis(50));
+                        }
+                    }
+                    if child.try_wait().ok().flatten().is_none() {
+                        #[cfg(unix)]
+                        {
+                            let _ = Command::new("kill")
+                                .args(["-TERM", "--", &format!("-{}", child.id())])
+                                .stdin(Stdio::null())
+                                .stdout(Stdio::null())
+                                .stderr(Stdio::null())
+                                .status();
+                            thread::sleep(Duration::from_millis(300));
+                        }
+                        if child.try_wait().ok().flatten().is_none() {
+                            #[cfg(unix)]
+                            {
+                                let _ = Command::new("kill")
+                                    .args(["-KILL", "--", &format!("-{}", child.id())])
+                                    .stdin(Stdio::null())
+                                    .stdout(Stdio::null())
+                                    .stderr(Stdio::null())
+                                    .status();
+                            }
+                            let _ = child.kill();
+                            let _ = child.wait();
+                        }
+                    }
+                }
             }
         }
         #[cfg(windows)]
@@ -488,20 +566,27 @@ fn main() {
             );
             let port = pick_desktop_port()?;
             let origin = format!("http://127.0.0.1:{}", port);
+            let shutdown_token = generate_shutdown_token();
 
-            let (stdout_cfg, stderr_cfg) = match log_file
-                .parent()
-                .map(fs::create_dir_all)
-                .transpose()
+            // Redirect Node stdout/stderr to a separate runtime log so cathub-debug.log
+            // stays unlocked on Windows and logger.ts can rotate it cleanly.
+            let runtime_log = data_dir.join("logs").join("cathub-runtime.log");
+            if let Some(parent) = runtime_log.parent() {
+                let _ = fs::create_dir_all(parent);
+            }
+            if let Ok(meta) = fs::metadata(&runtime_log) {
+                if meta.len() > 5 * 1024 * 1024 {
+                    let prev = data_dir.join("logs").join("cathub-runtime.prev.log");
+                    let _ = fs::remove_file(&prev);
+                    let _ = fs::rename(&runtime_log, &prev);
+                }
+            }
+            let (stdout_cfg, stderr_cfg) = match OpenOptions::new()
+                .create(true)
+                .append(true)
+                .open(&runtime_log)
                 .ok()
-                .flatten()
-                .and_then(|_| {
-                    OpenOptions::new()
-                        .create(true)
-                        .append(true)
-                        .open(&log_file)
-                        .ok()
-                }) {
+            {
                 Some(file) => match file.try_clone() {
                     Ok(cloned) => (Stdio::from(file), Stdio::from(cloned)),
                     Err(_) => (Stdio::null(), Stdio::from(file)),
@@ -521,6 +606,7 @@ fn main() {
                     runtime_dir.parent().unwrap_or(&runtime_dir),
                 )
                 .env("CATHUB_LOG_FILE", &log_file)
+                .env("CATHUB_SHUTDOWN_TOKEN", &shutdown_token)
                 .env("HOST", "127.0.0.1")
                 .env("PORT", port.to_string())
                 .env("PUBLIC_ORIGIN", &origin)
@@ -548,13 +634,15 @@ fn main() {
             }
             #[cfg(windows)]
             cmd.creation_flags(CREATE_NO_WINDOW);
+            #[cfg(unix)]
+            cmd.process_group(0);
 
             let child = cmd.spawn().map_err(|err| {
                 let msg = format!("Falha ao iniciar o servidor embutido: {}", err);
                 log_error(&msg);
                 msg
             })?;
-            let backend = Backend::new(child);
+            let backend = Backend::new(child, port, shutdown_token);
             let deadline = Instant::now() + Duration::from_secs(25);
             loop {
                 if let Ok(mut guard) = backend.child.lock() {
@@ -597,10 +685,9 @@ fn main() {
                     .build()?;
             let handle = app.handle().clone();
             window.on_window_event(move |event| {
-                if matches!(
-                    event,
-                    WindowEvent::CloseRequested { .. } | WindowEvent::Destroyed
-                ) {
+                // Stop the backend on Destroyed (and RunEvent::Exit), NOT CloseRequested,
+                // so WebView pagehide/beforeunload autosave flush reaches 127.0.0.1 first.
+                if matches!(event, WindowEvent::Destroyed) {
                     if let Some(state) = handle.try_state::<Backend>() {
                         state.stop();
                     }

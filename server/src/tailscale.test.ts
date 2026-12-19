@@ -91,6 +91,7 @@ test('Tailscale IP/MagicDNS validation, multi-origin PUBLIC_ORIGIN, and AI CGNAT
 })
 
 test('Tailscale integration: health CORS, dynamic /sync/network origin unlock, local-profile migration, and handshake rate limit', async () => {
+  process.env.CATHUB_ENABLE_LEGACY_SYNC = '1'
   const dir = mkdtempSync(join(tmpdir(), 'catstudy-tailscale-test-'))
   process.env.DATA_DIR = dir
   process.env.CATSTUDY_MODE = 'AUTHENTICATED'

@@ -1,5 +1,7 @@
 # Sincronizar notas por pasta
 
+> Temporariamente pausado: a interface, as rotas HTTP e o agendamento por pasta estão desativados enquanto a sincronização direta de notas pelo celular é priorizada. As configurações e os arquivos existentes foram preservados. As instruções abaixo ficam como referência para uma futura reativação. Consulte [Sincronização pelo celular](mobile-notes-sync.md).
+
 O CatHub troca arquivos por uma pasta escolhida no computador. O cliente do Google Drive, OneDrive, Syncthing ou outro sincronizador de pastas transporta esses arquivos entre seus dispositivos. O CatHub não mantém servidor central, banco hospedado, cadastro, remetente SMTP ou cobrança de armazenamento dessa sincronização. Com Drive/OneDrive, cada pessoa usa a própria conta e cota; com Syncthing, dispensa uma conta de armazenamento em nuvem, mas precisa dos dispositivos conectados ao mesmo tempo para transferir. Uma pasta local também funciona para testes ou cópia manual.
 
 ## Conectar
@@ -30,6 +32,14 @@ Ausência de um arquivo nunca significa exclusão de uma nota. Exclusões são e
 Não apague ou edite manualmente os arquivos da subpasta de sincronização. O histórico é preservado nessa pasta e ocupa espaço na conta do usuário. Cada arquivo admite até 64 MB; uma nota que excede esse tamanho permanece local com erro visível. Sincronização replica exclusões e não substitui os backups independentes em **Dados & Backup**.
 
 **Desconectar pasta** remove somente a configuração deste computador. Não apaga notas nem arquivos do provedor. O antigo fluxo por e-mail/Supabase foi retirado do aplicativo; migrações históricas do SQLite permanecem para preservar a compatibilidade com dados existentes.
+
+## Backups opcionais no Supabase ou Firebase
+
+Em **Configurações → Sincronização → Sua nuvem: Supabase ou Firebase**, você pode conectar diretamente seu próprio bucket privado do **Supabase Storage** ou do **Cloud Storage for Firebase** para testar a conexão, enviar backups versionados (`cathub-backup-<data>.json`), listar cópias remotas, restaurar ou remover versões antigas.
+
+As credenciais informadas são protegidas no cofre de segredos local do sistema operacional (DPAPI no Windows, Keychain no macOS ou Secret Service no Linux, com fallback local) e nunca retornam à interface. Quando o cofre local do CatHub está ativo, o backup enviado à nuvem vai criptografado automaticamente.
+
+Use buckets privados com autenticação por e-mail/senha e políticas RLS (Supabase) ou Security Rules (Firebase) restritas ao usuário autenticado — o prefixo aceita o marcador `{uid}` para isolar cada conta automaticamente. O backup JSON não inclui anexos de `/workspace/assets`; para sincronização automática contínua com anexos, use a sincronização por pasta. Consulte as [políticas de acesso do Supabase Storage](https://supabase.com/docs/guides/storage/security/access-control) e as [regras de segurança do Firebase Storage](https://firebase.google.com/docs/storage/security) e confira custos e cotas na sua conta do provedor.
 
 ## Seleção de módulos e recuperação
 

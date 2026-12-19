@@ -119,7 +119,12 @@ export class SaveQueue<T extends object, R> {
     entry.running = work
     const ok = await work
     entry.running = undefined
-    return ok ? this.flush(id) : false
+    if (!ok) return false
+    if (!entry.pending && !entry.lazy) {
+      this.entries.delete(id)
+      return true
+    }
+    return this.flush(id)
   }
   async flushAll() {
     for (const id of this.entries.keys()) if (!(await this.flush(id))) return false

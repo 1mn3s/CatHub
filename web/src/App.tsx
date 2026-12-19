@@ -22,7 +22,6 @@ import {
   CalendarDays,
   NotebookPen,
   Presentation,
-  RefreshCw,
   ScanText,
   Sparkles,
   Edit3,
@@ -41,7 +40,11 @@ import { useEditorPreferences } from './features/library/editorPreferences'
 import { DocumentTabs } from './features/library/DocumentTabs'
 import { useDocumentTabs } from './features/library/useDocumentTabs'
 import { usePageCache } from './features/library/usePageCache'
-import { useQuickSync } from './features/sync/useQuickSync'
+import { ENABLE_LEGACY_SYNC_PROVIDERS } from './features/github-sync/flags'
+import { GitHubSyncProvider } from './features/github-sync/useGitHubSync'
+import { GitHubSyncHeaderButton } from './features/github-sync/GitHubSyncStatus'
+import { GitHubConflictsHost } from './features/github-sync/GitHubConflictsDialog'
+import './features/github-sync/github-sync.css'
 import { ApiError, api, download } from './api'
 import { PageConflictDialog, extractDocText } from './features/library/PageConflictDialog'
 import type { PageConflictState } from './features/library/PageConflictDialog'
@@ -485,7 +488,8 @@ export default function App() {
   const activeId = useRef<string | null>(null)
   const pageRequest = useRef(0)
   const alertTimer = useRef<number | undefined>(undefined)
-  const draftStoreRef = useRef(createIndexedDbDraftStore<Page>())
+  const [draftStoreInstance] = useState(() => createIndexedDbDraftStore<Page>())
+  const draftStoreRef = useRef(draftStoreInstance)
   const [pageConflict, setPageConflict] = useState<PageConflictState | null>(null)
   const [conflictBusy, setConflictBusy] = useState(false)
   const saves = useRef<SaveQueue<Page, Page> | null>(null)
@@ -536,8 +540,6 @@ export default function App() {
     }
   }, [selected])
 
-  // Quick sync status & auto-sync live in useQuickSync below.
-
   useEffect(() => {
     const onOpenPalette = () => setPaletteOpen(true)
     const onShortcut = (event: KeyboardEvent) => {
@@ -583,6 +585,12 @@ export default function App() {
     }
   }, [openSettings])
 
+  useEffect(() => {
+    return () => {
+      window.clearTimeout(alertTimer.current)
+    }
+  }, [])
+
   const message = useCallback((str: string, action?: { label: string; run: () => void }) => {
     window.clearTimeout(alertTimer.current)
     setAlert(str)
@@ -620,6 +628,19 @@ export default function App() {
     if (!saves.current) return true
     return saves.current.flushAll()
   }, [])
+  const hasUnsavedForSync = useCallback(() => {
+    return Boolean(saves.current?.hasUnsaved())
+  }, [])
+  const syncFolders = useMemo(
+    () =>
+      pages
+        .filter((p) => libraryMetadata[p.id]?.kind === 'folder')
+        .map((p) => ({ id: p.id, title: p.title || 'Pasta sem título' })),
+    [pages, libraryMetadata]
+  )
+  const handleSyncedTick = useCallback(() => {
+    setDataStatusTick((n) => n + 1)
+  }, [])
   const clearCacheForSync = useCallback(() => {
     pageCache.current.clear()
   }, [pageCache])
@@ -631,16 +652,6 @@ export default function App() {
     },
     [setCachedPage]
   )
-  const { syncMeta, syncBusy, triggerQuickSync } = useQuickSync({
-    userId: auth?.user?.id,
-    saveState,
-    flushAll: flushAllForSync,
-    clearCache: clearCacheForSync,
-    refreshList,
-    activeIdRef: activeId,
-    onRefreshedActivePage: handleRefreshedActivePage,
-    message
-  })
 
   useEffect(() => {
     let cancelled = false
@@ -1928,7 +1939,7 @@ export default function App() {
         route.section === 'plugins' ||
         route.section === 'calendar' ||
         route.section === 'finance' ||
-        route.section === 'drive-vault' ||
+        (ENABLE_LEGACY_SYNC_PROVIDERS && route.section === 'drive-vault') ||
         route.section === 'studio' || route.section === 'gallery'
       ) {
         setShowCurriculum(false)
@@ -1939,6 +1950,20 @@ export default function App() {
         setAiAdminTab(null)
         setActivePluginRoute(null)
         setHubSection(route.section)
+      } else if (route.section === 'drive-vault') {
+        setShowCurriculum(false)
+        setShowFullDashboard(false)
+        setShowChat(false)
+        setShowFlashcards(false)
+        setShowGraph(false)
+        setAiAdminTab(null)
+        setActivePluginRoute(null)
+        if (ENABLE_LEGACY_SYNC_PROVIDERS) {
+          setHubSection('drive-vault')
+        } else {
+          setHubSection(null)
+          await goHome()
+        }
       } else {
         setShowCurriculum(false)
         setShowFullDashboard(false)
@@ -2472,14 +2497,16 @@ export default function App() {
               onGraph={openGraphView}
               onCalendar={() => openHubSection('calendar')}
               onFinance={() => openHubSection('finance')}
-              onDriveVault={() => openHubSection('drive-vault')}
+              onDriveVault={() =>
+                ENABLE_LEGACY_SYNC_PROVIDERS ? openHubSection('drive-vault') : openSettings('sync')
+              }
               onStudies={() => openHubSection('studies')}
               onOpenPlugin={openEcosystemPlugin}
             />
           )}
         </AsyncFeature>
       )
-    if (hubSection === 'drive-vault')
+    if (ENABLE_LEGACY_SYNC_PROVIDERS && hubSection === 'drive-vault')
       return (
         <AsyncFeature
           loader={loadDriveVault}
@@ -3447,18 +3474,7 @@ export default function App() {
                 </div>
               )}
               <AIHeaderToggle />
-              {syncMeta.role === 'client' && (
-                <button
-                  type="button"
-                  className="icon-btn header-icon-btn"
-                  title="Sincronizar notas agora"
-                  aria-label="Sincronizar notas agora"
-                  disabled={syncBusy}
-                  onClick={() => void triggerQuickSync(false)}
-                >
-                  <RefreshCw size={20} className={syncBusy ? 'spin' : ''} />
-                </button>
-              )}
+              <GitHubSyncHeaderButton />
               <SidebarTools showRightAside={false} />
               <button
                 className="icon-btn header-icon-btn"
@@ -4383,7 +4399,7 @@ export default function App() {
                 event.preventDefault()
                 const { ids, destination } = treeMoveDialog
                 const parentId = destination || null
-                if (!canMoveTo(ids, parentId, pages)) {
+                if (!canMoveTo(ids, parentId, pageById)) {
                   message('Destino inválido para uma das pastas selecionadas.')
                   return
                 }
@@ -4418,10 +4434,10 @@ export default function App() {
                   {pages
                     .filter(
                       (page) =>
-                        canMoveTo(treeMoveDialog.ids, page.id, pages)
+                        canMoveTo(treeMoveDialog.ids, page.id, pageById)
                     )
                     .sort((a, b) =>
-                      folderPath(a.id, pages).localeCompare(folderPath(b.id, pages), 'pt-BR')
+                      folderPath(a.id, pageById).localeCompare(folderPath(b.id, pageById), 'pt-BR')
                     )
                     .map((page) => (
                       <option key={page.id} value={page.id}>
@@ -4584,6 +4600,18 @@ export default function App() {
         onOpenPlugin={openEcosystemPlugin}
         onOpenPluginsSettings={() => openSettings('plugins')}
       >
+        <GitHubSyncProvider
+          userId={user.id}
+          saveState={saveState}
+          flushAll={flushAllForSync}
+          hasUnsaved={hasUnsavedForSync}
+          clearCache={clearCacheForSync}
+          refreshList={refreshList}
+          activeIdRef={activeId}
+          onRefreshedActivePage={handleRefreshedActivePage}
+          message={message}
+          onSyncedTick={handleSyncedTick}
+        >
         <AIProvider
           key={user.id}
           hidePanel={focused}
@@ -4712,7 +4740,6 @@ export default function App() {
           onOpenAppearance={() => openSettings('appearance')}
           onOpenSync={() => openSettings('sync')}
           onToggleScratchpad={() => setScratchpadOpen((v) => !v)}
-          onSyncNow={syncMeta.role === 'client' ? () => void triggerQuickSync(false) : undefined}
           onToggleFocus={
             selected
               ? () =>
@@ -5039,6 +5066,7 @@ export default function App() {
               onOpenTrash={() => setTrashOpen(true)}
               onOpenTemplates={() => setTemplateOpen(true)}
               onOpenAIAdmin={() => openAIAdminView()}
+              syncFolders={syncFolders}
               onSynced={(summary) => {
                 pageCache.current.clear()
                 void refreshList()
@@ -5050,6 +5078,7 @@ export default function App() {
             />
           </Suspense>
         )}
+        <GitHubConflictsHost />
         <GuidedBackupRestoreDialog
           file={pendingRestoreFile}
           busy={restoreBusy}
@@ -5062,6 +5091,7 @@ export default function App() {
         />
         <BackgroundChessHost />
         </AIProvider>
+        </GitHubSyncProvider>
       </PluginsProvider>
     </LearningProvider>
   )

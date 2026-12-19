@@ -19,6 +19,7 @@ import { Logo } from './Logo'
 import { useMobileDrawer } from './useMobileDrawer'
 import { PanelResize, usePanelWidth } from './PanelResize'
 import { usePlugins } from '../features/plugins/PluginsContext'
+import { ENABLE_LEGACY_SYNC_PROVIDERS } from '../features/github-sync/flags'
 import { PluginIconGlyph } from '../plugins/sdk/icons'
 import { prefetchSection } from '../navigation/prefetch'
 
@@ -170,7 +171,7 @@ export function HeaderNav({
           }
         ]
       : []),
-    ...(isEnabled('drive-vault')
+    ...(ENABLE_LEGACY_SYNC_PROVIDERS && isEnabled('drive-vault')
       ? [
           {
             id: 'drive-vault' as const,

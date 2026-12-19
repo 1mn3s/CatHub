@@ -64,8 +64,9 @@
       return
     }
     if (msg.type === 'response' && pending.has(msg.id)) {
-      const { resolve, reject } = pending.get(msg.id)
+      const { resolve, reject, timerId } = pending.get(msg.id)
       pending.delete(msg.id)
+      if (timerId) window.clearTimeout(timerId)
       if (msg.error) reject(new Error(msg.error))
       else resolve(msg.result)
     }
@@ -74,17 +75,17 @@
   function callHost(method, params, timeoutMs) {
     return new Promise((resolve, reject) => {
       const id = `req_${++seq}_${Date.now()}`
-      pending.set(id, { resolve, reject })
-      window.parent.postMessage(
-        { channel: 'cathub-plugin-v1', type: 'request', id, method, params },
-        '*'
-      )
-      window.setTimeout(() => {
+      const timerId = window.setTimeout(() => {
         if (pending.has(id)) {
           pending.delete(id)
           reject(new Error(`Timeout na chamada CatHub.${method}`))
         }
       }, timeoutMs || 30000)
+      pending.set(id, { resolve, reject, timerId })
+      window.parent.postMessage(
+        { channel: 'cathub-plugin-v1', type: 'request', id, method, params },
+        '*'
+      )
     })
   }
 
@@ -152,16 +153,16 @@
     insertVideoInNote: (pageId, video) => callHost('insertVideoInNote', { pageId, video }),
     createNoteWithVideo: (title, video) => callHost('createNoteWithVideo', { title, video }),
     uploadVideoAsset: async (file, title) => {
-      const base64 = await fileToBase64(file)
+      // Pass the File/Blob directly via structured clone (zero Base64 RAM amplification).
       return callHost(
         'uploadVideoAsset',
         {
+          file,
           name: file.name || 'video.mp4',
           type: file.type || 'video/mp4',
-          title: title || '',
-          base64
+          title: title || ''
         },
-        180000
+        600000
       )
     },
     openResourceManager: () => callHost('openResourceManager', {}),

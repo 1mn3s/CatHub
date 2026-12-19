@@ -322,11 +322,18 @@ async function saveMirrorConfigState(userId: string, config: MirrorConfig): Prom
   return config
 }
 
-export function stopMirrorSchedule(userId: string) {
-  const existing = scheduledTimers.get(userId)
-  if (existing) {
-    clearInterval(existing)
-    scheduledTimers.delete(userId)
+export function stopMirrorSchedule(userId?: string) {
+  if (userId) {
+    const existing = scheduledTimers.get(userId)
+    if (existing) {
+      clearInterval(existing)
+      scheduledTimers.delete(userId)
+    }
+    return
+  }
+  for (const [id, timer] of scheduledTimers) {
+    clearInterval(timer)
+    scheduledTimers.delete(id)
   }
 }
 

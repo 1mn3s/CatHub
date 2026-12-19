@@ -58,16 +58,38 @@ class SyncTest {
             assertEquals(0, it.backup().getJSONArray("revisions").length())
         }
     }
-    @Test fun imagesAndFolderMetadataSurviveExchange() {
+    @Test fun attachmentsAreRejectedAndFolderMetadataSurvivesExchange() {
         store().use { source -> store().use { target ->
             val image = JSONObject().put("id", "image-1234").put("mime", "image/png")
                 .put("originalName", "image.png").put("base64", "iVBORw0KGgo=").put("createdAt", "2026-11-30T10:00:00Z")
             val meta = JSONObject().put("kind", "folder").put("icon", "📚")
-            source.apply(delta(page()).put("uploads", JSONArray().put(image)).put("libraryMeta", JSONObject().put("note-1234", meta)))
+            try {
+                source.apply(delta(page()).put("uploads", JSONArray().put(image)))
+                fail("Image accepted by notes-only sync")
+            } catch (_: IllegalArgumentException) { }
+            assertEquals(0, source.count())
+            source.apply(delta(page()).put("libraryMeta", JSONObject().put("note-1234", meta)))
             target.apply(source.snapshot())
-            assertEquals("image/png", target.snapshot().getJSONArray("uploads").getJSONObject(0).getString("mime"))
+            assertEquals(0, target.snapshot().getJSONArray("uploads").length())
+            assertEquals(0, target.snapshot().getJSONArray("assets").length())
             assertEquals("folder", target.snapshot().getJSONObject("libraryMeta").getJSONObject("note-1234").getString("kind"))
         } }
+    }
+    @Test fun legacyEncryptedAttachmentsStayLocalAndNewOnesAreRejected() {
+        store().use { relay ->
+            for (kind in listOf("upload", "asset")) {
+                val item = JSONObject().put("entityType", kind).put("entityId", "legacy-$kind")
+                    .put("ciphertextJson", "binary").put("updatedAt", "2026-12-01T10:00:00Z")
+                relay.writableDatabase.execSQL("INSERT INTO items(kind,id,payload) VALUES(?,?,?)",
+                    arrayOf("vault:$kind", "legacy-$kind", item.toString()))
+                try {
+                    relay.applyVault(JSONObject().put("vaultItems", JSONArray().put(item)), 1)
+                    fail("Encrypted attachment accepted")
+                } catch (_: IllegalArgumentException) { }
+            }
+            assertEquals(0, relay.vaultSnapshot().getJSONArray("vaultItems").length())
+            assertEquals(2, relay.backup().getJSONArray("vaultItems").length())
+        }
     }
     private fun request(port: Int, path: String, body: JSONObject, token: String? = null): Pair<Int, JSONObject> {
         val connection = URL("http://127.0.0.1:$port/api/sync/$path").openConnection() as HttpURLConnection

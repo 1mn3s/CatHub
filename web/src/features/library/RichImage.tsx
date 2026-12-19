@@ -17,6 +17,10 @@ import {
   Trash2
 } from 'lucide-react'
 import { readAutoImageLayout, setAutoImageLayoutPref } from './editorPreferences'
+import { ContextMenu } from '../../components/ContextMenu'
+import { extractAttachmentIdFromSrc, isLocalOnlyMediaUrl } from '../github-sync/api'
+import { GitHubAttachmentPolicy } from '../github-sync/GitHubAttachmentPolicy'
+import { GitHubUnavailableMedia } from '../github-sync/GitHubUnavailableMedia'
 
 export type ImageAlign = 'left' | 'center' | 'right' | 'float-left' | 'float-right' | 'inline'
 export type ImageFrame = 'none' | 'subtle' | 'shadow' | 'polaroid'
@@ -65,10 +69,19 @@ function RichImageNodeView({ node, updateAttributes, deleteNode, selected, edito
   const [draggingWidth, setDraggingWidth] = useState<number | null>(null)
   const [editingCaption, setEditingCaption] = useState(false)
   const [captionDraft, setCaptionDraft] = useState(caption)
+  const [imageUnavailable, setImageUnavailable] = useState(false)
+  const [retryNonce, setRetryNonce] = useState(0)
+  const [contextMenu, setContextMenu] = useState<{ x: number; y: number } | null>(null)
   const figureRef = useRef<HTMLElement | null>(null)
   const resizeCleanup = useRef<(() => void) | null>(null)
   const captionFinished = useRef(false)
   const editable = editor.isEditable
+  const attachmentId = extractAttachmentIdFromSrc(src)
+  const isLocalMedia = isLocalOnlyMediaUrl(src)
+
+  useEffect(() => {
+    setImageUnavailable(false)
+  }, [src])
 
   useEffect(() => () => resizeCleanup.current?.(), [])
 
@@ -161,6 +174,12 @@ function RichImageNodeView({ node, updateAttributes, deleteNode, selected, edito
       data-width-pct={!autoLayout && widthPct ? String(widthPct) : undefined}
       style={figureStyle}
       contentEditable={false}
+      onContextMenu={(event: React.MouseEvent) => {
+        if (!attachmentId) return
+        event.preventDefault()
+        event.stopPropagation()
+        setContextMenu({ x: event.clientX, y: event.clientY })
+      }}
     >
       {selected && editable && (
         <div
@@ -267,17 +286,39 @@ function RichImageNodeView({ node, updateAttributes, deleteNode, selected, edito
       )}
 
       <div className="cathub-image-stage">
-        <img src={src} alt={alt} title={title} loading="lazy" draggable={false}
-          onMouseDown={event => {
-            if (!editor.isEditable) return
-            const position = getPos()
-            if (typeof position !== 'number') return
-            event.preventDefault()
-            event.stopPropagation()
-            editor.commands.setNodeSelection(position)
-            editor.view.focus()
-          }} />
-        {editable && !autoLayout && (
+        {imageUnavailable && isLocalMedia ? (
+          <GitHubUnavailableMedia
+            kind="image"
+            filename={alt || title}
+            originalSrc={src}
+            onRetry={() => {
+              setImageUnavailable(false)
+              setRetryNonce((n) => n + 1)
+            }}
+          />
+        ) : (
+          <img
+            key={`${src}:${retryNonce}`}
+            src={src}
+            alt={alt}
+            title={title}
+            loading="lazy"
+            draggable={false}
+            onError={() => {
+              if (isLocalMedia) setImageUnavailable(true)
+            }}
+            onMouseDown={(event) => {
+              if (!editor.isEditable) return
+              const position = getPos()
+              if (typeof position !== 'number') return
+              event.preventDefault()
+              event.stopPropagation()
+              editor.commands.setNodeSelection(position)
+              editor.view.focus()
+            }}
+          />
+        )}
+        {editable && !autoLayout && !imageUnavailable && (
           <>
             <button
               type="button"
@@ -335,6 +376,17 @@ function RichImageNodeView({ node, updateAttributes, deleteNode, selected, edito
           {caption}
         </figcaption>
       ) : null}
+
+      {contextMenu && attachmentId && (
+        <ContextMenu
+          x={contextMenu.x}
+          y={contextMenu.y}
+          label="Opções da imagem"
+          onClose={() => setContextMenu(null)}
+        >
+          <GitHubAttachmentPolicy attachmentId={attachmentId} />
+        </ContextMenu>
+      )}
     </NodeViewWrapper>
   )
 }

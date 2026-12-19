@@ -35,10 +35,19 @@ function openDraftDb(): Promise<IDBDatabase | null> {
   })
 }
 
-export function createIndexedDbDraftStore<T extends object>(): DraftStorage<T> {
+export function createIndexedDbDraftStore<T extends object>(): DraftStorage<T> & { close?: () => void } {
   let dbPromise: Promise<IDBDatabase | null> | null = null
   let queue: Promise<unknown> = Promise.resolve()
-  const getDb = () => dbPromise ??= openDraftDb()
+  const getDb = () =>
+    (dbPromise ??= openDraftDb().then((db) => {
+      if (db) {
+        db.onversionchange = () => {
+          db.close()
+          dbPromise = null
+        }
+      }
+      return db
+    }))
   const read = async (id?: string): Promise<unknown> => {
     const db = await getDb()
     if (!db) return id ? null : []
@@ -52,7 +61,7 @@ export function createIndexedDbDraftStore<T extends object>(): DraftStorage<T> {
   const decode = async (record: any): Promise<StoredDraft<T> | null> => record
     ? record.protected ? revealBrowserValue<StoredDraft<T>>(record.protected) : record as StoredDraft<T>
     : null
-  const store: DraftStorage<T> = {
+  const store: DraftStorage<T> & { close?: () => void } = {
     saveDraft(id, patch) {
       const work = queue.catch(() => {}).then(async () => {
         const db = await getDb()
@@ -72,15 +81,15 @@ export function createIndexedDbDraftStore<T extends object>(): DraftStorage<T> {
       queue = work
       return work
     },
-    async loadDraft(id) { await queue; return decode(await read(id)) },
+    async loadDraft(id) { await queue.catch(() => {}); return decode(await read(id)) },
     async listDrafts() {
-      await queue
+      await queue.catch(() => {})
       const records = await read() as unknown[]
       const decoded = await Promise.all(records.map(decode))
       return decoded.filter((record): record is StoredDraft<T> => record !== null).sort((a, b) => b.savedAt - a.savedAt)
     },
     async deleteDraft(id) {
-      await queue
+      await queue.catch(() => {})
       const db = await getDb()
       if (!db) return
       await new Promise<void>((resolve, reject) => {
@@ -89,11 +98,20 @@ export function createIndexedDbDraftStore<T extends object>(): DraftStorage<T> {
         tx.oncomplete = () => resolve()
         tx.onerror = () => reject(tx.error)
       })
+    },
+    close() {
+      const pending = dbPromise
+      dbPromise = null
+      if (pending) void pending.then((db) => db?.close()).catch(() => {})
     }
   }
   return store
 }
 export async function encryptExistingDrafts() {
   const store = createIndexedDbDraftStore<Record<string, unknown>>()
-  for (const draft of await store.listDrafts()) await store.saveDraft(draft.id, draft.patch)
+  try {
+    for (const draft of await store.listDrafts()) await store.saveDraft(draft.id, draft.patch)
+  } finally {
+    store.close?.()
+  }
 }

@@ -67,13 +67,41 @@ function validateKeys(keys: Keys) {
 export function isEncryptedBytes(bytes: Buffer) { return bytes.subarray(0, 8).equals(MAGIC) }
 
 export class OfflineVault {
+  private lockListeners = new Set<() => void>()
+  onLock(listener: () => void) { this.lockListeners.add(listener); return () => { this.lockListeners.delete(listener) } }
+  private migrationListeners = new Set<() => void>()
+  onFileMigration(listener: () => void) { this.migrationListeners.add(listener); return () => { this.migrationListeners.delete(listener) } }
+  migrateExternalFiles() { this.assertUnlocked(); for (const listener of this.migrationListeners) listener() }
   readonly path: string
   private key: Buffer | null = null
   private keys: Keys | null = null
+  private peerKeyCache = new Map<string, Buffer>()
   epoch = 0
   constructor(readonly root = '') {
     this.path = root ? join(root, 'study-hub.sqlite.vault') : ''
     if (root && existsSync(this.path)) this.keys = this.readHeader()
+  }
+  private clearPeerKeys() {
+    for (const buf of this.peerKeyCache.values()) buf.fill(0)
+    this.peerKeyCache.clear()
+  }
+  private resolvePeerKey(keys: Keys, secret: string, recovery: boolean): Buffer {
+    const cacheKey = `${keys.id}:${recovery ? 'r' : 'p'}:${keys.password.salt}:${createHmac('sha256', keys.id).update(secret).digest('hex')}`
+    const cached = this.peerKeyCache.get(cacheKey)
+    if (cached) {
+      this.peerKeyCache.delete(cacheKey)
+      this.peerKeyCache.set(cacheKey, cached)
+      return cached
+    }
+    const unwrapped = unwrap(keys, secret, recovery)
+    while (this.peerKeyCache.size >= 16) {
+      const oldest = this.peerKeyCache.keys().next().value
+      if (!oldest) break
+      this.peerKeyCache.get(oldest)?.fill(0)
+      this.peerKeyCache.delete(oldest)
+    }
+    this.peerKeyCache.set(cacheKey, unwrapped)
+    return unwrapped
   }
   get enabled() { return this.keys !== null }
   get locked() { return this.enabled && !this.key }
@@ -111,10 +139,11 @@ export class OfflineVault {
     const key = unwrap(this.keys, secret, recovery)
     if (key.length !== 32) { key.fill(0); throw new AppError('Chave inválida.', 400) }
     this.key?.fill(0)
+    this.clearPeerKeys()
     this.key = key
     this.epoch++
   }
-  lock() { this.key?.fill(0); this.key = null; this.epoch++ }
+  lock() { this.key?.fill(0); this.clearPeerKeys(); this.key = null; this.epoch++; for (const listener of this.lockListeners) listener() }
   matchesPassword(password: string) {
     if (!this.enabled || !password || password.length > 512) return false
     this.assertUnlocked()
@@ -163,10 +192,9 @@ export class OfflineVault {
     validateKeys(item.keys)
     if (item.version !== 1 || typeof item.data !== 'string') throw new AppError('Backup criptografado inválido.', 400)
     const ownKey = !requireSecret && this.keys?.id === item.keys.id && this.key
-    const key = ownKey || (secret ? unwrap(item.keys, secret, recovery) : null)
+    const key = ownKey || (secret ? this.resolvePeerKey(item.keys, secret, recovery) : null)
     if (!key) throw new AppError('Informe a senha mestra usada neste backup.', 401, { backupPasswordRequired: true })
-    try { return JSON.parse(unseal(Buffer.from(item.data, 'base64'), key, `export:${item.keys.id}`).toString()) }
-    finally { if (!ownKey) key.fill(0) }
+    return JSON.parse(unseal(Buffer.from(item.data, 'base64'), key, `export:${item.keys.id}`).toString())
   }
   exportKeys(): VaultKeys | null {
     if (!this.enabled) return null
@@ -183,7 +211,7 @@ export class OfflineVault {
     }
     validateKeys(keys)
     const ownKey = this.keys?.id === keys.id && this.key
-    const key = ownKey || (secret ? unwrap(keys, secret, false) : null)
+    const key = ownKey || (secret ? this.resolvePeerKey(keys, secret, false) : null)
     if (!key) {
       throw new AppError(
         'Informe a senha mestra usada no outro computador para abrir os arquivos protegidos desta pasta.',
@@ -191,11 +219,7 @@ export class OfflineVault {
         { folderPasswordRequired: true }
       )
     }
-    try {
-      return await fn(key)
-    } finally {
-      if (!ownKey) key.fill(0)
-    }
+    return await fn(key)
   }
   browserKey() { return createHmac('sha256', this.requireKey()).update('cathub-browser-drafts-v1').digest('base64') }
 }

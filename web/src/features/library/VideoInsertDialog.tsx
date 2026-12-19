@@ -74,6 +74,7 @@ export function VideoInsertDialog({ open, initialUrl = '', insertHint, onClose, 
   const [downloading, setDownloading] = useState(false)
   const [now, setNow] = useState(Date.now())
   const mounted = useRef(true)
+  const activeJobIdRef = useRef<string | null>(null)
 
   useEffect(() => {
     mounted.current = true
@@ -85,6 +86,71 @@ export function VideoInsertDialog({ open, initialUrl = '', insertHint, onClose, 
     const timer = setInterval(() => setNow(Date.now()), 1000)
     return () => clearInterval(timer)
   }, [downloading])
+
+  const trackDownloadJob = async (
+    initialJob: VideoDownloadJob & { video?: VideoLibraryItem },
+    autoInsert: boolean
+  ) => {
+    let job = initialJob
+    let transientErrors = 0
+    activeJobIdRef.current = job.id
+    setBusy(true)
+    setDownloading(true)
+    setError('')
+    try {
+      while (mounted.current) {
+        setDownloadJob(job)
+        if (job.state === 'cancelled') throw new Error('Download cancelado.')
+        if (job.state === 'failed') throw new Error(job.error || 'Falha ao baixar o vídeo.')
+        if (job.state === 'completed') break
+        await new Promise((resolve) => setTimeout(resolve, 1000))
+        if (!mounted.current) return
+        try {
+          const status = await api<{ download: typeof job }>(
+            `/plugin-runtime/video/downloads/${encodeURIComponent(job.id)}`,
+            { cache: 'no-store' }
+          )
+          job = status.download
+          transientErrors = 0
+        } catch (pollErr) {
+          transientErrors++
+          if (transientErrors >= 3) throw pollErr
+        }
+      }
+      if (!mounted.current) return
+      if (!job.video) throw new Error('O download terminou sem retornar um vídeo.')
+      setVideos((prev) => [job.video!, ...prev.filter((v) => v.id !== job.video!.id)])
+      if (autoInsert) {
+        setUrl('')
+        setTitle('')
+        const finalCaption = caption.trim()
+        setCaption('')
+        onInsert({ video: job.video, width, caption: finalCaption })
+        onClose()
+      }
+    } catch (e) {
+      if (mounted.current) {
+        setError(
+          `${e instanceof Error ? e.message : 'Falha ao baixar o vídeo.'} Se o acompanhamento foi interrompido, consulte a biblioteca antes de tentar novamente.`
+        )
+      }
+    } finally {
+      if (activeJobIdRef.current === initialJob.id) activeJobIdRef.current = null
+      if (mounted.current) {
+        setBusy(false)
+        setDownloading(false)
+        setDownloadJob(null)
+      }
+    }
+  }
+
+  const cancelActiveDownload = async () => {
+    const id = activeJobIdRef.current || downloadJob?.id
+    if (!id) return
+    try {
+      await api(`/plugin-runtime/video/downloads/${encodeURIComponent(id)}`, { method: 'DELETE' })
+    } catch { /* ignore */ }
+  }
 
   useEffect(() => {
     if (!open) return
@@ -102,6 +168,18 @@ export function VideoInsertDialog({ open, initialUrl = '', insertHint, onClose, 
     void api<{ videos: VideoLibraryItem[] }>('/plugin-runtime/video/library')
       .then((res) => {
         if (!cancelled) setVideos(res.videos || [])
+      })
+      .catch(() => {})
+    void api<{ downloads: Array<VideoDownloadJob & { video?: VideoLibraryItem }> }>(
+      '/plugin-runtime/video/downloads',
+      { cache: 'no-store' }
+    )
+      .then((res) => {
+        if (cancelled) return
+        const running = (res.downloads || []).find((d) => d.state === 'running')
+        if (running && !activeJobIdRef.current) {
+          void trackDownloadJob(running, false)
+        }
       })
       .catch(() => {})
     return () => {
@@ -123,36 +201,23 @@ export function VideoInsertDialog({ open, initialUrl = '', insertHint, onClose, 
     setDownloading(true)
     setDownloadJob(null)
     try {
-      const res = await api<{ download: VideoDownloadJob }>('/plugin-runtime/video/downloads', {
-        method: 'POST',
-        body: JSON.stringify({
-          url: trimmed,
-          title: title.trim() || undefined,
-          quality
-        })
-      })
-      let job = res.download as VideoDownloadJob & { video?: VideoLibraryItem }
-      while (mounted.current) {
-        setDownloadJob(job)
-        if (job.state === 'failed') throw new Error(job.error || 'Falha ao baixar o vídeo.')
-        if (job.state === 'completed') break
-        await new Promise((resolve) => setTimeout(resolve, 1000))
-        if (!mounted.current) return
-        const status = await api<{ download: typeof job }>(`/plugin-runtime/video/downloads/${encodeURIComponent(job.id)}`, { cache: 'no-store' })
-        job = status.download
-      }
-      if (!mounted.current) return
-      if (!job.video) throw new Error('O download terminou sem retornar um vídeo.')
-      setUrl('')
-      setTitle('')
-      const finalCaption = caption.trim()
-      setCaption('')
-      onInsert({ video: job.video, width, caption: finalCaption })
-      onClose()
+      const res = await api<{ download: VideoDownloadJob & { video?: VideoLibraryItem } }>(
+        '/plugin-runtime/video/downloads',
+        {
+          method: 'POST',
+          body: JSON.stringify({
+            url: trimmed,
+            title: title.trim() || undefined,
+            quality
+          })
+        }
+      )
+      await trackDownloadJob(res.download, true)
     } catch (e) {
-      if (mounted.current) setError(`${e instanceof Error ? e.message : 'Falha ao baixar o vídeo.'} Se o acompanhamento foi interrompido, consulte a biblioteca antes de tentar novamente.`)
-    } finally {
       if (mounted.current) {
+        setError(
+          `${e instanceof Error ? e.message : 'Falha ao baixar o vídeo.'} Se o acompanhamento foi interrompido, consulte a biblioteca antes de tentar novamente.`
+        )
         setBusy(false)
         setDownloading(false)
       }
@@ -194,13 +259,14 @@ export function VideoInsertDialog({ open, initialUrl = '', insertHint, onClose, 
     return v.title.toLowerCase().includes(q) || v.fileName.toLowerCase().includes(q)
   })
 
+  const lockClose = busy && !downloading
   return (
-    <Dialog labelledBy="catvideo-dialog-title" busy={busy} onClose={onClose}>
+    <Dialog labelledBy="catvideo-dialog-title" busy={lockClose} onClose={onClose}>
       <div className="dialog-head" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 12 }}>
         <h2 id="catvideo-dialog-title" style={{ margin: 0, fontSize: '1.05rem', display: 'inline-flex', alignItems: 'center', gap: 8 }}>
           <Film size={18} aria-hidden="true" /> Inserir vídeo no texto (CatVideo)
         </h2>
-        <button type="button" className="icon-btn sm" disabled={busy} onClick={onClose} aria-label="Fechar">
+        <button type="button" className="icon-btn sm" disabled={lockClose} onClick={onClose} aria-label="Fechar">
           <X size={16} />
         </button>
       </div>
@@ -249,7 +315,13 @@ export function VideoInsertDialog({ open, initialUrl = '', insertHint, onClose, 
         </div>
       )}
 
-      {downloading && <VideoDownloadStatus job={downloadJob} now={now} />}
+      {downloading && (
+        <VideoDownloadStatus
+          job={downloadJob}
+          now={now}
+          onCancel={() => void cancelActiveDownload()}
+        />
+      )}
 
       {tab === 'url' && (
         <form className="video-insert-form" onSubmit={handleDownload}>
@@ -337,8 +409,8 @@ export function VideoInsertDialog({ open, initialUrl = '', insertHint, onClose, 
             </p>
           )}
           <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, marginTop: 4 }}>
-            <button type="button" className="btn secondary" disabled={busy} onClick={onClose}>
-              Cancelar
+            <button type="button" className="btn secondary" disabled={lockClose} onClick={onClose}>
+              {downloading ? 'Fechar (continuar em segundo plano)' : 'Cancelar'}
             </button>
             <button type="submit" className="btn primary" disabled={busy}>
               <Film size={15} aria-hidden="true" />{' '}

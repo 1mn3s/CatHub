@@ -23,6 +23,13 @@ export function pluginRuntimeRoutes() {
     return c.json({ videos: video.listVideos(c.get('userId')) })
   })
 
+  routes.get('/plugin-runtime/video/downloads', (c) => {
+    const uid = c.get('userId')
+    video.requireCatVideoEnabled(uid)
+    c.header('Cache-Control', 'no-store')
+    return c.json({ downloads: videoDownloads.list(uid) })
+  })
+
   routes.post('/plugin-runtime/video/downloads', async (c) => {
     const uid = c.get('userId')
     video.requireCatVideoEnabled(uid)
@@ -38,11 +45,18 @@ export function pluginRuntimeRoutes() {
     return c.json({ download: videoDownloads.get(uid, c.req.param('id')) })
   })
 
+  routes.delete('/plugin-runtime/video/downloads/:id', (c) => {
+    const uid = c.get('userId')
+    video.requireCatVideoEnabled(uid)
+    c.header('Cache-Control', 'no-store')
+    return c.json({ download: videoDownloads.cancel(uid, c.req.param('id')) })
+  })
+
   routes.post('/plugin-runtime/video/download', async (c) => {
     const uid = c.get('userId')
     video.requireCatVideoEnabled(uid)
     const body = await c.req.json().catch(() => null)
-    const item = await video.downloadVideoFromUrl(uid, body)
+    const item = await videoDownloads.runSync(uid, body, c.req.raw.signal)
     return c.json({ video: item }, 201)
   })
 
@@ -50,7 +64,7 @@ export function pluginRuntimeRoutes() {
     const uid = c.get('userId')
     video.requireCatVideoEnabled(uid)
     const body = await c.req.json().catch(() => null)
-    return c.json(await video.resolvePlaylistUrls(body))
+    return c.json(await video.resolvePlaylistUrls(body, { signal: c.req.raw.signal }))
   })
 
   routes.post('/plugin-runtime/video/register', async (c) => {

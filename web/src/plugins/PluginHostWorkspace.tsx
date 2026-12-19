@@ -439,11 +439,14 @@ export function PluginHostWorkspace({
             if (!allowedPerms.has('attachments:write')) {
               throw new Error('Permissão attachments:write não declarada no manifesto')
             }
-            const file = base64ToFile(
-              String(p.base64 || ''),
-              String(p.name || 'video.mp4'),
-              String(p.type || 'video/mp4')
-            )
+            const fileName = String(p.name || 'video.mp4')
+            const fileType = String(p.type || 'video/mp4')
+            const file =
+              p.file instanceof File
+                ? p.file
+                : p.file instanceof Blob
+                  ? new File([p.file], fileName, { type: p.file.type || fileType })
+                  : base64ToFile(String(p.base64 || ''), fileName, fileType)
             const attachment = await uploadWorkspaceAsset(file)
             const assetId = attachment.href.split('/').pop() || ''
             const reg = await api<{ video: unknown }>('/plugin-runtime/video/register', {

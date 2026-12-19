@@ -115,6 +115,16 @@ export function listTombstonesSince(userId: string, since: string | null): SyncT
   ).all(userId, since) as SyncTombstoneRow[]
 }
 
+export function getTombstone(
+  userId: string,
+  entityType: string,
+  entityId: string
+): SyncTombstoneRow | undefined {
+  return stmt(
+    'SELECT * FROM sync_tombstones WHERE user_id=? AND entity_type=? AND entity_id=?'
+  ).get(userId, entityType, entityId) as SyncTombstoneRow | undefined
+}
+
 export function recordTombstone(userId: string, entityType: string, entityId: string, deletedAt: string) {
   stmt(
     'INSERT OR REPLACE INTO sync_tombstones (user_id, entity_type, entity_id, deleted_at) VALUES (?,?,?,?)'
@@ -193,7 +203,12 @@ export function listSyncHistory(userId: string, limit = 15): SyncHistoryRow[] {
   ) as SyncHistoryRow[]
 }
 
-export function listVaultItemsSince(userId: string, since: string | null): SyncVaultRow[] {
+export function listVaultItemsSince(userId: string, since: string | null, notesOnly = false): SyncVaultRow[] {
+  if (notesOnly) {
+    return stmt(`SELECT * FROM sync_vault_items WHERE user_id=?
+      AND (entity_type='page' OR (entity_type='meta' AND entity_id='cathub-local-vault-policy-v1'))
+      AND (? IS NULL OR updated_at > ?) ORDER BY updated_at ASC`).all(userId, since, since) as SyncVaultRow[]
+  }
   if (!since) {
     return stmt('SELECT * FROM sync_vault_items WHERE user_id=? ORDER BY updated_at ASC').all(
       userId
@@ -245,4 +260,130 @@ export function upsertVaultItems(userId: string, items: Array<Omit<SyncVaultRow,
 export function getFirstUserId(): string | null {
   const row = stmt('SELECT id FROM users ORDER BY rowid ASC LIMIT 1').get() as { id: string } | undefined
   return row?.id || null
+}
+
+export type SyncPeerCursor = {
+  lastRemoteSeq: number
+  lastLocalSeq: number
+}
+
+export function getSyncPeerCursor(
+  userId: string,
+  serverUrl: string,
+  mode: 'standard' | 'e2e'
+): SyncPeerCursor {
+  const row = stmt(
+    'SELECT last_remote_seq, last_local_seq FROM sync_peer_cursors WHERE user_id=? AND server_url=? AND mode=?'
+  ).get(userId, serverUrl, mode) as { last_remote_seq: number; last_local_seq: number } | undefined
+  return row
+    ? { lastRemoteSeq: row.last_remote_seq, lastLocalSeq: row.last_local_seq }
+    : { lastRemoteSeq: 0, lastLocalSeq: 0 }
+}
+
+export function saveSyncPeerCursor(
+  userId: string,
+  serverUrl: string,
+  mode: 'standard' | 'e2e',
+  cursor: SyncPeerCursor
+) {
+  stmt(
+    `INSERT INTO sync_peer_cursors(user_id, server_url, mode, last_remote_seq, last_local_seq, updated_at)
+     VALUES (?,?,?,?,?,?)
+     ON CONFLICT(user_id, server_url, mode) DO UPDATE SET
+       last_remote_seq = excluded.last_remote_seq,
+       last_local_seq = excluded.last_local_seq,
+       updated_at = excluded.updated_at`
+  ).run(userId, serverUrl, mode, cursor.lastRemoteSeq, cursor.lastLocalSeq, now())
+}
+
+export function resetSyncPeerCursors(userId: string) {
+  stmt('DELETE FROM sync_peer_cursors WHERE user_id=?').run(userId)
+}
+
+export function getLatestLocalPageSeq(userId: string): number {
+  const row = stmt(
+    "SELECT COALESCE(MAX(seq), 0) AS maxSeq FROM sync_change_log WHERE user_id=? AND entity_type='page'"
+  ).get(userId) as { maxSeq: number } | undefined
+  return row?.maxSeq ?? 0
+}
+
+export function listPageChangesAfterSeq(
+  userId: string,
+  afterSeq: number,
+  limit = 100
+): { pages: PageRow[]; tombstones: SyncTombstoneRow[]; nextSeq: number; hasMore: boolean } {
+  const clampedLimit = Math.max(1, Math.min(200, Math.floor(limit)))
+  const entries = stmt(
+    `SELECT seq, entity_id, action, updated_at
+     FROM sync_change_log
+     WHERE user_id=? AND entity_type='page' AND seq > ?
+     ORDER BY seq ASC
+     LIMIT ?`
+  ).all(userId, afterSeq, clampedLimit + 1) as Array<{
+    seq: number
+    entity_id: string
+    action: string
+    updated_at: string
+  }>
+  const hasMore = entries.length > clampedLimit
+  const slice = hasMore ? entries.slice(0, clampedLimit) : entries
+  const nextSeq = slice.length ? slice[slice.length - 1].seq : afterSeq
+  const pages: PageRow[] = []
+  const tombstones: SyncTombstoneRow[] = []
+  const getPageStmt = stmt('SELECT * FROM pages WHERE id=? AND user_id=?')
+  const getTombStmt = stmt(
+    "SELECT * FROM sync_tombstones WHERE user_id=? AND entity_type='page' AND entity_id=?"
+  )
+  for (const entry of slice) {
+    if (entry.action === 'delete') {
+      const tomb = getTombStmt.get(userId, entry.entity_id) as SyncTombstoneRow | undefined
+      tombstones.push(
+        tomb || {
+          user_id: userId,
+          entity_type: 'page',
+          entity_id: entry.entity_id,
+          deleted_at: entry.updated_at
+        }
+      )
+    } else {
+      const page = getPageStmt.get(entry.entity_id, userId) as PageRow | undefined
+      if (page) pages.push(page)
+    }
+  }
+  return { pages, tombstones, nextSeq, hasMore }
+}
+
+export function listVaultChangesAfterSeq(
+  userId: string,
+  afterSeq: number,
+  limit = 100,
+  notesOnly = true
+): { vaultItems: SyncVaultRow[]; nextSeq: number; hasMore: boolean } {
+  const clampedLimit = Math.max(1, Math.min(200, Math.floor(limit)))
+  const sql = notesOnly
+    ? `SELECT l.seq, v.*
+       FROM sync_change_log l
+       JOIN sync_vault_items v
+         ON v.user_id = l.user_id
+        AND ('vault:' || v.entity_type) = l.entity_type
+        AND v.entity_id = l.entity_id
+       WHERE l.user_id = ?
+         AND l.seq > ?
+         AND (v.entity_type = 'page' OR (v.entity_type = 'meta' AND v.entity_id = 'cathub-local-vault-policy-v1'))
+       ORDER BY l.seq ASC
+       LIMIT ?`
+    : `SELECT l.seq, v.*
+       FROM sync_change_log l
+       JOIN sync_vault_items v
+         ON v.user_id = l.user_id
+        AND ('vault:' || v.entity_type) = l.entity_type
+        AND v.entity_id = l.entity_id
+       WHERE l.user_id = ? AND l.seq > ?
+       ORDER BY l.seq ASC
+       LIMIT ?`
+  const rows = stmt(sql).all(userId, afterSeq, clampedLimit + 1) as Array<SyncVaultRow & { seq: number }>
+  const hasMore = rows.length > clampedLimit
+  const slice = hasMore ? rows.slice(0, clampedLimit) : rows
+  const nextSeq = slice.length ? slice[slice.length - 1].seq : afterSeq
+  return { vaultItems: slice, nextSeq, hasMore }
 }

@@ -107,24 +107,93 @@ export default function CatVideoView({ config, host }: PluginViewProps) {
     return () => clearInterval(timer)
   }, [Boolean(downloadJob)])
 
+  const activeJobIdRef = useRef<string | null>(null)
+  const pollDownload = useCallback(async (initialJob: VideoDownloadJob & { video?: VideoItem }) => {
+    const bridge = getBridge()
+    let job = initialJob
+    let transientErrors = 0
+    activeJobIdRef.current = job.id
+    try {
+      while (mounted.current) {
+        setDownloadJob(job)
+        if (job.state === 'cancelled') throw new Error('Download cancelado.')
+        if (job.state === 'failed') throw new Error(job.error || 'Falha ao baixar vídeo.')
+        if (job.state === 'completed') return job.video || null
+        await new Promise((resolve) => setTimeout(resolve, 1000))
+        if (!mounted.current) return null
+        try {
+          const result = await bridge.runtimeRequest<{ download: typeof job }>(
+            `/plugin-runtime/video/downloads/${encodeURIComponent(job.id)}`, 'GET'
+          )
+          job = result.download
+          transientErrors = 0
+        } catch (pollErr) {
+          transientErrors++
+          if (transientErrors >= 3) throw pollErr
+        }
+      }
+      return null
+    } finally {
+      if (activeJobIdRef.current === initialJob.id) activeJobIdRef.current = null
+    }
+  }, [])
+
+  const handleCancelActiveDownload = useCallback(async () => {
+    cancelQueueRef.current = true
+    const id = activeJobIdRef.current || downloadJob?.id
+    if (!id) return
+    setStatus('Cancelando download…')
+    try {
+      await getBridge().runtimeRequest(
+        `/plugin-runtime/video/downloads/${encodeURIComponent(id)}`,
+        'DELETE'
+      )
+    } catch { /* ignore */ }
+  }, [downloadJob?.id])
+
   const refresh = useCallback(async () => {
     const bridge = getBridge()
     try {
-      const [capRes, libRes, noteRes] = await Promise.all([
+      const [capRes, libRes, noteRes, jobsRes] = await Promise.all([
         bridge.runtimeRequest<VideoCapabilities>('/plugin-runtime/video/capabilities', 'GET'),
         bridge.runtimeRequest<{ videos: VideoItem[] }>('/plugin-runtime/video/library', 'GET'),
-        bridge.listNotes('')
+        bridge.listNotes(''),
+        bridge.runtimeRequest<{ downloads: Array<VideoDownloadJob & { video?: VideoItem }> }>('/plugin-runtime/video/downloads', 'GET').catch(() => ({ downloads: [] }))
       ])
+      if (!mounted.current) return
       setCaps(capRes)
       setVideos(libRes.videos || [])
       setNotes(noteRes || [])
       if (!selectedNoteId && noteRes?.length) {
         setSelectedNoteId(noteRes[0].id)
       }
+      const running = (jobsRes.downloads || []).find((d) => d.state === 'running')
+      if (running && !activeJobIdRef.current) {
+        setBusy(true)
+        setStatus('Retomando acompanhamento do download em andamento…')
+        void pollDownload(running)
+          .then((video) => {
+            if (!mounted.current) return
+            if (video) {
+              setVideos((prev) => [video, ...prev.filter((v) => v.id !== video.id)])
+              host.notify('Vídeo salvo no armazenamento local do CatHub!', 'ok')
+            }
+          })
+          .catch((e) => {
+            if (mounted.current) setError(e instanceof Error ? e.message : 'Download interrompido.')
+          })
+          .finally(() => {
+            if (mounted.current) {
+              setDownloadJob(null)
+              setStatus('')
+              setBusy(false)
+            }
+          })
+      }
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Falha ao carregar biblioteca de vídeos.')
     }
-  }, [selectedNoteId])
+  }, [selectedNoteId, pollDownload, host])
 
   useEffect(() => {
     void refresh()
@@ -210,20 +279,8 @@ export default function CatVideoView({ config, host }: PluginViewProps) {
               cookiesFromBrowser: cookiesFromBrowser || undefined
             })
           )
-          let job = res.download
-          while (mounted.current) {
-            setDownloadJob(job)
-            if (job.state === 'failed') throw new Error(job.error || 'Falha ao baixar vídeo.')
-            if (job.state === 'completed') break
-            await new Promise((resolve) => setTimeout(resolve, 1000))
-            if (!mounted.current) return
-            const result = await bridge.runtimeRequest<{ download: typeof job }>(
-              `/plugin-runtime/video/downloads/${encodeURIComponent(job.id)}`, 'GET'
-            )
-            job = result.download
-          }
+          const video = await pollDownload(res.download)
           if (!mounted.current) return
-          const video = job.video
           if (!video) throw new Error('O download terminou sem retornar um vídeo.')
           succeeded++
           setVideos((prev) => [video, ...prev.filter((v) => v.id !== video.id)])
@@ -400,7 +457,13 @@ export default function CatVideoView({ config, host }: PluginViewProps) {
             )}
           </div>
         )}
-        {downloadJob && <VideoDownloadStatus job={downloadJob} now={now} />}
+        {downloadJob && (
+          <VideoDownloadStatus
+            job={downloadJob}
+            now={now}
+            onCancel={() => void handleCancelActiveDownload()}
+          />
+        )}
 
         <form onSubmit={handleDownload} className="eco-stack">
           <div className="hub-form-grid">

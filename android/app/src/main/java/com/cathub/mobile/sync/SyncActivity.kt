@@ -35,9 +35,9 @@ class SyncActivity : AppCompatActivity() {
     private val notifications = registerForActivityResult(ActivityResultContracts.RequestPermission()) { }
     private val export = registerForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
         if (uri != null) work {
-            val backup = SyncStore(this).use { it.backup().toString(2) }
-            contentResolver.openOutputStream(uri)?.bufferedWriter()?.use { it.write(backup) }
-                ?: error("Não foi possível gravar o backup.")
+            contentResolver.openOutputStream(uri)?.bufferedWriter(Charsets.UTF_8)?.use {
+                SyncStore.shared(this).writeBackupTo(it)
+            } ?: error("Não foi possível gravar o backup.")
             "Backup de notas e histórico exportado."
         }
     }
@@ -60,7 +60,7 @@ class SyncActivity : AppCompatActivity() {
             isAppearanceLightStatusBars = false; isAppearanceLightNavigationBars = false
         }
         text("CatHub · Sincronizador de notas", 24f)
-        text("Escolha onde fica o servidor. As notas só são trocadas quando você pede para sincronizar. O servidor precisa estar ativo e com o Tailscale conectado.")
+        text("Escolha onde fica o servidor. Somente notas e links são trocados quando você pede para sincronizar. Imagens, vídeos, PDFs e documentos ficam fora do envio. O servidor precisa estar ativo e com o Tailscale conectado.")
         status = text("Carregando…")
         text("Este celular como servidor", 20f)
         host = field("IPv4 Tailscale deste celular", prefs.getString("host", "").orEmpty().ifBlank { detectHost() })
@@ -73,7 +73,7 @@ class SyncActivity : AppCompatActivity() {
             work {
                 if (password.isNotEmpty()) {
                     val pwdStore = SyncPassword(this)
-                    val hasVault = SyncStore(this).use { it.hasVaultItems() }
+                    val hasVault = SyncStore.shared(this).hasVaultItems()
                     if (hasVault && pwdStore.exists() && !pwdStore.verify(password)) {
                         error("Este celular guarda notas criptografadas do cofre com a senha atual. Mantenha a mesma senha mestra.")
                     }
@@ -116,7 +116,7 @@ class SyncActivity : AppCompatActivity() {
             work {
                 require(password.isNotEmpty()) { "Informe a senha do outro servidor." }
                 val clean = SyncClient.normalize(url)
-                val result = SyncStore(this).use { SyncClient.sync(it, clean, password) }
+                val result = SyncClient.sync(SyncStore.shared(this), clean, password)
                 prefs.edit().putString("remote", clean).putString("last_sync", result).apply()
                 runOnUiThread { remotePassword.text.clear() }
                 result
@@ -148,7 +148,7 @@ class SyncActivity : AppCompatActivity() {
         buttons.add(button); layout.addView(button)
     }
     private fun refresh() {
-        val count = SyncStore(this).use { it.count() }
+        val count = SyncStore.shared(this).count()
         status.text = "${SyncService.message}\n$count notas guardadas no celular.\n${prefs.getString("last_sync", "Nenhuma sincronização recebida ainda.")}"
         status.setTextColor(if (SyncService.running) Color.rgb(60, 180, 130) else Color.rgb(150, 150, 160))
     }

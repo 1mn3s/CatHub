@@ -20,7 +20,7 @@ test('two encrypted devices use exactly the same password, reject downgrade and 
     const base = `http://127.0.0.1:${port}`
     const child = spawn(process.execPath, ['--import', 'tsx', 'src/index.ts'], {
       cwd: resolve(import.meta.dirname, '..'), windowsHide: true,
-      env: { ...process.env, DATA_DIR: directory, UPLOAD_DIR: join(directory, 'uploads'), CATSTUDY_MODE: mode, CATSTUDY_LOCAL_OWNER_ID: ' ', HOST: '127.0.0.1', PORT: String(port), PUBLIC_ORIGIN: base, CATSTUDY_SYNC_PASSWORD: '' },
+      env: { ...process.env, DATA_DIR: directory, UPLOAD_DIR: join(directory, 'uploads'), CATSTUDY_MODE: mode, CATHUB_ENABLE_LEGACY_SYNC: '1', CATSTUDY_LOCAL_OWNER_ID: ' ', HOST: '127.0.0.1', PORT: String(port), PUBLIC_ORIGIN: base, CATSTUDY_SYNC_PASSWORD: '' },
       stdio: ['ignore', 'pipe', 'pipe']
     })
     processes.push(child)

@@ -1,13 +1,16 @@
 package com.cathub.mobile.sync
 
+import org.json.JSONArray
 import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URI
 import java.util.UUID
 import java.io.ByteArrayOutputStream
 
-/** Manual full exchange also lets the phone transfer its copy to a replacement server. */
+/** Manual exchange lets the phone transfer its copy incrementally or to a replacement server. */
 object SyncClient {
+    private const val BATCH_SIZE = 50
+
     fun normalize(raw: String): String {
         val url = URI(if (raw.trim().contains("://")) raw.trim() else "http://${raw.trim()}")
         require(url.scheme in setOf("http", "https") && !url.host.isNullOrBlank() &&
@@ -21,7 +24,7 @@ object SyncClient {
         val connection = URI(base + path).toURL().openConnection() as HttpURLConnection
         try {
             connection.requestMethod = "POST"
-            connection.connectTimeout = 15_000; connection.readTimeout = 30_000
+            connection.connectTimeout = 15_000; connection.readTimeout = 60_000
             connection.instanceFollowRedirects = false
             connection.doOutput = true
             connection.setRequestProperty("Content-Type", "application/json")
@@ -46,6 +49,7 @@ object SyncClient {
             return data
         } finally { connection.disconnect() }
     }
+
     fun sync(store: SyncStore, rawUrl: String, password: String): String {
         val base = normalize(rawUrl)
         val deviceId = "android-${UUID.randomUUID()}"
@@ -89,23 +93,86 @@ object SyncClient {
                     .put("vaultProtocol", 1)
             )
         }
-        require(handshake.optInt("protocol") == 1 && handshake.optString("mode") == mode) { "Protocolo de sincronização incompatível." }
+        require(handshake.optInt("protocol") == 1 && handshake.optString("mode") == mode) {
+            "Protocolo de sincronização incompatível."
+        }
         if (mode == "e2e" && store.requiresVault()) {
-            require(handshake.optInt("vaultProtocol") == 1) { "Atualize o servidor remoto para sincronizar as notas do cofre." }
+            require(handshake.optInt("vaultProtocol") == 1) {
+                "Atualize o servidor remoto para sincronizar as notas do cofre."
+            }
         }
         val token = handshake.getString("token")
-        return if (mode == "e2e") {
-            val outgoing = store.vaultSnapshot()
-            val pulled = store.applyVault(post(base, "/api/sync/pull", JSONObject(), token), 1)
-            val pushed = post(base, "/api/sync/push", outgoing, token)
-            store.applyVault(post(base, "/api/sync/pull", JSONObject(), token), 1)
-            "${pushed.optInt("applied")} enviada(s), ${pulled.optInt("applied")} recebida(s) (E2E). ${store.count()} notas no celular."
+        val supportsSeq = handshake.optBoolean("supportsSeqCursor", false)
+
+        if (mode == "e2e") {
+            val outgoingItems = store.vaultSnapshot().optJSONArray("vaultItems") ?: JSONArray()
+            var totalPulled = 0
+            if (supportsSeq) {
+                var afterSeq = 0L
+                for (guard in 0 until 500) {
+                    val res = post(base, "/api/sync/pull", JSONObject().put("afterSeq", afterSeq).put("limit", 100), token)
+                    totalPulled += store.applyVault(res, 1).optInt("applied")
+                    afterSeq = res.optLong("nextSeq", afterSeq)
+                    if (!res.optBoolean("hasMore", false)) break
+                }
+            } else {
+                totalPulled += store.applyVault(post(base, "/api/sync/pull", JSONObject(), token), 1).optInt("applied")
+            }
+            var totalPushed = 0
+            var offset = 0
+            while (offset < outgoingItems.length()) {
+                val batch = JSONArray()
+                val end = minOf(offset + BATCH_SIZE, outgoingItems.length())
+                for (i in offset until end) batch.put(outgoingItems.getJSONObject(i))
+                val res = post(base, "/api/sync/push", JSONObject().put("vaultItems", batch), token)
+                totalPushed += res.optInt("applied")
+                offset = end
+            }
+            return "$totalPushed enviada(s), $totalPulled recebida(s) (E2E). ${store.count()} notas no celular."
         } else {
             val outgoing = store.snapshot()
-            val pulled = store.apply(post(base, "/api/sync/pull", JSONObject(), token))
-            val pushed = post(base, "/api/sync/push", outgoing, token)
-            store.apply(post(base, "/api/sync/pull", JSONObject(), token))
-            "${pushed.optInt("applied")} enviada(s), ${pulled.optInt("applied")} recebida(s). ${store.count()} notas no celular."
+            val outPages = outgoing.optJSONArray("pages") ?: JSONArray()
+            val outTombs = outgoing.optJSONArray("tombstones") ?: JSONArray()
+            val outMeta = outgoing.optJSONObject("libraryMeta") ?: JSONObject()
+
+            var totalPulled = 0
+            if (supportsSeq) {
+                var afterSeq = 0L
+                for (guard in 0 until 500) {
+                    val res = post(base, "/api/sync/pull", JSONObject().put("afterSeq", afterSeq).put("limit", 100), token)
+                    totalPulled += store.apply(res).optInt("applied")
+                    afterSeq = res.optLong("nextSeq", afterSeq)
+                    if (!res.optBoolean("hasMore", false)) break
+                }
+            } else {
+                totalPulled += store.apply(post(base, "/api/sync/pull", JSONObject(), token)).optInt("applied")
+            }
+
+            var totalPushed = 0
+            var offset = 0
+            do {
+                val batchPages = JSONArray()
+                val batchMeta = JSONObject()
+                val end = minOf(offset + BATCH_SIZE, outPages.length())
+                for (i in offset until end) {
+                    val page = outPages.getJSONObject(i)
+                    batchPages.put(page)
+                    val id = page.optString("id")
+                    if (id.isNotEmpty() && outMeta.has(id)) batchMeta.put(id, outMeta.get(id))
+                }
+                val isLast = end >= outPages.length()
+                val payload = JSONObject()
+                    .put("pages", batchPages)
+                    .put("tombstones", if (isLast) outTombs else JSONArray())
+                    .put("libraryMeta", batchMeta)
+                if (batchPages.length() > 0 || (isLast && outTombs.length() > 0)) {
+                    val res = post(base, "/api/sync/push", payload, token)
+                    totalPushed += res.optInt("applied")
+                }
+                offset = end
+            } while (offset < outPages.length())
+
+            return "$totalPushed enviada(s), $totalPulled recebida(s). ${store.count()} notas no celular."
         }
     }
 }

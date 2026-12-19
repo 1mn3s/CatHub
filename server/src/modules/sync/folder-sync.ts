@@ -137,8 +137,8 @@ type CachedPageHash = {
   pinned: number
   title: string
   tagsJson: string
-  contentJson: string
-  metaJson: string
+  contentSha256: string
+  metaSha256: string
   hash: string
 }
 type CachedFolderStats = {
@@ -248,7 +248,9 @@ function computePageRecordHash(
     bucket = { epoch, entries: new Map() }
     localHashCache.set(userId, bucket)
   }
-  const metaJson = meta ? JSON.stringify(meta) : ''
+  // Store only compact 64-byte digests instead of retaining every note's full contentJson in RAM.
+  const contentSha256 = createHash('sha256').update(row.content_json).digest('hex')
+  const metaSha256 = meta ? createHash('sha256').update(JSON.stringify(meta)).digest('hex') : ''
   const cached = bucket.entries.get(row.id)
   if (
     cached &&
@@ -258,8 +260,8 @@ function computePageRecordHash(
     cached.pinned === row.pinned &&
     cached.title === row.title &&
     cached.tagsJson === row.tags_json &&
-    cached.metaJson === metaJson &&
-    cached.contentJson === row.content_json
+    cached.metaSha256 === metaSha256 &&
+    cached.contentSha256 === contentSha256
   ) {
     return cached.hash
   }
@@ -271,8 +273,8 @@ function computePageRecordHash(
     pinned: row.pinned,
     title: row.title,
     tagsJson: row.tags_json,
-    contentJson: row.content_json,
-    metaJson,
+    contentSha256,
+    metaSha256,
     hash
   })
   return hash
@@ -383,49 +385,8 @@ export function stopFolderAutoSyncSchedule(userId?: string) {
 }
 
 export function ensureFolderAutoSyncSchedule(userId: string) {
-  if (!config.personalLocal || offlineVault.locked) return
-  const cfg = readConfig(userId)
-  if (!cfg || !cfg.auto_sync_enabled) {
-    stopFolderAutoSyncSchedule(userId)
-    return
-  }
-  const existing = autoSchedules.get(userId)
-  if (existing) {
-    existing.failures = 0
-    existing.nextAttemptAt = 0
-    return
-  }
-  const interval = autoSyncIntervalMs()
-  const state: AutoScheduleState = {
-    failures: 0,
-    nextAttemptAt: 0,
-    timer: setInterval(() => {
-      if (!config.personalLocal || offlineVault.locked || active.has(userId)) return
-      if (Date.now() < state.nextAttemptAt) return
-      let currentCfg: FolderConfig | undefined
-      try {
-        currentCfg = readConfig(userId)
-      } catch {
-        return
-      }
-      if (!currentCfg || !currentCfg.auto_sync_enabled) {
-        stopFolderAutoSyncSchedule(userId)
-        return
-      }
-      void syncFolder(userId, {})
-        .then(() => {
-          state.failures = 0
-          state.nextAttemptAt = 0
-        })
-        .catch(() => {
-          state.failures++
-          const backoff = Math.min(300_000, interval * 2 ** Math.min(state.failures - 1, 4))
-          state.nextAttemptAt = Date.now() + backoff
-        })
-    }, interval)
-  }
-  state.timer.unref()
-  autoSchedules.set(userId, state)
+  // Temporarily paused while mobile notes sync is the active transport.
+  stopFolderAutoSyncSchedule(userId)
 }
 
 export function inspectFolder(input: Record<string, unknown>) {
@@ -1288,16 +1249,21 @@ export async function syncFolder(userId: string, input: Record<string, unknown> 
     const persistConflicts = () => {
       if (losing.length === 0) return
       const timestamp = now()
+      const existingConflict = db.prepare(
+        `SELECT 1 FROM note_snapshots WHERE page_id=? AND user_id=? AND reason='sync-conflict' AND content_json=? LIMIT 1`
+      )
       for (const operation of losing) {
         const record = operation.record
         if (record.kind !== 'page' || !getPage(operation.noteId, userId)) continue
         const doc = normalizeDoc(record.page.content)
+        const docJson = JSON.stringify(doc)
+        if (existingConflict.get(operation.noteId, userId, docJson)) continue
         insertPageRevision({
           id: randomUUID(),
           page_id: operation.noteId,
           user_id: userId,
           title: cleanTitle(record.page.title),
-          content_json: JSON.stringify(doc),
+          content_json: docJson,
           plain_text: plainText(doc),
           reason: 'sync-conflict',
           created_at: timestamp

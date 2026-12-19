@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 
+const MAX_OPEN_TABS = 20
+
 export function useDocumentTabs(userId: string | undefined) {
   const [openTabs, setOpenTabs] = useState<string[]>([])
   const tabsLoadedFor = useRef<string | null>(null)
@@ -13,7 +15,7 @@ export function useDocumentTabs(userId: string | undefined) {
         if (raw) {
           const parsed = JSON.parse(raw)
           if (Array.isArray(parsed)) {
-            setOpenTabs(parsed.filter((x): x is string => typeof x === 'string').slice(0, 20))
+            setOpenTabs(parsed.filter((x): x is string => typeof x === 'string').slice(-MAX_OPEN_TABS))
           }
         }
       } catch {
@@ -32,7 +34,11 @@ export function useDocumentTabs(userId: string | undefined) {
   }, [openTabs, userId])
 
   const ensureTab = useCallback((id: string) => {
-    setOpenTabs((tabs) => (tabs.includes(id) ? tabs : [...tabs, id]))
+    setOpenTabs((tabs) => {
+      if (tabs.includes(id)) return tabs
+      const next = [...tabs, id]
+      return next.length > MAX_OPEN_TABS ? next.slice(next.length - MAX_OPEN_TABS) : next
+    })
   }, [])
 
   const pruneTabs = useCallback((existingIds: Set<string>) => {

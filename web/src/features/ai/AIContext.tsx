@@ -835,6 +835,7 @@ export function AIProvider({
     setInstalledModels([])
     setAttachedPages([])
     setAttachedFiles([])
+    setAttachedImages([])
     setConnectionState('idle')
     clear()
     setStatus('Preferências e histórico de IA excluídos. IA desligada.')
@@ -1276,7 +1277,10 @@ export function AIProvider({
 
   const setOpen = useCallback(
     (next: boolean) => {
-      if (!next) cancel()
+      if (!next) {
+        cancel()
+        setSelection(null)
+      }
       setOpenState(next)
     },
     [cancel]

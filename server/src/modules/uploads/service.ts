@@ -8,7 +8,7 @@ import {
   deleteUploadsByIds,
   findUpload,
   insertUpload,
-  listReferencedUploadStrings,
+  iterateReferencedUploadStrings,
   listUploads
 } from './repository.js'
 import { validImage, extFromMime } from './validation.js'
@@ -42,10 +42,15 @@ export async function saveImage(userId: string, file: unknown) {
   return { id, url: `/api/uploads/${id}`, mime: file.type, size: bytes.length }
 }
 
-export async function readImage(id: string, userId: string) {
+export function checkImageAccess(id: string, userId: string) {
   assertAttachmentUnlocked(userId, `/api/uploads/${id}`)
   const row = findUpload(id, userId)
   if (!row) throw new AppError('Arquivo não encontrado', 404)
+  return row
+}
+
+export async function readImage(id: string, userId: string) {
+  const row = checkImageAccess(id, userId)
   const path = join(UPLOAD_DIR, row.stored_name)
   try {
     const bytes = await readFile(path)
@@ -60,7 +65,7 @@ export function findOrphanUploads(userId: string) {
   const uploads = listUploads(userId)
   if (!uploads.length) return { count: 0, totalBytes: 0, items: [] as Array<{ id: string; name: string; size: number; createdAt: string }> }
   const referenced = new Set<string>()
-  for (const text of listReferencedUploadStrings(userId)) {
+  for (const text of iterateReferencedUploadStrings(userId)) {
     UPLOAD_URL_RE.lastIndex = 0
     let match: RegExpExecArray | null
     while ((match = UPLOAD_URL_RE.exec(text))) referenced.add(match[1].toLowerCase())

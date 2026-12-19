@@ -135,15 +135,45 @@ export function getDocumentDetail(id: string, userId: string): KnowledgeDocDetai
   return { ...toSummary(row), extractedText: row.extracted_text }
 }
 
+type KnowledgeDocSummaryRow = {
+  id: string
+  kind: string
+  title: string
+  description: string
+  url: string
+  text_origin: string
+  char_count: number
+  preview_snippet: string
+  imported_at: string
+  updated_at: string
+}
+
+const summaryRowToDto = (row: KnowledgeDocSummaryRow): KnowledgeDocSummary => ({
+  id: row.id,
+  kind: row.kind,
+  title: row.title,
+  description: row.description,
+  assetUrl: row.url,
+  textOrigin: row.text_origin,
+  charCount: row.char_count ?? 0,
+  snippet: (row.preview_snippet || '').trim(),
+  importedAt: row.imported_at,
+  updatedAt: row.updated_at
+})
+
 export function listOrSearchDocuments(userId: string, query = ''): KnowledgeDocSummary[] {
   const cleaned = query.trim().slice(0, 160)
   if (!cleaned) {
     const rows = stmt(
-      `SELECT * FROM knowledge_documents
+      `SELECT id, kind, title, description, url, text_origin,
+         length(extracted_text) AS char_count,
+         substr(extracted_text, 1, 260) AS preview_snippet,
+         imported_at, updated_at
+       FROM knowledge_documents
        WHERE user_id=? AND deleted_at IS NULL
        ORDER BY updated_at DESC LIMIT 100`
-    ).all(userId) as KnowledgeDocRow[]
-    return rows.map((r) => toSummary(r))
+    ).all(userId) as KnowledgeDocSummaryRow[]
+    return rows.map(summaryRowToDto)
   }
 
   const tokens = (cleaned.match(/[\p{L}\p{N}_]+/gu) || []).slice(0, 8)
@@ -151,15 +181,17 @@ export function listOrSearchDocuments(userId: string, query = ''): KnowledgeDocS
     try {
       const ftsExpr = tokens.map((t) => `"${t.replaceAll('"', '""')}"*`).join(' ')
       const rows = stmt(
-        `SELECT d.*,
-           COALESCE(NULLIF(snippet(knowledge_fts, 4, '«', '»', '…', 36), ''), substr(d.extracted_text, 1, 260)) AS match_snippet
+        `SELECT d.id, d.kind, d.title, d.description, d.url, d.text_origin,
+           length(d.extracted_text) AS char_count,
+           COALESCE(NULLIF(snippet(knowledge_fts, 4, '«', '»', '…', 36), ''), substr(d.extracted_text, 1, 260)) AS preview_snippet,
+           d.imported_at, d.updated_at
          FROM knowledge_fts
          JOIN knowledge_documents d ON d.id = knowledge_fts.entity_id
          WHERE knowledge_fts MATCH ? AND knowledge_fts.kind <> 'note' AND d.user_id=? AND d.deleted_at IS NULL
          ORDER BY bm25(knowledge_fts, 0, 0, 0, 5.0, 1.0, 2.0), d.updated_at DESC
          LIMIT 50`
-      ).all(ftsExpr, userId) as Array<KnowledgeDocRow & { match_snippet: string }>
-      if (rows.length) return rows.map((r) => toSummary(r, r.match_snippet))
+      ).all(ftsExpr, userId) as KnowledgeDocSummaryRow[]
+      if (rows.length) return rows.map(summaryRowToDto)
     } catch {
       /* Fallback to LIKE below */
     }
@@ -167,12 +199,16 @@ export function listOrSearchDocuments(userId: string, query = ''): KnowledgeDocS
 
   const like = `%${cleaned.toLowerCase().replaceAll('\\', '\\\\').replaceAll('%', '\\%').replaceAll('_', '\\_')}%`
   const rows = stmt(
-    `SELECT * FROM knowledge_documents
+    `SELECT id, kind, title, description, url, text_origin,
+       length(extracted_text) AS char_count,
+       substr(extracted_text, 1, 260) AS preview_snippet,
+       imported_at, updated_at
+     FROM knowledge_documents
      WHERE user_id=? AND deleted_at IS NULL
        AND (lower(title) LIKE ? ESCAPE '\\' OR lower(extracted_text) LIKE ? ESCAPE '\\' OR lower(description) LIKE ? ESCAPE '\\')
      ORDER BY updated_at DESC LIMIT 50`
-  ).all(userId, like, like, like) as KnowledgeDocRow[]
-  return rows.map((r) => toSummary(r))
+  ).all(userId, like, like, like) as KnowledgeDocSummaryRow[]
+  return rows.map(summaryRowToDto)
 }
 
 export function deleteDocumentRow(id: string, userId: string): boolean {

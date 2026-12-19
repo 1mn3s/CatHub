@@ -35,9 +35,16 @@ test('sync crypto hashes passwords with scrypt and encrypts/decrypts AES-256-GCM
   assert.equal(env.data.includes('Segredo'), false)
   assert.equal(decryptWithPassphrase(env, 'chave-e2e-123'), 'Segredo das notas')
   assert.throws(() => decryptWithPassphrase(env, 'chave-errada'))
+
+  // E2E v2 with HKDF + AAD rejects cross-entity swapping/tampering
+  const envV2 = encryptWithPassphrase('Nota autenticada', 'chave-e2e-123', undefined, 'page:note-1')
+  assert.equal(envV2.v, 2)
+  assert.equal(decryptWithPassphrase(envV2, 'chave-e2e-123', 'page:note-1'), 'Nota autenticada')
+  assert.throws(() => decryptWithPassphrase(envV2, 'chave-e2e-123', 'page:note-2'))
+  assert.throws(() => decryptWithPassphrase(envV2, 'chave-errada', 'page:note-1'))
 })
 
-test('Trilium-style notes sync over real HTTP between two isolated SQLite instances (notes, images, tombstones, conflicts, E2E)', async () => {
+test('Trilium-style notes sync over real HTTP between two isolated SQLite instances (notes only, image links, tombstones, conflicts, E2E)', async () => {
   const serverDir = mkdtempSync(join(tmpdir(), 'catstudy-sync-srv-'))
   const clientDir = mkdtempSync(join(tmpdir(), 'catstudy-sync-cli-'))
   const serverPort = await getFreePort()
@@ -50,6 +57,7 @@ test('Trilium-style notes sync over real HTTP between two isolated SQLite instan
       ...process.env,
       DATA_DIR: serverDir,
       CATSTUDY_MODE: 'AUTHENTICATED',
+      CATHUB_ENABLE_LEGACY_SYNC: '1',
       HOST: '127.0.0.1',
       PORT: String(serverPort),
       PUBLIC_ORIGIN: serverBase,
@@ -136,6 +144,7 @@ test('Trilium-style notes sync over real HTTP between two isolated SQLite instan
     // Now boot local Client CatHub instance with its own isolated SQLite database!
     process.env.DATA_DIR = clientDir
     process.env.CATSTUDY_MODE = 'AUTHENTICATED'
+    process.env.CATHUB_ENABLE_LEGACY_SYNC = '1'
     process.env.HOST = '127.0.0.1'
     process.env.PUBLIC_ORIGIN = 'http://127.0.0.1:5173'
 
@@ -218,12 +227,12 @@ test('Trilium-style notes sync over real HTTP between two isolated SQLite instan
     // Client received phone's note
     assert.ok(listPages(clientUserId).some((p) => p.id === serverNoteId && p.title === 'Nota do Celular'))
 
-    // Server received notebook's note AND uploaded image (readable via HTTP!)
+    // The note and its image reference arrive, but image bytes stay local.
     const srvPagesRes = await fetch(`${serverBase}/api/pages`, { headers: { cookie: srvCookie } })
     const srvPages = ((await srvPagesRes.json()) as { pages: Array<{ id: string; title: string }> }).pages
     assert.ok(srvPages.some((p) => p.id === clientNoteId && p.title === 'Nota do Notebook'))
     const srvImgRes = await fetch(`${serverBase}${uploadUrl}`, { headers: { cookie: srvCookie } })
-    assert.equal(srvImgRes.status, 200)
+    assert.equal(srvImgRes.status, 404)
 
     // 2. Simultaneous conflict preservation into note_snapshots
     // Edit on client first, then edit on server slightly later
@@ -326,6 +335,19 @@ test('Trilium-style notes sync over real HTTP between two isolated SQLite instan
     assert.ok(restored)
     assert.equal(restored.title, 'Segredo Ultrassecreto E2E')
     assert.match(restored.plain_text, /PalavraSecretaAES256/)
+
+    // Previously stored encrypted attachments never enter the outgoing payload.
+    const { upsertVaultItems } = await import('./modules/sync/repository.js')
+    const { handleServerPull } = await import('./modules/sync/service.js')
+    upsertVaultItems(clientUserId, ['upload', 'asset'].map(entity_type => ({
+      entity_type, entity_id: `legacy-${entity_type}`, ciphertext_json: 'legacy-binary',
+      updated_at: new Date().toISOString(), deleted_at: null
+    })))
+    const legacyPull = await handleServerPull(clientUserId, 'e2e', {}, 1)
+    assert.ok('vaultItems' in legacyPull)
+    assert.equal(legacyPull.vaultItems?.some(item => item.entityType === 'upload' || item.entityType === 'asset'), false)
+    assert.equal((db.prepare("SELECT COUNT(*) AS n FROM sync_vault_items WHERE user_id=? AND entity_type IN ('upload','asset')").get(clientUserId) as { n: number }).n, 2)
+
   } finally {
     closeClientDb?.()
     if (serverProc.exitCode === null) {

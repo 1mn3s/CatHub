@@ -2,6 +2,14 @@ import { Fragment, lazy, memo, Suspense, useEffect, useState } from 'react'
 import type { ReactNode } from 'react'
 import type { NoteDoc } from '../types'
 import { isStudioLanguage } from '../features/library/studio/types'
+import { ContextMenu } from './ContextMenu'
+import { extractAttachmentIdFromSrc, isLocalOnlyMediaUrl } from '../features/github-sync/api'
+import { GitHubAttachmentPolicy } from '../features/github-sync/GitHubAttachmentPolicy'
+import {
+  GitHubUnavailableMedia,
+  invalidateLocalAssetProbe,
+  probeLocalAssetAvailability
+} from '../features/github-sync/GitHubUnavailableMedia'
 
 const StudioBlockRenderer = lazy(() => import('../features/library/studio/StudioBlockRenderer'))
 
@@ -13,6 +21,151 @@ const CALLOUT_META: Record<string, { badge: string; label: string }> = {
   warning: { badge: '!', label: 'Atenção' },
   important: { badge: '★', label: 'Importante' },
   definition: { badge: '§', label: 'Definição' }
+}
+
+function StaticLocalImage({ src, alt }: { src: string; alt: string }) {
+  const [unavailable, setUnavailable] = useState(false)
+  const [retryNonce, setRetryNonce] = useState(0)
+  const [menu, setMenu] = useState<{ x: number; y: number } | null>(null)
+  const isLocal = isLocalOnlyMediaUrl(src)
+  const attachmentId = extractAttachmentIdFromSrc(src)
+
+  useEffect(() => {
+    setUnavailable(false)
+  }, [src])
+
+  if (unavailable && isLocal) {
+    return (
+      <GitHubUnavailableMedia
+        kind="image"
+        filename={alt}
+        originalSrc={src}
+        onRetry={() => {
+          setUnavailable(false)
+          setRetryNonce((n) => n + 1)
+        }}
+      />
+    )
+  }
+
+  return (
+    <>
+      <img
+        key={`${src}:${retryNonce}`}
+        src={src}
+        alt={alt}
+        loading="lazy"
+        onError={() => {
+          if (isLocal) setUnavailable(true)
+        }}
+        onContextMenu={(event) => {
+          if (!attachmentId) return
+          event.preventDefault()
+          event.stopPropagation()
+          setMenu({ x: event.clientX, y: event.clientY })
+        }}
+      />
+      {menu && attachmentId && (
+        <ContextMenu
+          x={menu.x}
+          y={menu.y}
+          label="Opções da imagem"
+          onClose={() => setMenu(null)}
+        >
+          <GitHubAttachmentPolicy attachmentId={attachmentId} />
+        </ContextMenu>
+      )}
+    </>
+  )
+}
+
+function StaticLocalVideo({
+  rawSrc,
+  src,
+  title,
+  caption,
+  sourceUrl,
+  width,
+  sizeBytes
+}: {
+  rawSrc: string
+  src: string
+  title: string
+  caption: string
+  sourceUrl: string | null
+  width: number
+  sizeBytes: number | null
+}) {
+  const [availability, setAvailability] = useState<'checking' | 'available' | 'unavailable'>('checking')
+  const [probedSize, setProbedSize] = useState<number | null>(null)
+  const [tick, setTick] = useState(0)
+
+  useEffect(() => {
+    let alive = true
+    setAvailability('checking')
+    void probeLocalAssetAvailability(src).then((res) => {
+      if (!alive) return
+      setProbedSize(res.sizeBytes)
+      setAvailability(res.available ? 'available' : 'unavailable')
+    })
+    return () => {
+      alive = false
+    }
+  }, [src, tick])
+
+  if (availability === 'unavailable') {
+    return (
+      <figure className="cathub-video-block" style={{ maxWidth: `${width}%` }}>
+        <GitHubUnavailableMedia
+          kind="video"
+          filename={title}
+          sizeBytes={sizeBytes ?? probedSize}
+          originalSrc={rawSrc}
+          onRetry={() => {
+            invalidateLocalAssetProbe(src)
+            setTick((n) => n + 1)
+          }}
+        />
+        {caption && <figcaption className="cathub-video-caption-static">{caption}</figcaption>}
+      </figure>
+    )
+  }
+
+  return (
+    <figure className="cathub-video-block" style={{ maxWidth: `${width}%` }}>
+      <div className="cathub-video-head">
+        <span className="cathub-video-title">{title}</span>
+        {sourceUrl && (
+          <a className="cathub-video-btn" href={sourceUrl} target="_blank" rel="noopener noreferrer">
+            Fonte
+          </a>
+        )}
+      </div>
+      <div className="cathub-video-stage">
+        {availability === 'checking' ? (
+          <div className="ghs-media-unavailable" role="status">
+            <div className="ghs-media-unavailable-body">
+              <div className="ghs-media-unavailable-title">{title}</div>
+              <div className="ghs-media-unavailable-sub">Verificando disponibilidade local…</div>
+            </div>
+          </div>
+        ) : (
+          <video
+            className="cathub-video-player"
+            controls
+            preload="none"
+            playsInline
+            src={src}
+            onError={() => {
+              invalidateLocalAssetProbe(src)
+              setAvailability('unavailable')
+            }}
+          />
+        )}
+      </div>
+      {caption && <figcaption className="cathub-video-caption-static">{caption}</figcaption>}
+    </figure>
+  )
 }
 
 function StaticInlineMath({ formula }: { formula: string }) {
@@ -196,11 +349,10 @@ function renderNode(node: RichNode, key: string): ReactNode {
       const src = safeSrc(node.attrs?.src)
       if (!src) return null
       return (
-        <img
+        <StaticLocalImage
           key={key}
           src={src}
           alt={typeof node.attrs?.alt === 'string' ? node.attrs.alt : ''}
-          loading="lazy"
         />
       )
     }
@@ -211,25 +363,25 @@ function renderNode(node: RichNode, key: string): ReactNode {
       const title = typeof node.attrs?.title === 'string' && node.attrs.title.trim() ? node.attrs.title : 'Vídeo'
       const caption = typeof node.attrs?.caption === 'string' ? node.attrs.caption.trim() : ''
       const sourceUrl = safeHref(node.attrs?.sourceUrl)
+      const sizeBytes =
+        typeof node.attrs?.size === 'number' && Number.isFinite(node.attrs.size) && node.attrs.size > 0
+          ? node.attrs.size
+          : null
       const width =
         typeof node.attrs?.width === 'number' && node.attrs.width >= 25 && node.attrs.width <= 100
           ? node.attrs.width
           : 100
       return (
-        <figure key={key} className="cathub-video-block" style={{ maxWidth: `${width}%` }}>
-          <div className="cathub-video-head">
-            <span className="cathub-video-title">{title}</span>
-            {sourceUrl && (
-              <a className="cathub-video-btn" href={sourceUrl} target="_blank" rel="noopener noreferrer">
-                Fonte
-              </a>
-            )}
-          </div>
-          <div className="cathub-video-stage">
-            <video className="cathub-video-player" controls preload="metadata" playsInline src={src} />
-          </div>
-          {caption && <figcaption className="cathub-video-caption-static">{caption}</figcaption>}
-        </figure>
+        <StaticLocalVideo
+          key={key}
+          rawSrc={rawSrc}
+          src={src}
+          title={title}
+          caption={caption}
+          sourceUrl={sourceUrl}
+          width={width}
+          sizeBytes={sizeBytes}
+        />
       )
     }
     case 'table':

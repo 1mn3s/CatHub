@@ -32,6 +32,7 @@ export interface WorkspaceStore {
   appendLine?(path: string, line: string): void
   binary(path: string, bytes: Uint8Array): void
   binaryStream(path: string, source: ReadableStream<Uint8Array>): Promise<number>
+  adoptFile?(path: string, sourcePath: string): Promise<number>
   byteStream(path: string, range?: { start: number; end: number }): ReadableStream<Uint8Array>
   byteLength(path: string): number
   bytes(path: string): Buffer
@@ -41,7 +42,40 @@ export interface WorkspaceStore {
 export class FileWorkspace implements WorkspaceStore {
   readonly root: string
   private cacheEpoch = -1
+  private textCacheBytes = 0
   private readonly textCache = new Map<string, { mtimeMs: number; size: number; text: string }>()
+  private static readonly MAX_TEXT_CACHE_ENTRIES = 64
+  private static readonly MAX_TEXT_CACHE_BYTES = 16 * 1024 * 1024
+
+  private setTextCache(key: string, entry: { mtimeMs: number; size: number; text: string }) {
+    const prev = this.textCache.get(key)
+    if (prev) {
+      this.textCacheBytes -= prev.text.length * 2
+      this.textCache.delete(key)
+    }
+    const weight = entry.text.length * 2
+    if (weight > FileWorkspace.MAX_TEXT_CACHE_BYTES) return
+    this.textCache.set(key, entry)
+    this.textCacheBytes += weight
+    while (
+      this.textCache.size > FileWorkspace.MAX_TEXT_CACHE_ENTRIES ||
+      this.textCacheBytes > FileWorkspace.MAX_TEXT_CACHE_BYTES
+    ) {
+      const oldest = this.textCache.keys().next().value
+      if (!oldest) break
+      const dropped = this.textCache.get(oldest)
+      if (dropped) this.textCacheBytes -= dropped.text.length * 2
+      this.textCache.delete(oldest)
+    }
+  }
+
+  private deleteTextCache(key: string) {
+    const prev = this.textCache.get(key)
+    if (prev) {
+      this.textCacheBytes -= prev.text.length * 2
+      this.textCache.delete(key)
+    }
+  }
   constructor(
     base: string,
     userId: string,
@@ -116,17 +150,21 @@ export class FileWorkspace implements WorkspaceStore {
   }
   text(path: string) {
     offlineVault.assertUnlocked()
-    if (this.cacheEpoch !== offlineVault.epoch) { this.textCache.clear(); this.cacheEpoch = offlineVault.epoch }
+    if (this.cacheEpoch !== offlineVault.epoch) { this.textCache.clear(); this.textCacheBytes = 0; this.cacheEpoch = offlineVault.epoch }
     const target = this.path(path)
     if (!existsSync(target)) {
-      this.textCache.delete(target)
+      this.deleteTextCache(target)
       return ''
     }
     const st = lstatSync(target)
     const cached = this.textCache.get(target)
-    if (cached && cached.mtimeMs === st.mtimeMs && cached.size === st.size) return cached.text
+    if (cached && cached.mtimeMs === st.mtimeMs && cached.size === st.size) {
+      this.textCache.delete(target)
+      this.textCache.set(target, cached)
+      return cached.text
+    }
     const value = offlineVault.reveal(readFileSync(target), 'workspace', path.startsWith('assets/')).toString('utf8')
-    this.textCache.set(target, { mtimeMs: st.mtimeMs, size: st.size, text: value })
+    this.setTextCache(target, { mtimeMs: st.mtimeMs, size: st.size, text: value })
     return value
   }
   read<T>(path: string, fallback: T): T {
@@ -163,7 +201,7 @@ export class FileWorkspace implements WorkspaceStore {
     if (offlineVault.enabled) { this.writeText(path, existing + chunk); return }
     appendFileSync(target, chunk, 'utf8')
     const st = lstatSync(target)
-    this.textCache.set(target, { mtimeMs: st.mtimeMs, size: st.size, text: existing + chunk })
+    this.setTextCache(target, { mtimeMs: st.mtimeMs, size: st.size, text: existing + chunk })
   }
   binary(path: string, bytes: Uint8Array) {
     const target = this.path(path, true),
@@ -182,7 +220,7 @@ export class FileWorkspace implements WorkspaceStore {
       }
       this.beforeRename?.()
       renameSync(temporary, target)
-      this.textCache.delete(target)
+      this.deleteTextCache(target)
       // Directory fsync is available on Unix; Windows rejects directory handles.
       if (process.platform !== 'win32') {
         const directory = openSync(dirname(target), 'r')
@@ -221,7 +259,7 @@ export class FileWorkspace implements WorkspaceStore {
       this.path(path)
       this.beforeRename?.()
       renameSync(temporary, target)
-      this.textCache.delete(target)
+      this.deleteTextCache(target)
       if (process.platform !== 'win32') {
         const directory = openSync(dirname(target), 'r')
         try { fsyncSync(directory) } finally { closeSync(directory) }
@@ -233,6 +271,28 @@ export class FileWorkspace implements WorkspaceStore {
       output.destroy()
       await closed
       if (existsSync(temporary)) unlinkSync(temporary)
+    }
+  }
+  async adoptFile(path: string, sourcePath: string): Promise<number> {
+    const target = this.path(path, true)
+    const size = lstatSync(sourcePath).size
+    try {
+      const handle = openSync(sourcePath, 'r+')
+      try { fsyncSync(handle) } finally { closeSync(handle) }
+    } catch { /* ignore fsync failure on read-only source */ }
+    try {
+      this.beforeRename?.()
+      renameSync(sourcePath, target)
+      this.textCache.delete(target)
+      if (process.platform !== 'win32') {
+        const directory = openSync(dirname(target), 'r')
+        try { fsyncSync(directory) } finally { closeSync(directory) }
+      }
+      return size
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException).code !== 'EXDEV') throw err
+      const webStream = Readable.toWeb(createReadStream(sourcePath)) as ReadableStream<Uint8Array>
+      return this.binaryStream(path, webStream)
     }
   }
   byteStream(path: string, range?: { start: number; end: number }) {
@@ -253,7 +313,7 @@ export class FileWorkspace implements WorkspaceStore {
     let removed = false
     if (existsSync(target)) {
       unlinkSync(target)
-      this.textCache.delete(target)
+      this.deleteTextCache(target)
       removed = true
     }
     const backup = this.path(path + '.bak')

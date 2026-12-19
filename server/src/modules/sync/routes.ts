@@ -3,6 +3,7 @@ import { bodyLimit } from 'hono/body-limit'
 import type { AppEnv } from '../../http/types.js'
 import { AppError } from '../../http/errors.js'
 import { verifySyncToken } from './crypto.js'
+import { legacySyncAllowed } from './provider.js'
 import {
   getSyncStatus,
   handleServerHandshake,
@@ -23,6 +24,12 @@ function requireSyncBearer(authHeader: string | undefined) {
 
 export function syncRoutes() {
   const route = new Hono<AppEnv>()
+  route.use('/sync/*', async (c, next) => {
+    if (['/sync/now','/sync/handshake','/sync/pull','/sync/push','/sync/test'].some(path => c.req.path.endsWith(path)) && !legacySyncAllowed(c.get('userId'))) {
+      return c.json({ error: 'Transporte legado desativado. Configure o GitHub Sync.', code: 'LEGACY_SYNC_DISABLED', paused: true }, 409)
+    }
+    await next()
+  })
 
   // Local management endpoints (authenticated via normal user session)
   route.get('/sync/status', (c) => c.json(getSyncStatus(c.get('userId'))))

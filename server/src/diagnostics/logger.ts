@@ -1,4 +1,4 @@
-import { appendFileSync, existsSync, mkdirSync, readFileSync, renameSync, statSync, writeFileSync } from 'node:fs'
+import { appendFileSync, closeSync, existsSync, mkdirSync, openSync, readSync, renameSync, statSync, writeFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { DATA_DIR } from '../config.js'
 
@@ -127,12 +127,29 @@ export function readRecentLogs(maxLines = 400, dataDir = DATA_DIR) {
   if (!existsSync(filePath)) {
     return { path: filePath, sizeBytes: 0, totalLines: 0, content: '' }
   }
-  const raw = readFileSync(filePath, 'utf8')
+  const sizeBytes = statSync(filePath).size
+  if (sizeBytes === 0) {
+    return { path: filePath, sizeBytes: 0, totalLines: 0, content: '' }
+  }
+  const tailBytes = Math.min(sizeBytes, 512 * 1024)
+  const buffer = Buffer.allocUnsafe(tailBytes)
+  const fd = openSync(filePath, 'r')
+  let bytesRead = 0
+  try {
+    bytesRead = readSync(fd, buffer, 0, tailBytes, sizeBytes - tailBytes)
+  } finally {
+    closeSync(fd)
+  }
+  let raw = buffer.subarray(0, bytesRead).toString('utf8')
+  if (tailBytes < sizeBytes) {
+    const firstNewline = raw.indexOf('\n')
+    if (firstNewline >= 0) raw = raw.slice(firstNewline + 1)
+  }
   const allLines = raw.split(/\r?\n/)
   const trimmed = allLines.length > maxLines ? allLines.slice(-maxLines) : allLines
   return {
     path: filePath,
-    sizeBytes: statSync(filePath).size,
+    sizeBytes,
     totalLines: allLines.filter(Boolean).length,
     content: trimmed.join('\n')
   }

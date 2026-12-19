@@ -1,0 +1,90 @@
+// Isolated backend test device. Every outgoing request is handled by the parent
+// in-memory GitHub simulator; this fixture never opens a network connection.
+import { mkdirSync, writeFileSync, openSync, ftruncateSync, closeSync } from 'node:fs'
+import { join } from 'node:path'
+let seq = 0
+const intervals = new Set()
+const systemSetInterval = globalThis.setInterval, systemClearInterval = globalThis.clearInterval
+globalThis.setInterval = (...args) => { const timer = systemSetInterval(...args); intervals.add(timer); return timer }
+globalThis.clearInterval = timer => { intervals.delete(timer); systemClearInterval(timer) }
+const pending = new Map()
+globalThis.fetch = (url, init = {}) => new Promise((resolve, reject) => {
+  const requestId = ++seq
+  const abort = () => { pending.delete(requestId); reject(new DOMException('Aborted', 'AbortError')) }
+  if (init.signal?.aborted) return abort()
+  init.signal?.addEventListener('abort', abort, { once: true })
+  pending.set(requestId, data => { init.signal?.removeEventListener('abort', abort); resolve(new Response(data.body, { status: data.status, headers: data.headers })) })
+  process.send({ fetch: requestId, url: String(url), method: init.method || 'GET', body: init.body ? String(init.body) : null })
+})
+const { db, closeDb, enableOfflineVault, lockOfflineVault, unlockOfflineVault } = await import('../src/persistence/connection.ts')
+const { githubSync } = await import('../src/modules/github-sync/service.ts')
+const { githubSyncRoutes } = await import('../src/modules/github-sync/routes.ts')
+const { syncRoutes } = await import('../src/modules/sync/routes.ts')
+const { ensureFolderAutoSyncSchedule } = await import('../src/modules/sync/folder-sync.ts')
+const { Hono } = await import('hono')
+const { AppError } = await import('../src/http/errors.ts')
+const { upsertPageExact, recordTombstone } = await import('../src/modules/sync/repository.ts')
+const { getPage, deletePageRow } = await import('../src/modules/library/repository.ts')
+const { workspaceServiceFor } = await import('../src/modules/local-workspace/routes.ts')
+const { insertUpload, findUpload } = await import('../src/modules/uploads/repository.ts')
+const uid = 'synthetic-test-user'
+db.prepare('INSERT OR IGNORE INTO users(id,username,password_hash,created_at) VALUES(?,?,?,?)').run(uid, uid, 'not-a-real-password', new Date().toISOString())
+const app = new Hono()
+app.onError((error,c)=>error instanceof AppError?c.json({error:error.message,...error.details},error.status):c.json({error:'Synthetic device error'},500))
+app.use('*', async (c, next) => { c.set('userId', uid); await next() })
+app.route('/api', githubSyncRoutes())
+app.route('/api', syncRoutes())
+const actualNow = Date.now
+let offset = 0
+Date.now = () => actualNow() + offset
+process.on('message', async message => {
+  if ('response' in message) { pending.get(message.response)?.(message); pending.delete(message.response); return }
+  const { rpc, action, data = {} } = message
+  try {
+    let result
+    if (action === 'request') {
+      const response = await app.request(`http://localhost/api/github-sync${data.path}`, { method: data.method || 'GET', headers: { 'content-type': 'application/json' }, ...(data.body === undefined ? {} : { body: JSON.stringify(data.body) }) })
+      result = { status: response.status, data: await response.json() }
+    } else if (action === 'tick') { offset += data.ms; result = true }
+    else if (action === 'legacyRequest') {
+      const response=await app.request(`http://localhost/api/sync${data.path}`,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(data.body||{})})
+      result={status:response.status,data:await response.json()}
+    }
+    else if (action === 'legacyFlag') {process.env.CATHUB_ENABLE_LEGACY_SYNC=data.enabled?'1':'0';result=true}
+    else if (action === 'appConfig') { process.env.CATHUB_GITHUB_CLIENT_ID = data.clientId; result = true }
+    else if (action === 'wait') { await githubSync.wait(uid); result = await githubSync.status(uid) }
+    else if (action === 'metadata') result = await workspaceServiceFor(uid).library()
+    else if (action === 'uploadExists') result = Boolean(findUpload(data.id, uid))
+    else if (action === 'failMetadataOnce') {
+      const svc=workspaceServiceFor(uid), original=svc.library.bind(svc)
+      svc.library=async input=>{if(input!==undefined){svc.library=original;throw Error('Synthetic metadata interruption')}return original(input)}
+      result=true
+    }
+    else if (action === 'memory') result = process.memoryUsage()
+    else if (action === 'seed') {
+      const old = getPage(data.id, uid), timestamp = new Date().toISOString()
+      upsertPageExact({ id: data.id, user_id: uid, parent_id: data.parentId || null, title: data.title || 'Synthetic note', content_json: JSON.stringify(data.content || { type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text: data.text || 'Synthetic test content' }] }] }), plain_text: data.text || '', tags_json: '[]', pinned: 0, created_at: old?.created_at || timestamp, updated_at: timestamp })
+      if (data.meta) await workspaceServiceFor(uid).library({ id: data.id, ...data.meta })
+      result = true
+    } else if (action === 'page') result = getPage(data.id, uid) || null
+    else if (action === 'delete') { deletePageRow(data.id, uid); recordTombstone(uid, 'page', data.id, new Date().toISOString()); result = true }
+    else if (action === 'asset') { result = await workspaceServiceFor(uid).importAsset(data.id, data.name, Buffer.from(data.base64, 'base64')) }
+    else if (action === 'upload') {
+      const filename = `${data.id}.png`, directory = process.env.UPLOAD_DIR
+      mkdirSync(directory, { recursive: true })
+      if (data.sparseSize) { const fd = openSync(join(directory, filename), 'w'); ftruncateSync(fd, data.sparseSize); closeSync(fd) }
+      else writeFileSync(join(directory, filename), Buffer.from(data.base64, 'base64'))
+      insertUpload({ id: data.id, user_id: uid, original_name: data.name, stored_name: filename, mime: data.mime, size: data.sparseSize || Buffer.from(data.base64, 'base64').length, created_at: new Date().toISOString() }); result = true
+    } else if (action === 'legacy') {
+      db.prepare("INSERT OR IGNORE INTO folder_sync_config(user_id,target_dir,workspace_id,device_id) VALUES(?,?,?,?)").run(uid, 'synthetic-legacy-directory', '11111111-1111-4111-8111-111111111111', '22222222-2222-4222-8222-222222222222')
+      ensureFolderAutoSyncSchedule(uid)
+      result = { ...db.prepare('SELECT * FROM folder_sync_config WHERE user_id=?').get(uid), activeIntervals: intervals.size }
+    } else if (action === 'timers') result = githubSync.activeTimers()
+    else if (action === 'lock') { enableOfflineVault('synthetic-test-master-password'); lockOfflineVault(); result = true }
+    else if (action === 'unlock') { unlockOfflineVault('synthetic-test-master-password'); result = true }
+    else if (action === 'stop') { githubSync.stop(); closeDb(); process.send({ rpc, result: true }); process.disconnect(); return }
+    else throw new Error(`Unknown action ${action}`)
+    process.send({ rpc, result })
+  } catch (error) { process.send({ rpc, error: { message: error.message, code: error.code } }) }
+})
+process.send({ ready: true })

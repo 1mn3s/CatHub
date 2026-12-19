@@ -1,17 +1,23 @@
+import { randomUUID } from 'node:crypto'
+import { createReadStream } from 'node:fs'
+import { join } from 'node:path'
 import { Zip, ZipPassThrough } from 'fflate'
+import { UPLOAD_DIR } from '../../config.js'
 import { AppError } from '../../http/errors.js'
-import { readImage } from './service.js'
-import { assertAttachmentUnlocked } from './access.js'
+import { checkImageAccess } from './service.js'
+import { assertAttachmentUnlocked, listAttachmentRefsMap } from './access.js'
 import { Hono } from 'hono'
 import type { AppEnv } from '../../http/types.js'
+import { stmt } from '../../persistence/connection.js'
 import { listUploads } from './repository.js'
-import { listPages } from '../library/repository.js'
 import { buildUserLockMap } from '../library/service.js'
 import { findBlockingLockedFolder, getUnlockedFolderIds } from '../library/folder-lock.js'
 import { workspaceStoreFor } from '../local-workspace/routes.js'
 
 export function listGallery(user: string) {
-    const pages = listPages(user)
+    const pages = stmt(
+      'SELECT id, parent_id, title FROM pages WHERE user_id=? ORDER BY pinned DESC, updated_at DESC'
+    ).all(user) as Array<{ id: string; parent_id: string | null; title: string }>
     const byId = new Map(pages.map(p => [p.id, p]))
     const pathFor = (id: string) => {
       const parts: string[] = [], seen = new Set<string>()
@@ -31,8 +37,10 @@ export function listGallery(user: string) {
     ]
     const lockMap = buildUserLockMap(user), unlocked = getUnlockedFolderIds(user)
     const blocked = new Map(pages.map(p => [p.id, findBlockingLockedFolder(p.id, lockMap, unlocked) !== null]))
+    const refsMap = listAttachmentRefsMap(user)
     const items = candidates.flatMap(item => {
-      const references = pages.filter(p => p.content_json.includes(item.url))
+      const refIds = refsMap.get(item.url) || []
+      const references = refIds.map(id => byId.get(id)).filter((p): p is { id: string; parent_id: string | null; title: string } => Boolean(p))
       if (references.some(p => blocked.get(p.id))) return []
       return [{ ...item, notes: references.map(p => ({ id: p.id, title: p.title, path: pathFor(p.id) })) }]
     })
@@ -51,6 +59,29 @@ function galleryItemKind(item: { name: string; mime: string }): 'image' | 'video
   return 'document'
 }
 
+const activeGalleryDownloads = new Set<string>()
+const MAX_CONCURRENT_GALLERY_DOWNLOADS = 2
+
+type DownloadTicket = {
+  userId: string
+  folderFilter: string
+  ids: string[]
+  kindFilter: string
+  expiresAt: number
+}
+const downloadTickets = new Map<string, DownloadTicket>()
+
+function pruneDownloadTickets() {
+  const now = Date.now()
+  for (const [key, ticket] of downloadTickets) {
+    if (ticket.expiresAt <= now) downloadTickets.delete(key)
+  }
+  if (downloadTickets.size > 32) {
+    const oldest = [...downloadTickets.keys()].slice(0, downloadTickets.size - 32)
+    for (const k of oldest) downloadTickets.delete(k)
+  }
+}
+
 async function handleGalleryDownload(
   c: {
     get: (k: 'userId') => string
@@ -60,6 +91,9 @@ async function handleGalleryDownload(
   params: { folderFilter: string; ids: string[]; kindFilter: string }
 ) {
   const user = c.get('userId')
+  if (activeGalleryDownloads.has(user) || activeGalleryDownloads.size >= MAX_CONCURRENT_GALLERY_DOWNLOADS) {
+    throw new AppError('Já há um download de galeria em andamento. Aguarde a conclusão.', 429)
+  }
   let items = listGallery(user)
   const { folderFilter, ids, kindFilter } = params
   if (ids.length) {
@@ -92,58 +126,110 @@ async function handleGalleryDownload(
         : 'cathub-galeria.zip'
 
   const store = workspaceStoreFor(user)
+  activeGalleryDownloads.add(user)
+  let released = false
+  const releaseSlot = () => {
+    if (!released) {
+      released = true
+      activeGalleryDownloads.delete(user)
+    }
+  }
   let cancelled = false
-  const stream = new ReadableStream<Uint8Array>({
-    async start(controller) {
-      const zip = new Zip((err, chunk, final) => {
-        if (cancelled) return
-        if (err) {
-          controller.error(err)
-          return
-        }
-        if (chunk && chunk.length) controller.enqueue(chunk)
-        if (final) controller.close()
-      })
-      try {
-        for (const item of items) {
+  let resumePull: (() => void) | null = null
+  const waitForDemand = (controller: ReadableStreamDefaultController<Uint8Array>) => {
+    if (cancelled || (controller.desiredSize ?? 1) > 0) return Promise.resolve()
+    return new Promise<void>((resolve) => {
+      resumePull = resolve
+    })
+  }
+  const stream = new ReadableStream<Uint8Array>(
+    {
+      async start(controller) {
+        const zip = new Zip((err, chunk, final) => {
           if (cancelled) return
-          const folder = item.notes[0]?.path.split(' / ').map(safeGalleryName).join('/') || 'Sem nota'
-          const name = safeGalleryName(item.name)
-          const dot = name.lastIndexOf('.')
-          const filename = dot > 0 ? `${name.slice(0, dot)}--${item.id}${name.slice(dot)}` : `${name}--${item.id}`
-          const entry = new ZipPassThrough(`Galeria/${folder}/${filename}`)
-          zip.add(entry)
-          if (item.url.startsWith('/api/uploads/')) {
-            const { bytes } = await readImage(item.id, user)
+          if (err) {
+            releaseSlot()
+            controller.error(err)
+            return
+          }
+          if (chunk && chunk.length) controller.enqueue(chunk)
+          if (final) {
+            releaseSlot()
+            controller.close()
+          }
+        })
+        try {
+          for (const item of items) {
             if (cancelled) return
-            entry.push(bytes, true)
-          } else {
-            const reader = store.byteStream(`assets/${item.id}.bin`).getReader()
-            try {
-              while (true) {
-                if (cancelled) {
-                  await reader.cancel()
-                  return
+            const folder = item.notes[0]?.path.split(' / ').map(safeGalleryName).join('/') || 'Sem nota'
+            const name = safeGalleryName(item.name)
+            const dot = name.lastIndexOf('.')
+            const filename = dot > 0 ? `${name.slice(0, dot)}--${item.id}${name.slice(dot)}` : `${name}--${item.id}`
+            const entry = new ZipPassThrough(`Galeria/${folder}/${filename}`)
+            zip.add(entry)
+            if (item.url.startsWith('/api/uploads/')) {
+              const row = checkImageAccess(item.id, user)
+              const fileStream = createReadStream(join(UPLOAD_DIR, row.stored_name))
+              try {
+                for await (const chunk of fileStream) {
+                  if (cancelled) {
+                    fileStream.destroy()
+                    return
+                  }
+                  const buf = chunk instanceof Uint8Array ? chunk : Buffer.from(chunk)
+                  if (buf.length) entry.push(buf, false)
+                  await waitForDemand(controller)
                 }
-                const { done, value } = await reader.read()
-                if (done) break
-                if (value && value.length) entry.push(value, false)
+                entry.push(new Uint8Array(0), true)
+              } finally {
+                fileStream.destroy()
               }
-              entry.push(new Uint8Array(0), true)
-            } finally {
-              reader.releaseLock()
+            } else {
+              const reader = store.byteStream(`assets/${item.id}.bin`).getReader()
+              try {
+                while (true) {
+                  if (cancelled) {
+                    await reader.cancel()
+                    return
+                  }
+                  const { done, value } = await reader.read()
+                  if (done) break
+                  if (value && value.length) entry.push(value, false)
+                  await waitForDemand(controller)
+                }
+                entry.push(new Uint8Array(0), true)
+              } finally {
+                reader.releaseLock()
+              }
             }
           }
+          if (!cancelled) zip.end()
+        } catch (err) {
+          releaseSlot()
+          if (!cancelled) controller.error(err)
+        } finally {
+          if (cancelled) releaseSlot()
         }
-        if (!cancelled) zip.end()
-      } catch (err) {
-        if (!cancelled) controller.error(err)
+      },
+      pull() {
+        if (resumePull) {
+          const fn = resumePull
+          resumePull = null
+          fn()
+        }
+      },
+      cancel() {
+        cancelled = true
+        releaseSlot()
+        if (resumePull) {
+          const fn = resumePull
+          resumePull = null
+          fn()
+        }
       }
     },
-    cancel() {
-      cancelled = true
-    }
-  })
+    { highWaterMark: 4 }
+  )
 
   c.header('Content-Type', 'application/zip')
   c.header('Content-Disposition', `attachment; filename="${zipLabel}"`)
@@ -161,7 +247,43 @@ export function galleryRoutes() {
     c.header('Cache-Control', 'no-store')
     return c.json({ items: listGallery(c.get('userId')) })
   })
+  routes.post('/gallery/download/prepare', async (c) => {
+    pruneDownloadTickets()
+    const body = (await c.req.json().catch(() => ({}))) as {
+      folder?: unknown
+      kind?: unknown
+      ids?: unknown
+    }
+    const folderFilter = typeof body?.folder === 'string' ? body.folder.trim() : ''
+    const kindFilter = typeof body?.kind === 'string' ? body.kind.trim() : ''
+    const ids = Array.isArray(body?.ids)
+      ? body.ids.filter((v): v is string => typeof v === 'string' && v.trim().length > 0).map((v) => v.trim())
+      : []
+    const token = randomUUID()
+    downloadTickets.set(token, {
+      userId: c.get('userId'),
+      folderFilter,
+      ids,
+      kindFilter,
+      expiresAt: Date.now() + 2 * 60_000
+    })
+    return c.json({ token }, 201)
+  })
   routes.get('/gallery/download', async (c) => {
+    const token = c.req.query('token')?.trim() || ''
+    if (token) {
+      pruneDownloadTickets()
+      const ticket = downloadTickets.get(token)
+      if (!ticket || ticket.userId !== c.get('userId') || ticket.expiresAt <= Date.now()) {
+        throw new AppError('Link de download expirado ou inválido. Tente novamente.', 404)
+      }
+      downloadTickets.delete(token)
+      return handleGalleryDownload(c, {
+        folderFilter: ticket.folderFilter,
+        ids: ticket.ids,
+        kindFilter: ticket.kindFilter
+      })
+    }
     const folderFilter = c.req.query('folder')?.trim() || ''
     const kindFilter = c.req.query('kind')?.trim() || ''
     const idsParam = c.req.query('ids')?.trim() || ''

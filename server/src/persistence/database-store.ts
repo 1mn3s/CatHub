@@ -21,7 +21,11 @@ function configure(raw: Database.Database, memory: boolean) {
   raw.pragma('busy_timeout = 5000')
   raw.pragma('cache_size = -64000')
   raw.pragma('temp_store = MEMORY')
-  if (!memory) raw.pragma('mmap_size = 268435456')
+  if (!memory) {
+    raw.pragma('mmap_size = 268435456')
+    raw.pragma('wal_autocheckpoint = 1000')
+    raw.pragma('journal_size_limit = 67108864')
+  }
   migrate(raw)
   return raw
 }
@@ -159,6 +163,7 @@ export function enableOfflineVault(password: string) {
     closeCurrent()
     current = memoryDatabase(bytes)
     migrateWorkspace()
+    offlineVault.migrateExternalFiles()
     removePlaintextDatabase()
     offlineVault.finishMigration()
     persist()
@@ -183,6 +188,7 @@ export function unlockOfflineVault(secret: string, recovery = false) {
     try { closeCurrent(); current = memoryDatabase(bytes) } finally { bytes.fill(0) }
     if (offlineVault.needsMigration) {
       migrateWorkspace()
+      offlineVault.migrateExternalFiles()
       removePlaintextDatabase()
       offlineVault.finishMigration()
     } else if (existsSync(plaintextPath)) {
@@ -199,5 +205,9 @@ export function lockOfflineVault() {
   persist(); closeCurrent(); offlineVault.lock(); releaseLease?.(); releaseLease = null
 }
 export function closeDb() {
-  persist(); closeCurrent(); offlineVault.lock(); releaseLease?.(); releaseLease = null
+  persist()
+  if (!offlineVault.enabled && current?.open) {
+    try { current.pragma('wal_checkpoint(TRUNCATE)') } catch { /* ignore */ }
+  }
+  closeCurrent(); offlineVault.lock(); releaseLease?.(); releaseLease = null
 }

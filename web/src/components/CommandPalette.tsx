@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import {
+  AlertTriangle,
   BookOpen,
   CalendarDays,
   Clock,
@@ -29,6 +30,7 @@ import {
 import { Dialog } from './Dialog'
 import { api } from '../api'
 import { usePlugins } from '../features/plugins/PluginsContext'
+import { useOptionalGitHubSync } from '../features/github-sync/useGitHubSync'
 import type { PageMeta } from '../types'
 
 type CurriculumItemLite = {
@@ -115,6 +117,7 @@ export function CommandPalette({
 }) {
   const [query, setQuery] = useState('')
   const { plugins, modules, openPlugin } = usePlugins()
+  const githubSync = useOptionalGitHubSync()
   const [index, setIndex] = useState(0)
   const [remotePages, setRemotePages] = useState<PageMeta[] | null>(null)
   const [conversations, setConversations] = useState<ConversationLite[]>([])
@@ -335,23 +338,37 @@ export function CommandPalette({
             }
           ]
         : []),
-      ...(onSyncNow
+      ...(onSyncNow || (githubSync?.status.available && githubSync.status.connected)
         ? [
             {
               id: 'act-sync',
               group: 'Ações' as const,
               label: 'Sincronizar agora',
               icon: RefreshCw,
-              run: wrap(onSyncNow)
+              run: wrap(() => {
+                if (onSyncNow) onSyncNow()
+                else void githubSync?.syncNow(false)
+              })
+            }
+          ]
+        : []),
+      ...(githubSync && (githubSync.status.conflicts > 0 || githubSync.status.state === 'conflict')
+        ? [
+            {
+              id: 'act-sync-conflicts',
+              group: 'Ações' as const,
+              label: 'Resolver conflitos',
+              icon: AlertTriangle,
+              run: wrap(() => githubSync.openConflicts())
             }
           ]
         : []),
       ...(onOpenSync
         ? [
             {
-              id: 'act-tailscale',
+              id: 'act-sync-settings',
               group: 'Ações' as const,
-              label: 'Sincronização e rede',
+              label: 'Abrir configurações de sincronização',
               icon: RefreshCw,
               run: wrap(onOpenSync)
             }
@@ -467,6 +484,7 @@ export function CommandPalette({
     onOpenSync,
     onToggleScratchpad,
     onSyncNow,
+    githubSync,
     onToggleAI,
     onToggleFocus,
     onOpenPage,

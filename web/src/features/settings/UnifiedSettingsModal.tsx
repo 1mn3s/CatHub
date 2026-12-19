@@ -41,12 +41,11 @@ const SettingsAppearancePanels = lazy(() =>
 const CloudAISettingsPanel = lazy(() =>
   import('./CloudAISettingsPanel').then((m) => ({ default: m.CloudAISettingsPanel }))
 )
-const SyncSettingsPanel = lazy(() =>
-  import('./SyncSettingsPanel').then((m) => ({ default: m.SyncSettingsPanel }))
+const GitHubSyncPanel = lazy(() =>
+  import('../github-sync/GitHubSyncPanel').then((m) => ({ default: m.GitHubSyncPanel }))
 )
-const FolderSyncPanel = lazy(() =>
-  import('./FolderSyncPanel').then((m) => ({ default: m.FolderSyncPanel }))
-)
+
+
 const UpdatesSettingsPanel = lazy(() =>
   import('./UpdatesSettingsPanel').then((m) => ({ default: m.UpdatesSettingsPanel }))
 )
@@ -104,6 +103,7 @@ export type UnifiedSettingsModalProps = {
   onOpenTemplates?: () => void
   onOpenAIAdmin: () => void
   onSynced?: (summary: string) => void
+  syncFolders?: Array<{ id: string; title: string }>
   onLogout: () => void
   onClose: () => void
 }
@@ -186,8 +186,7 @@ const NAV_GROUPS: Array<{ title: string; items: NavItem[] }> = [
       {
         id: 'sync',
         label: 'Sincronização',
-        subtitle:
-          'Sincronize por pasta (Drive, OneDrive ou Syncthing) ou por rede. Cópias de segurança ficam em Dados & Backup.',
+        subtitle: 'Sincronize suas notas entre dispositivos usando um repositório privado do GitHub.',
         Icon: Cloud
       },
       {
@@ -249,6 +248,7 @@ export function UnifiedSettingsModal({
   onOpenTemplates,
   onOpenAIAdmin,
   onSynced,
+  syncFolders = [],
   onLogout,
   onClose
 }: UnifiedSettingsModalProps) {
@@ -708,7 +708,7 @@ export function UnifiedSettingsModal({
                       <Cloud size={16} />
                       <div>
                         <strong>Sincronização</strong>
-                        <small>Histórico e nuvem</small>
+                        <small>Notas no celular e histórico</small>
                       </div>
                     </button>
                     <button
@@ -1007,17 +1007,7 @@ export function UnifiedSettingsModal({
 
             {section === 'sync' && (
               <Suspense fallback={<LoadingState label="Carregando sincronização…" />}>
-                <div className="usm-stack">
-                  <FolderSyncPanel onSynced={onSynced} onPrepare={onPrepareVault} />
-                  <details className="usm-card">
-                    <summary style={{ cursor: 'pointer', fontWeight: 600 }}>
-                      Sincronização direta por rede local, Tailscale ou celular (Android)
-                    </summary>
-                    <div style={{ marginTop: 14 }}>
-                      <SyncSettingsPanel onSynced={onSynced} />
-                    </div>
-                  </details>
-                </div>
+                <GitHubSyncPanel folders={syncFolders} />
               </Suspense>
             )}
 

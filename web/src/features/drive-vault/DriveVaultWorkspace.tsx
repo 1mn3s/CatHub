@@ -142,8 +142,8 @@ export function DriveVaultWorkspace({
   }, [loadFiles])
 
   useEffect(() => {
-    void loadStatus()
-  }, [loadStatus])
+    setLoading(false)
+  }, [])
 
   const handleSaveConfig = async (e: React.FormEvent) => {
     e.preventDefault()
@@ -487,6 +487,8 @@ export function DriveVaultWorkspace({
             </div>
           </section>
 
+          <p className="hub-alert" role="status">Integração com Google Drive temporariamente pausada. Use a sincronização de notas pelo celular. Seus backups locais continuam disponíveis.</p>
+          <fieldset disabled style={{ border: 0, padding: 0, margin: 0, minWidth: 0 }}>
           <div className="fin-split">
             <section className="hub-card">
               <div className="hub-card-head">
@@ -714,6 +716,7 @@ export function DriveVaultWorkspace({
               )}
             </section>
           </div>
+          </fieldset>
         </div>
       </main>
     </div>

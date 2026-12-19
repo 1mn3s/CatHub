@@ -1,3 +1,5 @@
+import { ENABLE_LEGACY_SYNC_PROVIDERS } from '../features/github-sync/flags'
+
 export type PrefetchSectionId =
   | 'library'
   | 'studies'
@@ -54,6 +56,7 @@ export function prefetchSection(section: PrefetchSectionId) {
       once('finance', () => import('../features/finance/FinanceWorkspace'))
       return
     case 'drive-vault':
+      if (!ENABLE_LEGACY_SYNC_PROVIDERS) return
       once('drive-vault', () => import('../features/drive-vault/DriveVaultWorkspace'))
       return
     case 'gallery':

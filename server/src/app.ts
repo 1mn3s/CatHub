@@ -6,6 +6,7 @@ import { Hono } from 'hono'
 import { bodyLimit } from 'hono/body-limit'
 import { compress } from 'hono/compress'
 import { serveStatic } from '@hono/node-server/serve-static'
+import { timingSafeEqual } from 'node:crypto'
 import { join } from 'node:path'
 import { existsSync, readFileSync } from 'node:fs'
 import { PROJECT_DIR, config } from './config.js'
@@ -32,7 +33,10 @@ import { knowledgeRoutes } from './modules/knowledge/routes.js'
 import { notebookRoutes } from './modules/notebooks/routes.js'
 import { syncRoutes } from './modules/sync/routes.js'
 import { folderSyncRoutes } from './modules/sync/folder-routes.js'
+import { githubSyncRoutes } from './modules/github-sync/routes.js'
+import { githubSync } from './modules/github-sync/service.js'
 import { ensureFolderAutoSyncSchedule } from './modules/sync/folder-sync.js'
+import { legacySyncAllowed } from './modules/sync/provider.js'
 import { updateRoutes } from './modules/updates/routes.js'
 import { pluginRoutes } from './modules/plugins/routes.js'
 import { resourceRoutes } from './modules/resources/routes.js'
@@ -47,8 +51,9 @@ const compressMiddleware = compress()
 const STREAM_PATHS = new Set(['/api/ai/chat', '/api/ai/models/pull'])
 
 // Construir a aplicação não abre uma porta. Testes usam app.request().
-export function createApp() {
+export function createApp(options?: { onShutdown?: () => void }) {
   const app = new Hono<AppEnv>()
+  const shutdownToken = process.env.CATHUB_SHUTDOWN_TOKEN || ''
   app.use('*', async (c, next) => {
     const path = c.req.path
     if (
@@ -59,8 +64,32 @@ export function createApp() {
       return next()
     return compressMiddleware(c, next)
   })
+  app.use('/api/github-sync/*', async (c, next) => {
+    await next()
+    if (c.res.status < 400) return
+    const payload = await c.res.clone().json().catch(() => ({ error: 'Não foi possível concluir a operação GitHub Sync.' })) as Record<string, unknown>
+    if (typeof payload.code === 'string') return
+    const codes: Record<number,string> = { 401: 'LOCAL_AUTH_REQUIRED', 403: 'ACCESS_DENIED', 404: 'NOT_FOUND', 413: 'LIMIT_EXCEEDED', 423: 'LOCKED', 429: 'RATE_LIMIT' }
+    const headers = new Headers(c.res.headers); headers.delete('content-length'); headers.set('content-type', 'application/json; charset=utf-8')
+    c.res = new Response(JSON.stringify({ ...payload, code: codes[c.res.status] || 'SYNC_ERROR' }), { status: c.res.status, headers })
+  })
   if (config.personalLocal) {
     app.use('*', localSecurity())
+    if (shutdownToken && options?.onShutdown) {
+      app.post('/api/internal/shutdown', (c) => {
+        const provided = c.req.header('x-cathub-shutdown-token') || ''
+        const expectedBuf = Buffer.from(shutdownToken, 'utf8')
+        const providedBuf = Buffer.from(provided, 'utf8')
+        if (
+          expectedBuf.length !== providedBuf.length ||
+          !timingSafeEqual(expectedBuf, providedBuf)
+        ) {
+          return c.json({ error: 'Token inválido' }, 403)
+        }
+        setImmediate(() => options.onShutdown?.())
+        return c.json({ ok: true })
+      })
+    }
     app.route('/api', publicOfflineVaultRoutes())
     app.get('/api/health', c => c.json({ ok: true, app: 'LM Study Hub', version: APP_VERSION, vaultLocked: offlineVault.locked }))
     let profile: { id: string; username: string } | null = null
@@ -73,13 +102,14 @@ export function createApp() {
         })
         ensureMirrorSchedule(profile!.id)
         ensureFolderAutoSyncSchedule(profile!.id)
+        githubSync.schedule(profile!.id, true)
         profileEpoch = offlineVault.epoch
       }
       return profile!
     }
     if (!offlineVault.locked) localProfile()
     app.use('/api/*', async (c, next) => {
-      if (offlineVault.locked) return c.json({ error: 'Desbloqueie o cofre local.', vaultLocked: true }, 423)
+      if (offlineVault.locked) return c.json({ error: 'Desbloqueie o cofre local.', vaultLocked: true, ...(c.req.path.startsWith('/api/github-sync/') ? { code: 'LOCKED' } : {}) }, 423)
       const profile = localProfile()
       c.set('userId', profile.id)
       c.set('username', profile.username)
@@ -145,6 +175,7 @@ export function createApp() {
   app.route('/api', libraryRoutes())
   app.route('/api', uploadRoutes())
   app.route('/api', galleryRoutes())
+  app.use('/api/backup/cloud/*', async c => c.json({ error: 'Sincronização em nuvem pausada. Use o servidor de notas pelo celular.', paused: true }, 409))
   app.route('/api', backupRoutes())
   app.route('/api', curriculumRoutes())
   app.route('/api', exerciseRoutes())
@@ -157,6 +188,8 @@ export function createApp() {
   app.route('/api', knowledgeRoutes())
   app.route('/api', notebookRoutes())
   app.route('/api', syncRoutes())
+  app.route('/api', githubSyncRoutes())
+  app.use('/api/folder-sync/*', async (c, next) => legacySyncAllowed(c.get('userId'), true) ? next() : c.json({ error: 'Sincronização por pasta pausada. Configure o GitHub Sync.', paused: true }, 409))
   app.route('/api', folderSyncRoutes())
   app.route('/api', updateRoutes())
   app.route('/api', pluginRoutes())
@@ -164,6 +197,10 @@ export function createApp() {
   app.route('/api', pluginRuntimeRoutes())
   app.route('/api', calendarRoutes())
   app.route('/api', financeRoutes())
+  app.use('/api/drive-vault/*', async (c, next) => {
+    if (['/api/drive-vault/export-local', '/api/drive-vault/import-local'].includes(c.req.path)) return next()
+    return c.json({ error: 'Integração com Google Drive pausada. Use o servidor de notas pelo celular.', paused: true }, 409)
+  })
   app.route('/api', driveVaultRoutes())
   app.route('/api', diagnosticsRoutes())
   app.all('/api/*', (c) => c.json({ error: 'Rota não encontrada' }, 404))

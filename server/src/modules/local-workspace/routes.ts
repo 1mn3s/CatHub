@@ -5,10 +5,10 @@ import { bodyLimit } from 'hono/body-limit'
 import type { AppEnv } from '../../http/types.js'
 import { DATA_DIR } from '../../config.js'
 import { AppError } from '../../http/errors.js'
-import { parseByteRange } from '../../http/byte-range.js'
+import { isByteRangeHeader, parseByteRange } from '../../http/byte-range.js'
 import { stmt } from '../../persistence/connection.js'
 import { requirePage } from '../library/service.js'
-import { listReferencedUploadStrings } from '../uploads/repository.js'
+import { iterateReferencedUploadStrings } from '../uploads/repository.js'
 import { FileWorkspace } from './files.js'
 import { LocalWorkspaceService } from './service.js'
 import { PlanningPresentationService } from './planning.js'
@@ -139,11 +139,11 @@ export function workspaceRoutes() {
   route.get('/workspace/backup', async (c) => c.json(offlineVault.exportValue(await service(c.get('userId')).backup())))
   route.get('/workspace/assets/orphans', (c) => {
     const uid = c.get('userId')
-    return c.json(service(uid).findOrphanAssets(listReferencedUploadStrings(uid)))
+    return c.json(service(uid).findOrphanAssets(iterateReferencedUploadStrings(uid)))
   })
   route.delete('/workspace/assets/orphans', async (c) => {
     const uid = c.get('userId')
-    return c.json(await service(uid).deleteOrphanAssets(listReferencedUploadStrings(uid)))
+    return c.json(await service(uid).deleteOrphanAssets(iterateReferencedUploadStrings(uid)))
   })
   route.post(
     '/workspace/assets',
@@ -196,7 +196,12 @@ export function workspaceRoutes() {
       webm: 'video/webm',
       m4v: 'video/mp4',
       mov: 'video/quicktime',
-      ogv: 'video/ogg'
+      ogv: 'video/ogg',
+      mkv: 'video/x-matroska',
+      avi: 'video/x-msvideo',
+      ts: 'video/mp2t',
+      '3gp': 'video/3gpp',
+      flv: 'video/x-flv'
     }
     const inlineMime = wantInline ? safeInlineTypes[ext] : undefined
     if (inlineMime) {
@@ -218,7 +223,8 @@ export function workspaceRoutes() {
     c.header('Accept-Ranges', 'bytes')
     const rangeHeader = c.req.header('range')
     const ifRange = c.req.header('if-range')
-    if (rangeHeader && (!ifRange || ifRange === etag)) {
+    const store = workspaceStoreFor(c.get('userId'))
+    if (rangeHeader && isByteRangeHeader(rangeHeader) && (!ifRange || ifRange === etag)) {
       const range = parseByteRange(rangeHeader, asset.size)
       if (!range) {
         c.header('Content-Range', `bytes */${asset.size}`)
@@ -227,11 +233,11 @@ export function workspaceRoutes() {
       c.header('Content-Range', `bytes ${range.start}-${range.end}/${asset.size}`)
       c.header('Content-Length', String(range.end - range.start + 1))
       if (c.req.method === 'HEAD') return c.body(null, 206)
-      return c.body((await service(c.get('userId')).assetStream(id, range)).stream, 206)
+      return c.body(store.byteStream(`assets/${id}.bin`, range), 206)
     }
     c.header('Content-Length', String(asset.size))
     if (c.req.method === 'HEAD') return c.body(null)
-    return c.body((await service(c.get('userId')).assetStream(id)).stream)
+    return c.body(store.byteStream(`assets/${id}.bin`))
   })
   return route
 }

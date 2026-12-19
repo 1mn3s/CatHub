@@ -1,6 +1,7 @@
 import { offlineVault } from '../../persistence/vault-crypto.js'
+import { assertLegacySyncAllowed } from './provider.js'
 import { assertUnifiedPassword, VAULT_POLICY_ID } from './vault-policy.js'
-import { randomUUID } from 'node:crypto'
+import { randomBytes, randomUUID, timingSafeEqual } from 'node:crypto'
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { config, DATA_DIR, UPLOAD_DIR } from '../../config.js'
@@ -40,14 +41,21 @@ import type { EncryptedEnvelope } from './crypto.js'
 import {
   addSyncHistory,
   getFirstUserId,
+  getLatestLocalPageSeq,
   getOrCreateSyncConfig,
+  getSyncPeerCursor,
+  getTombstone,
   listActiveSyncServers,
+  listPageChangesAfterSeq,
   listPagesUpdatedSince,
   listSyncHistory,
   listTombstonesSince,
+  listVaultChangesAfterSeq,
   listVaultItemsSince,
   recordTombstone,
+  resetSyncPeerCursors,
   saveSyncConfig,
+  saveSyncPeerCursor,
   upsertPageExact,
   upsertVaultItems
 } from './repository.js'
@@ -294,6 +302,7 @@ export async function applyIncomingStandardDelta(
   let applied = 0
   let conflicts = 0
   let deleted = 0
+  const appliedIds = new Set<string>()
 
   const currentMeta = await workspaceServiceFor(userId).library()
   const incomingPages = Array.isArray(input.pages) ? input.pages : []
@@ -316,6 +325,11 @@ export async function applyIncomingStandardDelta(
 
       const local = getPage(remote.id, userId)
       if (!local) {
+        // Prevent resurrecting a note deleted more recently locally (unless caller explicitly overrides).
+        const existingTomb = getTombstone(userId, 'page', remote.id)
+        if (!input.preferIncoming && existingTomb && existingTomb.deleted_at >= remoteUpdatedAt) {
+          continue
+        }
         upsertPageExact({
           id: remote.id,
           user_id: userId,
@@ -329,6 +343,7 @@ export async function applyIncomingStandardDelta(
           updated_at: remoteUpdatedAt
         })
         desiredParents.set(remote.id, typeof remote.parentId === 'string' ? remote.parentId : null)
+        appliedIds.add(remote.id)
         applied++
         continue
       }
@@ -347,7 +362,8 @@ export async function applyIncomingStandardDelta(
 
       if (input.preferIncoming || remoteUpdatedAt >= local.updated_at) {
         if (input.preferIncoming || bothEditedSinceLastSync || (local.content_json !== safeContentJson && local.updated_at !== remoteUpdatedAt)) {
-          // Preserve local version in Revision History before overwriting!
+          // Preserve local version in Revision History before overwriting.
+          // Tag genuine concurrent edits as 'sync-conflict' and clean fast-forwards as 'sync-auto'.
           insertPageRevision({
             id: randomUUID(),
             page_id: local.id,
@@ -355,7 +371,7 @@ export async function applyIncomingStandardDelta(
             title: local.title,
             content_json: local.content_json,
             plain_text: local.plain_text,
-            reason: 'sync-conflict',
+            reason: bothEditedSinceLastSync ? 'sync-conflict' : 'sync-auto',
             created_at: now()
           })
           pruneOldRevisions(local.id, userId)
@@ -374,6 +390,7 @@ export async function applyIncomingStandardDelta(
           updated_at: remoteUpdatedAt
         })
         desiredParents.set(remote.id, typeof remote.parentId === 'string' ? remote.parentId : null)
+        appliedIds.add(remote.id)
         applied++
       } else if (bothEditedSinceLastSync) {
         // Local is newer, preserve incoming remote version as conflict snapshot so zero work is lost!
@@ -453,7 +470,7 @@ export async function applyIncomingStandardDelta(
     }
   }
 
-  return { applied, conflicts, deleted, uploadsSynced }
+  return { applied, conflicts, deleted, uploadsSynced, appliedIds }
 }
 
 function getSyncNetworkInfo() {
@@ -489,7 +506,9 @@ export function getSyncStatus(userId: string) {
     hasServerPassword: !!cfg.server_password_hash || !!process.env.CATSTUDY_SYNC_PASSWORD,
     hasClientPassword: !!cfg.client_password_enc,
     e2eEnabled: offlineVault.enabled || !!cfg.e2e_enabled,
-    syncAssets: !!cfg.sync_assets,
+    syncAssets: false,
+    notesOnly: true,
+    pausedMethods: ['folder', 'cloud'],
     localVaultEnabled: offlineVault.enabled,
     sameMasterPasswordRequired: requiresLocalVault(userId),
     autoSyncMinutes: 0,
@@ -539,7 +558,7 @@ export function updateSyncConfig(
   const autoSyncMinutes = 0
 
   const nextE2e = offlineVault.enabled ? 1 : input.e2eEnabled !== undefined ? (input.e2eEnabled ? 1 : 0) : cfg.e2e_enabled
-  const nextSyncAssets = input.syncAssets !== undefined ? (input.syncAssets ? 1 : 0) : (cfg.sync_assets ?? 0)
+  const nextSyncAssets = 0
   let serverPasswordHash = cfg.server_password_hash
   let clientPasswordEnc = cfg.client_password_enc
   let lastSyncAt = cfg.last_sync_at
@@ -576,10 +595,10 @@ export function updateSyncConfig(
   if (
     input.resetCursor ||
     serverUrl !== cfg.server_url ||
-    nextE2e !== cfg.e2e_enabled ||
-    (nextSyncAssets === 1 && !(cfg.sync_assets ?? 0))
+    nextE2e !== cfg.e2e_enabled
   ) {
     lastSyncAt = null
+    resetSyncPeerCursors(userId)
   }
 
   saveSyncConfig({
@@ -615,6 +634,7 @@ const handshakeAttempts = new Map<string, { count: number; until: number }>()
 let globalHandshakeFailures = { count: 0, until: 0 }
 
 export function handleServerHandshake(input: { password?: string; deviceId?: string; mode?: string; vaultProtocol?: number }) {
+  assertLegacySyncAllowed()
   const password = typeof input.password === 'string' ? input.password : ''
   const deviceId =
     typeof input.deviceId === 'string' && input.deviceId.trim()
@@ -652,11 +672,17 @@ export function handleServerHandshake(input: { password?: string; deviceId?: str
       break
     }
   }
-  // Optional headless VPS fallback via CATSTUDY_SYNC_PASSWORD env var
-  if (!matchedUserId && process.env.CATSTUDY_SYNC_PASSWORD && password === process.env.CATSTUDY_SYNC_PASSWORD) {
-    matchedUserId = getFirstUserId()
+  // Optional headless VPS fallback via CATSTUDY_SYNC_PASSWORD env var (constant-time)
+  const envPwd = process.env.CATSTUDY_SYNC_PASSWORD
+  if (!matchedUserId && envPwd) {
+    const a = Buffer.from(password, 'utf8')
+    const b = Buffer.from(envPwd, 'utf8')
+    if (a.length === b.length && timingSafeEqual(a, b)) {
+      matchedUserId = getFirstUserId()
+    }
   }
 
+  if (matchedUserId) assertLegacySyncAllowed(matchedUserId)
   if (!matchedUserId) {
     const active =
       existing && existing.until > nowMs
@@ -672,16 +698,28 @@ export function handleServerHandshake(input: { password?: string; deviceId?: str
   const vaultRequired = requiresLocalVault(matchedUserId)
   const policy = db.prepare("SELECT ciphertext_json FROM sync_vault_items WHERE user_id=? AND entity_type='meta' AND entity_id=? AND deleted_at IS NULL").get(matchedUserId, VAULT_POLICY_ID) as { ciphertext_json: string } | undefined
   if (policy) {
-    try { decryptWithPassphrase(JSON.parse(policy.ciphertext_json), password) }
-    catch { throw new AppError('A senha do servidor não corresponde à senha que protege as notas sincronizadas. Preserve a senha original do cofre.', 409) }
+    try {
+      const parsedPolicy = JSON.parse(policy.ciphertext_json) as EncryptedEnvelope
+      decryptWithPassphrase(
+        parsedPolicy,
+        password,
+        parsedPolicy.v === 2 ? `meta:${VAULT_POLICY_ID}` : undefined
+      )
+    } catch {
+      throw new AppError('A senha do servidor não corresponde à senha que protege as notas sincronizadas. Preserve a senha original do cofre.', 409)
+    }
   }
   assertVaultProtocol(matchedUserId, requestedMode, input.vaultProtocol || 0)
   const token = issueSyncToken(matchedUserId, deviceId, requestedMode, input.vaultProtocol || 0)
   return {
     ok: true,
     protocol: 1,
+    notesOnly: true,
     vaultProtocol: 1,
     vaultRequired,
+    supportsSeqCursor: true,
+    supportsPagination: true,
+    supportsE2eV2: true,
     mode: requestedMode,
     token,
     serverTime: now()
@@ -693,42 +731,70 @@ export async function handleServerPull(
   mode: 'standard' | 'e2e',
   input: {
     since?: string | null
+    afterSeq?: number
+    limit?: number
     knownUploadIds?: string[]
     includeAssets?: boolean
     knownAssetIds?: string[]
   },
   vaultProtocol = 0
 ) {
+  assertLegacySyncAllowed(userId)
   assertVaultProtocol(userId, mode, vaultProtocol)
   const since = typeof input.since === 'string' && input.since ? input.since : null
+  const useSeq = typeof input.afterSeq === 'number' && Number.isFinite(input.afterSeq) && input.afterSeq >= 0
+  const limit = typeof input.limit === 'number' && Number.isFinite(input.limit) ? input.limit : 100
   const serverTime = now()
 
   if (mode === 'e2e') {
-    const items = listVaultItemsSince(userId, since).map((row) => ({
+    if (useSeq) {
+      const page = listVaultChangesAfterSeq(userId, Math.floor(input.afterSeq!), limit, true)
+      const items = page.vaultItems.map((row) => ({
+        entityType: row.entity_type as 'page' | 'upload' | 'asset' | 'meta',
+        entityId: row.entity_id,
+        ciphertextJson: row.ciphertext_json,
+        updatedAt: row.updated_at,
+        deletedAt: row.deleted_at
+      }))
+      return {
+        mode: 'e2e' as const,
+        vaultItems: items,
+        nextSeq: page.nextSeq,
+        hasMore: page.hasMore,
+        serverTime
+      }
+    }
+    const items = listVaultItemsSince(userId, since, true).map((row) => ({
       entityType: row.entity_type as 'page' | 'upload' | 'asset' | 'meta',
       entityId: row.entity_id,
       ciphertextJson: row.ciphertext_json,
       updatedAt: row.updated_at,
       deletedAt: row.deleted_at
     }))
-    return { mode: 'e2e' as const, vaultItems: items, serverTime }
+    return { mode: 'e2e' as const, vaultItems: items, nextSeq: 0, hasMore: false, serverTime }
   }
 
-  const rows = listPagesUpdatedSince(userId, since)
+  let rows: PageRow[]
+  let tombstones: SyncTombstonePayload[]
+  let nextSeq = getLatestLocalPageSeq(userId)
+  let hasMore = false
+  if (useSeq) {
+    const batch = listPageChangesAfterSeq(userId, Math.floor(input.afterSeq!), limit)
+    rows = batch.pages
+    tombstones = batch.tombstones
+      .filter((t) => t.entity_type === 'page')
+      .map((t) => ({ entityType: 'page' as const, entityId: t.entity_id, deletedAt: t.deleted_at }))
+    nextSeq = batch.nextSeq
+    hasMore = batch.hasMore
+  } else {
+    rows = listPagesUpdatedSince(userId, since)
+    tombstones = listTombstonesSince(userId, since)
+      .filter((t) => t.entity_type === 'page')
+      .map((t) => ({ entityType: 'page' as const, entityId: t.entity_id, deletedAt: t.deleted_at }))
+  }
   const pages = rows.map(serializePageRow)
-  const tombstones: SyncTombstonePayload[] = listTombstonesSince(userId, since)
-    .filter((t) => t.entity_type === 'page')
-    .map((t) => ({ entityType: 'page', entityId: t.entity_id, deletedAt: t.deleted_at }))
-  const knownSet = new Set(Array.isArray(input.knownUploadIds) ? input.knownUploadIds : [])
-  const neededUploadIds = extractUploadIdsFromPages(rows)
-  const uploads = collectUploadsPayload(userId, neededUploadIds, knownSet)
-  const assets = input.includeAssets
-    ? await collectAssetsPayload(
-        userId,
-        extractAssetIdsFromPages(rows),
-        new Set(Array.isArray(input.knownAssetIds) ? input.knownAssetIds : [])
-      )
-    : []
+  const uploads: SyncUploadPayload[] = []
+  const assets: SyncAssetPayload[] = []
   const fullMeta = await workspaceServiceFor(userId).library()
   const libraryMeta: LibraryMetadata = {}
   for (const row of rows) {
@@ -742,6 +808,8 @@ export async function handleServerPull(
     uploads,
     assets,
     libraryMeta,
+    nextSeq,
+    hasMore,
     serverTime
   }
 }
@@ -760,8 +828,13 @@ export async function handleServerPush(
   },
   vaultProtocol = 0
 ) {
+  assertLegacySyncAllowed(userId)
   assertVaultProtocol(userId, mode, vaultProtocol)
   const serverTime = now()
+  if ((input.uploads?.length || 0) > 0 || (input.assets?.length || 0) > 0 ||
+      input.vaultItems?.some(item => item.entityType !== 'page' && !(item.entityType === 'meta' && item.entityId === VAULT_POLICY_ID))) {
+    throw new AppError('Sincronização aceita somente notas e links. Anexos estão pausados; atualize o aplicativo para enviar somente notas.', 409)
+  }
 
   if (mode === 'e2e') {
     const incoming = Array.isArray(input.vaultItems) ? input.vaultItems : []
@@ -823,6 +896,7 @@ type FetchLike = (url: string, init?: RequestInit) => Promise<Response>
 
 const SYNC_HANDSHAKE_TIMEOUT_MS = 30_000
 const SYNC_TRANSFER_TIMEOUT_MS = 10 * 60 * 1000
+const activeHttpSync = new Set<string>()
 
 async function remoteJson<T>(
   fetchFn: FetchLike,
@@ -901,6 +975,10 @@ export async function testRemoteConnection(
 }
 
 export async function runClientSync(userId: string, fetchFn: FetchLike = fetch) {
+  assertLegacySyncAllowed(userId)
+  if (activeHttpSync.has(userId)) {
+    throw new AppError('Uma sincronização de notas já está em andamento. Aguarde a conclusão.', 409)
+  }
   const cfg = getOrCreateSyncConfig(userId)
   if (cfg.role !== 'client') {
     throw new AppError('Configure este dispositivo como Cliente de Sincronização primeiro.', 400)
@@ -914,27 +992,74 @@ export async function runClientSync(userId: string, fetchFn: FetchLike = fetch) 
   assertUnifiedPassword(password)
   const mode: 'standard' | 'e2e' = offlineVault.enabled || cfg.e2e_enabled ? 'e2e' : 'standard'
   const prevSyncAt = cfg.last_sync_at
+  const peerCursor = getSyncPeerCursor(userId, serverUrl, mode)
+  activeHttpSync.add(userId)
 
   try {
     // 1. Handshake
-    const handshake = await remoteJson<{ token: string; serverTime: string; vaultProtocol?: number; vaultRequired?: boolean }>(
+    const handshake = await remoteJson<{
+      protocol?: number
+      token: string
+      serverTime: string
+      vaultProtocol?: number
+      vaultRequired?: boolean
+      supportsSeqCursor?: boolean
+      supportsPagination?: boolean
+      supportsE2eV2?: boolean
+    }>(
       fetchFn,
       `${serverUrl}/api/sync/handshake`,
       { password, deviceId: cfg.device_id, mode, vaultProtocol: offlineVault.enabled ? 1 : 0 }
     )
+    if (handshake.protocol !== undefined && handshake.protocol !== 1) {
+      throw new AppError('Protocolo de sincronização incompatível entre os dispositivos.', 409)
+    }
     if (offlineVault.enabled && handshake.vaultProtocol !== 1) throw new AppError('Atualize o servidor para sincronizar com a proteção do cofre e a mesma senha.', 409)
     if (handshake.vaultRequired && !offlineVault.enabled) throw new AppError('Ative o cofre local com a mesma senha do sincronizador antes de receber as notas.', 409)
     const token = handshake.token
+    const useRemoteSeq = Boolean(handshake.supportsSeqCursor)
 
-    // Capture local changes BEFORE pull overwrites anything
-    const localChangedRows = listPagesUpdatedSince(userId, prevSyncAt)
-    const localTombstones: SyncTombstonePayload[] = listTombstonesSince(userId, prevSyncAt)
-      .filter((t) => t.entity_type === 'page')
-      .map((t) => ({ entityType: 'page', entityId: t.entity_id, deletedAt: t.deleted_at }))
-    const localUploads = listUploads(userId)
-    const localUploadIds = localUploads.map((u) => u.id)
-    const includeAssets = !!cfg.sync_assets
-    const localAssetIds = includeAssets ? Object.keys(workspaceServiceFor(userId).listAssets()) : []
+    // Capture local changes via monotonic local sequence (immune to clock skew)
+    // and version baseline BEFORE pull overwrites anything.
+    let localChangedRows: PageRow[] = []
+    let localTombstones: SyncTombstonePayload[] = []
+    const localSeqBeforePull = getLatestLocalPageSeq(userId)
+    if (peerCursor.lastLocalSeq > 0 && prevSyncAt) {
+      let cursor = peerCursor.lastLocalSeq
+      while (true) {
+        const batch = listPageChangesAfterSeq(userId, cursor, 200)
+        localChangedRows.push(...batch.pages)
+        for (const t of batch.tombstones) {
+          if (t.entity_type === 'page') {
+            localTombstones.push({ entityType: 'page', entityId: t.entity_id, deletedAt: t.deleted_at })
+          }
+        }
+        cursor = batch.nextSeq
+        if (!batch.hasMore) break
+      }
+    } else {
+      localChangedRows = listPagesUpdatedSince(userId, prevSyncAt)
+      localTombstones = listTombstonesSince(userId, prevSyncAt)
+        .filter((t) => t.entity_type === 'page')
+        .map((t) => ({ entityType: 'page', entityId: t.entity_id, deletedAt: t.deleted_at }))
+    }
+
+    const initialVersions = new Map<string, number>()
+    for (const row of listPages(userId)) {
+      initialVersions.set(row.id, row.version)
+    }
+    const assertLocalUnchanged = (incomingIds: string[]) => {
+      for (const id of incomingIds) {
+        const cur = getPage(id, userId)
+        const expected = initialVersions.get(id)
+        if ((cur?.version ?? -1) !== (expected ?? -1)) {
+          throw new AppError(
+            'Uma nota mudou durante a sincronização. Sua edição local foi preservada; tente novamente.',
+            409
+          )
+        }
+      }
+    }
     const localMetaFull = await workspaceServiceFor(userId).library()
 
     let pulled = 0
@@ -943,96 +1068,195 @@ export async function runClientSync(userId: string, fetchFn: FetchLike = fetch) 
     let conflicts = 0
     let uploadsSynced = 0
     let finalServerTime = handshake.serverTime
+    let nextRemoteSeq = peerCursor.lastRemoteSeq
+    const PUSH_BATCH_LIMIT = 50
+    const PUSH_BATCH_MAX_BYTES = 3 * 1024 * 1024
 
     if (mode === 'standard') {
-      // 2. Pull from server
-      const pullRes = await remoteJson<{
-        pages: SyncPagePayload[]
-        tombstones: SyncTombstonePayload[]
-        uploads: SyncUploadPayload[]
-        assets?: SyncAssetPayload[]
-        libraryMeta?: LibraryMetadata
-        serverTime: string
-      }>(
-        fetchFn,
-        `${serverUrl}/api/sync/pull`,
-        {
-          since: prevSyncAt,
-          knownUploadIds: localUploadIds,
-          includeAssets,
-          knownAssetIds: localAssetIds
-        },
-        token,
-        SYNC_TRANSFER_TIMEOUT_MS
-      )
+      // 2. Paginated Pull from server
+      const allPulledPages: SyncPagePayload[] = []
+      const allPulledTombstones: SyncTombstonePayload[] = []
+      const allPulledMeta: LibraryMetadata = {}
 
+      if (useRemoteSeq) {
+        let remoteAfter = peerCursor.lastRemoteSeq
+        for (let pageGuard = 0; pageGuard < 500; pageGuard++) {
+          const pullRes = await remoteJson<{
+            pages: SyncPagePayload[]
+            tombstones: SyncTombstonePayload[]
+            uploads: SyncUploadPayload[]
+            assets?: SyncAssetPayload[]
+            libraryMeta?: LibraryMetadata
+            nextSeq?: number
+            hasMore?: boolean
+            serverTime: string
+          }>(
+            fetchFn,
+            `${serverUrl}/api/sync/pull`,
+            { afterSeq: remoteAfter, limit: 100, notesOnly: true, includeAssets: false },
+            token,
+            SYNC_TRANSFER_TIMEOUT_MS
+          )
+          allPulledPages.push(...(pullRes.pages || []))
+          allPulledTombstones.push(...(pullRes.tombstones || []))
+          if (pullRes.libraryMeta) Object.assign(allPulledMeta, pullRes.libraryMeta)
+          if (typeof pullRes.nextSeq === 'number' && pullRes.nextSeq >= remoteAfter) {
+            remoteAfter = pullRes.nextSeq
+            nextRemoteSeq = remoteAfter
+          }
+          finalServerTime = pullRes.serverTime || finalServerTime
+          if (!pullRes.hasMore) break
+        }
+      } else {
+        const pullRes = await remoteJson<{
+          pages: SyncPagePayload[]
+          tombstones: SyncTombstonePayload[]
+          uploads: SyncUploadPayload[]
+          assets?: SyncAssetPayload[]
+          libraryMeta?: LibraryMetadata
+          serverTime: string
+        }>(
+          fetchFn,
+          `${serverUrl}/api/sync/pull`,
+          { since: prevSyncAt, notesOnly: true, includeAssets: false },
+          token,
+          SYNC_TRANSFER_TIMEOUT_MS
+        )
+        allPulledPages.push(...(pullRes.pages || []))
+        allPulledTombstones.push(...(pullRes.tombstones || []))
+        if (pullRes.libraryMeta) Object.assign(allPulledMeta, pullRes.libraryMeta)
+        finalServerTime = pullRes.serverTime || finalServerTime
+      }
+
+      const incomingPageIds = allPulledPages.map((p) => p.id)
       const pullApplied = await applyIncomingStandardDelta(userId, {
-        pages: pullRes.pages || [],
-        tombstones: pullRes.tombstones || [],
-        uploads: pullRes.uploads || [],
-        assets: includeAssets ? pullRes.assets || [] : [],
-        libraryMeta: pullRes.libraryMeta,
-        lastSyncAt: prevSyncAt
+        pages: allPulledPages,
+        tombstones: allPulledTombstones,
+        uploads: [],
+        assets: [],
+        libraryMeta: allPulledMeta,
+        lastSyncAt: prevSyncAt,
+        assertUnchanged: () => assertLocalUnchanged(incomingPageIds)
       })
       pulled = pullApplied.applied
       deleted += pullApplied.deleted
       conflicts += pullApplied.conflicts
       uploadsSynced += pullApplied.uploadsSynced
 
-      // 3. Push local changes to server
-      const pushPages = localChangedRows.map(serializePageRow)
-      const neededUploads = extractUploadIdsFromPages(localChangedRows)
-      const pushUploads = collectUploadsPayload(userId, neededUploads, new Set())
-      const pushAssets = includeAssets
-        ? await collectAssetsPayload(userId, extractAssetIdsFromPages(localChangedRows), new Set())
-        : []
-      const pushMeta: LibraryMetadata = {}
-      for (const row of localChangedRows) {
-        if (localMetaFull[row.id]) pushMeta[row.id] = localMetaFull[row.id]
+      // 3. Chunked Push of local changes to server (skip notes superseded by pull)
+      const rowsToPush = localChangedRows.filter((row) => !pullApplied.appliedIds.has(row.id))
+      const pageBatches: Array<{ pages: SyncPagePayload[]; meta: LibraryMetadata }> = []
+      let curPages: SyncPagePayload[] = []
+      let curMeta: LibraryMetadata = {}
+      let curBytes = 0
+      for (const row of rowsToPush) {
+        const serialized = serializePageRow(row)
+        const approxSize = row.content_json.length + row.title.length + 256
+        if (curPages.length > 0 && (curPages.length >= PUSH_BATCH_LIMIT || curBytes + approxSize > PUSH_BATCH_MAX_BYTES)) {
+          pageBatches.push({ pages: curPages, meta: curMeta })
+          curPages = []
+          curMeta = {}
+          curBytes = 0
+        }
+        curPages.push(serialized)
+        if (localMetaFull[row.id]) curMeta[row.id] = localMetaFull[row.id]
+        curBytes += approxSize
+      }
+      if (curPages.length > 0) pageBatches.push({ pages: curPages, meta: curMeta })
+
+      if (pageBatches.length === 0 && localTombstones.length === 0) {
+        // Send a lightweight empty push only when no remote seq cursor exists (preserves legacy server history behavior)
+        if (!useRemoteSeq) {
+          const pushRes = await remoteJson<{
+            applied: number
+            conflicts: number
+            deleted: number
+            uploadsSynced: number
+            serverTime: string
+          }>(
+            fetchFn,
+            `${serverUrl}/api/sync/push`,
+            { pages: [], tombstones: [], uploads: [], assets: [], libraryMeta: {}, lastSyncAt: prevSyncAt },
+            token,
+            SYNC_TRANSFER_TIMEOUT_MS
+          )
+          finalServerTime = pushRes.serverTime
+        }
+      } else {
+        const batchesToSend = pageBatches.length ? pageBatches : [{ pages: [], meta: {} }]
+        for (let i = 0; i < batchesToSend.length; i++) {
+          const batch = batchesToSend[i]
+          const batchTombs = i === batchesToSend.length - 1 ? localTombstones : []
+          const pushRes = await remoteJson<{
+            applied: number
+            conflicts: number
+            deleted: number
+            uploadsSynced: number
+            serverTime: string
+          }>(
+            fetchFn,
+            `${serverUrl}/api/sync/push`,
+            {
+              pages: batch.pages,
+              tombstones: batchTombs,
+              uploads: [],
+              assets: [],
+              libraryMeta: batch.meta,
+              lastSyncAt: prevSyncAt
+            },
+            token,
+            SYNC_TRANSFER_TIMEOUT_MS
+          )
+          pushed += pushRes.applied
+          conflicts += pushRes.conflicts
+          deleted += pushRes.deleted
+          uploadsSynced += pushRes.uploadsSynced
+          finalServerTime = pushRes.serverTime
+        }
+      }
+    } else {
+      // E2E Encrypted Vault Mode (AES-256-GCM v2 with HKDF + AAD + session-cached KDF)
+      const allVaultItems: SyncVaultPayload[] = []
+      if (useRemoteSeq) {
+        let remoteAfter = peerCursor.lastRemoteSeq
+        for (let pageGuard = 0; pageGuard < 500; pageGuard++) {
+          const pullRes = await remoteJson<{
+            vaultItems: SyncVaultPayload[]
+            nextSeq?: number
+            hasMore?: boolean
+            serverTime: string
+          }>(
+            fetchFn,
+            `${serverUrl}/api/sync/pull`,
+            { afterSeq: remoteAfter, limit: 100 },
+            token,
+            SYNC_TRANSFER_TIMEOUT_MS
+          )
+          allVaultItems.push(...(pullRes.vaultItems || []))
+          if (typeof pullRes.nextSeq === 'number' && pullRes.nextSeq >= remoteAfter) {
+            remoteAfter = pullRes.nextSeq
+            nextRemoteSeq = remoteAfter
+          }
+          finalServerTime = pullRes.serverTime || finalServerTime
+          if (!pullRes.hasMore) break
+        }
+      } else {
+        const pullRes = await remoteJson<{ vaultItems: SyncVaultPayload[]; serverTime: string }>(
+          fetchFn,
+          `${serverUrl}/api/sync/pull`,
+          { since: prevSyncAt },
+          token,
+          SYNC_TRANSFER_TIMEOUT_MS
+        )
+        allVaultItems.push(...(pullRes.vaultItems || []))
+        finalServerTime = pullRes.serverTime || finalServerTime
       }
 
-      const pushRes = await remoteJson<{
-        applied: number
-        conflicts: number
-        deleted: number
-        uploadsSynced: number
-        serverTime: string
-      }>(
-        fetchFn,
-        `${serverUrl}/api/sync/push`,
-        {
-          pages: pushPages,
-          tombstones: localTombstones,
-          uploads: pushUploads,
-          assets: pushAssets,
-          libraryMeta: pushMeta,
-          lastSyncAt: prevSyncAt
-        },
-        token,
-        SYNC_TRANSFER_TIMEOUT_MS
-      )
-      pushed = pushRes.applied
-      conflicts += pushRes.conflicts
-      deleted += pushRes.deleted
-      uploadsSynced += pushRes.uploadsSynced
-      finalServerTime = pushRes.serverTime
-    } else {
-      // E2E Encrypted Vault Mode (AES-256-GCM)
-      const pullRes = await remoteJson<{ vaultItems: SyncVaultPayload[]; serverTime: string }>(
-        fetchFn,
-        `${serverUrl}/api/sync/pull`,
-        { since: prevSyncAt },
-        token,
-        SYNC_TRANSFER_TIMEOUT_MS
-      )
-
       const decryptedPages: SyncPagePayload[] = []
-      const decryptedUploads: SyncUploadPayload[] = []
-      const decryptedAssets: SyncAssetPayload[] = []
       const decryptedTombstones: SyncTombstonePayload[] = []
       const decryptedMeta: LibraryMetadata = {}
 
-      for (const item of pullRes.vaultItems || []) {
+      for (const item of allVaultItems) {
         if (item.deletedAt) {
           if (item.entityType === 'page') {
             decryptedTombstones.push({
@@ -1044,10 +1268,12 @@ export async function runClientSync(userId: string, fetchFn: FetchLike = fetch) 
           continue
         }
         if (!item.ciphertextJson) continue
-        if (item.entityType === 'asset' && !includeAssets) continue
+        if (item.entityType !== 'page' && !(item.entityType === 'meta' && item.entityId === VAULT_POLICY_ID)) continue
         let plain: string
         try {
-          plain = decryptWithPassphrase(JSON.parse(item.ciphertextJson) as EncryptedEnvelope, password)
+          const parsedEnv = JSON.parse(item.ciphertextJson) as EncryptedEnvelope
+          const expectedAad = parsedEnv.v === 2 ? `${item.entityType}:${item.entityId}` : undefined
+          plain = decryptWithPassphrase(parsedEnv, password, expectedAad)
         } catch {
           throw new AppError(
             'Não foi possível decifrar os dados E2E do servidor. Verifique se a senha E2E é exatamente a mesma usada nos outros dispositivos.',
@@ -1058,36 +1284,52 @@ export async function runClientSync(userId: string, fetchFn: FetchLike = fetch) 
         if (item.entityType === 'page') {
           decryptedPages.push(parsed.page)
           if (parsed.meta) decryptedMeta[item.entityId] = parsed.meta
-        } else if (item.entityType === 'upload') {
-          decryptedUploads.push(parsed)
-        } else if (item.entityType === 'asset') {
-          decryptedAssets.push(parsed)
         }
       }
 
       const pullApplied = await applyIncomingStandardDelta(userId, {
         pages: decryptedPages,
         tombstones: decryptedTombstones,
-        uploads: decryptedUploads,
-        assets: includeAssets ? decryptedAssets : [],
+        uploads: [],
+        assets: [],
         libraryMeta: decryptedMeta,
-        lastSyncAt: prevSyncAt
+        lastSyncAt: prevSyncAt,
+        assertUnchanged: () => assertLocalUnchanged(decryptedPages.map((p) => p.id))
       })
       pulled = pullApplied.applied
       deleted += pullApplied.deleted
       conflicts += pullApplied.conflicts
       uploadsSynced += pullApplied.uploadsSynced
 
-      // Encrypt local delta & push
+      // Encrypt local delta using a single session salt (1 scrypt derivation per sync, AAD bound per item)
+      const sessionSalt = randomBytes(16).toString('hex')
       const vaultOut: SyncVaultPayload[] = []
-      if (offlineVault.enabled) vaultOut.push({ entityType: 'meta', entityId: VAULT_POLICY_ID, ciphertextJson: JSON.stringify(encryptWithPassphrase(JSON.stringify({ version: 1, requireLocalVault: true }), password)), updatedAt: now(), deletedAt: null })
+      if (offlineVault.enabled && !handshake.vaultRequired) {
+        vaultOut.push({
+          entityType: 'meta',
+          entityId: VAULT_POLICY_ID,
+          ciphertextJson: JSON.stringify(
+            encryptWithPassphrase(
+              JSON.stringify({ version: 1, requireLocalVault: true }),
+              password,
+              sessionSalt,
+              `meta:${VAULT_POLICY_ID}`
+            )
+          ),
+          updatedAt: now(),
+          deletedAt: null
+        })
+      }
       for (const row of localChangedRows) {
+        if (pullApplied.appliedIds.has(row.id)) continue
         const envelope = encryptWithPassphrase(
           JSON.stringify({
             page: serializePageRow(row),
             meta: localMetaFull[row.id] || null
           }),
-          password
+          password,
+          sessionSalt,
+          `page:${row.id}`
         )
         vaultOut.push({
           entityType: 'page',
@@ -1096,30 +1338,6 @@ export async function runClientSync(userId: string, fetchFn: FetchLike = fetch) 
           updatedAt: row.updated_at,
           deletedAt: null
         })
-      }
-      const neededUploadIds = extractUploadIdsFromPages(localChangedRows)
-      for (const up of collectUploadsPayload(userId, neededUploadIds, new Set())) {
-        const envelope = encryptWithPassphrase(JSON.stringify(up), password)
-        vaultOut.push({
-          entityType: 'upload',
-          entityId: up.id,
-          ciphertextJson: JSON.stringify(envelope),
-          updatedAt: up.createdAt,
-          deletedAt: null
-        })
-      }
-      if (includeAssets) {
-        const neededAssetIds = extractAssetIdsFromPages(localChangedRows)
-        for (const asset of await collectAssetsPayload(userId, neededAssetIds, new Set())) {
-          const envelope = encryptWithPassphrase(JSON.stringify(asset), password)
-          vaultOut.push({
-            entityType: 'asset',
-            entityId: asset.id,
-            ciphertextJson: JSON.stringify(envelope),
-            updatedAt: now(),
-            deletedAt: null
-          })
-        }
       }
       for (const tomb of localTombstones) {
         vaultOut.push({
@@ -1131,19 +1349,43 @@ export async function runClientSync(userId: string, fetchFn: FetchLike = fetch) 
         })
       }
 
-      const pushRes = await remoteJson<{ applied: number; conflicts: number; serverTime: string }>(
-        fetchFn,
-        `${serverUrl}/api/sync/push`,
-        { vaultItems: vaultOut, lastSyncAt: prevSyncAt },
-        token,
-        SYNC_TRANSFER_TIMEOUT_MS
-      )
-      pushed = pushRes.applied
-      conflicts += pushRes.conflicts
-      finalServerTime = pushRes.serverTime
+      // Push E2E vault items in bounded batches
+      const vaultBatches: SyncVaultPayload[][] = []
+      let curVault: SyncVaultPayload[] = []
+      let curBytes = 0
+      for (const item of vaultOut) {
+        const approxSize = item.ciphertextJson.length + 256
+        if (curVault.length > 0 && (curVault.length >= PUSH_BATCH_LIMIT || curBytes + approxSize > PUSH_BATCH_MAX_BYTES)) {
+          vaultBatches.push(curVault)
+          curVault = []
+          curBytes = 0
+        }
+        curVault.push(item)
+        curBytes += approxSize
+      }
+      if (curVault.length > 0) vaultBatches.push(curVault)
+
+      for (const batch of vaultBatches) {
+        const pushRes = await remoteJson<{ applied: number; conflicts: number; serverTime: string }>(
+          fetchFn,
+          `${serverUrl}/api/sync/push`,
+          { vaultItems: batch, lastSyncAt: prevSyncAt },
+          token,
+          SYNC_TRANSFER_TIMEOUT_MS
+        )
+        pushed += pushRes.applied
+        conflicts += pushRes.conflicts
+        finalServerTime = pushRes.serverTime
+      }
     }
 
     const summary = `${pushed} enviada(s), ${pulled} recebida(s)${deleted ? `, ${deleted} excluída(s)` : ''}${conflicts ? `, ${conflicts} conflito(s) salvo(s) no Histórico` : ''}${uploadsSynced ? `, ${uploadsSynced} imagem(ns)` : ''}.`
+
+    const nextLocalSeq = Math.max(localSeqBeforePull, getLatestLocalPageSeq(userId))
+    saveSyncPeerCursor(userId, serverUrl, mode, {
+      lastRemoteSeq: nextRemoteSeq,
+      lastLocalSeq: nextLocalSeq
+    })
 
     saveSyncConfig({
       ...cfg,
@@ -1198,5 +1440,7 @@ export async function runClientSync(userId: string, fetchFn: FetchLike = fetch) 
       created_at: now()
     })
     throw err
+  } finally {
+    activeHttpSync.delete(userId)
   }
 }

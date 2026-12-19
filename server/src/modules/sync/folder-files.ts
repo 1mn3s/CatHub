@@ -64,12 +64,57 @@ type CachedSnapshot = {
   protection: 'plain' | 'vault'
   snapshot: FolderSnapshot
 }
+const MAX_SCAN_CACHE_ENTRIES = 512
+const MAX_SCAN_CACHE_BYTES = 16 * 1024 * 1024
+const MAX_SNAPSHOT_CACHE_ENTRIES = 8
+const MAX_SNAPSHOT_CACHE_BYTES = 16 * 1024 * 1024
 const scanCache = new Map<string, CachedOperation>()
 const snapshotCache = new Map<string, CachedSnapshot>()
+let scanCacheBytes = 0
+let snapshotCacheBytes = 0
 let scanCacheVaultEpoch = -1
+
+function setScanCache(path: string, entry: CachedOperation) {
+  const prev = scanCache.get(path)
+  if (prev) {
+    scanCacheBytes -= prev.size
+    scanCache.delete(path)
+  }
+  if (entry.size > MAX_SCAN_CACHE_BYTES) return
+  scanCache.set(path, entry)
+  scanCacheBytes += entry.size
+  while (scanCache.size > MAX_SCAN_CACHE_ENTRIES || scanCacheBytes > MAX_SCAN_CACHE_BYTES) {
+    const oldest = scanCache.keys().next().value
+    if (!oldest) break
+    const dropped = scanCache.get(oldest)
+    if (dropped) scanCacheBytes -= dropped.size
+    scanCache.delete(oldest)
+  }
+}
+
+function setSnapshotCache(path: string, entry: CachedSnapshot) {
+  const prev = snapshotCache.get(path)
+  if (prev) {
+    snapshotCacheBytes -= prev.size
+    snapshotCache.delete(path)
+  }
+  if (entry.size > MAX_SNAPSHOT_CACHE_BYTES) return
+  snapshotCache.set(path, entry)
+  snapshotCacheBytes += entry.size
+  while (snapshotCache.size > MAX_SNAPSHOT_CACHE_ENTRIES || snapshotCacheBytes > MAX_SNAPSHOT_CACHE_BYTES) {
+    const oldest = snapshotCache.keys().next().value
+    if (!oldest) break
+    const dropped = snapshotCache.get(oldest)
+    if (dropped) snapshotCacheBytes -= dropped.size
+    snapshotCache.delete(oldest)
+  }
+}
+
 export function clearFolderScanCache() {
   scanCache.clear()
   snapshotCache.clear()
+  scanCacheBytes = 0
+  snapshotCacheBytes = 0
   scanCacheVaultEpoch = -1
 }
 const IGNORED_METADATA_ENTRIES = new Set([
@@ -441,7 +486,7 @@ export async function scanFolderState(root: string, workspaceId: string, passwor
       }
       const value = await parseEncryptedJsonFile(path, null, password)
       const validated = validateSnapshot(value, workspaceId)
-      snapshotCache.set(path, {
+      setSnapshotCache(path, {
         mtimeMs: stat.mtimeMs,
         size: stat.size,
         workspaceId,
@@ -452,8 +497,11 @@ export async function scanFolderState(root: string, workspaceId: string, passwor
       snapshots.push(validated)
     }
   }
-  for (const key of snapshotCache.keys()) {
-    if (!seenSnapshotPaths.has(key)) snapshotCache.delete(key)
+  for (const [key, entry] of snapshotCache) {
+    if (!seenSnapshotPaths.has(key)) {
+      snapshotCacheBytes -= entry.size
+      snapshotCache.delete(key)
+    }
   }
 
   for (const device of await readdir(operationsRoot, { withFileTypes: true })) {
@@ -490,7 +538,7 @@ export async function scanFolderState(root: string, workspaceId: string, passwor
       }
       const value = await parseEncryptedJsonFile(path, null, password)
       const validated = validateOperation(value, workspaceId)
-      scanCache.set(path, {
+      setScanCache(path, {
         mtimeMs: stat.mtimeMs,
         size: stat.size,
         workspaceId,

@@ -18,7 +18,10 @@ import {
 } from 'lucide-react'
 import { api, download } from '../../api'
 import { HeaderNav } from '../../components/AppSidebar'
+import { ContextMenu } from '../../components/ContextMenu'
 import { Dialog } from '../../components/Dialog'
+import { extractAttachmentIdFromSrc } from '../github-sync/api'
+import { GitHubAttachmentPolicy } from '../github-sync/GitHubAttachmentPolicy'
 import './gallery.css'
 
 type Item = {
@@ -70,6 +73,7 @@ export function GalleryWorkspace({
   const [downloadProgress, setDownloadProgress] = useState<{ loaded: number; total: number; label: string } | null>(null)
   const downloadAbortRef = useRef<AbortController | null>(null)
   const [revision, setRevision] = useState(0)
+  const [imageMenu, setImageMenu] = useState<{ x: number; y: number; attachmentId: string } | null>(null)
 
   useEffect(() => {
     const controller = new AbortController()
@@ -174,6 +178,12 @@ export function GalleryWorkspace({
     return () => window.removeEventListener('keydown', onKeyDown)
   }, [preview, previewIndex, visible])
 
+  useEffect(() => {
+    return () => {
+      downloadAbortRef.current?.abort()
+    }
+  }, [])
+
   const hasActiveFilter = Boolean(query.trim() || filter !== 'all' || folder)
 
   const save = async (options?: {
@@ -214,11 +224,24 @@ export function GalleryWorkspace({
       if (options?.item) {
         await download(options.item.url.slice(4), options.item.name, dlOpts)
       } else if (options?.ids?.length) {
-        await download('/gallery/download', 'cathub-galeria-selecao.zip', {
-          ...dlOpts,
-          method: 'POST',
-          body: { ids: options.ids }
-        })
+        if (estimatedBytes > 128 * 1024 * 1024) {
+          const prepared = await api<{ token: string }>('/gallery/download/prepare', {
+            method: 'POST',
+            signal: controller.signal,
+            body: JSON.stringify({ ids: options.ids })
+          })
+          await download(
+            `/gallery/download?token=${encodeURIComponent(prepared.token)}`,
+            'cathub-galeria-selecao.zip',
+            { ...dlOpts, estimatedBytes: Math.max(estimatedBytes, 300 * 1024 * 1024) }
+          )
+        } else {
+          await download('/gallery/download', 'cathub-galeria-selecao.zip', {
+            ...dlOpts,
+            method: 'POST',
+            body: { ids: options.ids }
+          })
+        }
       } else if (options?.folderPath) {
         const qs = new URLSearchParams({ folder: options.folderPath })
         if (options.kindFilter && options.kindFilter !== 'all') qs.set('kind', options.kindFilter)
@@ -476,10 +499,17 @@ export function GalleryWorkspace({
         <div className="gallery-grid">
           {visible.map((item) => {
             const isSelected = selectedIds.has(item.id)
+            const isImage = kind(item) === 'image'
+            const attachmentId = isImage ? extractAttachmentIdFromSrc(item.url) || item.id : null
             return (
               <article
                 className={`gallery-card ${isSelected ? 'is-selected' : ''}`}
                 key={item.url}
+                onContextMenu={(event) => {
+                  if (!attachmentId) return
+                  event.preventDefault()
+                  setImageMenu({ x: event.clientX, y: event.clientY, attachmentId })
+                }}
               >
                 <div className="gallery-card-media">
                   <label className="gallery-select-check" title="Selecionar arquivo">
@@ -501,14 +531,6 @@ export function GalleryWorkspace({
                         loading="lazy"
                         src={item.url + (item.url.includes('/workspace/') ? '?inline=1' : '')}
                         alt={item.name}
-                      />
-                    ) : kind(item) === 'video' ? (
-                      <video
-                        preload="metadata"
-                        muted
-                        playsInline
-                        src={`${item.url}?inline=1#t=0.5`}
-                        className="gallery-video-thumb"
                       />
                     ) : (
                       renderThumbIcon(item)
@@ -547,6 +569,17 @@ export function GalleryWorkspace({
             )
           })}
         </div>
+
+        {imageMenu && (
+          <ContextMenu
+            x={imageMenu.x}
+            y={imageMenu.y}
+            label="Opções da imagem"
+            onClose={() => setImageMenu(null)}
+          >
+            <GitHubAttachmentPolicy attachmentId={imageMenu.attachmentId} />
+          </ContextMenu>
+        )}
 
         {preview && (
           <Dialog
@@ -631,7 +664,7 @@ export function GalleryWorkspace({
                 />
               </div>
             ) : kind(preview) === 'video' ? (
-              <video src={`${preview.url}?inline=1`} controls />
+              <video src={`${preview.url}?inline=1`} controls preload="metadata" playsInline />
             ) : kind(preview) === 'audio' ? (
               <div className="gallery-audio-stage">
                 <Music size={52} />

@@ -598,7 +598,7 @@ export class LocalWorkspaceService {
       return { ok: true, id: taskId, date: day }
     })
   }
-  private static readonly ALLOWED_LIBRARY_ICONS = new Set([
+  static readonly ALLOWED_LIBRARY_ICONS = new Set([
     'folder',
     'file',
     'book',
@@ -716,6 +716,35 @@ export class LocalWorkspaceService {
       throw error
     }
   }
+  async saveAssetFromFile(sourcePath: string, name: string) {
+    const filename = text(name, 250)
+    if (!filename) bad('Nome de arquivo obrigatório')
+    const id = randomUUID()
+    const path = `assets/${id}.bin`
+    try {
+      const size = this.store.adoptFile
+        ? await this.store.adoptFile(path, sourcePath)
+        : await (async () => {
+            const { createReadStream } = await import('node:fs')
+            const { Readable } = await import('node:stream')
+            return this.store.binaryStream(
+              path,
+              Readable.toWeb(createReadStream(sourcePath)) as ReadableStream<Uint8Array>
+            )
+          })()
+      return await this.store.transaction(() => {
+        const index = this.store.read<Record<string, { name: string; size: number }>>(
+          'assets/index.json', {}
+        )
+        index[id] = { name: filename, size }
+        this.store.write('assets/index.json', index)
+        return { id }
+      })
+    } catch (error) {
+      this.store.remove?.(path)
+      throw error
+    }
+  }
   async assetInfo(id: string) {
     identifier(id)
     const item = this.store.read<Record<string, { name: string; size: number }>>(
@@ -775,7 +804,7 @@ export class LocalWorkspaceService {
       return { ok: true, id, freedBytes: size }
     })
   }
-  findOrphanAssets(referencedTexts: string[]) {
+  findOrphanAssets(referencedTexts: Iterable<string>) {
     const index = this.store.read<Record<string, { name: string; size: number }>>(
       'assets/index.json',
       {}
@@ -784,6 +813,9 @@ export class LocalWorkspaceService {
     if (!ids.length)
       return { count: 0, totalBytes: 0, items: [] as Array<{ id: string; name: string; size: number }> }
     const referenced = new Set<string>()
+    // Protect standalone CatVideo library entries even when not yet embedded in a note.
+    const videoIndex = this.store.read<Record<string, unknown>>('videos/index.json', {})
+    for (const videoId of Object.keys(videoIndex)) referenced.add(videoId.toLowerCase())
     const assetRe = /\/api\/workspace\/assets\/([a-z0-9_-]{1,100})/gi
     for (const source of referencedTexts) {
       assetRe.lastIndex = 0
@@ -796,7 +828,7 @@ export class LocalWorkspaceService {
     const totalBytes = items.reduce((sum, item) => sum + item.size, 0)
     return { count: items.length, totalBytes, items }
   }
-  async deleteOrphanAssets(referencedTexts: string[]) {
+  async deleteOrphanAssets(referencedTexts: Iterable<string>) {
     return this.store.transaction(() => {
       const { items } = this.findOrphanAssets(referencedTexts)
       if (!items.length) return { deleted: 0, freedBytes: 0 }

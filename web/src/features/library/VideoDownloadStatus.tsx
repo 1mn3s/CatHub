@@ -3,7 +3,7 @@ import { formatBytes } from './docMetrics'
 
 export type VideoDownloadJob = {
   id: string
-  state: 'running' | 'completed' | 'failed'
+  state: 'running' | 'completed' | 'failed' | 'cancelled'
   progress: VideoDownloadProgress
   updatedAt: string
   error?: string
@@ -16,14 +16,29 @@ const labels = {
   saving: 'Salvando vídeo na biblioteca…'
 }
 
-export function VideoDownloadStatus({ job, now }: { job: VideoDownloadJob | null; now: number }) {
+export function VideoDownloadStatus({
+  job,
+  now,
+  onCancel
+}: {
+  job: VideoDownloadJob | null
+  now: number
+  onCancel?: () => void
+}) {
   const progress = job?.progress
   const stale = job && now - Date.parse(job.updatedAt) > 20_000
   const total = progress?.totalBytes
   const percent = progress && total ? Math.min(100, progress.downloadedBytes / total * 100) : null
   return (
     <div className="video-insert-hint" role="status" aria-live="polite" aria-atomic="true">
-      <strong>{progress ? labels[progress.stage] : 'Solicitando início do download…'}</strong>
+      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
+        <strong>{progress ? labels[progress.stage] : 'Solicitando início do download…'}</strong>
+        {job?.state === 'running' && onCancel && (
+          <button type="button" className="btn quiet sm" onClick={onCancel}>
+            Cancelar download
+          </button>
+        )}
+      </div>
       <progress
         aria-label="Progresso do download de vídeo"
         max={100}

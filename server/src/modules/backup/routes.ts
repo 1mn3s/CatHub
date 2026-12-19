@@ -4,6 +4,16 @@ import type { AppEnv } from '../../http/types.js'
 import { AppError } from '../../http/errors.js'
 import { exportBackupWithJson, importBackup } from './service.js'
 import {
+  deleteCloudBackupConfig,
+  deleteCloudBackupVersion,
+  getCloudBackupStatus,
+  listCloudBackupVersions,
+  pushCloudBackup,
+  restoreCloudBackup,
+  saveCloudBackupConfig,
+  testCloudBackupConnection
+} from './cloud-storage.js'
+import {
   detectCloudFolders,
   ensureMirrorSchedule,
   getMachineSyncInfo,
@@ -57,6 +67,46 @@ export function backupRoutes() {
   routes.post('/backup/mirror/verify', async c => {
     const body = await c.req.json().catch(() => null)
     return c.json(await verifyMirrorVersion(c.get('userId'), body?.filename, body?.password, body?.recovery))
+  })
+  routes.get('/backup/cloud', (c) => c.json(getCloudBackupStatus(c.get('userId'))))
+  routes.put('/backup/cloud/:provider', async (c) => {
+    const body = (await c.req.json().catch(() => null)) || {}
+    return c.json({
+      provider: saveCloudBackupConfig(c.get('userId'), c.req.param('provider'), body)
+    })
+  })
+  routes.delete('/backup/cloud/:provider', (c) =>
+    c.json({
+      provider: deleteCloudBackupConfig(c.get('userId'), c.req.param('provider'))
+    })
+  )
+  routes.post('/backup/cloud/:provider/test', async (c) => {
+    const body = (await c.req.json().catch(() => null)) || {}
+    return c.json(await testCloudBackupConnection(c.get('userId'), c.req.param('provider'), body))
+  })
+  routes.get('/backup/cloud/:provider/versions', async (c) =>
+    c.json(await listCloudBackupVersions(c.get('userId'), c.req.param('provider')))
+  )
+  routes.post('/backup/cloud/:provider/push', async (c) =>
+    c.json(await pushCloudBackup(c.get('userId'), c.req.param('provider')))
+  )
+  routes.post('/backup/cloud/:provider/restore', async (c) => {
+    const body = (await c.req.json().catch(() => null)) as {
+      path?: unknown
+      password?: string
+      recovery?: boolean
+    } | null
+    return c.json(
+      await restoreCloudBackup(c.get('userId'), c.req.param('provider'), {
+        path: body?.path,
+        password: body?.password,
+        recovery: body?.recovery
+      })
+    )
+  })
+  routes.delete('/backup/cloud/:provider/versions', async (c) => {
+    const body = (await c.req.json().catch(() => null)) as { path?: unknown } | null
+    return c.json(await deleteCloudBackupVersion(c.get('userId'), c.req.param('provider'), body?.path))
   })
   routes.get('/backup', (c) => {
     const { payload } = exportBackupWithJson(c.get('userId'))

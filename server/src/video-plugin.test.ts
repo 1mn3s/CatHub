@@ -150,6 +150,42 @@ test('download jobs report failures and release their concurrency slot', async (
   await new Promise((resolve) => setImmediate(resolve))
 })
 
+test('download jobs support active listing and cancellation with abort propagation', async () => {
+  let aborted = false
+  const downloads = new VideoDownloads(async (_user, _body, { signal }) => {
+    return new Promise((_resolve, reject) => {
+      signal?.addEventListener('abort', () => {
+        aborted = true
+        reject(new Error('Download cancelado.'))
+      })
+    })
+  })
+  const job = downloads.start('alice', { url: 'https://example.org/long.mp4' })
+  assert.equal(downloads.list('alice').length, 1)
+  assert.equal(downloads.list('bob').length, 0)
+  await new Promise((resolve) => setImmediate(resolve))
+  const cancelled = downloads.cancel('alice', job.id)
+  assert.equal(cancelled.state, 'cancelled')
+  assert.equal(aborted, true)
+  // Slot is released immediately after cancellation
+  assert.doesNotThrow(() => downloads.start('alice', { url: 'https://example.org/next.mp4' }))
+  downloads.cancelAll()
+})
+
+test('orphan asset cleanup protects standalone CatVideo library entries', async () => {
+  const { workspaceServiceFor } = await import('./modules/local-workspace/routes.js')
+  const svc = workspaceServiceFor('orphan-video-user')
+  const saved = await svc.saveAsset(new Uint8Array([0, 0, 0, 24, 102, 116, 121, 112]), 'standalone.mp4')
+  const { registerUploadedVideo } = await import('./modules/plugin-runtime/video.js')
+  await registerUploadedVideo('orphan-video-user', { assetId: saved.id, title: 'Vídeo solto' })
+  const report = svc.findOrphanAssets([])
+  assert.equal(report.items.some((item) => item.id === saved.id), false)
+  const deleted = await svc.deleteOrphanAssets([])
+  assert.equal(deleted.deleted, 0)
+  const info = await svc.assetInfo(saved.id)
+  assert.equal(info.name, 'standalone.mp4')
+})
+
 test('real yt-dlp reports progress and parses missing metadata using a local video fixture', async (t) => {
   const capabilities = await probeVideoCapabilities()
   if (!capabilities.ytDlp.available || !capabilities.ffmpeg.available) {

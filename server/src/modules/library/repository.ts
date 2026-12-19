@@ -254,7 +254,7 @@ export function updatePageRowExpectedVersion(page: PageRow, expectedVersion: num
 }
 export function deletePageRow(id: string, userId: string) {
   db.transaction(() => {
-    stmt('UPDATE pages SET parent_id=NULL WHERE parent_id=? AND user_id=?').run(id, userId)
+    stmt('UPDATE pages SET parent_id=NULL, updated_at=?, version=version+1 WHERE parent_id=? AND user_id=?').run(now(), id, userId)
     stmt('DELETE FROM pages WHERE id=? AND user_id=?').run(id, userId)
   })()
 }

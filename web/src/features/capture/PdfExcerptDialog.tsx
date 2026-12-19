@@ -30,20 +30,21 @@ export function PdfExcerptDialog({
   const [totalPages, setTotalPages] = useState<number | null>(null)
   const [extracting, setExtracting] = useState(false)
   const pdfSessionRef = useRef<PdfSession | null>(null)
+  const aliveRef = useRef(true)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
 
   useEffect(() => {
-    let alive = true
+    aliveRef.current = true
     void api<{ cards: Array<{ deck: string }> }>('/flashcards')
       .then((res) => {
-        if (!alive) return
+        if (!aliveRef.current) return
         const unique = [...new Set((res.cards || []).map((c) => c.deck).filter(Boolean))]
         setDecks(unique)
       })
       .catch(() => {})
     return () => {
-      alive = false
+      aliveRef.current = false
       pdfSessionRef.current?.destroy()
       pdfSessionRef.current = null
     }
@@ -56,13 +57,20 @@ export function PdfExcerptDialog({
       let session = pdfSessionRef.current
       if (!session) {
         const { loadPdfDocument } = await import('../ocr/ocrEngine')
-        session = await loadPdfDocument(`${href}?inline=1`)
+        const loaded = await loadPdfDocument(`${href}?inline=1`)
+        if (!aliveRef.current) {
+          loaded.destroy()
+          return
+        }
+        session = loaded
         pdfSessionRef.current = session
         setTotalPages(session.numPages)
       }
       const parsed = Math.max(1, Math.min(session.numPages, Math.floor(Number(pageNumber) || 1)))
+      if (!aliveRef.current) return
       setPageNumber(String(parsed))
       const pageText = (await session.extractPageText(parsed)).trim()
+      if (!aliveRef.current) return
       if (!pageText) {
         setError(
           `A página ${parsed} não possui texto selecionável (pode ser imagem escaneada — use OCR / Extrair).`

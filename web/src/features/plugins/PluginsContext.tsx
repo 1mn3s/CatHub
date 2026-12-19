@@ -1,6 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import { api } from '../../api'
+import { ENABLE_LEGACY_SYNC_PROVIDERS } from '../github-sync/flags'
 import type { PluginRecord } from '../../plugins/sdk/types'
 
 export type { PluginRecord } from '../../plugins/sdk/types'
@@ -367,9 +368,13 @@ export function PluginsProvider({
   }, [])
 
   const isEnabled = useCallback(
-    (id: string) =>
-      plugins.some((p) => p.id === id && p.enabled && p.installed !== false) ||
-      modules.some((m) => m.id === id && m.enabled && m.installed === true),
+    (id: string) => {
+      if (!ENABLE_LEGACY_SYNC_PROVIDERS && id === 'drive-vault') return false
+      return (
+        plugins.some((p) => p.id === id && p.enabled && p.installed !== false) ||
+        modules.some((m) => m.id === id && m.enabled && m.installed === true)
+      )
+    },
     [plugins, modules]
   )
 
@@ -405,9 +410,15 @@ export function PluginsProvider({
     }
   }, [onOpenPluginsSettings, onOpenSection])
 
+  const visiblePlugins = useMemo(
+    () =>
+      ENABLE_LEGACY_SYNC_PROVIDERS ? plugins : plugins.filter((p) => p.id !== 'drive-vault'),
+    [plugins]
+  )
+
   const value = useMemo<PluginsContextValue>(
     () => ({
-      plugins,
+      plugins: visiblePlugins,
       modules,
       activePluginId,
       catalogUrl,
@@ -427,7 +438,7 @@ export function PluginsProvider({
       openPluginsSettings
     }),
     [
-      plugins,
+      visiblePlugins,
       modules,
       activePluginId,
       catalogUrl,

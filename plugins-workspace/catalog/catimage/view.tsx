@@ -60,6 +60,9 @@ export default function CatImageView({ config, host }: PluginViewProps) {
       setRotation(0)
       URL.revokeObjectURL(url)
     }
+    img.onerror = () => {
+      URL.revokeObjectURL(url)
+    }
     img.src = url
   }
 

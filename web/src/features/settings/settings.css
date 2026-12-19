@@ -1,3 +1,298 @@
+.usm-cloud-guide h4,
+.usm-cloud-guide-links,
+.usm-cloud-guide-links a {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.usm-cloud-guide-notice {
+  padding: 12px;
+  margin: 14px 0;
+  background: var(--surface2);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md, 9px);
+  font-size: 13px;
+  line-height: 1.6;
+}
+
+.usm-cloud-guide-notice p {
+  margin: 4px 0 0;
+}
+
+.usm-cloud-guide-provider {
+  padding: 14px 0;
+  border-bottom: 1px solid var(--border);
+}
+
+.usm-cloud-guide-provider summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+
+.usm-cloud-guide-provider summary:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 4px;
+}
+
+.usm-cloud-guide-provider ol {
+  padding-left: 22px;
+  font-size: 13px;
+  line-height: 1.7;
+}
+
+.usm-cloud-guide-provider li + li {
+  margin-top: 8px;
+}
+
+.usm-cloud-guide-links {
+  flex-wrap: wrap;
+  gap: 12px 20px;
+  font-size: 13px;
+}
+
+.usm-cloud-guide-links a {
+  color: var(--accent);
+}
+
+.usm-cloud-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.usm-cloud-head h4 {
+  margin: 0;
+}
+
+.usm-cloud-tabs {
+  display: flex;
+  gap: 8px;
+  margin: 12px 0;
+  flex-wrap: wrap;
+}
+
+.usm-cloud-tab {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md, 9px);
+  background: var(--surface2);
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.usm-cloud-tab.active {
+  border-color: var(--accent);
+  background: var(--accent-dim);
+  color: var(--accent);
+}
+
+.usm-cloud-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 600;
+  background: var(--surface);
+  color: var(--muted);
+  border: 1px solid var(--border);
+}
+
+.usm-cloud-pill.ok {
+  color: var(--ok, #16a34a);
+  border-color: color-mix(in srgb, var(--ok, #16a34a) 35%, var(--border));
+}
+
+.usm-cloud-body {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.usm-cloud-form {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.usm-cloud-field {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.usm-cloud-field input,
+.usm-cloud-field select {
+  width: 100%;
+  padding: 8px 10px;
+  border-radius: var(--radius-sm, 7px);
+  border: 1px solid var(--border);
+  background: var(--surface);
+  color: var(--text);
+  font-size: 13px;
+}
+
+.usm-cloud-span2 {
+  grid-column: 1 / -1;
+}
+
+.usm-cloud-saved {
+  font-weight: 400;
+  font-style: normal;
+  color: var(--muted);
+}
+
+.usm-cloud-secret {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+
+.usm-cloud-secret input {
+  flex: 1;
+  min-width: 0;
+}
+
+.usm-cloud-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.usm-cloud-status-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  padding: 10px 12px;
+  border-radius: var(--radius-md, 9px);
+  background: var(--surface2);
+  border: 1px solid var(--border);
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.usm-cloud-summary {
+  flex-basis: 100%;
+  color: var(--text);
+}
+
+.usm-cloud-feedback {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 10px 12px;
+  border-radius: var(--radius-md, 9px);
+  font-size: 13px;
+  line-height: 1.45;
+  border: 1px solid var(--border);
+}
+
+.usm-cloud-feedback.ok {
+  background: color-mix(in srgb, var(--ok, #16a34a) 10%, var(--surface2));
+  border-color: color-mix(in srgb, var(--ok, #16a34a) 40%, var(--border));
+}
+
+.usm-cloud-feedback.err {
+  background: color-mix(in srgb, var(--danger, #dc2626) 10%, var(--surface2));
+  border-color: color-mix(in srgb, var(--danger, #dc2626) 40%, var(--border));
+}
+
+.usm-cloud-versions {
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md, 9px);
+  background: var(--surface2);
+  overflow: hidden;
+}
+
+.usm-cloud-versions-head {
+  padding: 9px 12px;
+  font-size: 12px;
+  border-bottom: 1px solid var(--border);
+}
+
+.usm-cloud-versions ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  max-height: 220px;
+  overflow-y: auto;
+}
+
+.usm-cloud-versions li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 9px 12px;
+  border-bottom: 1px solid var(--border);
+  font-size: 12px;
+}
+
+.usm-cloud-versions li:last-child {
+  border-bottom: none;
+}
+
+.usm-cloud-version-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.usm-cloud-version-meta strong {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.usm-cloud-version-meta span {
+  color: var(--muted);
+}
+
+.usm-cloud-version-actions {
+  display: flex;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.usm-cloud-snippet-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 10px;
+  font-size: 12px;
+}
+
+.usm-cloud-snippet {
+  margin: 6px 0 10px;
+  padding: 10px 12px;
+  border-radius: var(--radius-sm, 7px);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  font-size: 11.5px;
+  line-height: 1.5;
+  overflow-x: auto;
+}
+
+@media (max-width: 640px) {
+  .usm-cloud-form {
+    grid-template-columns: 1fr;
+  }
+}
+
 .usm-dialog.settings-modal[open] {
   display: flex;
 }

@@ -8,19 +8,20 @@ const BackgroundChessDock = lazy(() =>
 export function BackgroundChessHost() {
   const { plugins, activePluginId, openPlugin, updatePluginConfig } = usePlugins()
   const catchess = plugins.find((p) => p.id === 'catchess')
+  const catchessActive = Boolean(catchess)
 
   const handleSave = useCallback(
     (patch: Record<string, unknown>) => {
-      if (!catchess) return
+      if (!catchessActive) return
       void updatePluginConfig('catchess', patch).catch(() => {})
     },
-    [catchess, updatePluginConfig]
+    [catchessActive, updatePluginConfig]
   )
 
   const handleCloseDock = useCallback(() => {
-    if (!catchess) return
+    if (!catchessActive) return
     void updatePluginConfig('catchess', { backgroundDock: false }).catch(() => {})
-  }, [catchess, updatePluginConfig])
+  }, [catchessActive, updatePluginConfig])
 
   if (!catchess || !catchess.installed || !catchess.enabled) return null
   if (catchess.config?.backgroundDock !== true) return null

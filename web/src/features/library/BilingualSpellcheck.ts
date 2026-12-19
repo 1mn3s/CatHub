@@ -32,8 +32,16 @@ let nextRequestId = 1
 const pendingRequests = new Map<number, PendingHandler>()
 const errorListeners = new Set<() => void>()
 
+export function disposeSpellcheckWorker() {
+  if (sharedWorker) {
+    sharedWorker.terminate()
+    sharedWorker = null
+  }
+  pendingRequests.clear()
+}
+
 function getSharedWorker(): Worker | null {
-  if (workerFailed) return null
+  if (workerFailed || !isSpellcheckEnabled()) return null
   if (!sharedWorker) {
     try {
       sharedWorker = new Worker(new URL('./spelling.worker.ts', import.meta.url), { type: 'module' })

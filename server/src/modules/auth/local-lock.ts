@@ -1,4 +1,4 @@
-import { db } from '../../persistence/connection.js'
+import { stmt } from '../../persistence/connection.js'
 import { AppError } from '../../http/errors.js'
 import { passwordHashAsync, verifyPasswordAsync } from './passwords.js'
 import { createSession, deleteExpiredSessions } from './repository.js'
@@ -12,9 +12,9 @@ type LockRow = {
 
 export function getLocalLockRow(userId: string): LockRow | undefined {
   if (!userId) return undefined
-  return db
-    .prepare('SELECT user_id, enabled, password_hash, updated_at FROM local_lock_settings WHERE user_id = ?')
-    .get(userId) as LockRow | undefined
+  return stmt(
+    'SELECT user_id, enabled, password_hash, updated_at FROM local_lock_settings WHERE user_id = ?'
+  ).get(userId) as LockRow | undefined
 }
 
 export function isDynamicLocalLockEnabled(userId: string): boolean {
@@ -52,7 +52,7 @@ export async function configureLocalLock(
   const now = new Date().toISOString()
 
   if (!enable) {
-    db.prepare(
+    stmt(
       `INSERT INTO local_lock_settings (user_id, enabled, password_hash, updated_at)
        VALUES (?, 0, '', ?)
        ON CONFLICT(user_id) DO UPDATE SET enabled = 0, password_hash = '', updated_at = excluded.updated_at`
@@ -69,7 +69,7 @@ export async function configureLocalLock(
   }
 
   const hash = await passwordHashAsync(password)
-  db.prepare(
+  stmt(
     `INSERT INTO local_lock_settings (user_id, enabled, password_hash, updated_at)
      VALUES (?, 1, ?, ?)
      ON CONFLICT(user_id) DO UPDATE SET enabled = 1, password_hash = excluded.password_hash, updated_at = excluded.updated_at`
