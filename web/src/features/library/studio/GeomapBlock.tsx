@@ -1,3 +1,4 @@
+import { fetchWithProfile } from '../../../api'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import L from 'leaflet'
 import 'leaflet/dist/leaflet.css'
@@ -354,7 +355,7 @@ export function GeomapBlock({
     setSearching(true)
     setSearchError('')
     try {
-      const res = await fetch(
+      const res = await fetchWithProfile(
         `https://nominatim.openstreetmap.org/search?format=json&limit=5&q=${encodeURIComponent(q)}`,
         { headers: { Accept: 'application/json' } }
       )

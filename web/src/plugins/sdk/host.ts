@@ -1,3 +1,4 @@
+import { fetchWithProfile } from '../../api'
 import { api, uploadImage } from '../../api'
 import { textToNoteDoc } from '../../features/library/fileImport'
 import type {
@@ -130,7 +131,7 @@ export function createPluginHost(params: {
     openNote: params.onOpenNote,
     openResourceManager: params.onOpenResourceManager,
     async loadInstalledResourceText(resourceId: string) {
-      const res = await fetch(`/api/resources/${encodeURIComponent(resourceId)}/file`, {
+      const res = await fetchWithProfile(`/api/resources/${encodeURIComponent(resourceId)}/file`, {
         credentials: 'same-origin'
       })
       if (!res.ok) throw new Error('Recurso local não disponível ou grande demais para leitura direta')

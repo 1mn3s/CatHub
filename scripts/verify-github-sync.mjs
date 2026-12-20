@@ -63,6 +63,9 @@ async function startNode(name, extraEnv = {}) {
 let browser
 try {
   const ui = await startNode('ui', { CATHUB_GITHUB_CLIENT_ID: 'Iv1.testclientid' })
+  // Legacy build/env identifiers are ignored. BYOA is configured per profile.
+  assert.equal((await ui.request('/github-sync/status')).data.available,false)
+  assert.equal((await ui.request('/github-sync/app','PUT',{clientId:'Iv1.testclientid',appSlug:'cathub-synthetic'})).status,200)
 
   // Verify legacy sync endpoints stay disabled by default
   const legacySync = await ui.request('/sync/now', 'POST', {})
@@ -96,8 +99,8 @@ try {
   await page.getByRole('button', { name: 'Sincronização', exact: true }).click()
 
   const panel = page.locator('.ghs-panel')
-  await panel.getByRole('heading', { name: 'Sincronização com GitHub' }).waitFor()
-  await panel.getByRole('button', { name: 'Conectar ao GitHub', exact: true }).waitFor()
+  await panel.getByRole('heading', { name: 'GitHub Sync', exact:true }).waitFor()
+  await panel.getByRole('button', { name: 'Configurar GitHub Sync', exact: true }).waitFor()
 
   // Mobile layout check (resizing down while Sincronização is selected must keep it visible)
   await page.setViewportSize({ width: 390, height: 844 })
@@ -113,6 +116,47 @@ try {
   )
 
   assert.deepEqual(legacyApiCalls, [])
+  // Synthetic first setup; no request is sent to GitHub.
+  let connected=false, imageConfig=false, syncRequests=0
+  const preview={empty:true,compatible:true,localNotes:0,remoteNotes:0,conflicts:0,warnings:[]}
+  const setupStatus={...statusRes.data,authenticated:true,username:'synthetic-owner'}
+  await context.route('**/api/github-sync/**',async route=>{
+    const path=new URL(route.request().url()).pathname.split('/github-sync')[1]
+    let data={ok:true}
+    if(path==='/status') data={...setupStatus,connected,repository:connected?'synthetic-owner/notes':null,state:connected?'idle':'disconnected'}
+    else if(path==='/app') data=route.request().method()==='GET'?setupStatus.setup:{ok:true,changed:false,setup:setupStatus.setup,reauthorizationRequired:false}
+    else if(path==='/repositories') data={canCreate:false,repositories:[{fullName:'synthetic-owner/notes',private:true,defaultBranch:'main'}]}
+    else if(path==='/preview') data=preview
+    else if(path==='/test-connection') data={ok:true,repository:'synthetic-owner/notes',repositoryId:'201',private:true,branch:'main',permissions:{contents:'write',metadata:'read'},writeTestPerformed:false,preview}
+    else if(path==='/profiles') data={activeProfileId:'synthetic-local',profiles:[]}
+    else if(path==='/config') imageConfig=true
+    else if(path==='/connect') {assert.equal(imageConfig,true); assert.equal(route.request().postDataJSON().repository,'synthetic-owner/notes'); connected=true}
+    else if(path==='/now') syncRequests++
+    else throw Error(`Unexpected setup API ${path}`)
+    await route.fulfill({status:200,contentType:'application/json',body:JSON.stringify(data)})
+  })
+  await page.setViewportSize({width:1280,height:900})
+  await page.reload()
+  await page.getByRole('button',{name:'Configurações',exact:true}).click()
+  await page.getByRole('button',{name:'Sincronização',exact:true}).click()
+  await panel.getByRole('button',{name:'Configurar GitHub Sync',exact:true}).click()
+  await panel.getByRole('button',{name:/Configurar pela primeira vez/}).click()
+  await panel.getByRole('button',{name:'Já criei o GitHub App',exact:true}).click()
+  await panel.getByLabel('Client ID do GitHub App',{exact:true}).fill('Iv1.testclientid')
+  await panel.getByLabel('GitHub App Slug (ou cole a URL do App)',{exact:true}).fill('https://github.com/apps/cathub-synthetic')
+  await panel.getByRole('button',{name:'Salvar e continuar',exact:true}).click()
+  await panel.getByRole('button',{name:'Continuar para instalação',exact:true}).click()
+  assert.equal(await panel.getByRole('link',{name:'Instalar GitHub App (cathub-synthetic)',exact:true}).getAttribute('href'),setupStatus.setup.installationUrl)
+  await panel.getByRole('button',{name:'Continuar para autenticação',exact:true}).click()
+  await panel.getByRole('button',{name:'Selecionar repositório',exact:true}).click()
+  await panel.getByRole('option',{name:/notes.*synthetic-owner/}).click()
+  await panel.getByRole('button',{name:'Revisar e testar conexão',exact:true}).click()
+  await panel.getByRole('button',{name:'Ativar sincronização',exact:true}).click()
+  await panel.getByRole('button',{name:'Sincronizar agora',exact:true}).waitFor()
+  assert.equal(syncRequests,0)
+  await panel.getByRole('button',{name:'Sincronizar agora',exact:true}).click()
+  await page.waitForTimeout(100)
+  assert.equal(syncRequests,1)
   assert.deepEqual(errors, [])
   console.log('verify-github-sync passed')
 } finally {

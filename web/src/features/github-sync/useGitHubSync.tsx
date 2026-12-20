@@ -2,17 +2,21 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import type { MutableRefObject, ReactNode } from 'react'
 import { api, ApiError } from '../../api'
 import type { Page } from '../../types'
+import { githubSyncAdapter } from './adapter'
+import { isGitHubSyncUnavailableError, normalizeGitHubSyncStatus } from './api'
+import { extractErrorCode } from './helpers'
 import {
-  cancelGitHubSync,
-  disconnectGitHubSync,
-  getGitHubSyncStatus,
-  isGitHubSyncUnavailableError,
-  normalizeGitHubSyncStatus,
-  triggerGitHubSyncNow,
-  updateGitHubSyncConfig
-} from './api'
-import { DEFAULT_GITHUB_SYNC_CONFIG, UNAVAILABLE_GITHUB_SYNC_STATUS } from './types'
-import type { GitHubSyncConfig, GitHubSyncStatusPayload } from './types'
+  DEFAULT_GITHUB_APP_SETUP,
+  DEFAULT_GITHUB_SYNC_CONFIG,
+  UNAVAILABLE_GITHUB_SYNC_STATUS
+} from './types'
+import type {
+  GitHubAppConfigMutationResponse,
+  GitHubSyncCapabilities,
+  GitHubSyncConfig,
+  GitHubSyncStatusPayload,
+  GitHubTestConnectionResponse
+} from './types'
 
 type ProviderProps = {
   userId: string | undefined
@@ -30,6 +34,8 @@ type ProviderProps = {
 
 export type GitHubSyncContextValue = {
   status: GitHubSyncStatusPayload
+  capabilities: GitHubSyncCapabilities
+  paused: boolean
   loading: boolean
   actionBusy: boolean
   conflictsOpen: boolean
@@ -38,6 +44,15 @@ export type GitHubSyncContextValue = {
   refreshStatus: (options?: { silent?: boolean }) => Promise<GitHubSyncStatusPayload>
   syncNow: (silent?: boolean) => Promise<boolean>
   cancelSync: () => Promise<void>
+  pauseSync: () => Promise<boolean>
+  resumeSync: () => Promise<boolean>
+  testConnection: (repository?: string, branch?: string) => Promise<GitHubTestConnectionResponse>
+  saveAppConfig: (input: {
+    clientId: string
+    appSlug: string
+  }) => Promise<GitHubAppConfigMutationResponse>
+  resetAppConfig: () => Promise<GitHubAppConfigMutationResponse>
+  deleteAppConfig: () => Promise<GitHubAppConfigMutationResponse>
   updateConfig: (patch: Partial<GitHubSyncConfig>) => Promise<boolean>
   disconnect: (removeCredentials: boolean) => Promise<boolean>
   refreshLibraryAfterSync: () => Promise<void>
@@ -47,7 +62,8 @@ const GitHubSyncContext = createContext<GitHubSyncContextValue | null>(null)
 
 const INITIAL_STATUS: GitHubSyncStatusPayload = {
   ...UNAVAILABLE_GITHUB_SYNC_STATUS,
-  available: true,
+  setup: { ...DEFAULT_GITHUB_APP_SETUP },
+  available: false,
   config: { ...DEFAULT_GITHUB_SYNC_CONFIG }
 }
 
@@ -67,17 +83,23 @@ export function GitHubSyncProvider({
   children
 }: ProviderProps) {
   const [status, setStatus] = useState<GitHubSyncStatusPayload>(INITIAL_STATUS)
+  const [sessionPaused, setSessionPaused] = useState(false)
   const [loading, setLoading] = useState(false)
   const [actionBusy, setActionBusy] = useState(false)
   const [conflictsOpen, setConflictsOpen] = useState(false)
 
   const statusRef = useRef(status)
   statusRef.current = status
+  const pausedRef = useRef(sessionPaused)
+  const resumeAutoSyncRef = useRef(false)
   const saveStateRef = useRef(saveState)
   saveStateRef.current = saveState
   const busyRef = useRef(false)
   const startupSyncedUserRef = useRef<string | null>(null)
   const prevStateRef = useRef<GitHubSyncStatusPayload['state']>(INITIAL_STATUS.state)
+
+  const effectivePaused = Boolean(status.connected && (status.paused || sessionPaused))
+  pausedRef.current = effectivePaused
 
   const refreshLibraryAfterSync = useCallback(async () => {
     clearCache()
@@ -98,15 +120,20 @@ export function GitHubSyncProvider({
     async (options?: { silent?: boolean }): Promise<GitHubSyncStatusPayload> => {
       if (!userId) {
         setStatus(INITIAL_STATUS)
+        setSessionPaused(false)
         return INITIAL_STATUS
       }
       if (!options?.silent) setLoading(true)
       try {
-        const next = await getGitHubSyncStatus()
+        const next = await githubSyncAdapter.getStatus()
         const resolved: GitHubSyncStatusPayload =
           !navigator.onLine && next.available && next.connected && next.state !== 'locked'
             ? { ...next, state: 'offline' }
             : next
+        if (!resolved.connected) {
+          setSessionPaused(false)
+          resumeAutoSyncRef.current = false
+        }
         setStatus(resolved)
         return resolved
       } catch (err) {
@@ -116,17 +143,23 @@ export function GitHubSyncProvider({
         if (isGitHubSyncUnavailableError(err)) {
           const unavailable: GitHubSyncStatusPayload = {
             ...UNAVAILABLE_GITHUB_SYNC_STATUS,
+            setup: undefined,
             available: false,
-            error: err instanceof Error ? err.message : null
+            error: err instanceof Error ? err.message : null,
+            errorCode: extractErrorCode(err) || 'UNAVAILABLE'
           }
           setStatus(unavailable)
           return unavailable
         }
-        const errMsg = err instanceof Error ? err.message : 'Não foi possível consultar o status da sincronização.'
+        const errMsg =
+          err instanceof Error
+            ? err.message
+            : 'Não foi possível consultar o status da sincronização.'
         const fallback: GitHubSyncStatusPayload = {
           ...statusRef.current,
           state: navigator.onLine ? 'error' : 'offline',
-          error: errMsg
+          error: errMsg,
+          errorCode: extractErrorCode(err)
         }
         setStatus(fallback)
         return fallback
@@ -141,6 +174,7 @@ export function GitHubSyncProvider({
     async (silent = false): Promise<boolean> => {
       const current = statusRef.current
       if (!userId || !current.available || !current.connected) return false
+      if (pausedRef.current && silent) return false
       if (busyRef.current || current.state === 'syncing') return false
       if (current.state === 'locked') {
         if (!silent) message('Desbloqueie o cofre antes de sincronizar.')
@@ -150,6 +184,10 @@ export function GitHubSyncProvider({
         setStatus((prev) => ({ ...prev, state: 'offline' }))
         if (!silent) message('Sem conexão com a internet. Suas notas continuam salvas localmente.')
         return false
+      }
+
+      if (pausedRef.current && !silent) {
+        setSessionPaused(false)
       }
 
       busyRef.current = true
@@ -163,7 +201,7 @@ export function GitHubSyncProvider({
           return false
         }
 
-        const res = await triggerGitHubSyncNow()
+        const res = await githubSyncAdapter.syncNow()
         const confirmed = res?.status
           ? normalizeGitHubSyncStatus(res.status)
           : await refreshStatus({ silent: true })
@@ -194,11 +232,20 @@ export function GitHubSyncProvider({
         return true
       } catch (err) {
         if (err instanceof ApiError && err.status === 423) {
-          setStatus((prev) => ({ ...prev, state: 'locked', error: err.message }))
+          setStatus((prev) => ({
+            ...prev,
+            state: 'locked',
+            error: err.message,
+            errorCode: 'LOCKED'
+          }))
           if (!silent) message('Cofre bloqueado. Desbloqueie para sincronizar.')
           return false
         }
         const errMsg = err instanceof Error ? err.message : 'Falha ao sincronizar com o GitHub.'
+        const errCode = extractErrorCode(err)
+        if (errCode) {
+          setStatus((prev) => ({ ...prev, errorCode: errCode, error: errMsg }))
+        }
         if (!silent) message(errMsg)
         void refreshStatus({ silent: true })
         return false
@@ -214,7 +261,7 @@ export function GitHubSyncProvider({
     if (!userId) return
     setActionBusy(true)
     try {
-      await cancelGitHubSync()
+      await githubSyncAdapter.cancelSync()
       await refreshStatus({ silent: true })
       message('Sincronização cancelada.')
     } catch (err) {
@@ -224,12 +271,113 @@ export function GitHubSyncProvider({
     }
   }, [userId, refreshStatus, message])
 
+  const pauseSync = useCallback(async (): Promise<boolean> => {
+    if (!userId || !statusRef.current.connected) return false
+    setActionBusy(true)
+    try {
+      if (statusRef.current.state === 'syncing') {
+        await githubSyncAdapter.cancelSync().catch(() => {})
+      }
+      if (statusRef.current.config.autoSync) {
+        resumeAutoSyncRef.current = true
+        await githubSyncAdapter.updateConfig({ autoSync: false })
+      } else {
+        resumeAutoSyncRef.current = false
+      }
+      setSessionPaused(true)
+      await refreshStatus({ silent: true })
+      message('Sincronização pausada. Suas alterações continuam salvas localmente.')
+      return true
+    } catch (err) {
+      message(err instanceof Error ? err.message : 'Não foi possível pausar a sincronização.')
+      return false
+    } finally {
+      setActionBusy(false)
+    }
+  }, [userId, refreshStatus, message])
+
+  const resumeSync = useCallback(async (): Promise<boolean> => {
+    if (!userId || !statusRef.current.connected) return false
+    setActionBusy(true)
+    try {
+      setSessionPaused(false)
+      if (resumeAutoSyncRef.current) {
+        resumeAutoSyncRef.current = false
+        await githubSyncAdapter.updateConfig({ autoSync: true }).catch(() => {})
+      }
+      await refreshStatus({ silent: true })
+      message('Sincronização retomada.')
+      return true
+    } catch (err) {
+      message(err instanceof Error ? err.message : 'Não foi possível retomar a sincronização.')
+      return false
+    } finally {
+      setActionBusy(false)
+    }
+  }, [userId, refreshStatus, message])
+
+  const testConnection = useCallback(
+    async (repository?: string, branch?: string): Promise<GitHubTestConnectionResponse> => {
+      const targetRepo = repository || statusRef.current.repository || ''
+      const targetBranch = branch || statusRef.current.branch || 'main'
+      return githubSyncAdapter.testConnection(targetRepo, targetBranch)
+    },
+    []
+  )
+
+  const saveAppConfig = useCallback(
+    async (input: {
+      clientId: string
+      appSlug: string
+    }): Promise<GitHubAppConfigMutationResponse> => {
+      setActionBusy(true)
+      try {
+        const res = await githubSyncAdapter.saveAppConfig(input)
+        await refreshStatus({ silent: true })
+        return res
+      } finally {
+        setActionBusy(false)
+      }
+    },
+    [refreshStatus]
+  )
+
+  const resetAppConfig = useCallback(async (): Promise<GitHubAppConfigMutationResponse> => {
+    setActionBusy(true)
+    try {
+      const res = await githubSyncAdapter.resetAppConfig()
+      setSessionPaused(false)
+      await refreshStatus({ silent: true })
+      message('Autorização do GitHub App redefinida. Suas notas locais permanecem intactas.')
+      return res
+    } finally {
+      setActionBusy(false)
+    }
+  }, [refreshStatus, message])
+
+  const deleteAppConfig = useCallback(async (): Promise<GitHubAppConfigMutationResponse> => {
+    setActionBusy(true)
+    try {
+      const res = await githubSyncAdapter.deleteAppConfig()
+      setSessionPaused(false)
+      await refreshStatus({ silent: true })
+      message('Configuração do GitHub App removida deste dispositivo. Seus dados locais foram preservados.')
+      return res
+    } finally {
+      setActionBusy(false)
+    }
+  }, [refreshStatus, message])
+
   const updateConfig = useCallback(
     async (patch: Partial<GitHubSyncConfig>): Promise<boolean> => {
       if (!userId) return false
       setActionBusy(true)
       try {
-        const res = await updateGitHubSyncConfig(patch)
+        const res = await githubSyncAdapter.updateConfig(patch)
+        if (patch.autoSync === true) {
+          setSessionPaused(false)
+          resumeAutoSyncRef.current = false
+        }
         if (res?.config) {
           setStatus((prev) =>
             normalizeGitHubSyncStatus({ ...prev, config: { ...prev.config, ...res.config } })
@@ -253,9 +401,11 @@ export function GitHubSyncProvider({
       if (!userId) return false
       setActionBusy(true)
       try {
-        await disconnectGitHubSync(removeCredentials)
+        await githubSyncAdapter.disconnect(removeCredentials)
+        setSessionPaused(false)
+        resumeAutoSyncRef.current = false
         await refreshStatus({ silent: true })
-        message('Sincronização com o GitHub desconectada.')
+        message('GitHub Sync desconectado. Suas notas locais continuam intactas neste dispositivo.')
         return true
       } catch (err) {
         message(err instanceof Error ? err.message : 'Não foi possível desconectar do GitHub.')
@@ -271,19 +421,21 @@ export function GitHubSyncProvider({
   useEffect(() => {
     if (!userId) {
       startupSyncedUserRef.current = null
+      setSessionPaused(false)
       setStatus(INITIAL_STATUS)
       return
     }
     void refreshStatus()
   }, [userId, refreshStatus])
 
-  // Sync on startup once per user session when configured
+  // Sync on startup once per user session when explicitly enabled and not paused
   useEffect(() => {
     if (!userId) return
     if (startupSyncedUserRef.current === userId) return
-    if (!status.available || !status.connected) return
+    if (!status.available || !status.connected || effectivePaused) return
     startupSyncedUserRef.current = userId
     if (
+      status.config.autoSync &&
       status.config.syncOnStartup &&
       status.state !== 'syncing' &&
       status.state !== 'locked' &&
@@ -296,8 +448,10 @@ export function GitHubSyncProvider({
     userId,
     status.available,
     status.connected,
+    status.config.autoSync,
     status.config.syncOnStartup,
     status.state,
+    effectivePaused,
     syncNow
   ])
 
@@ -330,13 +484,15 @@ export function GitHubSyncProvider({
     }
   }, [userId, status.state, refreshStatus, refreshLibraryAfterSync])
 
-  // Single auto-sync interval when enabled and connected
+  // Single auto-sync interval ONLY when enabled, connected, and not paused
   useEffect(() => {
-    if (!userId || !status.available || !status.connected || !status.config.autoSync) return
+    if (!userId || !status.available || !status.connected || !status.config.autoSync || effectivePaused)
+      return
     const intervalMinutes = Math.max(1, Math.min(60, status.config.intervalMinutes || 5))
     const timer = window.setInterval(() => {
       const cur = statusRef.current
       if (
+        !pausedRef.current &&
         document.visibilityState === 'visible' &&
         navigator.onLine &&
         saveStateRef.current !== 'saving' &&
@@ -349,7 +505,15 @@ export function GitHubSyncProvider({
       }
     }, intervalMinutes * 60_000)
     return () => window.clearInterval(timer)
-  }, [userId, status.available, status.connected, status.config.autoSync, status.config.intervalMinutes, syncNow])
+  }, [
+    userId,
+    status.available,
+    status.connected,
+    status.config.autoSync,
+    status.config.intervalMinutes,
+    effectivePaused,
+    syncNow
+  ])
 
   // Network online/offline + vault locked listeners
   useEffect(() => {
@@ -365,7 +529,7 @@ export function GitHubSyncProvider({
       void refreshStatus({ silent: true })
     }
     const onVaultLocked = () => {
-      setStatus((prev) => (prev.available ? { ...prev, state: 'locked' } : prev))
+      setStatus((prev) => (prev.available ? { ...prev, state: 'locked', errorCode: 'LOCKED' } : prev))
     }
     window.addEventListener('offline', onOffline)
     window.addEventListener('online', onOnline)
@@ -380,9 +544,16 @@ export function GitHubSyncProvider({
   const openConflicts = useCallback(() => setConflictsOpen(true), [])
   const closeConflicts = useCallback(() => setConflictsOpen(false), [])
 
+  const effectiveStatus = useMemo<GitHubSyncStatusPayload>(
+    () => (effectivePaused ? { ...status, paused: true } : status),
+    [status, effectivePaused]
+  )
+
   const value = useMemo<GitHubSyncContextValue>(
     () => ({
-      status,
+      status: effectiveStatus,
+      capabilities: githubSyncAdapter.capabilities,
+      paused: effectivePaused,
       loading,
       actionBusy,
       conflictsOpen,
@@ -391,12 +562,19 @@ export function GitHubSyncProvider({
       refreshStatus,
       syncNow,
       cancelSync,
+      pauseSync,
+      resumeSync,
+      testConnection,
+      saveAppConfig,
+      resetAppConfig,
+      deleteAppConfig,
       updateConfig,
       disconnect,
       refreshLibraryAfterSync
     }),
     [
-      status,
+      effectiveStatus,
+      effectivePaused,
       loading,
       actionBusy,
       conflictsOpen,
@@ -405,6 +583,12 @@ export function GitHubSyncProvider({
       refreshStatus,
       syncNow,
       cancelSync,
+      pauseSync,
+      resumeSync,
+      testConnection,
+      saveAppConfig,
+      resetAppConfig,
+      deleteAppConfig,
       updateConfig,
       disconnect,
       refreshLibraryAfterSync

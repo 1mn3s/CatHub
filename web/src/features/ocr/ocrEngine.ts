@@ -1,3 +1,4 @@
+import { fetchWithProfile } from '../../api'
 export type CropRect = { x: number; y: number; w: number; h: number } // Normalized 0..1
 
 export type PdfSession = {
@@ -26,7 +27,7 @@ export async function loadPdfDocument(source: File | string): Promise<PdfSession
   const pdfjs = await getPdfJs()
   let data: ArrayBuffer
   if (typeof source === 'string') {
-    const res = await fetch(source, { credentials: 'same-origin' })
+    const res = await fetchWithProfile(source, { credentials: 'same-origin' })
     if (!res.ok) throw new Error('Não foi possível carregar o PDF.')
     data = await res.arrayBuffer()
   } else {
@@ -223,7 +224,7 @@ export async function analyzeImageWithVisionAI(
   signal?: AbortSignal
 ): Promise<string> {
   const requestId = crypto.randomUUID()
-  const res = await fetch('/api/ai/chat', {
+  const res = await fetchWithProfile('/api/ai/chat', {
     method: 'POST',
     credentials: 'same-origin',
     signal,

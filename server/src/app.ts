@@ -11,6 +11,7 @@ import { join } from 'node:path'
 import { existsSync, readFileSync } from 'node:fs'
 import { PROJECT_DIR, config } from './config.js'
 import { localSecurity } from './http/local-security.js'
+import { profileRoot, profileSelectionEpoch } from './modules/github-sync/accounts.js'
 import { resolveLocalProfile } from './modules/auth/local-profile.js'
 import { offlineVault } from './persistence/vault-crypto.js'
 import { privateOfflineVaultRoutes, publicOfflineVaultRoutes } from './modules/auth/offline-vault.js'
@@ -94,8 +95,9 @@ export function createApp(options?: { onShutdown?: () => void }) {
     app.get('/api/health', c => c.json({ ok: true, app: 'LM Study Hub', version: APP_VERSION, vaultLocked: offlineVault.locked }))
     let profile: { id: string; username: string } | null = null
     let profileEpoch = -1
+    let selectionEpoch = -1
     const localProfile = () => {
-      if (!profile || profileEpoch !== offlineVault.epoch) {
+      if (!profile || profileEpoch !== offlineVault.epoch || selectionEpoch !== profileSelectionEpoch) {
         profile = resolveLocalProfile(db, config.localOwnerId, (id) => {
           // Fresh installations start completely empty.
           db.prepare('INSERT OR IGNORE INTO curriculum_initialization(user_id) VALUES(?)').run(id)
@@ -104,6 +106,7 @@ export function createApp(options?: { onShutdown?: () => void }) {
         ensureFolderAutoSyncSchedule(profile!.id)
         githubSync.schedule(profile!.id, true)
         profileEpoch = offlineVault.epoch
+        selectionEpoch = profileSelectionEpoch
       }
       return profile!
     }
@@ -111,6 +114,10 @@ export function createApp(options?: { onShutdown?: () => void }) {
     app.use('/api/*', async (c, next) => {
       if (offlineVault.locked) return c.json({ error: 'Desbloqueie o cofre local.', vaultLocked: true, ...(c.req.path.startsWith('/api/github-sync/') ? { code: 'LOCKED' } : {}) }, 423)
       const profile = localProfile()
+      c.header('X-CatHub-Profile', profile.id)
+      c.header('X-CatHub-Root-Profile', profileRoot(profile.id))
+      const expectedProfile = c.req.header('X-CatHub-Profile')
+      if (expectedProfile && expectedProfile !== profile.id) return c.json({error:'A conta mudou. Reabra o aplicativo.',code:'PROFILE_CHANGED'},409)
       c.set('userId', profile.id)
       c.set('username', profile.username)
       await next()

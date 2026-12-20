@@ -1,12 +1,17 @@
 import { gitSha, SyncError, fail } from './types.js'
+import { SOURCE_REPOSITORY } from './source-repository.js'
 
 export type Fetch = typeof fetch
 // Never propagate a remote response body: it can contain credentials, paths or attacker text.
 export class GitHubClient {
   private blockedUntil = 0
-  constructor(private token: () => Promise<string>, private fetcher: Fetch = fetch, readonly signal?: AbortSignal) {}
+  constructor(private token: () => Promise<string>, private fetcher: Fetch = fetch, readonly signal?: AbortSignal, private repositoryScope?: string, private accountId?: string, private repositoryId?: string) {}
   async request<T>(path: string, method = 'GET', body?: unknown, limit = 40 * 1024 * 1024): Promise<T> {
     if (!path.startsWith('/') || path.includes('://')) fail('INVALID_PATH', 'Caminho GitHub inválido.', 400)
+    if (path.startsWith('/repos/') && this.repositoryScope) {
+      const allowed = repoPath(this.repositoryScope).toLowerCase(), actual = path.toLowerCase()
+      if (actual !== allowed && !actual.startsWith(`${allowed}/`) && !actual.startsWith(`${allowed}?`)) fail('REPOSITORY_SCOPE', 'A operação está fora do repositório selecionado.', 403)
+    }
     if (this.blockedUntil > Date.now()) throw new SyncError('Aguarde o limite da API GitHub.', 'RATE_LIMIT', 429, this.blockedUntil)
     this.signal?.throwIfAborted()
     const token = await this.token()
@@ -38,7 +43,10 @@ export class GitHubClient {
     try { return JSON.parse(data.toString('utf8')) as T } catch { return fail('INVALID_RESPONSE', 'Resposta GitHub inválida.') }
   }
   async privateRepository(repository: string) {
-    const repo = await this.request<{ full_name: string; private: boolean; default_branch: string; permissions?: { push?: boolean } }>(repoPath(repository))
+    const repo = await this.request<{ id: number; owner: {id:number;login:string}; full_name: string; private: boolean; default_branch: string; permissions?: { push?: boolean } }>(repoPath(repository))
+    repoPath(repo.full_name)
+    if (this.accountId && String(repo.owner?.id) !== this.accountId) fail('ACCOUNT_MISMATCH', 'O repositório deve pertencer ? conta autorizada.', 403)
+    if (this.repositoryId && String(repo.id) !== this.repositoryId) fail('REPOSITORY_CHANGED', 'O repositório selecionado foi substituído. Conecte novamente.', 403)
     if (repo.private !== true) fail('PUBLIC_REPOSITORY', 'Somente repositórios privados são permitidos.', 403)
     if (repo.permissions?.push === false) fail('REPOSITORY_PERMISSION', 'A GitHub App precisa de Contents: read and write neste repositório.', 403)
     return repo
@@ -53,6 +61,7 @@ export class GitHubClient {
   }
 }
 export function repoPath(repository: string) {
+  if (repository.toLowerCase().replace(/\.git$/,'') === SOURCE_REPOSITORY.toLowerCase()) fail('SOURCE_REPOSITORY_FORBIDDEN', 'O repositório de código do CatHub nunca pode armazenar suas notas.', 403)
   if (!/^[a-zA-Z0-9_.-]+\/[a-zA-Z0-9_.-]+$/.test(repository) || repository.split('/').some(p => p === '.' || p === '..')) fail('INVALID_REPOSITORY', 'Informe owner/repository.', 400)
   return `/repos/${repository}`
 }

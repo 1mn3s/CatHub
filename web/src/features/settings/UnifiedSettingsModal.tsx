@@ -186,7 +186,7 @@ const NAV_GROUPS: Array<{ title: string; items: NavItem[] }> = [
       {
         id: 'sync',
         label: 'Sincronização',
-        subtitle: 'Sincronize suas notas entre dispositivos usando um repositório privado do GitHub.',
+        subtitle: 'Use o CatHub em modo local ou conecte seu próprio GitHub App e repositório privado.',
         Icon: Cloud
       },
       {
@@ -708,7 +708,7 @@ export function UnifiedSettingsModal({
                       <Cloud size={16} />
                       <div>
                         <strong>Sincronização</strong>
-                        <small>Notas no celular e histórico</small>
+                        <small>Modo local ou GitHub Sync</small>
                       </div>
                     </button>
                     <button

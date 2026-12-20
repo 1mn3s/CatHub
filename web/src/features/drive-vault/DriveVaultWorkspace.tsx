@@ -1,3 +1,4 @@
+import { fetchWithProfile } from '../../api'
 import { ResponsiveActions } from '../../components/ActionMenu'
 import { useCallback, useEffect, useRef, useState } from 'react'
 import {
@@ -264,7 +265,7 @@ export function DriveVaultWorkspace({
     setError('')
     setNotice('')
     try {
-      const res = await fetch('/api/drive-vault/export-local', {
+      const res = await fetchWithProfile('/api/drive-vault/export-local', {
         method: 'POST',
         credentials: 'same-origin',
         headers: { 'Content-Type': 'application/json' },

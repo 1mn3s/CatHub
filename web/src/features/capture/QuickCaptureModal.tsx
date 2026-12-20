@@ -1,3 +1,4 @@
+import { fetchWithProfile } from '../../api'
 import { useEffect, useState } from 'react'
 import { Bookmark, Globe, ImagePlus, Inbox, Link2 } from 'lucide-react'
 import { api } from '../../api'
@@ -147,7 +148,7 @@ export function QuickCaptureModal({ initial, onSaved, onClose }: QuickCaptureMod
         if (imageFile) {
           const form = new FormData()
           form.append('file', imageFile)
-          const res = await fetch('/api/uploads', { method: 'POST', body: form })
+          const res = await fetchWithProfile('/api/uploads', { method: 'POST', body: form })
           if (!res.ok) throw new Error('Falha ao enviar a imagem capturada.')
           const data = (await res.json()) as { url: string }
           uploadedUrl = data.url

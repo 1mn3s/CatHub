@@ -1,414 +1,241 @@
-import { useCallback, useState } from 'react'
+import { lazy, Suspense, useCallback, useState } from 'react'
 import {
   AlertTriangle,
+  ArrowRight,
   Check,
-  ChevronDown,
-  ChevronUp,
-  ExternalLink,
-  Film,
+  CheckCircle2,
+  Cloud,
   HardDrive,
-  Loader2,
+  History,
+  KeyRound,
   Lock,
-  LogOut,
   RefreshCw,
-  Settings2,
   ShieldAlert,
-  X
+  WifiOff
 } from 'lucide-react'
-import { GitHubAuthDialog } from './GitHubAuthDialog'
-import { GitHubRepositoryPicker } from './GitHubRepositoryPicker'
-import { GitHubSyncPreferences } from './GitHubSyncPreferences'
+import { LoadingState } from '../../components/LoadingState'
+import { GitHubSyncDashboard } from './GitHubSyncDashboard'
 import type { SyncFolderOption } from './GitHubSyncPreferences'
-import { GitHubSyncStatus, formatSyncDate, formatSyncProgress } from './GitHubSyncStatus'
 import { useGitHubSync } from './useGitHubSync'
+import type { WizardStepNumber } from './wizard/GitHubSyncWizard'
 import './github-sync.css'
+
+const GitHubSyncWizard = lazy(() =>
+  import('./wizard/GitHubSyncWizard').then((m) => ({ default: m.GitHubSyncWizard }))
+)
 
 type Props = {
   folders: SyncFolderOption[]
 }
 
 export function GitHubSyncPanel({ folders }: Props) {
-  const {
-    status,
-    loading,
-    actionBusy,
-    refreshStatus,
-    syncNow,
-    cancelSync,
-    updateConfig,
-    disconnect,
-    openConflicts
-  } = useGitHubSync()
+  const { status, loading, refreshStatus } = useGitHubSync()
+  const [wizardOpen, setWizardOpen] = useState(false)
+  const [wizardInitialStep, setWizardInitialStep] = useState<WizardStepNumber>(1)
 
-  const [authOpen, setAuthOpen] = useState(false)
-  const [showPrefs, setShowPrefs] = useState(false)
-  const [confirmDisconnect, setConfirmDisconnect] = useState(false)
-  const [removeCreds, setRemoveCreds] = useState(true)
+  const openWizardAt = useCallback((step: WizardStepNumber) => {
+    setWizardInitialStep(step)
+    setWizardOpen(true)
+  }, [])
 
-  const handleAuthorized = useCallback(async () => {
-    setAuthOpen(false)
+  const handleWizardCompleted = useCallback(async () => {
+    setWizardOpen(false)
     await refreshStatus()
   }, [refreshStatus])
 
-  const handleConnected = useCallback(async () => {
-    await refreshStatus()
-  }, [refreshStatus])
-
-  const handleDisconnect = useCallback(async () => {
-    const ok = await disconnect(removeCreds)
-    if (ok) {
-      setConfirmDisconnect(false)
-      setShowPrefs(false)
-    }
-  }, [disconnect, removeCreds])
-
-  // 1. Backend integration unavailable
-  if (!status.available) {
+  // Lazy-loaded 8-step setup wizard
+  if (wizardOpen) {
     return (
       <div className="ghs-panel">
-        <div className="ghs-card">
-          <div className="ghs-header">
-            <div className="ghs-title-group">
-              <h3 className="ghs-title">Sincronização com GitHub</h3>
-              <p className="ghs-subtitle">
-                A integração com o GitHub não está disponível neste servidor no momento.
-              </p>
-            </div>
-          </div>
-
-          <p className="ghs-note">
-            Suas notas e backups locais continuam funcionando normalmente neste dispositivo.
-            {status.error ? ` Detalhe: ${status.error}` : ''}
-          </p>
-
-          <div className="ghs-actions">
-            <button
-              type="button"
-              className="btn ghost sm"
-              disabled={loading}
-              onClick={() => void refreshStatus()}
-            >
-              <RefreshCw size={13} className={loading ? 'spin' : ''} />
-              Verificar novamente
-            </button>
-          </div>
-        </div>
-      </div>
-    )
-  }
-
-  // 2. Disconnected (not authenticated yet)
-  if (!status.authenticated) {
-    return (
-      <div className="ghs-panel">
-        <div className="ghs-card">
-          <div className="ghs-title-group">
-            <h3 className="ghs-title">Sincronização com GitHub</h3>
-            <p className="ghs-subtitle">
-              Mantenha suas notas sincronizadas entre seus dispositivos usando um repositório privado
-              do GitHub.
-            </p>
-          </div>
-
-          {status.state === 'locked' && (
-            <p className="ghs-note is-warning">
-              O cofre local está bloqueado. Desbloqueie o cofre para conectar e sincronizar suas
-              notas.
-            </p>
-          )}
-
-          {status.error && status.state === 'error' && (
-            <p className="ghs-note is-error" role="alert">
-              {status.error}
-            </p>
-          )}
-
-          <div className="ghs-actions">
-            <button
-              type="button"
-              className="btn primary"
-              disabled={loading || status.state === 'locked'}
-              onClick={() => setAuthOpen(true)}
-            >
-              Conectar ao GitHub
-            </button>
-          </div>
-
-          <ul className="ghs-points">
-            <li>
-              <HardDrive size={14} aria-hidden="true" />
-              <span>Suas notas continuam disponíveis offline.</span>
-            </li>
-            <li>
-              <Lock size={14} aria-hidden="true" />
-              <span>Você controla o repositório.</span>
-            </li>
-            <li>
-              <Film size={14} aria-hidden="true" />
-              <span>Vídeos permanecem neste dispositivo.</span>
-            </li>
-          </ul>
-
-          <p className="ghs-note" style={{ display: 'flex', alignItems: 'flex-start', gap: 8 }}>
-            <ShieldAlert size={14} aria-hidden="true" style={{ flexShrink: 0, marginTop: 2 }} />
-            <span>
-              Um repositório privado limita o acesso à sua conta do GitHub, mas não equivale à
-              criptografia de ponta a ponta.
-            </span>
-          </p>
-        </div>
-
-        {authOpen && (
-          <GitHubAuthDialog
-            onAuthorized={() => void handleAuthorized()}
-            onClose={() => setAuthOpen(false)}
+        <Suspense fallback={<LoadingState label="Carregando assistente de configuração…" />}>
+          <GitHubSyncWizard
+            initialStep={wizardInitialStep}
+            onClose={() => setWizardOpen(false)}
+            onCompleted={handleWizardCompleted}
           />
-        )}
+        </Suspense>
       </div>
     )
   }
 
-  // 3. Authenticated, choosing or creating repository
-  if (!status.connected) {
-    return (
-      <div className="ghs-panel">
-        <div className="ghs-card">
-          <div className="ghs-header">
-            <div className="ghs-title-group">
-              <h3 className="ghs-title">Escolher repositório privado</h3>
-              <p className="ghs-subtitle">
-                Conectado como <strong>{status.username ? `@${status.username}` : 'GitHub'}</strong>.
-                Selecione ou crie o repositório privado que armazenará suas notas.
-              </p>
-            </div>
-            <button
-              type="button"
-              className="btn ghost sm"
-              disabled={actionBusy}
-              onClick={() => void disconnect(true)}
-            >
-              <LogOut size={13} />
-              Desconectar conta
-            </button>
-          </div>
-
-          <GitHubRepositoryPicker onConnected={handleConnected} />
-        </div>
-      </div>
-    )
+  // Connected state -> compact post-configuration dashboard
+  if (status.connected) {
+    return <GitHubSyncDashboard folders={folders} onOpenWizardAt={openWizardAt} />
   }
 
-  // 4. Connected state
-  const pendingTotal = status.pendingUploads + status.pendingDownloads
-  const isSyncing = status.state === 'syncing'
-  const hasConflicts = status.conflicts > 0 || status.state === 'conflict'
-  const repoUrl = status.repository ? `https://github.com/${status.repository}` : null
+  // Determine whether backend supports BYOA (even if not configured yet) vs route unavailable
+  const backendSupportsByoa = Boolean(status.available || status.setup?.mode === 'byoa')
+  const appConfigured = Boolean(status.setup?.configured && status.setup?.appSlug)
+  const resumeStep: WizardStepNumber = status.authenticated ? 7 : appConfigured ? 5 : 1
 
   return (
     <div className="ghs-panel">
-      <div className="ghs-card">
-        <div className="ghs-header">
-          <div className="ghs-title-group">
-            <h3 className="ghs-title">Sincronização com GitHub</h3>
-            <GitHubSyncStatus status={status} />
+      {status.state === 'locked' && (
+        <div className="ghs-callout is-warn" role="status">
+          <Lock size={15} aria-hidden="true" />
+          <div>
+            <strong>Cofre local bloqueado</strong>
+            <p>
+              Desbloqueie o cofre local para configurar ou ativar a sincronização com o GitHub.
+            </p>
           </div>
         </div>
+      )}
 
-        <div className="ghs-meta-grid">
-          <div className="ghs-meta-item">
-            <span className="ghs-meta-label">Conta GitHub</span>
-            <span className="ghs-meta-value">
-              {status.username ? `@${status.username}` : 'Conectada'}
-            </span>
+      {status.error && status.state === 'error' && (
+        <div className="ghs-callout is-error" role="alert">
+          <AlertTriangle size={15} aria-hidden="true" />
+          <div>
+            <strong>Não foi possível verificar a sincronização</strong>
+            <p>{status.error}</p>
           </div>
-          <div className="ghs-meta-item">
-            <span className="ghs-meta-label">Repositório</span>
-            <span className="ghs-meta-value" title={status.repository || undefined}>
-              <Lock size={12} aria-hidden="true" />
-              {status.repository || '—'}
-            </span>
-          </div>
-          <div className="ghs-meta-item">
-            <span className="ghs-meta-label">Privacidade</span>
-            <span className="ghs-meta-value">Privado</span>
-          </div>
-          <div className="ghs-meta-item">
-            <span className="ghs-meta-label">Última sincronização</span>
-            <span className="ghs-meta-value">{formatSyncDate(status.lastSyncAt)}</span>
-          </div>
-          {pendingTotal > 0 && (
-            <div className="ghs-meta-item">
-              <span className="ghs-meta-label">Alterações pendentes</span>
-              <span className="ghs-meta-value">{pendingTotal}</span>
-            </div>
-          )}
-          {hasConflicts && (
-            <div className="ghs-meta-item">
-              <span className="ghs-meta-label">Conflitos</span>
-              <span className="ghs-meta-value" style={{ color: 'var(--warn, #d97706)' }}>
-                {status.conflicts}
-              </span>
-            </div>
-          )}
         </div>
+      )}
 
-        {isSyncing && status.progress && (
-          <div className="ghs-progress" role="status" aria-live="polite">
-            <div className="ghs-progress-row">
-              <span>{formatSyncProgress(status.progress)}</span>
-              {status.progress.total > 0 && (
-                <span>
-                  {Math.min(
-                    100,
-                    Math.round((status.progress.current / status.progress.total) * 100)
-                  )}
-                  %
+      {/* Two main modes: MODO LOCAL vs GITHUB SYNC */}
+      <div className="ghs-modes-grid" role="region" aria-label="Modos de sincronização">
+        {/* MODO LOCAL */}
+        <section className="ghs-mode-card is-active" aria-labelledby="ghs-mode-local-title">
+          <div className="ghs-mode-head">
+            <div className="ghs-mode-icon">
+              <HardDrive size={17} aria-hidden="true" />
+            </div>
+            <div className="ghs-mode-titles">
+              <div className="ghs-mode-title-row">
+                <h3 id="ghs-mode-local-title">Modo Local</h3>
+                <span className="ghs-active-badge">
+                  <Check size={11} aria-hidden="true" />
+                  Ativo
                 </span>
-              )}
+              </div>
+              <p className="ghs-subtitle">
+                Funcionamento independente e privado diretamente neste dispositivo.
+              </p>
             </div>
-            <progress
-              max={Math.max(1, status.progress.total)}
-              value={Math.min(status.progress.current, Math.max(1, status.progress.total))}
-            />
           </div>
-        )}
 
-        {status.state === 'locked' && (
-          <p className="ghs-note is-warning">
-            O cofre está bloqueado. Desbloqueie o cofre local para retomar a sincronização.
-          </p>
-        )}
+          <ul className="ghs-mode-list-points">
+            <li>
+              <CheckCircle2 size={14} aria-hidden="true" />
+              <span>Funcionamento independente, sem conta externa</span>
+            </li>
+            <li>
+              <HardDrive size={14} aria-hidden="true" />
+              <span>Dados armazenados localmente neste dispositivo</span>
+            </li>
+            <li>
+              <WifiOff size={14} aria-hidden="true" />
+              <span>Sem necessidade de conexão com a internet</span>
+            </li>
+            <li>
+              <Check size={14} aria-hidden="true" />
+              <span>Ativo por padrão — seus backups locais continuam disponíveis</span>
+            </li>
+          </ul>
+        </section>
 
-        {status.state === 'offline' && (
-          <p className="ghs-note is-warning">
-            Sem conexão com a internet. Suas alterações continuam salvas neste dispositivo e serão
-            enviadas quando a conexão retornar.
-          </p>
-        )}
+        {/* GITHUB SYNC */}
+        <section className="ghs-mode-card" aria-labelledby="ghs-mode-github-title">
+          <div className="ghs-mode-head">
+            <div className="ghs-mode-icon is-accent">
+              <Cloud size={17} aria-hidden="true" />
+            </div>
+            <div className="ghs-mode-titles">
+              <div className="ghs-mode-title-row">
+                <h3 id="ghs-mode-github-title">GitHub Sync</h3>
+                {appConfigured && (
+                  <span className="ghs-branch-chip">Em configuração</span>
+                )}
+              </div>
+              <p className="ghs-subtitle">
+                Sincronize suas notas usando seu próprio GitHub App e repositório privado.
+              </p>
+            </div>
+          </div>
 
-        {status.error && status.state === 'error' && (
-          <p className="ghs-note is-error" role="alert">
-            {status.error}
-          </p>
-        )}
+          <ul className="ghs-mode-list-points">
+            <li>
+              <Cloud size={14} aria-hidden="true" />
+              <span>Sincronização entre dispositivos</span>
+            </li>
+            <li>
+              <Lock size={14} aria-hidden="true" />
+              <span>Repositório privado do próprio usuário</span>
+            </li>
+            <li>
+              <History size={14} aria-hidden="true" />
+              <span>Histórico de versões mantido no Git</span>
+            </li>
+            <li>
+              <KeyRound size={14} aria-hidden="true" />
+              <span>Configuração individual com seu próprio GitHub App</span>
+            </li>
+          </ul>
 
-        <div className="ghs-actions">
-          {isSyncing ? (
-            <button
-              type="button"
-              className="btn ghost"
-              disabled={actionBusy}
-              onClick={() => void cancelSync()}
-            >
-              <X size={14} />
-              Cancelar
-            </button>
+          {appConfigured && (
+            <p className="ghs-note">
+              Aplicativo configurado: <code>{status.setup?.appSlug}</code>
+              {status.authenticated && status.username
+                ? ` · autenticado como @${status.username}.`
+                : ' · pronto para concluir a instalação e seleção de repositório.'}
+            </p>
+          )}
+
+          {!backendSupportsByoa ? (
+            <div className="ghs-wizard-stack">
+              <p className="ghs-note">
+                O GitHub Sync está disponível apenas no aplicativo local do CatHub. Suas notas e
+                backups locais continuam funcionando normalmente.
+              </p>
+              <div className="ghs-actions">
+                <button
+                  type="button"
+                  className="btn secondary sm"
+                  disabled={loading}
+                  onClick={() => void refreshStatus()}
+                >
+                  <RefreshCw size={13} className={loading ? 'spin' : ''} aria-hidden="true" />
+                  <span>Verificar novamente</span>
+                </button>
+              </div>
+            </div>
           ) : (
-            <button
-              type="button"
-              className="btn primary"
-              disabled={actionBusy || status.state === 'locked' || status.state === 'offline'}
-              onClick={() => void syncNow(false)}
-            >
-              {actionBusy ? (
-                <Loader2 size={14} className="spin" />
-              ) : (
-                <RefreshCw size={14} />
-              )}
-              Sincronizar agora
-            </button>
-          )}
-
-          {hasConflicts && (
-            <button type="button" className="btn ghost" onClick={openConflicts}>
-              <AlertTriangle size={14} />
-              Resolver conflitos
-            </button>
-          )}
-
-          {repoUrl && (
-            <a
-              className="btn ghost"
-              href={repoUrl}
-              target="_blank"
-              rel="noopener noreferrer"
-            >
-              <ExternalLink size={14} />
-              Abrir repositório
-            </a>
-          )}
-
-          <button
-            type="button"
-            className="btn ghost"
-            aria-expanded={showPrefs}
-            onClick={() => setShowPrefs((prev) => !prev)}
-          >
-            <Settings2 size={14} />
-            Configurar sincronização
-            {showPrefs ? <ChevronUp size={13} /> : <ChevronDown size={13} />}
-          </button>
-
-          {!confirmDisconnect && (
-            <button
-              type="button"
-              className="btn ghost"
-              disabled={actionBusy || isSyncing}
-              onClick={() => setConfirmDisconnect(true)}
-            >
-              <LogOut size={14} />
-              Desconectar
-            </button>
-          )}
-        </div>
-
-        {confirmDisconnect && (
-          <div className="ghs-note is-warning" style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-            <span>
-              Desconectar interrompe a sincronização com <strong>{status.repository}</strong>. Suas
-              notas locais permanecem intactas neste dispositivo.
-            </span>
-            <label className="ghs-folder-check">
-              <input
-                type="checkbox"
-                checked={removeCreds}
-                onChange={(e) => setRemoveCreds(e.target.checked)}
-              />
-              <span>Remover credenciais do GitHub deste dispositivo</span>
-            </label>
             <div className="ghs-actions">
               <button
                 type="button"
-                className="btn danger sm"
-                disabled={actionBusy}
-                onClick={() => void handleDisconnect()}
+                className="btn primary"
+                disabled={loading || status.state === 'locked'}
+                onClick={() => openWizardAt(1)}
               >
-                {actionBusy ? <Loader2 size={12} className="spin" /> : <Check size={12} />}
-                Confirmar desconexão
+                <span>Configurar GitHub Sync</span>
+                <ArrowRight size={14} aria-hidden="true" />
               </button>
-              <button
-                type="button"
-                className="btn ghost sm"
-                disabled={actionBusy}
-                onClick={() => setConfirmDisconnect(false)}
-              >
-                Cancelar
-              </button>
-            </div>
-          </div>
-        )}
 
-        {showPrefs && (
-          <>
-            <hr className="ghs-divider" />
-            <GitHubSyncPreferences
-              config={status.config}
-              folders={folders}
-              disabled={actionBusy || isSyncing}
-              onSavePatch={updateConfig}
-            />
-          </>
-        )}
+              {appConfigured && resumeStep > 1 && (
+                <button
+                  type="button"
+                  className="btn secondary"
+                  disabled={loading || status.state === 'locked'}
+                  onClick={() => openWizardAt(resumeStep)}
+                >
+                  Continuar de onde parou
+                </button>
+              )}
+            </div>
+          )}
+        </section>
+      </div>
+
+      <div className="ghs-callout">
+        <ShieldAlert size={15} aria-hidden="true" />
+        <div>
+          <strong>Transparência e privacidade</strong>
+          <p>
+            O GitHub Sync é opcional e gratuito. Um repositório privado limita o acesso à sua conta
+            do GitHub, mas não equivale à criptografia de ponta a ponta. Vídeos e arquivos pesados
+            permanecem somente neste dispositivo.
+          </p>
+        </div>
       </div>
     </div>
   )

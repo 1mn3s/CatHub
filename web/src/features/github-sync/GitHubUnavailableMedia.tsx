@@ -1,3 +1,4 @@
+import { fetchWithProfile } from '../../api'
 import { Film, ImageOff, RefreshCw } from 'lucide-react'
 import { isLocalOnlyMediaUrl } from './api'
 
@@ -115,7 +116,7 @@ export async function probeLocalAssetAvailability(src: string): Promise<ProbeRes
   const existing = inflightProbes.get(src)
   if (existing) return existing
 
-  const promise = fetch(src, { method: 'HEAD', credentials: 'same-origin' })
+  const promise = fetchWithProfile(src, { method: 'HEAD', credentials: 'same-origin' })
     .then((res) => {
       const lengthHeader = res.headers.get('content-length')
       const parsedLen = lengthHeader ? Number(lengthHeader) : NaN

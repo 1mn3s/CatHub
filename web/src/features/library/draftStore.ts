@@ -1,4 +1,5 @@
 import { protectBrowserValue, revealBrowserValue } from '../security/browserVault'
+import { browserDraftScope } from '../../api'
 export type StoredDraft<T> = {
   id: string
   patch: Partial<T>
@@ -16,11 +17,11 @@ const DB_NAME = 'cathub-unsaved-drafts-v1'
 const STORE_NAME = 'drafts'
 const DB_VERSION = 1
 
-function openDraftDb(): Promise<IDBDatabase | null> {
+function openDraftDb(name: string): Promise<IDBDatabase | null> {
   if (typeof indexedDB === 'undefined') return Promise.resolve(null)
   return new Promise((resolve) => {
     try {
-      const req = indexedDB.open(DB_NAME, DB_VERSION)
+      const req = indexedDB.open(name, DB_VERSION)
       req.onupgradeneeded = () => {
         const db = req.result
         if (!db.objectStoreNames.contains(STORE_NAME)) {
@@ -35,11 +36,11 @@ function openDraftDb(): Promise<IDBDatabase | null> {
   })
 }
 
-export function createIndexedDbDraftStore<T extends object>(): DraftStorage<T> & { close?: () => void } {
+export function createIndexedDbDraftStore<T extends object>(databaseName?: string): DraftStorage<T> & { close?: () => void } {
   let dbPromise: Promise<IDBDatabase | null> | null = null
   let queue: Promise<unknown> = Promise.resolve()
   const getDb = () =>
-    (dbPromise ??= openDraftDb().then((db) => {
+    (dbPromise ??= openDraftDb(databaseName || (browserDraftScope() ? `${DB_NAME}.${browserDraftScope()}` : DB_NAME)).then((db) => {
       if (db) {
         db.onversionchange = () => {
           db.close()
@@ -108,10 +109,15 @@ export function createIndexedDbDraftStore<T extends object>(): DraftStorage<T> &
   return store
 }
 export async function encryptExistingDrafts() {
-  const store = createIndexedDbDraftStore<Record<string, unknown>>()
-  try {
-    for (const draft of await store.listDrafts()) await store.saveDraft(draft.id, draft.patch)
-  } finally {
-    store.close?.()
+  const names = typeof indexedDB !== 'undefined' && indexedDB.databases
+    ? (await indexedDB.databases()).map(db => db.name).filter((name): name is string => Boolean(name && (name === DB_NAME || name.startsWith(`${DB_NAME}.`))))
+    : [undefined]
+  for (const name of names) {
+    const store = createIndexedDbDraftStore<Record<string, unknown>>(name)
+    try {
+      for (const draft of await store.listDrafts()) await store.saveDraft(draft.id, draft.patch)
+    } finally {
+      store.close?.()
+    }
   }
 }

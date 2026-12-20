@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict'
-import { existsSync, readFileSync } from 'node:fs'
+import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import test from 'node:test'
 import { ApiError } from '../../api'
+import { githubSyncAdapter } from './adapter'
 import {
   extractAttachmentIdFromSrc,
   isGitHubSyncUnavailableError,
@@ -13,6 +14,12 @@ import { ENABLE_LEGACY_SYNC_PROVIDERS } from './flags'
 import { getAvailableConnectModes } from './GitHubRepositoryPicker'
 import { describeGitHubSyncState, formatSyncProgress } from './GitHubSyncStatus'
 import { formatLocalFileSize, inferMediaDisplayName } from './GitHubUnavailableMedia'
+import {
+  buildInstallationUrl,
+  buildSuggestedAppName,
+  extractGitHubAppSlug,
+  validateClientIdInput
+} from './helpers'
 import { DEFAULT_GITHUB_SYNC_CONFIG, MAX_IMAGE_MB_CAP } from './types'
 import type { GitHubSyncStatusPayload } from './types'
 
@@ -21,16 +28,18 @@ function makeStatus(overrides: Partial<GitHubSyncStatusPayload> = {}): GitHubSyn
     available: true,
     authenticated: true,
     connected: true,
-    username: 'lucas',
-    repository: 'lucas/CatHub-Vault',
+    username: 'octocat',
+    repository: 'octocat/cathub-vault',
     branch: 'main',
     state: 'idle',
+    paused: false,
     lastSyncAt: '2026-12-19T14:30:00.000Z',
     pendingUploads: 0,
     pendingDownloads: 0,
     conflicts: 0,
     progress: null,
     error: null,
+    errorCode: null,
     config: { ...DEFAULT_GITHUB_SYNC_CONFIG },
     ...overrides
   }
@@ -42,7 +51,7 @@ test('normalizeGitHubSyncStatus clamps limits and preserves defaults', () => {
     authenticated: true,
     connected: true,
     username: 'octocat',
-    repository: 'octocat/CatHub-Vault',
+    repository: 'octocat/cathub-vault',
     pendingUploads: -3,
     pendingDownloads: 4,
     conflicts: -1,
@@ -64,41 +73,147 @@ test('normalizeGitHubSyncStatus clamps limits and preserves defaults', () => {
   assert.deepEqual(normalized.config.excludedFolderIds, ['folder-1', 'folder-2'])
 })
 
-test('describeGitHubSyncState covers all 8 required states and unavailable mode', () => {
-  assert.equal(
-    describeGitHubSyncState(makeStatus({ available: false })).compactLabel,
-    'Indisponível'
+test('describeGitHubSyncState covers all 9 required global states plus locked vault', () => {
+  // 1. Local (disconnected or not configured yet)
+  const local = describeGitHubSyncState(makeStatus({ connected: false, state: 'disconnected' }))
+  assert.equal(local.label, 'Local')
+  assert.equal(local.tone, 'local')
+
+  // 2. Sincronizado
+  const synced = describeGitHubSyncState(makeStatus({ state: 'idle' }))
+  assert.equal(synced.label, 'Sincronizado')
+  assert.equal(synced.tone, 'synced')
+
+  // 3. Sincronizando
+  const syncing = describeGitHubSyncState(
+    makeStatus({
+      state: 'syncing',
+      progress: { phase: 'upload', current: 3, total: 10 }
+    })
   )
-  assert.equal(
-    describeGitHubSyncState(makeStatus({ connected: false, state: 'disconnected' })).label,
-    'Desconectado'
+  assert.equal(syncing.label, 'Sincronizando · Enviando (3/10)')
+  assert.equal(syncing.tone, 'syncing')
+
+  // 4. Alterações pendentes
+  const pending = describeGitHubSyncState(
+    makeStatus({ state: 'idle', pendingUploads: 2, pendingDownloads: 1 })
   )
-  assert.equal(describeGitHubSyncState(makeStatus({ state: 'idle' })).label, 'Sincronizado')
-  assert.match(
-    describeGitHubSyncState(makeStatus({ state: 'idle', pendingUploads: 2, pendingDownloads: 1 }))
-      .label,
-    /Alterações pendentes \(3\)/
+  assert.match(pending.label, /Alterações pendentes \(3\)/)
+  assert.equal(pending.tone, 'pending')
+
+  // 5. Offline
+  const offline = describeGitHubSyncState(makeStatus({ state: 'offline' }))
+  assert.equal(offline.label, 'Offline')
+  assert.equal(offline.tone, 'offline')
+
+  // 6. Pausado
+  const paused = describeGitHubSyncState(makeStatus({ state: 'idle', paused: true }))
+  assert.equal(paused.label, 'Pausado')
+  assert.equal(paused.tone, 'paused')
+
+  // 7. Conflito
+  const conflict = describeGitHubSyncState(makeStatus({ state: 'conflict', conflicts: 2 }))
+  assert.equal(conflict.label, 'Conflito (2)')
+  assert.equal(conflict.tone, 'conflict')
+
+  // 8. Erro de autenticação
+  const authErr = describeGitHubSyncState(
+    makeStatus({ state: 'error', authenticated: false, errorCode: 'TOKEN_EXPIRED' })
   )
-  assert.equal(
-    describeGitHubSyncState(
-      makeStatus({
-        state: 'syncing',
-        progress: { phase: 'upload', current: 3, total: 10 }
-      })
-    ).label,
-    'Sincronizando · Enviando (3/10)'
+  assert.equal(authErr.label, 'Erro de autenticação')
+  assert.equal(authErr.tone, 'auth-error')
+
+  // 9. Erro de sincronização
+  const syncErr = describeGitHubSyncState(
+    makeStatus({ state: 'error', error: 'Falha temporária de rede' })
   )
-  assert.equal(describeGitHubSyncState(makeStatus({ state: 'offline' })).label, 'Offline')
-  assert.equal(
-    describeGitHubSyncState(makeStatus({ state: 'conflict', conflicts: 2 })).label,
-    'Conflitos (2)'
-  )
-  assert.equal(
-    describeGitHubSyncState(makeStatus({ state: 'error', error: 'Falha na rede' })).label,
-    'Erro na sincronização'
-  )
-  assert.equal(describeGitHubSyncState(makeStatus({ state: 'locked' })).label, 'Cofre bloqueado')
+  assert.equal(syncErr.label, 'Erro de sincronização')
+  assert.equal(syncErr.tone, 'sync-error')
+
+  // 10. Cofre bloqueado
+  const locked = describeGitHubSyncState(makeStatus({ state: 'locked' }))
+  assert.equal(locked.label, 'Cofre bloqueado')
+  assert.equal(locked.tone, 'locked')
+
   assert.equal(formatSyncProgress({ phase: 'download', current: 2, total: 5 }), 'Baixando (2/5)')
+})
+
+test('extractGitHubAppSlug parses direct slugs and GitHub App URLs cleanly', () => {
+  assert.deepEqual(extractGitHubAppSlug('cathub-sync-demo'), {
+    slug: 'cathub-sync-demo',
+    extractedFromUrl: false,
+    valid: true
+  })
+
+  assert.deepEqual(extractGitHubAppSlug('https://github.com/apps/cathub-sync-demo'), {
+    slug: 'cathub-sync-demo',
+    extractedFromUrl: true,
+    valid: true
+  })
+
+  assert.deepEqual(
+    extractGitHubAppSlug('https://github.com/apps/cathub-sync-demo/installations/new'),
+    {
+      slug: 'cathub-sync-demo',
+      extractedFromUrl: true,
+      valid: true
+    }
+  )
+
+  assert.deepEqual(
+    extractGitHubAppSlug('https://github.com/settings/apps/CatHub-Sync-User/permissions'),
+    {
+      slug: 'cathub-sync-user',
+      extractedFromUrl: true,
+      valid: true
+    }
+  )
+
+  assert.deepEqual(extractGitHubAppSlug('github.com/apps/my-vault-app'), {
+    slug: 'my-vault-app',
+    extractedFromUrl: true,
+    valid: true
+  })
+
+  assert.equal(extractGitHubAppSlug('https://example.com/apps/foo').valid, false)
+  assert.equal(extractGitHubAppSlug('https://github.com/settings/apps/new').valid, false)
+  assert.equal(extractGitHubAppSlug('invalid slug with spaces').valid, false)
+})
+
+test('validateClientIdInput accepts GitHub App Client IDs and rejects secrets/App IDs', () => {
+  assert.equal(validateClientIdInput('Iv23liExample12345678').valid, true)
+  assert.equal(validateClientIdInput('Iv1.1234567890abcdef').valid, true)
+
+  const numeric = validateClientIdInput('123456')
+  assert.equal(numeric.valid, false)
+  assert.match(numeric.error || '', /App ID numérico/)
+
+  const pat = validateClientIdInput('ghp_1234567890abcdef')
+  assert.equal(pat.valid, false)
+  assert.match(pat.error || '', /Personal Access Tokens/)
+
+  const finePat = validateClientIdInput('github_pat_1234567890')
+  assert.equal(finePat.valid, false)
+
+  assert.equal(validateClientIdInput('https://github.com/apps/test').valid, false)
+})
+
+test('suggested app name and installation URL helpers enforce safe format', () => {
+  assert.equal(buildSuggestedAppName(''), 'CatHub Sync - {github_username}')
+  assert.equal(buildSuggestedAppName('@demo-user'), 'CatHub Sync - demo-user')
+  assert.equal(
+    buildInstallationUrl('cathub-sync-user'),
+    'https://github.com/apps/cathub-sync-user/installations/new'
+  )
+  assert.equal(buildInstallationUrl('../bad'), null)
+})
+
+test('adapter declares pending capabilities honestly without fabricating history', async () => {
+  assert.equal(githubSyncAdapter.capabilities.byoaAppConfig, true)
+  assert.equal(githubSyncAdapter.capabilities.testConnection, true)
+  assert.equal(githubSyncAdapter.capabilities.syncHistory, false)
+  const history = await githubSyncAdapter.getSyncHistory()
+  assert.deepEqual(history, { supported: false, entries: [] })
 })
 
 test('isGitHubSyncUnavailableError detects unavailable HTTP statuses and codes', () => {
@@ -147,7 +262,7 @@ test('getAvailableConnectModes enables only compatible modes', () => {
       conflicts: 1,
       warnings: []
     }),
-    ['merge', 'import']
+    ['merge']
   )
   assert.deepEqual(
     getAvailableConnectModes({
@@ -177,6 +292,25 @@ test('attachment helpers extract local IDs and format unavailable file sizes', (
     inferMediaDisplayName('Aula de Wireshark.mp4', '/api/workspace/assets/abc', 'video'),
     'Aula de Wireshark.mp4'
   )
+})
+
+test('github-sync frontend never stores credentials in web storage or calls api.github.com directly', () => {
+  const dir = resolve(process.cwd(), 'web/src/features/github-sync')
+  const walk = (base: string): string[] =>
+    readdirSync(base, { withFileTypes: true }).flatMap((entry) => {
+      const full = resolve(base, entry.name)
+      if (entry.isDirectory()) return walk(full)
+      if (entry.name.endsWith('.test.ts') || !entry.name.match(/\.tsx?$/)) return []
+      return [full]
+    })
+
+  for (const file of walk(dir)) {
+    const content = readFileSync(file, 'utf8')
+    assert.equal(content.includes('localStorage'), false, `${file} must not use localStorage`)
+    assert.equal(content.includes('sessionStorage'), false, `${file} must not use sessionStorage`)
+    assert.equal(content.includes('api.github.com'), false, `${file} must not call api.github.com directly`)
+    assert.equal(content.includes('console.log'), false, `${file} must not log to console`)
+  }
 })
 
 test('active frontend removes legacy sync calls while preserving legacy files behind feature flag', () => {

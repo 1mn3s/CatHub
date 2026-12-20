@@ -1,3 +1,4 @@
+import { useGitHubSync } from './useGitHubSync'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { AlertTriangle, ExternalLink, GitBranch, Loader2, Lock, Plus, RefreshCw } from 'lucide-react'
 import {
@@ -16,10 +17,13 @@ export function getAvailableConnectModes(preview: GitHubPreviewResponse | null):
   if (!preview || !preview.compatible) return []
   if (preview.empty) return ['initialize']
   if (preview.localNotes === 0) return ['import']
-  return ['merge', 'import']
+  return ['merge']
 }
 
 export function GitHubRepositoryPicker({ onConnected }: Props) {
+  const { status, updateConfig } = useGitHubSync()
+  const [imagesConfirmed, setImagesConfirmed] = useState(false)
+  const [images, setImages] = useState(status.config.syncImages)
   const [tab, setTab] = useState<'create' | 'existing'>('create')
   const [repos, setRepos] = useState<GitHubRepository[]>([])
   const [canCreate, setCanCreate] = useState(false)
@@ -71,6 +75,7 @@ export function GitHubRepositoryPicker({ onConnected }: Props) {
 
     setSelected(repo)
     setPreview(null)
+    setImagesConfirmed(false)
     setPreviewError(null)
     setConnectError(null)
     setMode(null)
@@ -114,7 +119,7 @@ export function GitHubRepositoryPicker({ onConnected }: Props) {
   }, [newRepoName, loadPreview])
 
   const handleConnect = useCallback(async () => {
-    if (!selected || !mode || !preview?.compatible) return
+    if (!selected || !mode || !preview?.compatible || !imagesConfirmed) return
     setConnecting(true)
     setConnectError(null)
     try {
@@ -127,7 +132,7 @@ export function GitHubRepositoryPicker({ onConnected }: Props) {
     } finally {
       setConnecting(false)
     }
-  }, [selected, mode, preview, onConnected])
+  }, [selected, mode, preview, onConnected, imagesConfirmed])
 
   const filteredRepos = useMemo(() => {
     const q = filter.trim().toLowerCase()
@@ -199,14 +204,14 @@ export function GitHubRepositoryPicker({ onConnected }: Props) {
           ) : (
             <div className="ghs-note">
               <p style={{ margin: '0 0 8px' }}>
-                A criação automática não está habilitada para esta autorização. Crie um repositório
-                privado manualmente no GitHub (sugestão: <strong>CatHub-Vault</strong>) e atualize a
-                lista abaixo.
+                Crie manualmente um repositório privado vazio no GitHub, sem README, licença ou
+                .gitignore (sugestão: <strong>CatHub-Vault</strong>), exclusivo para notas. Instale a
+                integração selecionando somente esse repositório e atualize a lista abaixo.
               </p>
               <div className="ghs-actions">
                 <a
                   className="btn ghost sm"
-                  href="https://github.com/new"
+                  href={status.setup?.createRepositoryUrl || "https://github.com/new"}
                   target="_blank"
                   rel="noopener noreferrer"
                 >
@@ -353,7 +358,12 @@ export function GitHubRepositoryPicker({ onConnected }: Props) {
                 </div>
               )}
 
-              {preview.compatible && (
+              {preview.compatible && <div className="ghs-note">
+                <p>5. Preferências de imagens</p>
+                <label><input type="checkbox" checked={images} onChange={e => {setImages(e.target.checked); setImagesConfirmed(false)}} /> Sincronizar imagens elegíveis (até {status.config.maxImageMb} MB). Vídeos permanecem locais.</label>
+                <button type="button" className="btn ghost sm" onClick={async () => { if (await updateConfig({syncImages: images})) setImagesConfirmed(true) }}>{imagesConfirmed ? 'Preferências confirmadas' : 'Confirmar preferências de imagens'}</button>
+              </div>}
+              {preview.compatible && imagesConfirmed && (
                 <div className="ghs-mode-list" role="radiogroup" aria-label="Modo de conexão">
                   <label
                     className={`ghs-mode-option ${!availableModes.includes('initialize') ? 'disabled' : ''}`}
@@ -404,7 +414,7 @@ export function GitHubRepositoryPicker({ onConnected }: Props) {
                       <strong>Importar biblioteca</strong>
                       <small>
                         {preview.localNotes > 0
-                          ? 'Atenção: substitui as notas locais pela biblioteca remota após confirmação explícita.'
+                          ? 'A importação exige uma biblioteca local vazia. Use mesclar para preservar suas notas.'
                           : 'Baixa a biblioteca existente do repositório para este dispositivo.'}
                       </small>
                     </span>
@@ -429,7 +439,7 @@ export function GitHubRepositoryPicker({ onConnected }: Props) {
                 <button
                   type="button"
                   className="btn primary"
-                  disabled={!preview.compatible || !mode || connecting}
+                  disabled={!preview.compatible || !mode || !imagesConfirmed || connecting}
                   onClick={() => void handleConnect()}
                 >
                   {connecting && <Loader2 size={14} className="spin" />}

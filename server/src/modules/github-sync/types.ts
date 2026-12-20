@@ -29,6 +29,7 @@ export type ConfigRow = {
   user_id: string; provider: 'none' | 'github'; repository: string | null; branch: string | null
   workspace_id: string | null; device_id: string; config_json: string; baseline_json: string
   last_sync_at: string | null; confirmed_head: string | null
+  github_account_id: string | null; repository_id: string | null
 }
 export const safeId = /^[a-zA-Z0-9_-]{4,100}$/
 export const sha256 = /^[a-f0-9]{64}$/

@@ -1,3 +1,4 @@
+import { fetchWithProfile } from '../api'
 import { writePrivateText } from '../features/security/browserVault'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { AlertTriangle, Download, Puzzle, RefreshCw, ShieldCheck, Trash2, Upload, X } from 'lucide-react'
@@ -278,7 +279,7 @@ export function PluginHostWorkspace({
             if (!allowedPerms.has('notes:read')) throw new Error('Permissão notes:read não declarada no manifesto')
             const pageId = String(p.id || '').trim()
             if (!pageId) throw new Error('ID da nota obrigatório')
-            const res = await fetch(`/api/pages/${encodeURIComponent(pageId)}/export/md`, { credentials: 'same-origin' })
+            const res = await fetchWithProfile(`/api/pages/${encodeURIComponent(pageId)}/export/md`, { credentials: 'same-origin' })
             if (!res.ok) throw new Error('Nota não encontrada')
             const markdown = await res.text()
             const meta = await api<{ page: { id: string; title: string } }>(`/pages/${encodeURIComponent(pageId)}`)

@@ -14,9 +14,10 @@ globalThis.fetch = (url, init = {}) => new Promise((resolve, reject) => {
   if (init.signal?.aborted) return abort()
   init.signal?.addEventListener('abort', abort, { once: true })
   pending.set(requestId, data => { init.signal?.removeEventListener('abort', abort); resolve(new Response(data.body, { status: data.status, headers: data.headers })) })
-  process.send({ fetch: requestId, url: String(url), method: init.method || 'GET', body: init.body ? String(init.body) : null })
+  process.send({ fetch: requestId, url: String(url), method: init.method || 'GET', body: init.body ? String(init.body) : null, authorization: new Headers(init.headers).get('Authorization') })
 })
 const { db, closeDb, enableOfflineVault, lockOfflineVault, unlockOfflineVault } = await import('../src/persistence/connection.ts')
+const { offlineVault } = await import('../src/persistence/vault-crypto.ts')
 const { githubSync } = await import('../src/modules/github-sync/service.ts')
 const { githubSyncRoutes } = await import('../src/modules/github-sync/routes.ts')
 const { syncRoutes } = await import('../src/modules/sync/routes.ts')
@@ -27,22 +28,32 @@ const { upsertPageExact, recordTombstone } = await import('../src/modules/sync/r
 const { getPage, deletePageRow } = await import('../src/modules/library/repository.ts')
 const { workspaceServiceFor } = await import('../src/modules/local-workspace/routes.ts')
 const { insertUpload, findUpload } = await import('../src/modules/uploads/repository.ts')
-const uid = 'synthetic-test-user'
+const { selectedProfile } = await import('../src/modules/github-sync/accounts.ts')
+const rootUid = 'synthetic-test-user'
+let uid = rootUid
 db.prepare('INSERT OR IGNORE INTO users(id,username,password_hash,created_at) VALUES(?,?,?,?)').run(uid, uid, 'not-a-real-password', new Date().toISOString())
 const app = new Hono()
 app.onError((error,c)=>error instanceof AppError?c.json({error:error.message,...error.details},error.status):c.json({error:'Synthetic device error'},500))
-app.use('*', async (c, next) => { c.set('userId', uid); await next() })
+app.use('*', async (c, next) => { if (!offlineVault.locked) uid = selectedProfile(rootUid); c.set('userId', uid); await next() })
 app.route('/api', githubSyncRoutes())
 app.route('/api', syncRoutes())
 const actualNow = Date.now
+let fullApp
 let offset = 0
 Date.now = () => actualNow() + offset
 process.on('message', async message => {
   if ('response' in message) { pending.get(message.response)?.(message); pending.delete(message.response); return }
   const { rpc, action, data = {} } = message
+  if (!offlineVault.locked) uid = selectedProfile(rootUid)
   try {
     let result
-    if (action === 'request') {
+    if (action === 'fullRequest') {
+      if (!fullApp) { const {createApp}=await import('../src/app.ts'); fullApp=createApp() }
+      const {config}=await import('../src/config.ts')
+      const base=`http://127.0.0.1:${config.port}`
+      const response=await fullApp.request(base+'/api'+data.path,{method:data.method||'GET',headers:{host:`127.0.0.1:${config.port}`,origin:base,'content-type':'application/json',...(data.profile?{'X-CatHub-Profile':data.profile}:{})},...(data.body?{body:JSON.stringify(data.body)}:{})},{incoming:{socket:{remoteAddress:'127.0.0.1'}}})
+      result={status:response.status,data:await response.json(),profile:response.headers.get('X-CatHub-Profile')}
+    } else if (action === 'request') {
       const response = await app.request(`http://localhost/api/github-sync${data.path}`, { method: data.method || 'GET', headers: { 'content-type': 'application/json' }, ...(data.body === undefined ? {} : { body: JSON.stringify(data.body) }) })
       result = { status: response.status, data: await response.json() }
     } else if (action === 'tick') { offset += data.ms; result = true }
@@ -51,7 +62,7 @@ process.on('message', async message => {
       result={status:response.status,data:await response.json()}
     }
     else if (action === 'legacyFlag') {process.env.CATHUB_ENABLE_LEGACY_SYNC=data.enabled?'1':'0';result=true}
-    else if (action === 'appConfig') { process.env.CATHUB_GITHUB_CLIENT_ID = data.clientId; result = true }
+    else if (action === 'appConfig') { result = await githubSync.configureApp(uid,data.clientId ? {clientId:data.clientId,appSlug:data.appSlug || 'cathub-synthetic'} : null) }
     else if (action === 'wait') { await githubSync.wait(uid); result = await githubSync.status(uid) }
     else if (action === 'metadata') result = await workspaceServiceFor(uid).library()
     else if (action === 'uploadExists') result = Boolean(findUpload(data.id, uid))
@@ -60,6 +71,8 @@ process.on('message', async message => {
       svc.library=async input=>{if(input!==undefined){svc.library=original;throw Error('Synthetic metadata interruption')}return original(input)}
       result=true
     }
+    else if (action === 'revision') { const page=getPage(data.id,uid); const {insertPageRevision}=await import('../src/modules/library/repository.ts'); insertPageRevision({id:'revision-'+data.id,page_id:data.id,user_id:uid,title:page.title,content_json:page.content_json,plain_text:page.plain_text,reason:'test',created_at:new Date().toISOString()}); result=true }
+    else if (action === 'profile') result = {uid, config: db.prepare('SELECT * FROM github_sync_config WHERE user_id=?').get(uid), pages: db.prepare('SELECT id,title FROM pages WHERE user_id=?').all(uid), policies: db.prepare('SELECT * FROM github_sync_policies WHERE user_id=?').all(uid), conflicts: db.prepare('SELECT * FROM github_sync_conflicts WHERE user_id=?').all(uid), history: db.prepare('SELECT * FROM note_snapshots WHERE user_id=?').all(uid), exports: db.prepare('SELECT * FROM github_sync_exports WHERE user_id=?').all(uid) }
     else if (action === 'memory') result = process.memoryUsage()
     else if (action === 'seed') {
       const old = getPage(data.id, uid), timestamp = new Date().toISOString()

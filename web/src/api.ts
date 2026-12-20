@@ -12,6 +12,17 @@ export class ApiError extends Error {
   }
 }
 
+let localProfile: string | null = null
+let rootProfile: string | null = null
+export function browserDraftScope() { return localProfile && localProfile !== rootProfile ? localProfile : '' }
+export function fetchWithProfile(input: RequestInfo | URL, options: RequestInit = {}) {
+  const path = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url
+  if (!localProfile || !path.startsWith('/api/')) return fetch(input, options)
+  const headers = new Headers(options.headers)
+  headers.set('X-CatHub-Profile', localProfile)
+  return fetch(input, {...options, headers})
+}
+
 const inflightGets = new Map<string, Promise<unknown>>()
 
 export async function api<T>(path: string, options: RequestInit = {}): Promise<T> {
@@ -24,6 +35,7 @@ export async function api<T>(path: string, options: RequestInit = {}): Promise<T
 
   const run = (async () => {
     const headers = new Headers(options.headers)
+    if (localProfile) headers.set('X-CatHub-Profile', localProfile)
     if (options.body && !(options.body instanceof FormData) && !headers.has('content-type'))
       headers.set('content-type', 'application/json')
     let response: Response
@@ -38,6 +50,11 @@ export async function api<T>(path: string, options: RequestInit = {}): Promise<T
         })
       }
       throw new Error('Sem conexão com o servidor local. Suas edições continuam seguras nesta aba.')
+    }
+    const responseProfile = response.headers.get('X-CatHub-Profile')
+    if (!localProfile && responseProfile) {
+      localProfile = responseProfile
+      rootProfile = response.headers.get('X-CatHub-Root-Profile')
     }
     if (!response.ok) {
       const data = await response.json().catch(() => ({ error: 'Falha de conexão' }))
@@ -103,7 +120,7 @@ export async function download(
   }
 
   const method = options?.method || 'GET'
-  const res = await fetch(`/api${path}`, {
+  const res = await fetchWithProfile(`/api${path}`, {
     method,
     credentials: 'same-origin',
     signal: options?.signal,

@@ -8,6 +8,9 @@ import { recordHash, type FolderRecord } from '../sync/folder-model.js'
 import { getPage } from '../library/repository.js'
 import { workspaceServiceFor } from '../local-workspace/routes.js'
 import { stopFolderAutoSyncSchedule } from '../sync/folder-sync.js'
+import { accountBinding, selectedProfile, prepareAccountProfile, activateAccountProfile, listProfiles, createProfile, selectProfile } from './accounts.js'
+import { appSetup, readAppConfiguration, storeAppConfiguration, validateAppConfiguration } from './app-config.js'
+import { SOURCE_REPOSITORY } from './source-repository.js'
 import { GitHubAuth } from './auth.js'
 import { GitHubClient, branchPath, repoPath, type Fetch } from './github-client.js'
 import { allowedImage, extractAttachmentRefs, imageMime } from './attachment-policy.js'
@@ -31,12 +34,75 @@ export class GitHubSyncService {
   private schedules = new Map<string, ReturnType<typeof setTimeout>>()
   private stopped = false
   constructor(private fetcher: Fetch = fetch) {
-    this.auth = new GitHubAuth(fetcher)
+    this.auth = new GitHubAuth(fetcher, {
+      prepare: async (origin, identity) => {
+        this.clearSchedule(origin); await this.cancel(origin); this.clearSchedule(origin)
+        const target = prepareAccountProfile(origin, identity), sourceApp = readAppConfiguration(origin)!, targetApp = readAppConfiguration(target)
+        if (target !== origin) {
+          if (!targetApp) storeAppConfiguration(target,sourceApp)
+          else if (targetApp.clientId !== sourceApp.clientId || targetApp.appSlug !== sourceApp.appSlug) fail('APP_MISMATCH', 'Selecione o perfil da conta antes de autorizar a sua App.')
+        }
+        return target
+      },
+      activate: (origin, target, identity) => {
+        readConfig(target)
+        activateAccountProfile(origin, target, identity.accountId)
+        this.runtime.delete(origin)
+        this.schedule(target)
+      },
+      accepts: (userId, identity) => accountBinding(userId)?.account_id === identity.accountId
+    })
     offlineVault.onLock(() => this.stop())
     offlineVault.onFileMigration(() => {
       this.stop()
       for (const row of db.prepare('SELECT user_id FROM github_sync_config').all() as { user_id: string }[]) migratePrivateFiles(row.user_id)
     })
+  }
+  setup(userId: string) { this.guard(); return appSetup(userId) }
+  profiles(userId: string) { this.guard(); return {activeProfileId:selectedProfile(userId),profiles:listProfiles(userId)} }
+  async changeProfile(userId: string, target?: string) {
+    this.guard()
+    this.auth.clientId(userId) // Reject profile changes while an App edit is pending.
+    if (selectedProfile(userId) !== userId) fail('PROFILE_CHANGED', 'A conta ativa mudou.')
+    this.auth.cancelUser(userId); this.clearSchedule(userId); await this.cancel(userId); this.clearSchedule(userId)
+    const next = target || createProfile(userId)
+    selectProfile(userId,next)
+    this.runtime.delete(userId)
+    // Keep offline profile switching offline; no automatic job is started here.
+    return {ok:true,profileChanged:next !== userId,profileId:next,reloadRequired:next !== userId}
+  }
+  async configureApp(userId: string, input: Record<string,unknown> | null, reset = false) {
+    this.guard()
+    if (selectedProfile(userId) !== userId) fail('PROFILE_CHANGED', 'A conta ativa mudou.')
+    const next = input ? validateAppConfiguration(input) : undefined, old = readAppConfiguration(userId)
+    if (!reset && next && old?.clientId === next.clientId && old.appSlug === next.appSlug) return {ok:true,changed:false,setup:appSetup(userId),reauthorizationRequired:false}
+    this.auth.beginAppChange(userId)
+    try {
+      this.clearSchedule(userId); await this.cancel(userId); this.clearSchedule(userId)
+      await this.auth.disconnect(userId,true)
+      db.transaction(() => {
+        if (next) storeAppConfiguration(userId,next)
+        else db.prepare('DELETE FROM github_sync_app_config WHERE user_id=?').run(userId)
+        const row = readConfig(userId), cfg = settings(row)
+        cfg.autoSync = false
+        db.prepare("UPDATE github_sync_config SET provider='none',repository=NULL,branch=NULL,workspace_id=NULL,baseline_json='{}',confirmed_head=NULL,last_sync_at=NULL,repository_id=NULL,config_json=? WHERE user_id=?").run(JSON.stringify(cfg),userId)
+      })()
+      this.runtime.delete(userId)
+      return {ok:true,changed:true,setup:appSetup(userId),reauthorizationRequired:true}
+    } finally { this.auth.endAppChange(userId) }
+  }
+  async resetApp(userId: string) {
+    const current = readAppConfiguration(userId)
+    return this.configureApp(userId,current ? {clientId:current.clientId,appSlug:current.appSlug} : null,true)
+  }
+  async testConnection(userId: string, input: Record<string,unknown>) {
+    this.guard()
+    const repository = String(input.repository || ''), branch = String(input.branch || 'main')
+    await this.selectedRepository(userId,repository)
+    const repo = await this.client(userId,undefined,repository).privateRepository(repository)
+    const preview = await this.preview(userId,repository,branch)
+    return {ok:preview.compatible,repository:repo.full_name,repositoryId:String(repo.id),private:true,branch,
+      permissions:{contents:'write',metadata:'read'},writeTestPerformed:false,preview}
   }
   private state(userId: string) {
     let value = this.runtime.get(userId)
@@ -47,12 +113,25 @@ export class GitHubSyncService {
     if (!appConfig.personalLocal) fail('LOCAL_ONLY', 'GitHub Sync está disponível somente no aplicativo local.', 403)
     if (offlineVault.locked) fail('LOCKED', 'Desbloqueie o cofre local.', 423)
   }
-  private client(userId: string, signal?: AbortSignal) { return new GitHubClient(() => this.auth.token(userId), this.fetcher, signal) }
+  private client(userId: string, signal?: AbortSignal, repository?: string) {
+    const row = readConfig(userId)
+    const appRevision = readAppConfiguration(userId)?.revision
+    return new GitHubClient(async () => {
+      if (readAppConfiguration(userId)?.revision !== appRevision) return fail('APP_CHANGED', 'A GitHub App mudou. Repita a operação.')
+      if (selectedProfile(userId) !== userId) return fail('PROFILE_CHANGED', 'A conta ativa mudou. Reabra o aplicativo.')
+      return this.auth.token(userId)
+    }, this.fetcher, signal, repository || row.repository || undefined, accountBinding(userId)?.account_id, repository ? undefined : row.repository_id || undefined)
+  }
+  private async selectedRepository(userId: string, repository: string) {
+    repoPath(repository)
+    const {repositories} = await this.repositories(userId)
+    if (!repositories.some(r => r.fullName.toLowerCase() === repository.toLowerCase())) fail('REPOSITORY_SCOPE', 'Instale a integração somente no repositório privado de notas da sua conta.', 403)
+  }
   async status(userId: string) {
     this.guard()
     const row = readConfig(userId), runtime = this.state(userId), creds = await this.auth.load(userId)
     const conflicts = this.conflicts(userId).conflicts.length
-    return { available: Boolean(this.auth.clientId()), authenticated: Boolean(creds && (creds.expiresAt > Date.now() || creds.refreshExpiresAt > Date.now())),
+    return { setup: appSetup(userId), available: Boolean(this.auth.clientId(userId)), authenticated: Boolean(creds && (creds.expiresAt > Date.now() || creds.refreshExpiresAt > Date.now())),
       connected: row.provider === 'github', username: creds?.username || null, repository: row.repository, branch: row.branch,
       state: row.provider !== 'github' ? 'disconnected' : runtime.state === 'idle' && conflicts ? 'conflict' : runtime.state,
       lastSyncAt: row.last_sync_at, pendingUploads: runtime.pendingUploads, pendingDownloads: runtime.pendingDownloads, conflicts,
@@ -62,11 +141,12 @@ export class GitHubSyncService {
     this.guard(); const client = this.client(userId), repositories: { fullName: string; private: boolean; defaultBranch: string }[] = []
     // User installation repositories enforce the app's selected-repository scope.
     for (let page = 1; page <= 100; page++) {
-      const result = await client.request<{ installations: { id: number }[] }>(`/user/installations?per_page=100&page=${page}`)
+      const result = await client.request<{ installations: { id: number; app_slug: string; account: {id: number}; repository_selection: string; permissions: {contents?:string;metadata?:string}; suspended_at?:string|null }[] }>(`/user/installations?per_page=100&page=${page}`)
       for (const installation of result.installations) {
+        if (String(installation.account?.id) !== accountBinding(userId)?.account_id || installation.repository_selection !== 'selected' || installation.app_slug !== readAppConfiguration(userId)?.appSlug || installation.permissions?.contents !== 'write' || installation.permissions?.metadata !== 'read' || installation.suspended_at) continue
         for (let p = 1; p <= 100; p++) {
           const list = await client.request<{ repositories: { full_name: string; private: boolean; default_branch: string }[] }>(`/user/installations/${installation.id}/repositories?per_page=100&page=${p}`)
-          for (const r of list.repositories) if (r.private) repositories.push({ fullName: r.full_name, private: true, defaultBranch: r.default_branch })
+          for (const r of list.repositories) if (r.private && r.full_name.toLowerCase() !== SOURCE_REPOSITORY.toLowerCase() && r.full_name.split('/')[0].toLowerCase() === accountBinding(userId)?.login.toLowerCase()) repositories.push({ fullName: r.full_name, private: true, defaultBranch: r.default_branch })
           if (list.repositories.length < 100) break
         }
       }
@@ -78,10 +158,10 @@ export class GitHubSyncService {
     return fail('MANUAL_REPOSITORY_REQUIRED', 'Crie um repositório privado vazio em https://github.com/new e autorize-o na instalação da GitHub App. Depois conecte owner/repository. A App não solicita Administration para criar repositórios.', 403)
   }
   async preview(userId: string, repository: string, branch: string) {
-    this.guard()
+    this.guard(); await this.selectedRepository(userId, repository)
     const localNotes = (db.prepare('SELECT count(*) AS count FROM pages WHERE user_id=?').get(userId) as { count: number }).count
     let remote
-    try { remote = await new GitHubTransport(this.client(userId), repository, branch).read() }
+    try { remote = await new GitHubTransport(this.client(userId, undefined, repository), repository, branch).read() }
     catch (e) {
       if (e instanceof SyncError && ['INCOMPATIBLE_REPOSITORY','INVALID_MANIFEST','INVALID_HIERARCHY'].includes(e.code)) return { empty: false, compatible: false, localNotes, remoteNotes: 0, conflicts: 0, warnings: [e.message] }
       throw e
@@ -101,9 +181,13 @@ export class GitHubSyncService {
   }
   async connect(userId: string, input: Record<string, unknown>) {
     this.guard(); await this.cancel(userId)
+    const appRevision = readAppConfiguration(userId)?.revision
     const repository = String(input.repository || ''), branch = String(input.branch || 'main'), mode = input.mode
     if (!['initialize','import','merge'].includes(String(mode))) fail('INVALID_MODE', 'Escolha initialize, import ou merge.', 400)
-    const transport = new GitHubTransport(this.client(userId), repository, branch), remote = await transport.read()
+    await this.selectedRepository(userId, repository)
+    const repositoryInfo = await this.client(userId, undefined, repository).privateRepository(repository)
+    const transport = new GitHubTransport(this.client(userId, undefined, repository), repository, branch), remote = await transport.read()
+    if (selectedProfile(userId) !== userId || readAppConfiguration(userId)?.revision !== appRevision) fail('APP_CHANGED', 'O perfil ou a GitHub App mudou. Repita a conexão.')
     const old = readConfig(userId)
     if (old.provider === 'github') fail('ALREADY_CONNECTED', 'Desconecte o destino atual antes de conectar outro.')
     if (mode === 'initialize' && remote.manifest) fail('REPOSITORY_NOT_EMPTY', 'Use importar ou mesclar para uma biblioteca existente.')
@@ -114,7 +198,7 @@ export class GitHubSyncService {
     // A new connection always starts with an independent baseline, even when
     // reconnecting an old repository. No folder-sync configuration is touched.
     db.transaction(() => {
-      db.prepare("UPDATE github_sync_config SET provider='github',repository=?,branch=?,workspace_id=?,baseline_json='{}',confirmed_head=NULL,last_sync_at=NULL WHERE user_id=?").run(repository, branch, workspace, userId)
+      db.prepare("UPDATE github_sync_config SET provider='github',repository=?,branch=?,workspace_id=?,baseline_json='{}',confirmed_head=NULL,last_sync_at=NULL,repository_id=? WHERE user_id=?").run(repository, branch, workspace, String(repositoryInfo.id), userId)
       db.prepare('DELETE FROM github_sync_conflicts WHERE user_id=?').run(userId)
     })()
     stopFolderAutoSyncSchedule(userId)
@@ -159,9 +243,10 @@ export class GitHubSyncService {
     this.start(userId)
   }
   start(userId: string) {
-    this.guard(); const row = readConfig(userId)
+    this.guard(); if (selectedProfile(userId) !== userId) fail('PROFILE_CHANGED', 'A conta ativa mudou.')
+    const row = readConfig(userId)
     if (row.provider !== 'github' || !row.repository) fail('NOT_CONNECTED', 'Conecte um repositório privado primeiro.', 400)
-    if (!this.auth.clientId()) fail('APP_NOT_CONFIGURED', 'Configure CATHUB_GITHUB_CLIENT_ID.', 503)
+    if (!this.auth.clientId(userId)) fail('APP_NOT_CONFIGURED', 'Configure sua GitHub App neste perfil.', 503)
     if (this.jobs.has(userId)) fail('BUSY', 'A sincronização já está em andamento.')
     this.stopped = false
     if (this.state(userId).retryAt > Date.now()) throw new SyncError('Aguarde o limite da API GitHub.', 'RATE_LIMIT', 429, this.state(userId).retryAt)
@@ -362,7 +447,7 @@ export class GitHubSyncService {
   }
   schedule(userId: string, startup = false) {
     this.clearSchedule(userId)
-    if (offlineVault.locked || !appConfig.personalLocal) return
+    if (offlineVault.locked || !appConfig.personalLocal || selectedProfile(userId) !== userId) return
     if (startup) this.stopped = false
     if (this.stopped) return
     const row = readConfig(userId), cfg = settings(row)

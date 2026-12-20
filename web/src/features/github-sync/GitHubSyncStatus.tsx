@@ -1,20 +1,30 @@
+import { useEffect, useId, useRef, useState } from 'react'
 import {
   AlertTriangle,
   CheckCircle2,
   Cloud,
-  CloudOff,
+  HardDrive,
+  KeyRound,
   Loader2,
   Lock,
+  Pause,
+  PauseCircle,
+  Play,
   RefreshCw,
-  WifiOff
+  Settings2,
+  WifiOff,
+  X
 } from 'lucide-react'
-import type { GitHubSyncProgress, GitHubSyncStatusPayload } from './types'
+import { formatSyncDate, isAuthError } from './helpers'
+import type { GitHubSyncProgress, GitHubSyncStatusPayload, GitHubSyncUiTone } from './types'
 import { useOptionalGitHubSync } from './useGitHubSync'
+
+export { formatSyncDate }
 
 export type SyncPresentation = {
   label: string
   compactLabel: string
-  tone: 'neutral' | 'ok' | 'pending' | 'syncing' | 'conflict' | 'error' | 'locked' | 'offline'
+  tone: GitHubSyncUiTone
   tooltip: string
 }
 
@@ -40,30 +50,7 @@ export function formatSyncProgress(progress: GitHubSyncProgress | null | undefin
   return phase
 }
 
-export function formatSyncDate(iso: string | null | undefined): string {
-  if (!iso) return 'Nunca sincronizado'
-  try {
-    return new Intl.DateTimeFormat('pt-BR', {
-      day: '2-digit',
-      month: '2-digit',
-      hour: '2-digit',
-      minute: '2-digit'
-    }).format(new Date(iso))
-  } catch {
-    return iso
-  }
-}
-
 export function describeGitHubSyncState(status: GitHubSyncStatusPayload): SyncPresentation {
-  if (!status.available) {
-    return {
-      label: 'Sincronização indisponível',
-      compactLabel: 'Indisponível',
-      tone: 'neutral',
-      tooltip: 'A integração com o GitHub não está disponível neste servidor. Suas notas continuam salvas localmente.'
-    }
-  }
-
   if (status.state === 'locked') {
     return {
       label: 'Cofre bloqueado',
@@ -73,12 +60,13 @@ export function describeGitHubSyncState(status: GitHubSyncStatusPayload): SyncPr
     }
   }
 
+  // Not connected (or BYOA not yet configured) -> Modo Local
   if (!status.connected || status.state === 'disconnected') {
     return {
-      label: 'Desconectado',
-      compactLabel: 'Desconectado',
-      tone: 'neutral',
-      tooltip: 'Sincronização com GitHub desativada. Clique para conectar um repositório privado.'
+      label: 'Local',
+      compactLabel: 'Local',
+      tone: 'local',
+      tooltip: 'Modo local ativo. Seus dados permanecem salvos neste dispositivo. Clique para ações rápidas ou configurar o GitHub Sync.'
     }
   }
 
@@ -101,21 +89,41 @@ export function describeGitHubSyncState(status: GitHubSyncStatusPayload): SyncPr
     }
   }
 
+  if (status.paused) {
+    return {
+      label: 'Pausado',
+      compactLabel: 'Pausado',
+      tone: 'paused',
+      tooltip: `Sincronização com ${status.repository || 'GitHub'} pausada. Suas notas continuam salvas localmente.`
+    }
+  }
+
   if (status.state === 'conflict' || status.conflicts > 0) {
     const count = status.conflicts
     return {
-      label: count > 0 ? `Conflitos (${count})` : 'Conflitos',
-      compactLabel: count > 0 ? `Conflitos (${count})` : 'Conflitos',
+      label: count > 0 ? `Conflito (${count})` : 'Conflito',
+      compactLabel: count > 0 ? `Conflito (${count})` : 'Conflito',
       tone: 'conflict',
       tooltip: 'Há notas com conflito entre este dispositivo e o repositório GitHub. Clique para resolver.'
     }
   }
 
+  if (!status.authenticated || (status.state === 'error' && isAuthError(status.errorCode, status.error))) {
+    return {
+      label: 'Erro de autenticação',
+      compactLabel: 'Erro de autenticação',
+      tone: 'auth-error',
+      tooltip:
+        status.error ||
+        'A autorização do GitHub expirou ou precisa ser renovada. Clique para reautorizar.'
+    }
+  }
+
   if (status.state === 'error') {
     return {
-      label: 'Erro na sincronização',
+      label: 'Erro de sincronização',
       compactLabel: 'Erro',
-      tone: 'error',
+      tone: 'sync-error',
       tooltip: status.error || 'Não foi possível sincronizar com o GitHub. Clique para ver detalhes.'
     }
   }
@@ -133,7 +141,7 @@ export function describeGitHubSyncState(status: GitHubSyncStatusPayload): SyncPr
   return {
     label: 'Sincronizado',
     compactLabel: 'Sincronizado',
-    tone: 'ok',
+    tone: 'synced',
     tooltip: `${status.repository || 'GitHub'}${status.lastSyncAt ? ` · última sincronização em ${formatSyncDate(status.lastSyncAt)}` : ''}.`
   }
 }
@@ -148,19 +156,24 @@ export function GitHubSyncStateIcon({
   switch (tone) {
     case 'syncing':
       return <Loader2 size={size} className="spin" aria-hidden="true" />
-    case 'ok':
+    case 'synced':
       return <CheckCircle2 size={size} aria-hidden="true" />
     case 'pending':
       return <Cloud size={size} aria-hidden="true" />
     case 'offline':
       return <WifiOff size={size} aria-hidden="true" />
+    case 'paused':
+      return <PauseCircle size={size} aria-hidden="true" />
     case 'conflict':
-    case 'error':
+    case 'sync-error':
       return <AlertTriangle size={size} aria-hidden="true" />
+    case 'auth-error':
+      return <KeyRound size={size} aria-hidden="true" />
     case 'locked':
       return <Lock size={size} aria-hidden="true" />
+    case 'local':
     default:
-      return <CloudOff size={size} aria-hidden="true" />
+      return <HardDrive size={size} aria-hidden="true" />
   }
 }
 
@@ -179,11 +192,234 @@ export function GitHubSyncStatus({ status }: { status: GitHubSyncStatusPayload }
   )
 }
 
+export function GitHubSyncStatusMenu({
+  status,
+  onOpenSync
+}: {
+  status: GitHubSyncStatusPayload
+  onOpenSync: () => void
+}) {
+  const githubSync = useOptionalGitHubSync()
+  const [open, setOpen] = useState(false)
+  const [openBelow, setOpenBelow] = useState(false)
+  const containerRef = useRef<HTMLDivElement>(null)
+  const triggerRef = useRef<HTMLButtonElement>(null)
+  const menuId = useId()
+
+  const presentation = describeGitHubSyncState(status)
+
+  const toggleMenu = () => {
+    setOpen((prev) => {
+      if (!prev && triggerRef.current) {
+        const rect = triggerRef.current.getBoundingClientRect()
+        setOpenBelow(rect.top < 240)
+      }
+      return !prev
+    })
+  }
+
+  useEffect(() => {
+    if (!open) return
+    const onPointerDown = (event: PointerEvent) => {
+      if (!containerRef.current?.contains(event.target as Node)) {
+        setOpen(false)
+      }
+    }
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        event.stopPropagation()
+        setOpen(false)
+        triggerRef.current?.focus()
+      }
+    }
+    document.addEventListener('pointerdown', onPointerDown)
+    document.addEventListener('keydown', onKeyDown)
+    return () => {
+      document.removeEventListener('pointerdown', onPointerDown)
+      document.removeEventListener('keydown', onKeyDown)
+    }
+  }, [open])
+
+  const pillToneClass =
+    presentation.tone === 'sync-error' ||
+    presentation.tone === 'auth-error' ||
+    presentation.tone === 'conflict'
+      ? 'is-error'
+      : presentation.tone === 'pending' ||
+          presentation.tone === 'syncing' ||
+          presentation.tone === 'offline' ||
+          presentation.tone === 'paused' ||
+          presentation.tone === 'locked'
+        ? 'is-pending'
+        : presentation.tone === 'synced'
+          ? 'is-ok'
+          : ''
+
+  const pendingTotal = status.pendingUploads + status.pendingDownloads
+  const isSyncing = status.state === 'syncing'
+  const isPaused = Boolean(githubSync?.paused || status.paused)
+  const hasConflicts = status.conflicts > 0 || status.state === 'conflict'
+
+  return (
+    <div ref={containerRef} className="ghs-status-menu-wrap">
+      <button
+        ref={triggerRef}
+        type="button"
+        className={`data-status-pill ghs-global-trigger ${pillToneClass}`}
+        title={presentation.tooltip}
+        aria-haspopup="menu"
+        aria-expanded={open}
+        aria-controls={open ? menuId : undefined}
+        onClick={toggleMenu}
+      >
+        <GitHubSyncStateIcon tone={presentation.tone} size={13} />
+        <span>{presentation.label}</span>
+      </button>
+
+      {open && (
+        <div
+          id={menuId}
+          className={`ghs-status-popover ${openBelow ? 'is-below' : ''}`}
+          role="menu"
+          aria-label="Ações rápidas de sincronização"
+        >
+          <div className="ghs-popover-head">
+            <GitHubSyncStatus status={status} />
+            {status.connected && status.repository ? (
+              <span className="ghs-popover-repo" title={status.repository}>
+                <Lock size={11} aria-hidden="true" />
+                <span>{status.repository}</span>
+              </span>
+            ) : (
+              <span className="ghs-popover-sub">
+                Modo local ativo · dados salvos neste dispositivo
+              </span>
+            )}
+          </div>
+
+          {status.connected && (
+            <div className="ghs-popover-meta">
+              {status.username && <span>Conta: @{status.username}</span>}
+              <span>Última sincronização: {formatSyncDate(status.lastSyncAt)}</span>
+              {pendingTotal > 0 && <span>Alterações pendentes: {pendingTotal}</span>}
+              {status.error &&
+                (presentation.tone === 'sync-error' || presentation.tone === 'auth-error') && (
+                  <span className="ghs-popover-err">{status.error}</span>
+                )}
+            </div>
+          )}
+
+          <div className="ghs-popover-actions">
+            {status.connected && githubSync ? (
+              <>
+                {isSyncing ? (
+                  <button
+                    type="button"
+                    role="menuitem"
+                    className="ghs-popover-item"
+                    disabled={githubSync.actionBusy}
+                    onClick={() => {
+                      setOpen(false)
+                      void githubSync.cancelSync()
+                    }}
+                  >
+                    <X size={14} aria-hidden="true" />
+                    <span>Cancelar sincronização</span>
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    role="menuitem"
+                    className="ghs-popover-item"
+                    disabled={
+                      githubSync.actionBusy ||
+                      status.state === 'locked' ||
+                      status.state === 'offline' ||
+                      presentation.tone === 'auth-error'
+                    }
+                    onClick={() => {
+                      setOpen(false)
+                      void githubSync.syncNow(false)
+                    }}
+                  >
+                    <RefreshCw size={14} aria-hidden="true" />
+                    <span>Sincronizar agora</span>
+                  </button>
+                )}
+
+                <button
+                  type="button"
+                  role="menuitem"
+                  className="ghs-popover-item"
+                  disabled={githubSync.actionBusy || status.state === 'locked'}
+                  onClick={() => {
+                    setOpen(false)
+                    if (isPaused) void githubSync.resumeSync()
+                    else void githubSync.pauseSync()
+                  }}
+                >
+                  {isPaused ? (
+                    <>
+                      <Play size={14} aria-hidden="true" />
+                      <span>Retomar sincronização</span>
+                    </>
+                  ) : (
+                    <>
+                      <Pause size={14} aria-hidden="true" />
+                      <span>Pausar sincronização</span>
+                    </>
+                  )}
+                </button>
+
+                {hasConflicts && (
+                  <button
+                    type="button"
+                    role="menuitem"
+                    className="ghs-popover-item is-warn"
+                    onClick={() => {
+                      setOpen(false)
+                      githubSync.openConflicts()
+                    }}
+                  >
+                    <AlertTriangle size={14} aria-hidden="true" />
+                    <span>Resolver conflitos ({status.conflicts})</span>
+                  </button>
+                )}
+              </>
+            ) : null}
+
+            <button
+              type="button"
+              role="menuitem"
+              className="ghs-popover-item"
+              onClick={() => {
+                setOpen(false)
+                onOpenSync()
+              }}
+            >
+              <Settings2 size={14} aria-hidden="true" />
+              <span>
+                {status.connected
+                  ? 'Abrir configurações de sincronização'
+                  : 'Configurar GitHub Sync'}
+              </span>
+            </button>
+          </div>
+        </div>
+      )}
+    </div>
+  )
+}
+
 export function GitHubSyncHeaderButton() {
   const githubSync = useOptionalGitHubSync()
   if (!githubSync || !githubSync.status.available || !githubSync.status.connected) return null
   const busy = githubSync.actionBusy || githubSync.status.state === 'syncing'
-  const disabled = busy || githubSync.status.state === 'locked' || githubSync.status.state === 'offline'
+  const disabled =
+    busy ||
+    githubSync.status.state === 'locked' ||
+    githubSync.status.state === 'offline' ||
+    !githubSync.status.authenticated
   return (
     <button
       type="button"

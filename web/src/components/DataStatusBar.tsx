@@ -10,7 +10,7 @@ import {
 } from 'lucide-react'
 import { api } from '../api'
 import {
-  GitHubSyncStateIcon,
+  GitHubSyncStatusMenu,
   describeGitHubSyncState
 } from '../features/github-sync/GitHubSyncStatus'
 import { UNAVAILABLE_GITHUB_SYNC_STATUS } from '../features/github-sync/types'
@@ -71,28 +71,21 @@ export function DataStatusBar({
     void refreshBackup()
   }, [refreshBackup, refreshTrigger])
 
-  const syncStatus = githubSync?.status ?? { ...UNAVAILABLE_GITHUB_SYNC_STATUS, available: true }
+  const syncStatus = githubSync?.status ?? { ...UNAVAILABLE_GITHUB_SYNC_STATUS }
   const presentation = describeGitHubSyncState(syncStatus)
   const isSyncAttention =
-    presentation.tone === 'error' ||
+    presentation.tone === 'sync-error' ||
+    presentation.tone === 'auth-error' ||
     presentation.tone === 'conflict' ||
     presentation.tone === 'locked'
   const isSyncPending =
     presentation.tone === 'pending' ||
     presentation.tone === 'syncing' ||
-    presentation.tone === 'offline'
+    presentation.tone === 'offline' ||
+    presentation.tone === 'paused'
 
   const compactSaveLabel =
     saveState === 'saving' ? 'Salvando…' : saveState === 'error' ? 'Erro ao salvar' : 'Salvo'
-
-  const syncPillToneClass =
-    presentation.tone === 'error' || presentation.tone === 'conflict'
-      ? 'is-error'
-      : isSyncPending || presentation.tone === 'locked'
-        ? 'is-pending'
-        : presentation.tone === 'ok'
-          ? 'is-ok'
-          : ''
 
   return (
     <div
@@ -149,15 +142,7 @@ export function DataStatusBar({
           </span>
         </span>
 
-        <button
-          type="button"
-          className={`data-status-pill ${syncPillToneClass}`}
-          title={presentation.tooltip}
-          onClick={onOpenSync}
-        >
-          <GitHubSyncStateIcon tone={presentation.tone} size={13} />
-          <span>{presentation.label}</span>
-        </button>
+        <GitHubSyncStatusMenu status={syncStatus} onOpenSync={onOpenSync} />
 
         <button
           type="button"

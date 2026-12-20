@@ -1,10 +1,16 @@
 import { api, ApiError } from '../../api'
 import {
+  DEFAULT_GITHUB_APP_SETUP,
   DEFAULT_GITHUB_SYNC_CONFIG,
+  GITHUB_CREATE_APP_URL,
+  GITHUB_CREATE_REPO_URL,
+  GITHUB_MANAGE_APPS_URL,
   MAX_IMAGE_MB_CAP,
   UNAVAILABLE_GITHUB_SYNC_STATUS
 } from './types'
 import type {
+  GitHubAppConfigMutationResponse,
+  GitHubAppSetup,
   GitHubAttachmentPolicyValue,
   GitHubAuthStartResponse,
   GitHubAuthStatusResponse,
@@ -12,40 +18,86 @@ import type {
   GitHubConflictResolution,
   GitHubConnectMode,
   GitHubPreviewResponse,
+  GitHubProfileChangeResponse,
+  GitHubProfilesResponse,
   GitHubRepositoriesResponse,
   GitHubRepository,
   GitHubSyncConfig,
-  GitHubSyncStatusPayload
+  GitHubSyncStatusPayload,
+  GitHubTestConnectionResponse
 } from './types'
 
 export function isGitHubSyncUnavailableError(error: unknown): boolean {
   if (error instanceof ApiError) {
     if ([404, 501, 503].includes(error.status)) return true
     const code = typeof error.data?.code === 'string' ? error.data.code : ''
-    if (code === 'GITHUB_SYNC_UNAVAILABLE' || code === 'UNAVAILABLE' || code === 'NOT_CONFIGURED') {
+    if (
+      code === 'GITHUB_SYNC_UNAVAILABLE' ||
+      code === 'UNAVAILABLE' ||
+      code === 'NOT_CONFIGURED' ||
+      code === 'LOCAL_ONLY'
+    ) {
       return true
     }
   }
   return false
 }
 
+export function normalizeGitHubAppSetup(
+  raw: Partial<GitHubAppSetup> | null | undefined
+): GitHubAppSetup {
+  if (!raw || typeof raw !== 'object') {
+    return { ...DEFAULT_GITHUB_APP_SETUP }
+  }
+  return {
+    mode: 'byoa',
+    configured: Boolean(raw.configured),
+    clientId: typeof raw.clientId === 'string' ? raw.clientId : '',
+    appSlug: typeof raw.appSlug === 'string' ? raw.appSlug : '',
+    updatedAt: typeof raw.updatedAt === 'string' && raw.updatedAt ? raw.updatedAt : null,
+    createAppUrl:
+      typeof raw.createAppUrl === 'string' && raw.createAppUrl
+        ? raw.createAppUrl
+        : GITHUB_CREATE_APP_URL,
+    manageAppsUrl:
+      typeof raw.manageAppsUrl === 'string' && raw.manageAppsUrl
+        ? raw.manageAppsUrl
+        : GITHUB_MANAGE_APPS_URL,
+    createRepositoryUrl:
+      typeof raw.createRepositoryUrl === 'string' && raw.createRepositoryUrl
+        ? raw.createRepositoryUrl
+        : GITHUB_CREATE_REPO_URL,
+    installationUrl:
+      typeof raw.installationUrl === 'string' && raw.installationUrl ? raw.installationUrl : null,
+    requirements: raw.requirements,
+    steps: Array.isArray(raw.steps) ? raw.steps : undefined
+  }
+}
+
 export function normalizeGitHubSyncStatus(
   raw: Partial<GitHubSyncStatusPayload> | null | undefined
 ): GitHubSyncStatusPayload {
   if (!raw || typeof raw !== 'object') {
-    return { ...UNAVAILABLE_GITHUB_SYNC_STATUS, config: { ...DEFAULT_GITHUB_SYNC_CONFIG } }
+    return {
+      ...UNAVAILABLE_GITHUB_SYNC_STATUS,
+      setup: { ...DEFAULT_GITHUB_APP_SETUP },
+      config: { ...DEFAULT_GITHUB_SYNC_CONFIG }
+    }
   }
   const rawCfg = (raw.config && typeof raw.config === 'object' ? raw.config : {}) as Partial<GitHubSyncConfig>
   const maxImageRaw = Number(rawCfg.maxImageMb)
   const intervalRaw = Number(rawCfg.intervalMinutes)
   return {
+    setup: raw.setup ? normalizeGitHubAppSetup(raw.setup) : undefined,
     available: raw.available !== false,
     authenticated: Boolean(raw.authenticated),
     connected: Boolean(raw.connected),
     username: typeof raw.username === 'string' && raw.username ? raw.username : null,
+    avatarUrl: typeof raw.avatarUrl === 'string' && raw.avatarUrl ? raw.avatarUrl : null,
     repository: typeof raw.repository === 'string' && raw.repository ? raw.repository : null,
     branch: typeof raw.branch === 'string' && raw.branch ? raw.branch : null,
     state: raw.state ?? (raw.connected ? 'idle' : 'disconnected'),
+    paused: Boolean(raw.paused),
     lastSyncAt: typeof raw.lastSyncAt === 'string' && raw.lastSyncAt ? raw.lastSyncAt : null,
     pendingUploads: Math.max(0, Number(raw.pendingUploads) || 0),
     pendingDownloads: Math.max(0, Number(raw.pendingDownloads) || 0),
@@ -63,6 +115,7 @@ export function normalizeGitHubSyncStatus(
           }
         : null,
     error: typeof raw.error === 'string' && raw.error ? raw.error : null,
+    errorCode: typeof raw.errorCode === 'string' && raw.errorCode ? raw.errorCode : null,
     config: {
       autoSync: Boolean(rawCfg.autoSync),
       intervalMinutes:
@@ -81,6 +134,10 @@ export function normalizeGitHubSyncStatus(
         Number.isFinite(maxImageRaw) && maxImageRaw >= 1
           ? Math.min(MAX_IMAGE_MB_CAP, Math.round(maxImageRaw))
           : DEFAULT_GITHUB_SYNC_CONFIG.maxImageMb,
+      maxAttachmentsTotalMb:
+        typeof rawCfg.maxAttachmentsTotalMb === 'number' && Number.isFinite(rawCfg.maxAttachmentsTotalMb)
+          ? rawCfg.maxAttachmentsTotalMb
+          : undefined,
       excludedFolderIds: Array.isArray(rawCfg.excludedFolderIds)
         ? rawCfg.excludedFolderIds.filter((id): id is string => typeof id === 'string' && id.length > 0)
         : []
@@ -101,18 +158,87 @@ export async function getGitHubSyncStatus(
         ...UNAVAILABLE_GITHUB_SYNC_STATUS,
         available: true,
         state: 'locked',
-        error: err.message
+        error: err.message,
+        errorCode: 'LOCKED'
       }
     }
     if (isGitHubSyncUnavailableError(err)) {
       return {
         ...UNAVAILABLE_GITHUB_SYNC_STATUS,
+        setup: undefined,
         available: false,
-        error: err instanceof Error ? err.message : null
+        error: err instanceof Error ? err.message : null,
+        errorCode: err instanceof ApiError && typeof err.data?.code === 'string' ? err.data.code : 'UNAVAILABLE'
       }
     }
     throw err
   }
+}
+
+export async function getGitHubAppSetup(signal?: AbortSignal): Promise<GitHubAppSetup> {
+  const res = await api<GitHubAppSetup>('/github-sync/app', { signal })
+  return normalizeGitHubAppSetup(res)
+}
+
+export async function saveGitHubAppConfig(input: {
+  clientId: string
+  appSlug: string
+}): Promise<GitHubAppConfigMutationResponse> {
+  const res = await api<GitHubAppConfigMutationResponse>('/github-sync/app', {
+    method: 'PUT',
+    body: JSON.stringify({ clientId: input.clientId, appSlug: input.appSlug })
+  })
+  return {
+    ...res,
+    setup: normalizeGitHubAppSetup(res.setup)
+  }
+}
+
+export async function resetGitHubAppConfig(): Promise<GitHubAppConfigMutationResponse> {
+  const res = await api<GitHubAppConfigMutationResponse>('/github-sync/app/reset', {
+    method: 'POST'
+  })
+  return {
+    ...res,
+    setup: normalizeGitHubAppSetup(res.setup)
+  }
+}
+
+export async function deleteGitHubAppConfig(): Promise<GitHubAppConfigMutationResponse> {
+  const res = await api<GitHubAppConfigMutationResponse>('/github-sync/app', {
+    method: 'DELETE'
+  })
+  return {
+    ...res,
+    setup: normalizeGitHubAppSetup(res.setup)
+  }
+}
+
+export function listGitHubProfiles(signal?: AbortSignal): Promise<GitHubProfilesResponse> {
+  return api<GitHubProfilesResponse>('/github-sync/profiles', { signal })
+}
+
+export function createGitHubProfile(): Promise<GitHubProfileChangeResponse> {
+  return api<GitHubProfileChangeResponse>('/github-sync/profiles', { method: 'POST' })
+}
+
+export function selectGitHubProfile(profileId: string): Promise<GitHubProfileChangeResponse> {
+  return api<GitHubProfileChangeResponse>('/github-sync/profiles/select', {
+    method: 'POST',
+    body: JSON.stringify({ profileId })
+  })
+}
+
+export function testGitHubConnection(
+  repository: string,
+  branch = 'main',
+  signal?: AbortSignal
+): Promise<GitHubTestConnectionResponse> {
+  return api<GitHubTestConnectionResponse>('/github-sync/test-connection', {
+    method: 'POST',
+    signal,
+    body: JSON.stringify({ repository, branch })
+  })
 }
 
 export function startGitHubAuth(): Promise<GitHubAuthStartResponse> {
@@ -140,15 +266,16 @@ export async function listGitHubRepositories(
   signal?: AbortSignal
 ): Promise<GitHubRepositoriesResponse> {
   const res = await api<GitHubRepositoriesResponse>('/github-sync/repositories', { signal })
+  const rawList = Array.isArray(res.repositories) ? res.repositories : []
   return {
-    repositories: (Array.isArray(res.repositories) ? res.repositories : []).filter(
-      (repo) => repo && repo.private === true && typeof repo.fullName === 'string'
-    ),
+    repositories: rawList.filter((repo) => repo && typeof repo.fullName === 'string'),
     canCreate: Boolean(res.canCreate)
   }
 }
 
-export function createGitHubRepository(name: string): Promise<GitHubRepository | { repository: GitHubRepository }> {
+export function createGitHubRepository(
+  name: string
+): Promise<GitHubRepository | { repository: GitHubRepository }> {
   return api<GitHubRepository | { repository: GitHubRepository }>('/github-sync/repositories', {
     method: 'POST',
     body: JSON.stringify({ name })

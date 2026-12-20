@@ -1,3 +1,4 @@
+import { fetchWithProfile } from '../../api'
 import { useEffect, useRef, useState } from 'react'
 import { Download, RefreshCw, Square, Trash2, X } from 'lucide-react'
 import { api } from '../../api'
@@ -116,7 +117,7 @@ export function ModelManager({ onClose }: { onClose: () => void }) {
   const source =
     selected?.source || `https://ollama.com/library/${encodeURIComponent(model.split(':')[0])}`
   async function pull(signal: AbortSignal, id: string) {
-    const response = await fetch('/api/ai/models/pull', {
+    const response = await fetchWithProfile('/api/ai/models/pull', {
       method: 'POST',
       credentials: 'same-origin',
       signal,

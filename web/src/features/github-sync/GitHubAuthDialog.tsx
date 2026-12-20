@@ -112,6 +112,7 @@ export function GitHubAuthDialog({ onAuthorized, onClose }: Props) {
             settledRef.current = true
             stopPolling()
             setState('authorized')
+            if (res.profileChanged) { window.location.reload(); return }
             onAuthorized()
             return
           }

@@ -1,3 +1,4 @@
+import { fetchWithProfile } from './api'
 import { useOfflineQueueImport } from './features/capture/useOfflineQueueImport'
 import { ContextMenu } from './components/ContextMenu'
 import { ResponsiveActions } from './components/ActionMenu'
@@ -1475,7 +1476,7 @@ export default function App() {
     pageRequest.current++
     try {
       await api('/auth/logout', { method: 'POST' })
-      const vaultStatus = await fetch('/api/local-vault/status').then(r => r.json())
+      const vaultStatus = await fetchWithProfile('/api/local-vault/status').then(r => r.json())
       if (vaultStatus.locked) { localStorage.setItem('cathub.vault.lock.signal', String(Date.now())); window.dispatchEvent(new Event('cathub:vault-locked')); return }
       pageCache.current.clear()
       setAuth((previous) => ({ ...previous, setupNeeded: false, user: null }))

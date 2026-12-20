@@ -24,6 +24,18 @@ export function githubSyncRoutes(service: GitHubSyncService = githubSync) {
   const id = (c: Context<AppEnv>) => c.get('userId')
   const ok = { ok: true } as const
   routes.get('/github-sync/status', async c => c.json(await service.status(id(c))))
+  routes.get('/github-sync/app', c => c.json(service.setup(id(c))))
+  routes.put('/github-sync/app', async c => c.json(await service.configureApp(id(c),await input(c))))
+  routes.delete('/github-sync/app', async c => c.json(await service.configureApp(id(c),null)))
+  routes.post('/github-sync/app/reset', async c => c.json(await service.resetApp(id(c))))
+  routes.get('/github-sync/profiles', c => c.json(service.profiles(id(c))))
+  routes.post('/github-sync/profiles', async c => c.json(await service.changeProfile(id(c))))
+  routes.post('/github-sync/profiles/select', async c => {
+    const body = await input(c)
+    if (typeof body.profileId !== 'string' || !body.profileId) fail('INVALID_PROFILE', 'Informe profileId.', 400)
+    return c.json(await service.changeProfile(id(c),body.profileId as string))
+  })
+  routes.post('/github-sync/test-connection', async c => c.json(await service.testConnection(id(c),await input(c))))
   routes.post('/github-sync/auth/start', async c => c.json(await service.auth.start(id(c))))
   routes.get('/github-sync/auth/status', async c => c.json(await service.auth.status(id(c), c.req.query('sessionId') || '')))
   routes.post('/github-sync/auth/cancel', async c => { service.auth.cancel(id(c), String((await input(c)).sessionId || '')); return c.json(ok) })

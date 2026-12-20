@@ -14,11 +14,14 @@ import { GitHubClient } from './modules/github-sync/github-client.js'
 
 const png = Buffer.concat([Buffer.from([137,80,78,71,13,10,26,10]), Buffer.alloc(24)])
 class FakeGitHub {
+  accountId=101; login='test'; repository='test/vault'; repositoryId=201; token='synthetic-access-token'; selection='selected'; appSlug='cathub-synthetic'; contentsPermission='write'; pushPermission=true
   head: string | null = null
   blobs = new Map<string,Buffer>(); trees = new Map<string,Map<string,string>>()
   commits = new Map<string,{ tree: string; parents: string[] }>()
   privateRepo = true; offline = false; expired = false; rateLimit = false
   race = false; delay = false; poll = 'authorized'; tokenLifetime = 3600; refreshes = 0
+  deviceError = ''
+  appClientId='Iv1.syntheticclient'; appOwnerId: number | null=null
   blobWrites=0; rateLimitAfterBlobs: number | null=null; loseRefConfirmation=false; lostRef=false
   requests: { url: string; method: string; body: string | null }[] = []
   newSha() { return createHash('sha1').update(randomUUID()).digest('hex') }
@@ -45,22 +48,23 @@ class FakeGitHub {
     if (this.delay) await new Promise(r => setTimeout(r, 300))
     if (this.offline) return this.response(503, { message: 'secret remote detail must not leak' })
     const url = new URL(request.url), path = url.pathname, method = request.method, body = request.body ? (url.hostname === 'github.com' ? Object.fromEntries(new URLSearchParams(request.body)) : JSON.parse(request.body)) : {}
-    if (path === '/login/device/code') return this.response(200, { device_code: 'fake-device-code-never-expose', user_code: 'TEST-CODE', verification_uri: 'https://github.com/login/device', expires_in: 900, interval: 5 })
+    if (path === '/login/device/code') return this.response(200, this.deviceError ? {error:this.deviceError} : { device_code: 'fake-device-code-never-expose', user_code: 'TEST-CODE', verification_uri: 'https://github.com/login/device', expires_in: 900, interval: 5 })
     if (path === '/login/oauth/access_token') {
       if (body.grant_type === 'refresh_token') this.refreshes++
       if (this.poll !== 'authorized') return this.response(200, { error: this.poll })
-      return this.response(200, { access_token: 'synthetic-access-token', refresh_token: 'synthetic-refresh-token', expires_in: this.tokenLifetime, refresh_token_expires_in: 1000000 })
+      return this.response(200, { access_token: this.token, refresh_token: 'synthetic-refresh-token', expires_in: this.tokenLifetime, refresh_token_expires_in: 1000000 })
     }
     if (this.rateLimitAfterBlobs!==null && this.blobWrites>=this.rateLimitAfterBlobs) this.rateLimit=true
     if (this.expired) return this.response(401, { message: 'synthetic-access-token' })
     if (this.rateLimit) return this.response(429, {}, { 'retry-after': '60' })
-    if (path === '/user') return this.response(200, { login: 'synthetic-user' })
-    if (path === '/user/installations') return this.response(200, { installations: [{ id: 1 }] })
-    if (path === '/user/installations/1/repositories') return this.response(200, { repositories: [{ full_name: 'test/vault', private: this.privateRepo, default_branch: 'main' }] })
-    const prefix = '/repos/test/vault'
+    if (path === '/user') return this.response(200, { id: this.accountId, login: this.login })
+    if (path === `/apps/${this.appSlug}`) return this.response(200,{slug:this.appSlug,client_id:this.appClientId,owner:{id:this.appOwnerId || this.accountId},permissions:{contents:this.contentsPermission,metadata:'read'},events:[]})
+    if (path === '/user/installations') return this.response(200, { installations: [{ id: 1, account: {id:this.accountId}, repository_selection:this.selection, app_slug:this.appSlug, permissions:{contents:this.contentsPermission,metadata:'read'} }] })
+    if (path === '/user/installations/1/repositories') return this.response(200, { repositories: [{ id:this.repositoryId, owner:{id:this.accountId,login:this.login}, full_name: this.repository, private: this.privateRepo, default_branch: 'main' }] })
+    const prefix = `/repos/${this.repository}`
     assert.ok(path.startsWith(prefix), `Unexpected mock URL ${path}`)
     const p = path.slice(prefix.length)
-    if (!p) return this.response(200, { full_name: 'test/vault', private: this.privateRepo, default_branch: 'main', permissions: { push: true } })
+    if (!p) return this.response(200, { id:this.repositoryId, owner:{id:this.accountId,login:this.login}, full_name: this.repository, private: this.privateRepo, default_branch: 'main', permissions: { push: this.pushPermission } })
     if (p === '/branches') return this.response(200, this.head ? [{ name: 'main' }] : [])
     if (p === '/contents/cathub/manifest.json' && method === 'PUT') {
       if (this.head) return this.response(422, {})
@@ -94,10 +98,10 @@ class FakeGitHub {
   }
 }
 type Device = Awaited<ReturnType<typeof startDevice>>
-async function startDevice(root: string, name: string, remote: FakeGitHub) {
+async function startDevice(root: string, name: string, remote: FakeGitHub, configure = true) {
   const dir = join(root, name), data = join(dir, 'data'); mkdirSync(data, { recursive: true })
   const child = spawn(process.execPath, ['--import','tsx','scripts/github-sync-test-device.mjs'], { cwd: resolve(import.meta.dirname,'..'), windowsHide: true,
-    env: { ...process.env, CATSTUDY_MODE: 'PERSONAL_LOCAL', CATHUB_ENABLE_LEGACY_SYNC:'0', DATA_DIR: data, UPLOAD_DIR: join(data,'uploads'), CATHUB_GITHUB_SYNC_DIR: join(dir,'private'), CATHUB_GITHUB_CLIENT_ID: 'synthetic-client', CATHUB_GITHUB_SESSION_ONLY: '1' },
+    env: { ...process.env, CATSTUDY_MODE: 'PERSONAL_LOCAL', CATSTUDY_LOCAL_OWNER_ID:'synthetic-test-user', CATHUB_ENABLE_LEGACY_SYNC:'0', DATA_DIR: data, UPLOAD_DIR: join(data,'uploads'), CATHUB_GITHUB_SYNC_DIR: join(dir,'private'), CATHUB_GITHUB_CLIENT_ID: 'synthetic-client', CATHUB_GITHUB_SESSION_ONLY: '1' },
     stdio: ['ignore','pipe','pipe','ipc'] })
   let logs = '', seq = 0
   const pending = new Map<number,{resolve: (value:any)=>void; reject:(error: Error)=>void}>()
@@ -113,6 +117,7 @@ async function startDevice(root: string, name: string, remote: FakeGitHub) {
   await ready
   const rpc = (action: string, data?: unknown) => new Promise<any>((res,rej) => { const id = ++seq; pending.set(id, {resolve:res,reject:rej}); child.send({ rpc: id, action, data }) })
   const request = (path: string, method = 'GET', body?: unknown) => rpc('request', {path,method,body})
+  if (configure && !(await request('/app')).data.configured) { const setup=await request('/app','PUT',{clientId:'Iv1.syntheticclient',appSlug:'cathub-synthetic'}); assert.equal(setup.status,200,JSON.stringify(setup)) }
   return { child, dir, rpc, request, logs: () => logs }
 }
 async function login(device: Device) {
@@ -122,6 +127,220 @@ async function login(device: Device) {
   assert.ok(!JSON.stringify(poll).includes('token'))
 }
 async function sync(device: Device) { const start = await device.request('/now','POST'); assert.equal(start.status,200,JSON.stringify(start)); return device.rpc('wait') }
+
+test('BYOA setup: clean install, validation, persistence, App changes, permissions and offline safety', {timeout:60000}, async t => {
+  const root=mkdtempSync(join(tmpdir(),'cathub-byoa-')), remote=new FakeGitHub()
+  let device=await startDevice(root,'desktop',remote,false)
+  t.after(async()=>{ try {await device.rpc('stop'); await once(device.child,'exit')} finally {rmSync(root,{recursive:true,force:true})} })
+  const app={clientId:'Iv1.syntheticclient',appSlug:'cathub-synthetic'}
+  await t.test('clean install ignores global environment and remains usable offline without App settings',async()=>{
+    const status=(await device.request('/status')).data
+    assert.equal(status.available,false); assert.equal(status.authenticated,false); assert.equal(status.setup.mode,'byoa')
+    assert.equal(status.setup.installationUrl,null)
+    assert.equal(status.setup.createAppUrl,'https://github.com/settings/apps/new')
+    assert.equal(status.setup.manageAppsUrl,'https://github.com/settings/apps')
+    assert.equal(status.setup.createRepositoryUrl,'https://github.com/new')
+    assert.equal((await device.request('/auth/start','POST')).data.code,'APP_NOT_CONFIGURED')
+    assert.equal(remote.requests.length,0)
+    remote.offline=true
+    await device.rpc('seed',{id:'byoa-local-note',title:'Offline preserved'})
+    await device.rpc('revision',{id:'byoa-local-note'})
+    assert.equal((await device.rpc('page',{id:'byoa-local-note'})).title,'Offline preserved')
+    remote.offline=false
+  })
+  await t.test('invalid Client IDs, slugs and secret-bearing input are rejected without requests or mutation',async()=>{
+    for (const clientId of ['', '12345','ghp_not-a-client-id','https://github.com/apps/test','Ov23liSynthetic0000','Iv1.bad']) {
+      const result=await device.request('/app','PUT',{...app,clientId})
+      assert.equal(result.status,400); assert.equal(result.data.code,'INVALID_CLIENT_ID')
+    }
+    for (const appSlug of ['', 'https://github.com/apps/test','UPPERCASE','foo/bar','-unsafe','unsafe-']) {
+      assert.equal((await device.request('/app','PUT',{...app,appSlug})).data.code,'INVALID_APP_SLUG')
+    }
+    assert.equal((await device.request('/app','PUT',{...app,client_secret:'synthetic-never-store'})).data.code,'INVALID_APP_CONFIG')
+    assert.equal((await device.request('/app')).data.configured,false)
+    assert.equal(remote.requests.length,0)
+  })
+  await t.test('settings persist locally through restart without environment or build metadata',async()=>{
+    const configured=await device.request('/app','PUT',app)
+    assert.equal(configured.status,200)
+    assert.equal(configured.data.setup.installationUrl,'https://github.com/apps/cathub-synthetic/installations/new')
+    await device.rpc('stop'); await once(device.child,'exit')
+    device=await startDevice(root,'desktop',remote,false)
+    assert.equal((await device.request('/app')).data.clientId,app.clientId)
+    assert.equal((await device.rpc('page',{id:'byoa-local-note'})).title,'Offline preserved')
+  })
+  await t.test('GitHub client rejection and disabled Device Flow have comprehensible errors',async()=>{
+    remote.deviceError='incorrect_client_credentials'
+    const invalid=await device.request('/auth/start','POST')
+    assert.equal(invalid.status,400); assert.equal(invalid.data.code,'INVALID_CLIENT_ID')
+    remote.deviceError='device_flow_disabled'
+    assert.equal((await device.request('/auth/start','POST')).data.code,'DEVICE_FLOW_DISABLED')
+    remote.deviceError=''
+    remote.offline=true
+    assert.equal((await device.request('/auth/start','POST')).data.code,'OFFLINE')
+    remote.offline=false
+    remote.appOwnerId=999
+    let started=await device.request('/auth/start','POST'); await device.rpc('tick',{ms:6000})
+    assert.equal((await device.request(`/auth/status?sessionId=${started.data.sessionId}`)).data.code,'APP_OWNER_MISMATCH')
+    assert.equal((await device.request('/status')).data.authenticated,false)
+    remote.appOwnerId=null; remote.appClientId='Iv1.mismatchedclient'
+    started=await device.request('/auth/start','POST'); await device.rpc('tick',{ms:6000})
+    assert.equal((await device.request(`/auth/status?sessionId=${started.data.sessionId}`)).data.code,'APP_MISMATCH')
+    remote.appClientId=app.clientId
+    await login(device)
+  })
+  await t.test('connection tests validate installed App, privacy and permissions with GET requests only',async()=>{
+    const begin=remote.requests.length
+    const checked=await device.request('/test-connection','POST',{repository:remote.repository})
+    assert.equal(checked.status,200); assert.equal(checked.data.ok,true); assert.equal(checked.data.preview.empty,true)
+    assert.equal(checked.data.writeTestPerformed,false)
+    assert.ok(remote.requests.slice(begin).every(r=>r.method==='GET'))
+    remote.contentsPermission='read'
+    assert.equal((await device.request('/test-connection','POST',{repository:remote.repository})).data.code,'REPOSITORY_SCOPE')
+    remote.contentsPermission='write'; remote.appSlug='unrelated-app'
+    assert.equal((await device.request('/repositories')).data.repositories.length,0)
+    remote.appSlug=app.appSlug; remote.pushPermission=false
+    assert.equal((await device.request('/test-connection','POST',{repository:remote.repository})).data.code,'REPOSITORY_PERMISSION')
+    remote.pushPermission=true; remote.privateRepo=false
+    assert.equal((await device.request('/connect','POST',{repository:remote.repository,mode:'initialize'})).status,403)
+    remote.privateRepo=true
+    assert.equal(remote.commits.size,0)
+  })
+  await t.test('nonempty repositories are detected without overwriting existing files',async()=>{
+    const existing=remote.blob(Buffer.from('Existing readme must survive'))
+    remote.commit(remote.tree(new Map([['README.md',existing]])),[])
+    const head=remote.head
+    const result=await device.request('/test-connection','POST',{repository:remote.repository})
+    assert.equal(result.data.ok,false); assert.equal(result.data.preview.compatible,false)
+    assert.equal((await device.request('/connect','POST',{repository:remote.repository,mode:'initialize'})).data.code,'INCOMPATIBLE_REPOSITORY')
+    assert.equal(remote.head,head); assert.equal(remote.blobs.get(existing)!.toString(),'Existing readme must survive')
+    remote.head=null
+  })
+  await t.test('same settings preserve credentials; invalid edits leave a working connection intact',async()=>{
+    assert.equal((await device.request('/connect','POST',{repository:remote.repository,mode:'initialize'})).status,200)
+    assert.equal((await sync(device)).state,'idle')
+    assert.equal((await device.request('/app','PUT',app)).data.changed,false)
+    assert.equal((await device.request('/app','PUT',{...app,clientId:'wrong'})).status,400)
+    assert.equal((await device.request('/status')).data.connected,true)
+    assert.equal((await device.request('/status')).data.authenticated,true)
+  })
+  await t.test('changing App cancels pending authorization, credentials and schedules without removing notes/history',async()=>{
+    const before=await device.rpc('profile'), pending=await device.request('/auth/start','POST'), head=remote.head
+    await device.request('/config','PUT',{autoSync:true})
+    const updated=await device.request('/app','PUT',{clientId:'Iv23liSyntheticClient0000',appSlug:'replacement-app'})
+    assert.equal(updated.status,200); assert.equal(updated.data.reauthorizationRequired,true)
+    assert.equal((await device.request(`/auth/status?sessionId=${pending.data.sessionId}`)).data.state,'expired')
+    const state=(await device.request('/status')).data
+    assert.equal(state.authenticated,false); assert.equal(state.connected,false); assert.equal(state.config.autoSync,false)
+    assert.equal(await device.rpc('timers'),0)
+    assert.equal((await device.request('/repositories')).status,401)
+    const after=await device.rpc('profile')
+    assert.deepEqual(after.pages,before.pages); assert.deepEqual(after.history,before.history)
+    assert.equal(remote.head,head)
+    await device.request('/app','PUT',app)
+    assert.equal((await device.request('/status')).data.authenticated,false,'Restoring old settings must not restore old credentials')
+    await login(device)
+  })
+  await t.test('reset rotates authorization even for the same App; slug edits and removal invalidate credentials',async()=>{
+    assert.equal((await device.request('/app/reset','POST')).data.reauthorizationRequired,true)
+    assert.equal((await device.request('/app')).data.clientId,app.clientId)
+    assert.equal((await device.request('/status')).data.authenticated,false)
+    await login(device)
+    await device.request('/app','PUT',{...app,appSlug:'another-slug'})
+    assert.equal((await device.request('/status')).data.authenticated,false)
+    await device.request('/app','PUT',app); await login(device)
+    remote.expired=true
+    const denied=await device.request('/repositories')
+    assert.equal(denied.status,401); assert.equal(denied.data.code,'TOKEN_EXPIRED')
+    assert.ok(!JSON.stringify(denied).includes('synthetic-access-token'))
+    remote.expired=false
+    assert.equal((await device.request('/app','DELETE')).status,200)
+    assert.equal((await device.request('/app')).data.configured,false)
+    remote.offline=true
+    await device.rpc('seed',{id:'byoa-local-note',title:'Still offline'})
+    assert.equal((await device.rpc('page',{id:'byoa-local-note'})).title,'Still offline')
+    assert.equal((await device.request('/status')).data.authenticated,false)
+    remote.offline=false
+    assert.ok(!device.logs().includes('synthetic-access-token'))
+    assert.ok(remote.requests.every(r=>!r.body?.includes('client_secret')))
+  })
+})
+
+test('BYOA: two accounts and private Apps on one desktop isolate libraries, credentials and repository state', {timeout:60000}, async t => {
+  const root = mkdtempSync(join(tmpdir(),'cathub-accounts-'))
+  const alpha = new FakeGitHub(), beta = new FakeGitHub()
+  beta.accountId=102; beta.login='beta'; beta.repository='beta/notes'; beta.repositoryId=202; beta.token='synthetic-beta-token'; beta.appSlug='beta-private-app'; beta.appClientId='Iv1.syntheticbetaclient'
+  let authorizing = alpha
+  const router = {handle: async (request: any) => {
+    const host = new URL(request.url).hostname
+    assert.ok(['github.com','api.github.com'].includes(host), 'No developer server receives data')
+    const remote = host === 'github.com' ? authorizing : request.authorization === `Bearer ${beta.token}` ? beta : alpha
+    if (request.url.includes('/repos/')) assert.ok(request.url.startsWith(`https://api.github.com/repos/${remote.repository}`), 'Token must match repository')
+    return remote.handle(request)
+  }} as FakeGitHub
+  const desktop = await startDevice(root,'desktop',router)
+  t.after(async () => { try { await desktop.rpc('stop'); await once(desktop.child,'exit') } finally { rmSync(root,{recursive:true,force:true}) } })
+  await desktop.rpc('seed',{id:'alpha-note',title:'Alpha private'})
+  await login(desktop)
+  await desktop.rpc('revision',{id:'alpha-note'})
+  assert.equal((await desktop.request('/connect','POST',{repository:alpha.repository,mode:'initialize'})).status,200)
+  await desktop.request('/attachments/image-alpha/policy','PUT',{policy:'local-only'})
+  assert.equal((await sync(desktop)).state,'idle')
+  const before = await desktop.rpc('profile')
+  assert.equal((await desktop.rpc('fullRequest',{path:'/pages',profile:before.uid})).profile,before.uid)
+  assert.equal((await desktop.request('/preview','POST',{repository:'1mn3s/CatHub'})).data.code,'SOURCE_REPOSITORY_FORBIDDEN')
+  assert.equal((await desktop.request('/preview','POST',{repository:beta.repository})).data.code,'REPOSITORY_SCOPE')
+  const createdProfile=await desktop.request('/profiles','POST')
+  assert.equal(createdProfile.status,200)
+  assert.equal((await desktop.request('/app')).data.configured,false)
+  await desktop.request('/app','PUT',{clientId:'Iv1.syntheticbetaclient',appSlug:beta.appSlug})
+  authorizing = beta
+  await login(desktop)
+  const emptyBeta = await desktop.rpc('profile')
+  assert.notEqual(emptyBeta.uid,before.uid)
+  const staleWindow=await desktop.rpc('fullRequest',{path:'/pages',method:'POST',profile:before.uid,body:{title:'Must never enter beta'}})
+  assert.equal(staleWindow.status,409)
+  assert.equal(staleWindow.data.code,'PROFILE_CHANGED')
+  const betaWindow=await desktop.rpc('fullRequest',{path:'/pages',profile:emptyBeta.uid})
+  assert.equal(betaWindow.profile,emptyBeta.uid)
+  assert.equal(betaWindow.data.pages.length,0)
+  assert.equal(emptyBeta.history.length,0); assert.equal(emptyBeta.pages.length,0); assert.equal(emptyBeta.policies.length,0); assert.equal(emptyBeta.conflicts.length,0); assert.equal(emptyBeta.exports.length,0)
+  assert.equal((await desktop.request('/status')).data.username,'beta')
+  assert.equal((await desktop.request('/preview','POST',{repository:alpha.repository})).data.code,'REPOSITORY_SCOPE')
+  beta.selection='all'
+  assert.equal((await desktop.request('/repositories')).data.repositories.length,0)
+  beta.selection='selected'
+  await desktop.rpc('seed',{id:'beta-note',title:'Beta private'})
+  await desktop.request('/connect','POST',{repository:beta.repository,mode:'initialize'})
+  assert.equal((await sync(desktop)).state,'idle')
+  const betaProfile = await desktop.rpc('profile')
+  assert.notEqual(betaProfile.config.workspace_id,before.config.workspace_id)
+  assert.notEqual(betaProfile.config.device_id,before.config.device_id)
+  assert.deepEqual(Object.keys(alpha.manifest().notes),['alpha-note'])
+  assert.deepEqual(Object.keys(beta.manifest().notes),['beta-note'])
+  beta.repositoryId=999
+  const head=beta.head
+  assert.equal((await sync(desktop)).state,'error'); assert.equal(beta.head,head)
+  beta.repositoryId=202
+  // Reauthorize A without disconnecting B: its library and state must return.
+  const selected=await desktop.request('/profiles/select','POST',{profileId:before.uid})
+  assert.equal(selected.status,200)
+  assert.equal((await desktop.request('/app')).data.appSlug,'cathub-synthetic')
+  authorizing=alpha
+  await login(desktop)
+  const restored = await desktop.rpc('profile')
+  assert.equal(restored.uid,before.uid)
+  assert.deepEqual(restored.history,before.history)
+  assert.deepEqual(restored.pages,before.pages)
+  assert.deepEqual(restored.policies,before.policies)
+  assert.deepEqual(restored.config,before.config)
+  assert.deepEqual(restored.exports,before.exports)
+  assert.equal((await desktop.request('/status')).data.username,'test')
+  assert.equal(await desktop.rpc('page',{id:'beta-note'}),null)
+  assert.equal((await sync(desktop)).state,'idle')
+  assert.ok(alpha.requests.every(r=>!r.body?.includes('client_secret')))
+  assert.ok(beta.requests.every(r=>!r.body?.includes('client_secret')))
+})
 
 test('GitHub Sync: isolated devices, Git Data, privacy, failure recovery and API contract', {timeout:180000}, async t => {
   const root = mkdtempSync(join(tmpdir(),'cathub-github-test-')), remote = new FakeGitHub()
@@ -139,7 +358,7 @@ test('GitHub Sync: isolated devices, Git Data, privacy, failure recovery and API
     await a.rpc('appConfig',{clientId:''})
     assert.equal((await a.request('/status')).data.available,false)
     const start=await a.request('/auth/start','POST'); assert.equal(start.status,503); assert.equal(start.data.code,'APP_NOT_CONFIGURED')
-    await a.rpc('appConfig',{clientId:'synthetic-client'})
+    await a.rpc('appConfig',{clientId:'Iv1.syntheticclient'})
   })
   await t.test('Device Flow respects polling interval, slow_down, cancellation and no credential exposure', async () => {
     const start = await a.request('/auth/start','POST'), id = start.data.sessionId
@@ -284,7 +503,7 @@ test('GitHub Sync: isolated devices, Git Data, privacy, failure recovery and API
   await t.test('public repository is rejected again before sending local changes', async () => {
     remote.privateRepo=false; const before=remote.commits.size
     const s=await sync(a); assert.equal(s.state,'error'); assert.equal(remote.commits.size,before)
-    assert.equal((await a.request('/preview','POST',{repository:'test/vault',branch:'main'})).data.code,'PUBLIC_REPOSITORY')
+    assert.equal((await a.request('/preview','POST',{repository:'test/vault',branch:'main'})).data.code,'REPOSITORY_SCOPE')
     remote.privateRepo=true
   })
   await t.test('invalid manifest or unexpected repository file is rejected without local writes', async () => {
@@ -342,12 +561,16 @@ test('GitHub Sync: isolated devices, Git Data, privacy, failure recovery and API
   })
   await t.test('vault locking aborts tasks and clears scheduler and session credentials', async () => {
     await a.request('/config','PUT',{autoSync:true}); await a.rpc('lock'); assert.equal(await a.rpc('timers'),0)
-    const status=await a.request('/status'); assert.equal(status.status,423); assert.equal(status.data.code,'LOCKED')
+    const status=await a.request('/status'); assert.equal(status.status,423); assert.equal(status.data.code,'LOCKED',JSON.stringify(status))
     await a.rpc('unlock'); assert.equal((await a.request('/status')).data.authenticated,false)
     const encryptedFiles:string[]=[]
     const visit=(p:string)=>{for(const f of readdirSync(p,{withFileTypes:true})){const path=join(p,f.name);f.isDirectory()?visit(path):encryptedFiles.push(path)}}
     visit(join(a.dir,'private'))
-    assert.ok(encryptedFiles.length>0); assert.ok(encryptedFiles.every(p=>readFileSync(p).subarray(0,8).toString()==='CATHUBV1'))
+    assert.ok(encryptedFiles.length>0)
+    for (const file of encryptedFiles) {
+      if (file.endsWith('credentials-disabled')) assert.equal(readFileSync(file,'utf8'),'1')
+      else assert.equal(readFileSync(file).subarray(0,8).toString(),'CATHUBV1')
+    }
   })
   await t.test('tokens are absent from persistent files and logs', () => {
     const visit=(path:string) => { for (const item of readdirSync(path,{withFileTypes:true})) {

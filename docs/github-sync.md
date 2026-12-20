@@ -1,36 +1,10 @@
-# GitHub Sync — backend
+# GitHub Sync — BYOA e uso local
 
-O GitHub é um transporte opcional. O SQLite local continua sendo a fonte de trabalho offline e nunca é enviado. Esta implementação não exige Git instalado, servidor central ou alteração do frontend.
+Cada perfil configura sua própria GitHub App privada pelo backend local. Não há App compartilhada, Client Secret, chave privada, configuração pessoal incorporada no build ou variável de ambiente obrigatória.
 
-## Configurar a GitHub App
+Consulte [GitHub Sync BYOA](github-sync-byoa.md) para criação manual da App, permissões mínimas, diagnóstico, contratos do assistente, migração de perfis, testes e avaliação do GitHub App Manifest. Na versão 1.12.0, abra Configurações → Sincronização → Configurar GitHub Sync para iniciar o assistente.
 
-1. Em GitHub → Settings → Developer settings → GitHub Apps, registre uma App. Para distribuição a outras contas, permita sua instalação nessas contas.
-2. Habilite **Device Flow**. Mantenha a expiração dos user access tokens habilitada. O fluxo não precisa de callback OAuth nem de um `client_secret` distribuído.
-3. Permissões de repositório: **Contents: read and write** e **Metadata: read**. Não são necessários permissões de organização, Administration, workflows, webhooks ou uma chave privada da App neste aplicativo.
-4. Instale a App na conta que possui a biblioteca. Escolha **Only select repositories** e autorize somente o repositório privado dedicado.
-5. Crie esse repositório em [github.com/new](https://github.com/new), com visibilidade **Private**, sem README, licença ou `.gitignore`. A criação é manual para manter as permissões mínimas: `canCreate` retorna `false` e a rota de criação explica esse procedimento.
-6. Configure o **Client ID**, não o App ID, no ambiente do backend e reinicie o aplicativo:
-
-```powershell
-$env:CATHUB_GITHUB_CLIENT_ID = 'CLIENT_ID_DA_SUA_APP'
-# Opcional: caminho privado, fora do código-fonte e sem links simbólicos.
-$env:CATHUB_GITHUB_SYNC_DIR = 'C:\Users\SEU_USUARIO\.cathub\github-sync'
-npm run dev --workspace server
-```
-
-O padrão de armazenamento intermediário é `~/.cathub/github-sync`. As subpastas usam hashes do usuário e da combinação workspace/destino. Trocar o destino não reaproveita a baseline anterior nem os diretórios da sincronização por pasta.
-
-O Device Flow só pede o Client ID, sem scopes adicionais. O backend respeita `interval`, `slow_down`, expiração, recusa e cancelamento. As consultas à rota de autorização fazem o polling, limitado pelo backend; não há timer de polling de OAuth. Tokens expirando são renovados com refresh token sem client secret, conforme a documentação do Device Flow.
-
-Armazenamento de credenciais: DPAPI CurrentUser no Windows; Keychain via `security` no macOS; Secret Service via `secret-tool`, quando disponível, no Linux. Segredos passam por stdin, nunca por argumentos do processo. Se o armazenamento nativo estiver indisponível/bloqueado, a autenticação dura somente a sessão. `CATHUB_GITHUB_SESSION_ONLY=1` força essa alternativa, inclusive nos testes. Não é necessário instalar um helper para continuar usando o modo temporário.
-
-Desconectar com `removeCredentials: true` também grava um marcador local que impede recarregar uma credencial antiga se o armazenamento nativo estiver indisponível. Isso não revoga a instalação da App no GitHub; a revogação pode ser feita nas configurações da conta.
-
-Referências oficiais consultadas:
-
-- [Device Flow de GitHub Apps](https://docs.github.com/en/apps/creating-github-apps/authenticating-with-a-github-app/generating-a-user-access-token-for-a-github-app)
-- [Renovação de user access tokens](https://docs.github.com/en/apps/creating-github-apps/authenticating-with-a-github-app/refreshing-user-access-tokens)
-- [Git Data API e inicialização de repositórios vazios](https://docs.github.com/en/rest/guides/using-the-rest-api-to-interact-with-your-git-database)
+O SQLite local permanece como fonte de trabalho offline. Somente notas e imagens elegíveis são transportadas diretamente para o repositório privado selecionado no GitHub. O motor descrito abaixo permanece preservado.
 
 ## Arquitetura e integridade
 
@@ -100,7 +74,7 @@ Transportes antigos ficam desabilitados por padrão. Para testes/manutenção ex
 
 ## Testar em dois computadores
 
-1. Configure o mesmo Client ID nos dois backends. Use dados sintéticos e backups locais independentes.
+1. Instale a mesma versão nos dois computadores e configure a mesma App individual, via API local, em cada perfil. Use dados sintéticos e backups locais independentes.
 2. Em A, inicie `/auth/start`, abra `verificationUri`, informe `userCode` e consulte `/auth/status?sessionId=...` até `authorized`.
 3. Consulte `/repositories`, selecione o repositório privado autorizado e execute `/preview`.
 4. Em A, `/connect` com `{ "repository": "owner/repo", "branch": "main", "mode": "initialize" }`, depois `/now`.
@@ -115,6 +89,7 @@ Comandos executados em 19/12/2026:
 
 ```text
 node --import tsx --test server/src/github-sync.test.ts
+node --test scripts/github-byoa-build.test.mjs
 npm test --workspace server
 npm run typecheck --workspace server
 ```
@@ -122,6 +97,10 @@ npm run typecheck --workspace server
 A suíte nova passou com 34 testes. A suíte completa passou com 240 aprovados, zero falhas e um teste de pasta previamente marcado como ignorado, totalizando 241. Inclui regressões de folder sync, sync assets, large assets, vault sync, autenticação, backups e Tailscale. O typecheck passou. Não foram alteradas asserções antigas para ocultar falhas; as mudanças nesses testes apenas habilitam explicitamente o transporte legado que exercitam.
 
 O simulador usa processos e SQLite temporários separados, credenciais fictícias e uma implementação em memória das operações GitHub. Cobre importação, envio/recebimento, exclusões, conflitos com as três resoluções, reinício, journal, perda de confirmação, retomada de blobs, ausência de commits vazios, políticas e binários embutidos, privacidade, workspace incompatível, limites, offline, tokens, cancelamento, cofre e timers legados.
+
+O cenário `BYOA: two accounts and private Apps on one desktop` também usa duas identidades e dois repositórios independentes no mesmo processo local. Comprova perfis vazios ao trocar de conta, restauração de notas/revisões/políticas/exports/baseline ao retornar, tokens usados somente com seus respectivos repositórios, rejeição de janelas antigas pelo aplicativo HTTP completo, bloqueio do código-fonte, recusa de instalação com todos os repositórios e detecção de substituição do repositório pelo ID. Todas as requisições externas desse cenário são interceptadas pelo simulador; não há credenciais reais nem push de verdade.
+
+O teste de navegador `node scripts/verify-github-sync.mjs`, após `npm run build`, verifica o link de instalação, a validação do destino, a confirmação de imagens e a primeira sincronização manual. Ele também recusa qualquer conexão de rede fora do servidor local. A opção `syncOnStartup` só atua quando `autoSync` está habilitado, inclusive no frontend.
 
 Medição pontual da última execução completa: com um vídeo sintético esparso de **1 GiB**, a amostra de RSS após o cenário variou **73728 bytes (72 KiB)**; `heapUsed` após o cenário foi **22614776 bytes (~21,6 MiB)**. Essas amostras não medem o pico de memória nem substituem um benchmark de bibliotecas reais.
 

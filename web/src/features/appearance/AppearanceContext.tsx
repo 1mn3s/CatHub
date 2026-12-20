@@ -1,3 +1,4 @@
+import { fetchWithProfile } from '../../api'
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
 import {
@@ -52,7 +53,7 @@ export function AppearanceProvider({ children }: { children: ReactNode }) {
     const serialized = JSON.stringify(next)
     if (lastSavedJsonRef.current === serialized) return
     lastSavedJsonRef.current = serialized
-    void fetch('/api/workspace/appearance', {
+    void fetchWithProfile('/api/workspace/appearance', {
       method: 'PUT',
       headers: { 'content-type': 'application/json' },
       credentials: 'same-origin',
@@ -121,7 +122,7 @@ export function AppearanceProvider({ children }: { children: ReactNode }) {
       if (syncedUserRef.current === userId) return
       syncedUserRef.current = userId
       try {
-        const res = await fetch('/api/workspace/appearance', {
+        const res = await fetchWithProfile('/api/workspace/appearance', {
           credentials: 'same-origin'
         })
         if (!res.ok) {

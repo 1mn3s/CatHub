@@ -1,3 +1,4 @@
+import { fetchWithProfile } from '../../api'
 import {
   createContext,
   startTransition,
@@ -989,7 +990,7 @@ export function AIProvider({
       }
 
       try {
-        const response = await fetch('/api/ai/chat', {
+        const response = await fetchWithProfile('/api/ai/chat', {
           method: 'POST',
           credentials: 'same-origin',
           signal: controller.signal,

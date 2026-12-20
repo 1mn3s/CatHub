@@ -1,3 +1,4 @@
+import { githubByoa } from './039-github-byoa.js'
 import { gemini } from './022-gemini.js'
 import { cloudAi } from './023-cloud-ai.js'
 import { pluginEcosystemResources } from './024-plugin-ecosystem-resources.js'
@@ -14,6 +15,7 @@ import { analysisNotebooks } from './034-analysis-notebooks.js'
 import { cloudStorageBackup } from './035-cloud-storage-backup.js'
 import { performanceAndSyncSeq } from './036-performance-and-sync-seq.js'
 import { githubSync } from './037-github-sync.js'
+import { githubPublicAccounts } from './038-github-public-accounts.js'
 import { curriculumImport } from './006-curriculum-import.js'
 import { ai } from './007-ai.js'
 // These migrations already shipped on the chat/knowledge development branches.
@@ -77,7 +79,9 @@ export const migrations: readonly Migration[] = [
   analysisNotebooks,
   cloudStorageBackup,
   performanceAndSyncSeq,
-  githubSync
+  githubSync,
+  githubPublicAccounts,
+  githubByoa
 ]
 
 export function migrate(db: Database.Database, steps: readonly Migration[] = migrations) {

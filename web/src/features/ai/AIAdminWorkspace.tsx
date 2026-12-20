@@ -1,3 +1,4 @@
+import { fetchWithProfile } from '../../api'
 import { ResponsiveActions } from '../../components/ActionMenu'
 import { CloudProviderInlineSettings, GeminiSettings } from './GeminiSettings'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
@@ -295,7 +296,7 @@ export function AIAdminWorkspace({ initialTab = 'models', theme, onTheme, onBack
   }
 
   async function streamPull(signal: AbortSignal, id: string, targetModel: string) {
-    const response = await fetch('/api/ai/models/pull', {
+    const response = await fetchWithProfile('/api/ai/models/pull', {
       method: 'POST',
       credentials: 'same-origin',
       signal,

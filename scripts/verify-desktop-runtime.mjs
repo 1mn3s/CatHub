@@ -22,9 +22,11 @@ try {
     assert.ok(/^(?:node(?:\.exe)?|server\/(?:package\.json|dist\/.+)|web\/dist\/.+|node_modules\/.+)$/.test(name), name)
     assert.ok(!/(^|\/)(?:\.env[^/]*|ai-cloud-keys\.json)(\/|$)|\.(?:sqlite(?:-wal|-shm)?|db)$|\.test\.js$/i.test(name), name)
     assert.ok(!/^server\/dist\/modules\/sync\/(?:personal-cloud|supabase-transport|cloud-project|cloud-device-secret|cloud-crypto|cloud-merge)(?:[-.]|$)/.test(name), 'Retired hosted-sync module must not ship: ' + name)
+    assert.ok(!/^server\/dist\/modules\/github-sync\/public-config\./.test(name), 'Shared GitHub App module must not ship: ' + name)
     if (name.endsWith('.js')) {
       const code = archive.subarray(offset, offset + size).toString('utf8')
       assert.ok(!/sb_publishable_[A-Za-z0-9_-]+|https:\/\/[a-z0-9-]+\.supabase\.co/.test(code), 'Hosted personal-cloud credentials must not ship: ' + name)
+      if (name.startsWith('server/dist/modules/github-sync/')) assert.ok(!/publicGitHubApp|github-app\.public\.json|CATHUB_GITHUB_CLIENT_ID|CATHUB_GITHUB_APP_SLUG/.test(code), 'Personal/shared GitHub App identifiers must not ship: ' + name)
     }
     const target = resolve(temporary, name)
     assert.ok(target.startsWith(temporary + sep), name)
@@ -46,6 +48,10 @@ try {
       assert.equal(db.prepare('SELECT count(*) AS count FROM ' + table).get().count, 0, table);
     }
     assert.equal(db.prepare('SELECT count(*) AS count FROM users').get().count, 1);
+    assert.equal(db.prepare('SELECT count(*) AS count FROM github_sync_app_config').get().count, 0);
+    const { appSetup } = await import('./server/dist/modules/github-sync/app-config.js');
+    const ownerId = db.prepare('SELECT id FROM users').get().id;
+    assert.equal(appSetup(ownerId).configured, false, 'Legacy environment must not configure a distributed App');
     createApp();
     assert.equal(db.prepare('SELECT count(*) AS count FROM pages').get().count, 0);
     closeDb();
@@ -53,7 +59,7 @@ try {
   `
   const result = spawnSync(join(temporary, process.platform === 'win32' ? 'node.exe' : 'node'), ['--input-type=module', '-e', check], {
     cwd: temporary,
-    env: { ...process.env, DATA_DIR: join(temporary, 'fresh-profile'), UPLOAD_DIR: join(temporary, 'fresh-profile/uploads'), CATSTUDY_MODE: 'PERSONAL_LOCAL', CATSTUDY_LOCAL_OWNER_ID: '', HOST: '127.0.0.1' },
+    env: { ...process.env, DATA_DIR: join(temporary, 'fresh-profile'), UPLOAD_DIR: join(temporary, 'fresh-profile/uploads'), CATSTUDY_MODE: 'PERSONAL_LOCAL', CATSTUDY_LOCAL_OWNER_ID: '', HOST: '127.0.0.1', CATHUB_GITHUB_CLIENT_ID:'Iv1.legacyignored', CATHUB_GITHUB_APP_SLUG:'legacy-ignored' },
     encoding: 'utf8', windowsHide: true, timeout: 30000
   })
   assert.equal(result.status, 0, result.stderr || result.error?.message)
