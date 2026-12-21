@@ -3,7 +3,7 @@ import { existsSync, readdirSync } from 'node:fs'
 import { join } from 'node:path'
 import { db } from '../../persistence/connection.js'
 import { offlineVault } from '../../persistence/vault-crypto.js'
-import { config as appConfig } from '../../config.js'
+import { config as appConfig, DATA_DIR } from '../../config.js'
 import { recordHash, type FolderRecord } from '../sync/folder-model.js'
 import { getPage } from '../library/repository.js'
 import { workspaceServiceFor } from '../local-workspace/routes.js'
@@ -15,11 +15,13 @@ import { GitHubAuth } from './auth.js'
 import { GitHubClient, branchPath, repoPath, type Fetch } from './github-client.js'
 import { allowedImage, extractAttachmentRefs, imageMime } from './attachment-policy.js'
 import { digest, migratePrivateFiles, stableId, stableJson } from './storage.js'
-import { entry, LocalLibrary, operation, policyFor, readConfig, settings, type LocalNote } from './repository.js'
+import { entry, issueDestination, saveNoteIssues, LocalLibrary, operation, policyFor, readConfig, settings, type LocalNote } from './repository.js'
 import { GitHubTransport, validateManifest, validateRemoteOperation } from './transport.js'
-import { defaults, fail, safeId, SyncError, type ConfigRow, type Entry, type Manifest, type Policy, type SyncConfig } from './types.js'
+import { checkWireBytes } from './note-processing.js'
+import { diagnoseLibrary } from './diagnostics.js'
+import { defaults, fail, safeId, SyncError, type NoteIssue, type ConfigRow, type Entry, type Manifest, type Policy, type SyncConfig } from './types.js'
 
-type Runtime = { state: string; error: string | null; progress: { phase: string; current: number; total: number } | null; pendingUploads: number; pendingDownloads: number; retryAt: number; failures: number }
+type Runtime = { noteIssues: NoteIssue[]; syncedNotes: number; pendingNotes: number; state: string; error: string | null; progress: { phase: string; current: number; total: number } | null; pendingUploads: number; pendingDownloads: number; retryAt: number; failures: number }
 type Conflict = { id: string; note_id: string; local_json: string; remote_json: string; remote_hash: string; resolution: 'local' | 'remote' | 'both' | null }
 export function direction(local: string | undefined, remote: string | undefined, base: string | undefined) {
   if (local === remote) return 'equal'
@@ -106,7 +108,14 @@ export class GitHubSyncService {
   }
   private state(userId: string) {
     let value = this.runtime.get(userId)
-    if (!value) { value = { state: 'idle', error: null, progress: null, pendingUploads: 0, pendingDownloads: 0, retryAt: 0, failures: 0 }; this.runtime.set(userId, value) }
+    if (!value) {
+      const row = readConfig(userId)
+      const issues = (db.prepare('SELECT metadata_json FROM github_sync_exports WHERE user_id=? AND destination=? AND fingerprint=?').all(userId, issueDestination(row), 'issue-v1') as { metadata_json: string }[]).map(r => JSON.parse(r.metadata_json) as NoteIssue)
+      const conflictIds = (db.prepare('SELECT note_id FROM github_sync_conflicts WHERE user_id=?').all(userId) as {note_id:string}[]).map(r => r.note_id)
+      const pendingIds = new Set([...issues.map(i => i.id), ...conflictIds]), baseline = JSON.parse(row.baseline_json) as Record<string,string>
+      const syncedNotes = (db.prepare('SELECT id FROM pages WHERE user_id=?').all(userId) as {id:string}[]).filter(r => baseline[r.id] && !pendingIds.has(r.id)).length
+      value = { noteIssues: issues, syncedNotes, pendingNotes: pendingIds.size, state: conflictIds.length ? 'conflict' : issues.length ? 'partial' : 'idle', error: null, progress: null, pendingUploads: 0, pendingDownloads: 0, retryAt: 0, failures: 0 }; this.runtime.set(userId, value)
+    }
     return value
   }
   private guard() {
@@ -135,7 +144,23 @@ export class GitHubSyncService {
       connected: row.provider === 'github', username: creds?.username || null, repository: row.repository, branch: row.branch,
       state: row.provider !== 'github' ? 'disconnected' : runtime.state === 'idle' && conflicts ? 'conflict' : runtime.state,
       lastSyncAt: row.last_sync_at, pendingUploads: runtime.pendingUploads, pendingDownloads: runtime.pendingDownloads, conflicts,
+      partial: runtime.pendingNotes > 0, noteIssues: runtime.noteIssues, syncedNotes: runtime.syncedNotes, pendingNotes: runtime.pendingNotes,
       progress: runtime.progress, error: runtime.error, config: settings(row) }
+  }
+  async diagnostics(userId: string) {
+    this.guard()
+    // FileWorkspace normally creates its directories on construction. A
+    // diagnostic of a fresh profile must not initialize an absent workspace.
+    const root = join(DATA_DIR, '.cathub', 'users', digest(userId))
+    const metadata = existsSync(root) ? await workspaceServiceFor(userId).library() : {}
+    return diagnoseLibrary(db, userId, metadata)
+  }
+  reprocess(userId: string, id: string) {
+    this.guard()
+    if (!safeId.test(id)) fail('INVALID_NOTE', 'Nota invalida.', 400)
+    if (this.jobs.has(userId)) fail('BUSY', 'A sincronizacao ja esta em andamento.')
+    db.prepare("DELETE FROM github_sync_exports WHERE user_id=? AND note_id=? AND fingerprint!='issue-v1'").run(userId, id)
+    this.start(userId)
   }
   async repositories(userId: string) {
     this.guard(); const client = this.client(userId), repositories: { fullName: string; private: boolean; defaultBranch: string }[] = []
@@ -282,7 +307,9 @@ export class GitHubSyncService {
         const remote = await transport.read(); check()
         if (remote.manifest && remote.manifest.workspaceId !== row.workspace_id) fail('WORKSPACE_MISMATCH', 'Este repositório pertence a outra biblioteca.')
         const manifest: Manifest = remote.manifest ? structuredClone(remote.manifest) : { format: 'cathub-github-sync', schemaVersion: 1, workspaceId: row.workspace_id!, notes: {}, attachments: {}, localFiles: {} }
-        const base = JSON.parse(row.baseline_json) as Record<string,string>, local = await library.scan(check, manifest.notes)
+        const base = JSON.parse(row.baseline_json) as Record<string,string>, local = await library.scan(check, manifest.notes, (current,total) => { state.progress = { phase: 'scan', current, total } })
+        state.noteIssues = [...local.issues.values()]; state.pendingNotes = local.issues.size; state.syncedNotes = 0
+        saveNoteIssues(row, local.issues)
         const nextBase = { ...base }, incoming = new Map<string,string>(), expected = new Map<string,string>()
         const uploads = new Map<string, () => Buffer>(), resolved = new Set<string>()
         const conflictIds = new Set((db.prepare('SELECT note_id FROM github_sync_conflicts WHERE user_id=?').all(userId) as {note_id:string}[]).map(c=>c.note_id))
@@ -290,12 +317,16 @@ export class GitHubSyncService {
         state.pendingUploads = 0; state.pendingDownloads = 0
         const meta = await library.metadata()
         const uploadRecord = (id: string, record: FolderRecord) => {
-          const op = operation(record, row), e = entry(op), key = library.stage.write(`outgoing:${id}`, Buffer.from(JSON.stringify(op)))
+          const op = operation(record, row), e = entry(op), bytes = Buffer.from(JSON.stringify(op))
+          checkWireBytes(bytes.length)
+          const key = library.stage.write(`outgoing:${id}`, bytes)
           manifest.notes[id] = e; validateRemoteOperation(op, manifest, id)
           uploads.set(e.path, () => library.stage.read(key)); nextBase[id] = e.hash; state.pendingUploads++
         }
         for (const id of queue) {
-          check(); if (local.excluded(id)) continue
+          check()
+          if (base[id] && !manifest.notes[id] && !local.excluded(id)) fail('REMOTE_HISTORY_MISSING', 'Uma nota confirmada desapareceu do manifesto remoto.')
+          if (local.excluded(id) || local.issues.has(id)) continue
           const l = local.notes.get(id), r = manifest.notes[id]
           // A confirmed remote record disappearing is a malformed/truncated
           // history. Deletions must always be explicit tombstones.
@@ -339,12 +370,20 @@ export class GitHubSyncService {
         // Attachment allowlist is rebuilt from referenced eligible images.
         // Videos are rejected from metadata before opening or reading them.
         const previousAttachments = manifest.attachments; manifest.attachments = {}
+        const protectedRefs = new Set<string>()
+        for (const [id, e] of Object.entries(manifest.notes)) if (local.issues.has(id) || local.excluded(id)) {
+          for (const ref of e.attachments) {
+            const key = `${ref.kind}:${ref.id}`
+            protectedRefs.add(key)
+            if (previousAttachments[key]) manifest.attachments[key] = previousAttachments[key]
+          }
+        }
         manifest.localFiles ||= {}
         const neededRefs = new Map(local.refs), localImages = new Map<string,string>(), activeRefs = new Set<string>()
         for (const [noteId,e] of Object.entries(manifest.notes)) for (const ref of e.attachments) {
           const key = `${ref.kind}:${ref.id}`
           neededRefs.set(key, { ...ref, video: ref.video || neededRefs.get(key)?.video || false })
-          if (!local.excluded(noteId)) activeRefs.add(key)
+          if (!local.excluded(noteId) && !local.issues.has(noteId)) activeRefs.add(key)
         }
         for (const [key,ref] of local.refs) {
           const description = library.describe(ref)
@@ -359,11 +398,16 @@ export class GitHubSyncService {
         const counted = new Set<string>(), downloadedHashes = new Map<string,string>()
         const reserve = (hash: string, size: number) => {
           if (counted.has(hash)) return true
-          if (total + size > library.config.maxAttachmentsTotalMb * 1024 * 1024) return false
+          if (total + size > library.config.maxAttachmentsTotalMb * 1024 * 1024) return fail('ATTACHMENT_BUDGET', 'Recursos excedem o limite agregado da operacao. Ajuste as politicas e tente novamente.', 413)
           counted.add(hash); total += size; return true
         }
         for (const [key, ref] of local.refs) {
-          check(); const image = await library.attachment(ref)
+          check()
+          const image = await library.attachment(ref)
+          if (protectedRefs.has(key)) {
+            if (image && previousAttachments[key] && image.meta.hash !== previousAttachments[key].hash) fail('ATTACHMENT_CONFLICT', 'Um anexo compartilhado com uma nota pendente mudou. Preserve os arquivos e resolva a pendencia.')
+            continue
+          }
           if (image) {
             if (!reserve(image.meta.hash, image.meta.size)) continue
             manifest.attachments[key] = image.meta
@@ -382,6 +426,7 @@ export class GitHubSyncService {
         const downloaded = new Map<string,string>()
         for (const [key, a] of Object.entries(previousAttachments)) {
           check()
+          if (protectedRefs.has(key)) continue
           const ref = neededRefs.get(key), policy = policyFor(userId, a.id)
           if (!ref || (ref.video && policy !== 'include') || !allowedImage(a, policy, library.config)) continue
           if (!manifest.attachments[key]) {
@@ -421,7 +466,10 @@ export class GitHubSyncService {
           })
           library.stage.remove(journal)
         }
-        state.state = this.conflicts(userId).conflicts.length ? 'conflict' : 'idle'; state.error = null; state.pendingUploads = 0; state.pendingDownloads = 0; state.failures = 0
+        const pendingIds = new Set([...local.issues.keys(), ...(db.prepare('SELECT note_id FROM github_sync_conflicts WHERE user_id=?').all(userId) as {note_id:string}[]).map(r => r.note_id)])
+        state.pendingNotes = pendingIds.size
+        state.syncedNotes = Object.entries(manifest.notes).filter(([id,e]) => !e.deleted && nextBase[id] === e.hash && !pendingIds.has(id) && !local.excluded(id)).length
+        state.state = this.conflicts(userId).conflicts.length ? 'conflict' : state.pendingNotes ? 'partial' : 'idle'; state.error = null; state.pendingUploads = 0; state.pendingDownloads = 0; state.failures = 0
         // Retain the bounded per-note export so unchanged SQLite versions can
         // reuse their hashes without parsing or rewriting their document bodies.
         return

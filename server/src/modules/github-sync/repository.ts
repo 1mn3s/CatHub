@@ -5,7 +5,7 @@ import { db } from '../../persistence/connection.js'
 import { UPLOAD_DIR } from '../../config.js'
 import { offlineVault } from '../../persistence/vault-crypto.js'
 import { normalizeDoc, plainText } from '../../content.js'
-import { getPage, insertPageRevision, archivePageToTrash, deletePageRow, now } from '../library/repository.js'
+import { getPage, insertPageRevision, archivePageToTrash, deletePageRow, now, type PageRow } from '../library/repository.js'
 import { stripFolderLockFromDoc } from '../library/folder-lock.js'
 import { serializePageRow } from '../sync/service.js'
 import { recordHash, type FolderRecord } from '../sync/folder-model.js'
@@ -16,7 +16,8 @@ import { workspaceServiceFor } from '../local-workspace/routes.js'
 import type { LibraryMetadata } from '../local-workspace/model.js'
 import { allowedImage, extractAttachmentRefs, imageMime, sanitize } from './attachment-policy.js'
 import { digest, privateWrite, stableId, stableJson, Staging } from './storage.js'
-import { defaults, fail, MAX_NOTE_BYTES, type Attachment, type AttachmentRef, type ConfigRow, type Entry, type LocalFile, type Operation, type Policy, type SyncConfig } from './types.js'
+import { checkLocalJson, checkWireBytes, validateProcessedOperation } from './note-processing.js'
+import { defaults, fail, MAX_LOCAL_NOTE_BYTES, MAX_SCAN_BYTES, SyncError, type NoteIssue, type Attachment, type AttachmentRef, type ConfigRow, type Entry, type LocalFile, type Operation, type Policy, type SyncConfig } from './types.js'
 
 export function readConfig(userId: string): ConfigRow {
   const existing = db.prepare('SELECT * FROM github_sync_config WHERE user_id=?').get(userId) as ConfigRow | undefined
@@ -25,6 +26,17 @@ export function readConfig(userId: string): ConfigRow {
   return db.prepare('SELECT * FROM github_sync_config WHERE user_id=?').get(userId) as ConfigRow
 }
 export const settings = (row: ConfigRow): SyncConfig => ({ ...defaults, ...JSON.parse(row.config_json) })
+// Durable derived state uses a distinct cache namespace; source notes and the
+// confirmed baseline are never used to store pending/error state.
+export const issueDestination = (row: ConfigRow) => digest(stableJson({ kind: 'pending-notes-v1', workspace: row.workspace_id, repository: row.repository, branch: row.branch }))
+export function saveNoteIssues(row: ConfigRow, issues: Map<string, NoteIssue>) {
+  const destination = issueDestination(row)
+  db.transaction(() => {
+    db.prepare('DELETE FROM github_sync_exports WHERE user_id=? AND destination=?').run(row.user_id, destination)
+    const write = db.prepare('INSERT INTO github_sync_exports(user_id,destination,note_id,fingerprint,metadata_json) VALUES(?,?,?,?,?)')
+    for (const [id, issue] of issues) write.run(row.user_id, destination, id, 'issue-v1', JSON.stringify(issue))
+  })()
+}
 export function policyFor(userId: string, id: string): Policy {
   return (db.prepare('SELECT policy FROM github_sync_policies WHERE user_id=? AND attachment_id=?').get(userId, id) as { policy: Policy } | undefined)?.policy || 'inherit'
 }
@@ -36,19 +48,21 @@ export class LocalLibrary {
   private inline = new Map<string, InlineMetadata>()
   constructor(readonly userId: string, readonly workspaceId: string, readonly config: SyncConfig, destination = '') { this.stage = new Staging(userId, `${workspaceId}:${destination}`) }
   async metadata() { return workspaceServiceFor(this.userId).library() }
-  record(id: string, metadata: LibraryMetadata): FolderRecord | undefined {
-    const info = db.prepare('SELECT length(CAST(content_json AS BLOB)) AS size FROM pages WHERE id=? AND user_id=?').get(id, this.userId) as { size: number } | undefined
-    if (info && info.size > MAX_NOTE_BYTES) return fail('NOTE_TOO_LARGE', 'Uma nota excede o limite de 8 MiB do GitHub Sync.', 413)
-    const row = getPage(id, this.userId)
+  record(id: string, metadata: LibraryMetadata, knownSize?: number): FolderRecord | undefined {
+    const info = knownSize === undefined ? db.prepare('SELECT length(CAST(content_json AS BLOB)) AS size FROM pages WHERE id=? AND user_id=?').get(id, this.userId) as { size: number } | undefined : { size: knownSize }
+    if (info && info.size > MAX_LOCAL_NOTE_BYTES) return fail('LOCAL_NOTE_TOO_LARGE', 'Nota excede o limite local de processamento de 24 MiB.', 413)
+    // plain_text can duplicate the entire document. Export never needs it.
+    const row = db.prepare("SELECT id,user_id,parent_id,title,content_json,tags_json,pinned,created_at,updated_at,'' AS plain_text,0 AS version FROM pages WHERE id=? AND user_id=?").get(id, this.userId) as PageRow | undefined
     if (row) {
-      if (Buffer.byteLength(row.content_json) > MAX_NOTE_BYTES) return fail('NOTE_TOO_LARGE', 'Uma nota excede o limite de 8 MiB do GitHub Sync.', 413)
-      const page = serializePageRow(row)
+      checkLocalJson(row.content_json)
+      let page
+      try { page = serializePageRow(row) } catch { return fail('INVALID_CONTENT', 'JSON local invalido.') }
       return { kind: 'page', page: { ...page, content: stripFolderLockFromDoc(page.content) }, meta: metadata[id] || null }
     }
     const tomb = db.prepare("SELECT deleted_at FROM sync_tombstones WHERE user_id=? AND entity_type='page' AND entity_id=?").get(this.userId, id) as { deleted_at: string } | undefined
     return tomb ? { kind: 'deleted', id, deletedAt: tomb.deleted_at } : undefined
   }
-  async scan(check: () => void, remoteNotes: Record<string,Entry> = {}) {
+  async scan(check: () => void, remoteNotes: Record<string,Entry> = {}, progress: (current: number, total: number) => void = () => {}) {
     const count = db.prepare('SELECT count(*) AS n FROM pages WHERE user_id=?').get(this.userId) as { n: number }
     if (count.n > 20000) return fail('LIBRARY_TOO_LARGE', 'GitHub Sync suporta até 20000 notas por biblioteca nesta versão.', 413)
     const meta = await this.metadata(), parents = new Map<string, string | null>(Object.entries(remoteNotes).map(([id,e]) => [id,e.parentId]))
@@ -68,49 +82,113 @@ export class LocalLibrary {
       while (cursor && !seen.has(cursor)) { if (this.config.excludedFolderIds.includes(cursor)) return true; seen.add(cursor); cursor = parents.get(cursor) || null }
       return false
     }
+    this.inline.clear()
+    const inlineCache = new Map<string,string>()
+    const issues = new Map<string, NoteIssue>()
+    let processedBytes = 0, stagedImageBytes = 0
+    const noteRefs = new Map<string, [string,AttachmentRef][]>()
+    const refKeys = new Set<string>()
+    const reserveRefs = (items: [string,AttachmentRef][]) => {
+      const added = items.filter(([key]) => !refKeys.has(key))
+      if (refKeys.size + added.length > 20000) return false
+      for (const [key] of added) refKeys.add(key)
+      return true
+    }
     const notes = new Map<string, LocalNote>(), refs = new Map<string, { id: string; kind: 'upload' | 'asset'; video: boolean }>()
     const ids = new Set(parents.keys())
     for (const t of db.prepare("SELECT entity_id,deleted_at FROM sync_tombstones WHERE user_id=? AND entity_type='page'").iterate(this.userId) as Iterable<{ entity_id: string; deleted_at: string }>) { ids.add(t.entity_id); if (!versions.has(t.entity_id)) versions.set(t.entity_id,t) }
     let scanned = 0
     for (const id of ids) {
-      if (++scanned % 64 === 0) await new Promise<void>(resolve => setImmediate(resolve))
+      progress(++scanned, ids.size)
+      if (scanned % 64 === 0) await new Promise<void>(resolve => setImmediate(resolve))
       check(); if (excluded(id)) continue
-      const fingerprint = digest(stableJson({ source: versions.get(id), meta: meta[id] || null, policyFingerprint }))
+      const fingerprint = digest(stableJson({ exportVersion: 3, source: versions.get(id), meta: meta[id] || null, policyFingerprint }))
       const cached = cacheRead.get(this.userId,destination,id) as { fingerprint: string; metadata_json: string } | undefined
       if (cached?.fingerprint === fingerprint) {
         try {
           const data = JSON.parse(cached.metadata_json) as ExportMetadata
           const validKey = (key: string) => /^[a-f0-9]{64}$/.test(key) && existsSync(join(this.stage.root,key))
           if (validKey(data.note.key) && data.inline.every(([,m]) => validKey(m.key))) {
+            if (!reserveRefs(data.refs)) {
+              issues.set(id, { id, state: 'PENDING', code: 'PROCESSING_BUDGET', message: 'Limite agregado de referencias de anexos atingido.' })
+              continue
+            }
             notes.set(id,data.note)
-            for (const [key,ref] of data.refs) refs.set(key,{...ref,video:ref.video || refs.get(key)?.video || false})
-            for (const [key,value] of data.inline) this.inline.set(key,value)
+            noteRefs.set(id,data.refs)
+            for (const [key,value] of data.inline) { if (!this.inline.has(key)) stagedImageBytes += value.size; this.inline.set(key,value) }
             continue
           }
         } catch { /* Invalid derived cache: re-export the original SQLite note. */ }
       }
-      const raw = this.record(id, meta)
-      if (!raw) continue
-      const embedded: [string,InlineMetadata][] = []
-      const record = sanitize(raw, this.config, id => policyFor(this.userId, id), false, 0, (id, mime, bytes) => {
-        const name = `image.${({ 'image/png': 'png', 'image/jpeg': 'jpg', 'image/gif': 'gif', 'image/webp': 'webp' } as Record<string,string>)[mime]}`
-        const value = { mime, name, size: bytes.length, key: this.stage.write(`inline:${id}`, bytes) }
-        this.inline.set(id, value); embedded.push([id,value])
-        return `/api/uploads/${id}`
-      }) as FolderRecord
-      const references = record.kind === 'page' ? [...extractAttachmentRefs(record.page.content)] : []
-      for (const [key, ref] of references) refs.set(key, { ...ref, video: ref.video || refs.get(key)?.video || false })
-      const note = { hash: recordHash(record), rawHash: recordHash(raw), key: this.stage.write(`local:${id}`, Buffer.from(JSON.stringify(record))),
-        parentId: record.kind === 'page' ? record.page.parentId : null, deleted: record.kind === 'deleted' }
-      notes.set(id,note)
-      const payload = JSON.stringify({ note, refs: references, inline: embedded } satisfies ExportMetadata)
-      pendingCache.push([id,fingerprint,payload]); cacheBytes += Buffer.byteLength(payload)
-      if (cacheBytes >= 16 * 1024 * 1024) flushCache()
+      try {
+        const size = (db.prepare('SELECT length(CAST(content_json AS BLOB)) AS size FROM pages WHERE id=? AND user_id=?').get(id, this.userId) as { size: number } | undefined)?.size || 0
+        if (size > MAX_LOCAL_NOTE_BYTES) fail('LOCAL_NOTE_TOO_LARGE', 'Nota excede o limite local de processamento de 24 MiB.', 413)
+        if (processedBytes + size > MAX_SCAN_BYTES) fail('PROCESSING_BUDGET', 'Limite de processamento da operacao atingido; reprocesse as pendencias.', 413)
+        processedBytes += size
+        const raw = this.record(id, meta, size)
+        if (!raw) continue
+        const embedded = new Map<string,InlineMetadata>()
+        const record = sanitize(raw, this.config, id => policyFor(this.userId, id), false, 0, (id, mime, bytes) => {
+          const name = `image.${({ 'image/png': 'png', 'image/jpeg': 'jpg', 'image/gif': 'gif', 'image/webp': 'webp' } as Record<string,string>)[mime]}`
+          let value = this.inline.get(id)
+          if (!value) {
+            if (this.inline.size >= 20000) fail('PROCESSING_BUDGET', 'Limite agregado de imagens atingido.', 413)
+            if (embedded.size >= 10000) fail('INVALID_CONTENT', 'Nota excede o limite de imagens incorporadas.')
+            if (stagedImageBytes + bytes.length > this.config.maxAttachmentsTotalMb * 1024 * 1024) fail('PROCESSING_BUDGET', 'Limite agregado de imagens atingido.', 413)
+            stagedImageBytes += bytes.length
+            value = { mime, name, size: bytes.length, key: this.stage.write(`inline:${id}`, bytes) }
+          }
+          this.inline.set(id, value); embedded.set(id,value)
+          return `/api/uploads/${id}`
+        }, inlineCache) as FolderRecord
+        // Include the operation envelope in the exact wire budget. IDs have fixed
+        // UUID width; this uses the same operation serializer as the publisher.
+        const hash = recordHash(record)
+        const op = operation(record, { workspace_id: this.workspaceId, device_id: '00000000-0000-4000-a000-000000000000' } as ConfigRow, hash)
+        checkWireBytes(Buffer.byteLength(JSON.stringify(op)))
+        validateProcessedOperation(op)
+        const references = record.kind === 'page' ? [...extractAttachmentRefs(record.page.content)] : []
+        if (references.length > 10000) fail('INVALID_CONTENT', 'Nota excede o limite de referencias de anexos.')
+        if (!reserveRefs(references)) fail('PROCESSING_BUDGET', 'Limite agregado de referencias de anexos atingido.', 413)
+        // Memoized data URLs still need their staging metadata in this note's
+        // durable cache, so a restart can load every referenced inline image.
+        for (const [, ref] of references) {
+          const image = this.inline.get(ref.id)
+          if (image) embedded.set(ref.id, image)
+        }
+        const note = { hash, rawHash: recordHash(raw), key: this.stage.write(`local:${id}`, Buffer.from(JSON.stringify(record))),
+          parentId: record.kind === 'page' ? record.page.parentId : null, deleted: record.kind === 'deleted' }
+        notes.set(id,note)
+        noteRefs.set(id,references)
+        const payload = JSON.stringify({ note, refs: references, inline: [...embedded] } satisfies ExportMetadata)
+        pendingCache.push([id,fingerprint,payload]); cacheBytes += Buffer.byteLength(payload)
+        if (cacheBytes >= 16 * 1024 * 1024) flushCache()
+      } catch (error) {
+        if (!(error instanceof SyncError) || !['NOTE_TOO_LARGE','LOCAL_NOTE_TOO_LARGE','INVALID_CONTENT','PROCESSING_BUDGET'].includes(error.code)) throw error
+        issues.set(id, { id, state: error.code.includes('TOO_LARGE') ? 'TOO_LARGE' : error.code === 'PROCESSING_BUDGET' ? 'PENDING' : 'FAILED', code: error.code, message: error.message })
+      }
       // Yield between notes so cancellation and local editor writes are observed.
       await new Promise<void>(resolve => setImmediate(resolve))
     }
     flushCache()
-    return { notes, refs, excluded }
+    // A missing/blocked ancestor must not turn its children into orphan uploads.
+    let changed = true
+    while (changed) {
+      changed = false
+      for (const [id, parent] of parents) if (parent && issues.has(parent) && !issues.has(id) && !excluded(id)) {
+        issues.set(id, { id, state: 'PENDING', code: 'BLOCKED_PARENT', message: 'A pasta ancestral possui uma pendencia.' }); changed = true
+      }
+      // Keep remote ancestors alive if their local deletion would orphan a
+      // blocked remote descendant. Never synthesize tombstones for omissions.
+      for (const [id, e] of Object.entries(remoteNotes)) if (issues.has(id) && e.parentId && notes.get(e.parentId)?.deleted && !issues.has(e.parentId)) {
+        issues.set(e.parentId, { id: e.parentId, state: 'PENDING', code: 'BLOCKED_CHILD', message: 'Uma nota descendente possui uma pendencia.' }); changed = true
+      }
+    }
+    for (const id of issues.keys()) notes.delete(id)
+    // Rebuild from accepted records so failed notes cannot upload orphan assets.
+    refs.clear()
+    for (const id of notes.keys()) for (const [key, ref] of noteRefs.get(id) || []) refs.set(key, { ...ref, video: ref.video || refs.get(key)?.video || false })
+    return { notes, refs, excluded, issues }
   }
   stagedRecord(id: string, note: LocalNote): FolderRecord {
     try {
@@ -249,11 +327,11 @@ export function restoreLocalReferences(incoming: unknown, original: unknown): un
   }
   return restore(incoming)
 }
-export function operation(record: FolderRecord, row: ConfigRow): Operation {
+export function operation(record: FolderRecord, row: ConfigRow, hash = recordHash(record)): Operation {
   const id = record.kind === 'page' ? record.page.id : record.id
-  const revision = stableId(`${row.workspace_id}:${row.device_id}:${id}:${recordHash(record)}`)
+  const revision = stableId(`${row.workspace_id}:${row.device_id}:${id}:${hash}`)
   return { format: 'cathub-folder-operation', version: 1, workspaceId: row.workspace_id!, id: revision,
-    deviceId: row.device_id, noteId: id, parents: [], at: record.kind === 'page' ? record.page.updatedAt : record.deletedAt, record, hash: recordHash(record) }
+    deviceId: row.device_id, noteId: id, parents: [], at: record.kind === 'page' ? record.page.updatedAt : record.deletedAt, record, hash }
 }
 export function entry(op: Operation): Entry { return { hash: op.hash, path: `cathub/notes/${op.noteId}.json`, revision: op.id, deleted: op.record.kind === 'deleted', parentId: op.record.kind === 'page' ? op.record.page.parentId : null,
   attachments: op.record.kind === 'page' ? [...extractAttachmentRefs(op.record.page.content).values()] : [] } }

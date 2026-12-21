@@ -138,6 +138,14 @@ test('describeGitHubSyncState covers all 9 required global states plus locked va
   assert.equal(formatSyncProgress({ phase: 'download', current: 2, total: 5 }), 'Baixando (2/5)')
 })
 
+test('partial status preserves pending contracts and never presents completion', () => {
+  const status=normalizeGitHubSyncStatus({connected:true,authenticated:true,state:'partial',partial:true,pendingNotes:1,syncedNotes:33,noteIssues:[{id:'large-note',state:'TOO_LARGE',code:'NOTE_TOO_LARGE',message:'Limite de tamanho'}]})
+  assert.equal(status.syncedNotes,33)
+  assert.equal(status.noteIssues?.[0].code,'NOTE_TOO_LARGE')
+  assert.equal(describeGitHubSyncState(status).tone,'pending')
+  assert.match(describeGitHubSyncState(status).label,/parcial/)
+})
+
 test('extractGitHubAppSlug parses direct slugs and GitHub App URLs cleanly', () => {
   assert.deepEqual(extractGitHubAppSlug('cathub-sync-demo'), {
     slug: 'cathub-sync-demo',

@@ -24,6 +24,8 @@ export function githubSyncRoutes(service: GitHubSyncService = githubSync) {
   const id = (c: Context<AppEnv>) => c.get('userId')
   const ok = { ok: true } as const
   routes.get('/github-sync/status', async c => c.json(await service.status(id(c))))
+  routes.get('/github-sync/diagnostics', async c => c.json(await service.diagnostics(id(c))))
+  routes.post('/github-sync/notes/:id/reprocess', c => { service.reprocess(id(c), c.req.param('id')); return c.json(ok) })
   routes.get('/github-sync/app', c => c.json(service.setup(id(c))))
   routes.put('/github-sync/app', async c => c.json(await service.configureApp(id(c),await input(c))))
   routes.delete('/github-sync/app', async c => c.json(await service.configureApp(id(c),null)))

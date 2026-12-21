@@ -38,7 +38,8 @@ const PHASE_LABELS: Record<string, string> = {
   push: 'Enviando',
   images: 'Imagens',
   commit: 'Finalizando',
-  merge: 'Mesclando'
+  merge: 'Mesclando',
+  scan: 'Processando notas'
 }
 
 export function formatSyncProgress(progress: GitHubSyncProgress | null | undefined): string {
@@ -128,6 +129,14 @@ export function describeGitHubSyncState(status: GitHubSyncStatusPayload): SyncPr
     }
   }
 
+  if (status.state === 'partial' || status.partial || (status.pendingNotes || 0) > 0) {
+    return {
+      label: `Sincronização parcial (${status.pendingNotes || 0} pendente(s))`,
+      compactLabel: 'Sincronização parcial',
+      tone: 'pending',
+      tooltip: status.noteIssues?.[0]?.message || 'Há notas pendentes. Os originais locais foram preservados.'
+    }
+  }
   const pending = status.pendingUploads + status.pendingDownloads
   if (pending > 0) {
     return {

@@ -23,6 +23,7 @@ import type {
   GitHubRepositoriesResponse,
   GitHubRepository,
   GitHubSyncConfig,
+  GitHubStorageDiagnostics,
   GitHubSyncStatusPayload,
   GitHubTestConnectionResponse
 } from './types'
@@ -101,6 +102,10 @@ export function normalizeGitHubSyncStatus(
     lastSyncAt: typeof raw.lastSyncAt === 'string' && raw.lastSyncAt ? raw.lastSyncAt : null,
     pendingUploads: Math.max(0, Number(raw.pendingUploads) || 0),
     pendingDownloads: Math.max(0, Number(raw.pendingDownloads) || 0),
+    partial: Boolean(raw.partial),
+    syncedNotes: Math.max(0, Number(raw.syncedNotes) || 0),
+    pendingNotes: Math.max(0, Number(raw.pendingNotes) || 0),
+    noteIssues: Array.isArray(raw.noteIssues) ? raw.noteIssues : [],
     conflicts: Math.max(0, Number(raw.conflicts) || 0),
     progress:
       raw.progress &&
@@ -173,6 +178,13 @@ export async function getGitHubSyncStatus(
     }
     throw err
   }
+}
+
+export function getGitHubStorageDiagnostics(signal?: AbortSignal) {
+  return api<GitHubStorageDiagnostics>('/github-sync/diagnostics', { signal })
+}
+export function reprocessGitHubNote(id: string) {
+  return api<{ok: true}>(`/github-sync/notes/${encodeURIComponent(id)}/reprocess`, { method: 'POST' })
 }
 
 export async function getGitHubAppSetup(signal?: AbortSignal): Promise<GitHubAppSetup> {

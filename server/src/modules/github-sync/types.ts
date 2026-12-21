@@ -36,4 +36,9 @@ export const sha256 = /^[a-f0-9]{64}$/
 export const gitSha = /^[a-f0-9]{40}$/
 export const MANIFEST_PATH = 'cathub/manifest.json'
 export const MAX_NOTE_BYTES = 8 * 1024 * 1024
+// Local input and wire payload have different budgets. Keep input below the
+// 26 MiB staging/rollback envelope, including vault overhead.
+export const MAX_LOCAL_NOTE_BYTES = 24 * 1024 * 1024
+export const MAX_SCAN_BYTES = 512 * 1024 * 1024
+export type NoteIssue = { id: string; state: 'TOO_LARGE' | 'FAILED' | 'PENDING'; code: string; message: string }
 export const MAX_MANIFEST_BYTES = 8 * 1024 * 1024

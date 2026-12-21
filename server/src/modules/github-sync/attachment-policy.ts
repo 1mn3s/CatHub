@@ -1,4 +1,5 @@
-import { digest } from './storage.js'
+import { checkLocalJson } from './json-budget.js'
+import { digest, stableId } from './storage.js'
 import { fail, type Policy, type SyncConfig } from './types.js'
 
 const extensions: Record<string, string[]> = { 'image/png': ['png'], 'image/jpeg': ['jpg', 'jpeg'], 'image/gif': ['gif'], 'image/webp': ['webp'] }
@@ -20,7 +21,7 @@ export function allowedImage(info: { name: string; mime: string; size: number },
 // An excluded payload becomes a stable portable placeholder. The source note is
 // never rewritten. Explicit policy uses the placeholder's stable identifier.
 export type InlineImage = (id: string, mime: string, bytes: Buffer) => string
-export function sanitize(value: unknown, config: SyncConfig, policy: (id: string) => Policy, videoContext = false, depth = 0, inline?: InlineImage): unknown {
+export function sanitize(value: unknown, config: SyncConfig, policy: (id: string) => Policy, videoContext = false, depth = 0, inline?: InlineImage, inlineCache?: Map<string,string>): unknown {
   if (depth > 100) return fail('INVALID_CONTENT', 'Conteúdo excede o limite de profundidade.')
   if (typeof value === 'string') {
     const placeholder = (raw: string) => `cathub-local:${digest(raw)}`
@@ -29,11 +30,22 @@ export function sanitize(value: unknown, config: SyncConfig, policy: (id: string
     if (/(?:file:\/\/|(?:^|[\s"'(])(?:[a-z]:[\\/]|\\\\)|(?:^|[\s"'(])\/(?:Users|home|tmp|var|mnt|Volumes|etc|usr|opt|root|media)\/)/i.test(value)) return placeholder(value)
     let result = value.replace(/data:([^;,\s]*)(?:;[^,\s]*)?,([a-z0-9+/=%\r\n-]+)/gi, (raw, mime: string, payload: string) => {
       const hash = digest(raw), id = `${hash.slice(0,8)}-${hash.slice(8,12)}-4${hash.slice(13,16)}-a${hash.slice(17,20)}-${hash.slice(20,32)}`
+      const cacheKey = `${hash}:${videoContext}`
+      const cached = inlineCache?.get(cacheKey)
+      if (cached) return cached
       const p = policy(id) === 'inherit' ? policy(hash) : policy(id)
-      if ((videoContext && p !== 'include') || p === 'local-only' || (!config.syncImages && p !== 'include') || !extensions[mime.toLowerCase()] || payload.length > Math.ceil(config.maxImageMb * 1024 * 1024 * 4/3) + 16) return placeholder(raw)
-      const bytes = Buffer.from(payload.replace(/\s/g, ''), 'base64')
-      if (imageMime(bytes) !== mime.toLowerCase() || bytes.length > config.maxImageMb * 1024 * 1024) return placeholder(raw)
-      return inline ? inline(id, mime.toLowerCase(), bytes) : raw
+      if (!/^data:[^,]*;base64,/i.test(raw) || !extensions[mime.toLowerCase()] || payload.length > Math.ceil(Math.min(25, config.maxImageMb) * 1024 * 1024 * 4/3) + 16) return placeholder(raw)
+      const encoded = payload.replace(/\s/g, '')
+      if (!/^[a-z0-9+/]*={0,2}$/i.test(encoded) || encoded.length % 4 !== 0) return placeholder(raw)
+      const bytes = Buffer.from(encoded, 'base64')
+      if (imageMime(bytes) !== mime.toLowerCase() || bytes.length > Math.min(25, config.maxImageMb) * 1024 * 1024) return placeholder(raw)
+      const contentId = stableId(`inline-image:${digest(bytes)}`)
+      const effective = policy(contentId) === 'inherit' ? p : policy(contentId)
+      if ((videoContext && effective !== 'include') || effective === 'local-only' || (!config.syncImages && effective !== 'include')) return placeholder(raw)
+      const result = inline ? inline(contentId, mime.toLowerCase(), bytes) : raw
+      // Only short references, never Base64 bodies or Buffers, are retained.
+      if (inline && inlineCache && inlineCache.size < 4096 && result.length < 256) inlineCache.set(cacheKey, result)
+      return result
     })
     // Bare base64 in plugin payloads is never implicitly exported, including
     // short signatures, URL-safe base64 and JSON-stringified nested payloads.
@@ -43,12 +55,13 @@ export function sanitize(value: unknown, config: SyncConfig, policy: (id: string
     }
     if (/^[\s]*[\[{]/.test(result)) {
       let parsed: unknown
+      checkLocalJson(result)
       try { parsed = JSON.parse(result) } catch { /* ordinary text */ }
-      if (parsed && typeof parsed === 'object') return JSON.stringify(sanitize(parsed, config, policy, videoContext, depth + 1, inline))
+      if (parsed && typeof parsed === 'object') return JSON.stringify(sanitize(parsed, config, policy, videoContext, depth + 1, inline, inlineCache))
     }
     return result
   }
-  if (Array.isArray(value)) return value.map(v => sanitize(v, config, policy, videoContext, depth + 1, inline))
+  if (Array.isArray(value)) return value.map(v => sanitize(v, config, policy, videoContext, depth + 1, inline, inlineCache))
   if (value && typeof value === 'object') {
     const obj = value as Record<string, unknown>
     if (obj.type === 'Buffer' && Array.isArray(obj.data)) return `cathub-local:${digest(JSON.stringify(obj))}`
@@ -57,7 +70,7 @@ export function sanitize(value: unknown, config: SyncConfig, policy: (id: string
       if (/^(?:__proto__|constructor|prototype)$/.test(key)) return fail('INVALID_CONTENT', 'Campo inválido no documento.')
       if (/^(?:password|access_token|refresh_token|client_secret|privateKey|authorization|apiKey|env|localPath|absolutePath|folderLock)$/i.test(key)) return [key, null]
       if (/^(?:bytes|buffer|binary|base64)$/i.test(key) && Array.isArray(v)) return [key, `cathub-local:${digest(JSON.stringify(v))}`]
-      return [key, sanitize(v, config, policy, video || /thumbnail|poster|preview/i.test(key), depth + 1, inline)]
+      return [key, sanitize(v, config, policy, video || /thumbnail|poster|preview/i.test(key), depth + 1, inline, inlineCache)]
     }))
   }
   return value

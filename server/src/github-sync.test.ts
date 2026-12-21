@@ -1,7 +1,7 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { createHash, randomUUID } from 'node:crypto'
-import { spawn } from 'node:child_process'
+import { spawn, execFileSync } from 'node:child_process'
 import { once } from 'node:events'
 import { mkdtempSync, mkdirSync, rmSync, readdirSync, readFileSync, statSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -11,6 +11,7 @@ import { sanitize, allowedImage } from './modules/github-sync/attachment-policy.
 import { defaults, type Manifest } from './modules/github-sync/types.js'
 import { validateManifest, validateRemoteOperation } from './modules/github-sync/transport.js'
 import { GitHubClient } from './modules/github-sync/github-client.js'
+import { checkLocalJson } from './modules/github-sync/json-budget.js'
 
 const png = Buffer.concat([Buffer.from([137,80,78,71,13,10,26,10]), Buffer.alloc(24)])
 class FakeGitHub {
@@ -580,6 +581,157 @@ test('GitHub Sync: isolated devices, Git Data, privacy, failure recovery and API
     visit(join(a.dir,'private')); visit(join(b.dir,'private'))
     assert.ok(!a.logs().includes('synthetic-access-token')); assert.ok(!b.logs().includes('synthetic-access-token'))
   })
+})
+
+test('large-note processing, readonly diagnostics and safe partial sync with 34 notes / 11 folders', {timeout:120000}, async t => {
+  const root=mkdtempSync(join(tmpdir(),'cathub-partial-')), remote=new FakeGitHub()
+  let a=await startDevice(root,'a',remote)
+  const b=await startDevice(root,'b',remote)
+  t.after(async()=>{
+    for (const d of [a,b]) {await d.rpc('stop');await once(d.child,'exit')}
+    rmSync(root,{recursive:true,force:true})
+  })
+  const emptyFiles=readdirSync(a.dir,{recursive:true})
+  assert.equal((await a.request('/diagnostics')).data.totalNotes,0)
+  assert.deepEqual(readdirSync(a.dir,{recursive:true}),emptyFiles)
+  await login(a); await login(b)
+  for (let i=0;i<11;i++) await a.rpc('seed',{id:`folder-${i}`,meta:{kind:'folder',icon:'folder'}})
+  for (let i=0;i<22;i++) await a.rpc('seed',{id:`small-${i}`,parentId:`folder-${i%11}`})
+  await a.rpc('seedSynthetic',{id:'large-text',size:8*1024*1024+100})
+  assert.equal((await a.request('/connect','POST',{repository:remote.repository,mode:'initialize'})).status,200)
+
+  await t.test('first sync publishes 33 and retains the rejected original without a tombstone or baseline',async()=>{
+    const result=await sync(a)
+    assert.equal(result.state,'partial');assert.equal(result.partial,true)
+    assert.equal(result.syncedNotes,33);assert.equal(result.pendingNotes,1)
+    assert.equal(result.noteIssues[0].code,'NOTE_TOO_LARGE')
+    assert.equal(Object.keys(remote.manifest().notes).length,33)
+    assert.equal(remote.manifest().notes['large-text'],undefined)
+    const profile=await a.rpc('profile')
+    assert.equal(JSON.parse(profile.config.baseline_json)['large-text'],undefined)
+    assert.equal(profile.pages.length,34)
+  })
+  await t.test('diagnostics are readonly and report size/path without bodies',async()=>{
+    const before=await a.rpc('profile'), files=readdirSync(join(a.dir,'private'),{recursive:true})
+    const result=await a.request('/diagnostics')
+    assert.equal(result.status,200);assert.equal(result.data.readOnly,true)
+    const large=result.data.notes.find((n:any)=>n.id==='large-text')
+    assert.equal(large.state,'TOO_LARGE');assert.ok(large.rawBytes>8*1024*1024)
+    assert.ok(large.estimatedWireBytes>8*1024*1024)
+    assert.deepEqual(large.path,['Synthetic large note'])
+    assert.ok(!JSON.stringify(result).includes('texto texto'))
+    assert.deepEqual(await a.rpc('profile'),before)
+    assert.deepEqual(readdirSync(join(a.dir,'private'),{recursive:true}),files)
+    const offline=JSON.parse(execFileSync(process.execPath,['--import','tsx','server/scripts/github-sync-diagnose.mjs',join(a.dir,'data','study-hub.sqlite'),before.config.user_id],{cwd:resolve(import.meta.dirname,'../..'),encoding:'utf8',windowsHide:true}))
+    assert.equal(offline.readOnly,true);assert.equal(offline.totalNotes,34)
+    assert.deepEqual(await a.rpc('profile'),before)
+  })
+  await t.test('second device receives the compatible library',async()=>{
+    assert.equal((await b.request('/connect','POST',{repository:remote.repository,mode:'import'})).status,200)
+    assert.equal((await sync(b)).state,'idle')
+    assert.equal((await b.rpc('profile')).pages.length,33)
+  })
+  await t.test('pending state survives restart without advancing its baseline',async()=>{
+    await a.rpc('stop');await once(a.child,'exit')
+    a=await startDevice(root,'a',remote)
+    const status=(await a.request('/status')).data
+    assert.equal(status.state,'partial');assert.equal(status.pendingNotes,1);assert.equal(status.syncedNotes,33)
+    await login(a)
+  })
+  await t.test('images above 8 MiB are extracted once and original stays byte-for-byte intact',async()=>{
+    await a.rpc('seedSynthetic',{id:'large-text',kind:'images',size:4*1024*1024,count:2})
+    const original=(await a.rpc('page',{id:'large-text'})).content_json
+    const diag=(await a.request('/diagnostics')).data.notes.find((n:any)=>n.id==='large-text')
+    assert.equal(diag.embeddedImages,2);assert.equal(diag.duplicateImages,1)
+    assert.ok(diag.estimatedWireBytes<2000)
+    const memoryBefore=await a.rpc('memory')
+    assert.equal((await sync(a)).state,'idle')
+    const memoryAfter=await a.rpc('memory')
+    t.diagnostic(`Synthetic >8 MiB image sync: RSS before=${memoryBefore.rss}, after=${memoryAfter.rss}, lifetime peak=${memoryAfter.maxRSS} KiB (includes seeding and diagnostics).`)
+    assert.equal((await a.rpc('page',{id:'large-text'})).content_json,original)
+    assert.equal(Object.keys(remote.manifest().attachments).length,1)
+    const ref=Object.values(remote.manifest().attachments)[0]
+    assert.equal(ref.size,4*1024*1024)
+    assert.equal((await sync(b)).state,'idle')
+    assert.equal(await b.rpc('uploadExists',{id:ref.id}),true)
+  })
+  await t.test('oversized existing note retains remote content, attachments and baseline even when policy changes',async()=>{
+    const before=remote.manifest(), baseline=JSON.parse((await a.rpc('profile')).config.baseline_json)
+    await a.rpc('seedSynthetic',{id:'large-text',size:9*1024*1024})
+    await a.request('/config','PUT',{syncImages:false})
+    await a.rpc('seed',{id:'small-0',text:'other note changes normally'})
+    const result=await sync(a)
+    assert.equal(result.state,'partial')
+    assert.deepEqual(remote.manifest().notes['large-text'],before.notes['large-text'])
+    assert.deepEqual(remote.manifest().attachments,before.attachments)
+    assert.equal(JSON.parse((await a.rpc('profile')).config.baseline_json)['large-text'],baseline['large-text'])
+    assert.ok(remote.manifest().notes['small-0'].hash!==before.notes['small-0'].hash)
+    assert.equal((await sync(b)).state,'idle')
+    assert.ok((await a.rpc('page',{id:'large-text'})).content_json.length>8*1024*1024)
+  })
+  await t.test('reprocessing recovers the note and malformed depth is isolated',async()=>{
+    await a.rpc('seed',{id:'large-text',text:'recovered'})
+    assert.equal((await a.request('/notes/large-text/reprocess','POST')).status,200)
+    assert.equal((await a.rpc('wait')).state,'idle')
+    await a.rpc('seedSynthetic',{id:'deep-note',kind:'deep'})
+    await a.rpc('seed',{id:'deep-child',parentId:'deep-note'})
+    const result=await sync(a)
+    assert.equal(result.state,'partial');assert.equal(result.pendingNotes,2)
+    assert.equal(result.noteIssues.find((n:any)=>n.id==='deep-note').code,'INVALID_CONTENT')
+    assert.equal(result.noteIssues.find((n:any)=>n.id==='deep-child').code,'BLOCKED_PARENT')
+    assert.equal(remote.manifest().notes['deep-note'],undefined)
+    assert.equal(remote.manifest().notes['deep-child'],undefined)
+  })
+  await t.test('wire envelope, local read limit and protected note diagnostics',async()=>{
+    await a.rpc('seedSynthetic',{id:'envelope-note',size:8*1024*1024-200})
+    await a.rpc('seedSynthetic',{id:'local-limit',size:24*1024*1024+1})
+    await a.rpc('seed',{id:'locked-note',content:{type:'doc',attrs:{folderLock:{alg:'scrypt-v1',salt:'0'.repeat(32),hash:'0'.repeat(128)}},content:[{type:'paragraph'}]}})
+    const result=await sync(a)
+    assert.equal(result.noteIssues.find((n:any)=>n.id==='envelope-note').code,'NOTE_TOO_LARGE')
+    assert.equal(result.noteIssues.find((n:any)=>n.id==='local-limit').code,'LOCAL_NOTE_TOO_LARGE')
+    const diag=(await a.request('/diagnostics')).data
+    assert.equal(diag.notes.find((n:any)=>n.id==='locked-note').locked,true)
+    const op=JSON.parse(remote.blobs.get(remote.files().get('cathub/notes/locked-note.json')!)!.toString())
+    assert.equal(op.record.page.content.attrs?.folderLock,undefined)
+  })
+  await t.test('unsupported documents and interruption do not block compatible changes or modify originals',async()=>{
+    await a.rpc('seed',{id:'unsupported-note',content:{type:'doc',content:[{type:'unsupported-plugin',attrs:{binary:[1,2,3]}}]}})
+    const before=await a.rpc('page',{id:'unsupported-note'})
+    assert.equal((await a.rpc('interruptScan')).checks,3)
+    assert.deepEqual(await a.rpc('page',{id:'unsupported-note'}),before)
+    const result=await sync(a)
+    assert.equal(result.state,'partial')
+    assert.equal(result.noteIssues.find((n:any)=>n.id==='unsupported-note').code,'INVALID_CONTENT')
+    assert.equal(remote.manifest().notes['unsupported-note'],undefined)
+    assert.deepEqual(await a.rpc('page',{id:'unsupported-note'}),before)
+  })
+  await t.test('a blocked descendant keeps its previous remote ancestor alive',async()=>{
+    await a.rpc('seed',{id:'held-parent'})
+    await a.rpc('seed',{id:'held-child',parentId:'held-parent'})
+    await sync(a)
+    const previous=remote.manifest()
+    await a.rpc('seedSynthetic',{id:'held-child',parentId:'held-parent',size:9*1024*1024})
+    await a.rpc('delete',{id:'held-parent'})
+    const result=await sync(a)
+    assert.equal(result.noteIssues.find((n:any)=>n.id==='held-parent').code,'BLOCKED_CHILD')
+    assert.deepEqual(remote.manifest().notes['held-parent'],previous.notes['held-parent'])
+    assert.deepEqual(remote.manifest().notes['held-child'],previous.notes['held-child'])
+  })
+})
+
+test('JSON input budget handles escaped quotes and nested plugin JSON; content-ID policies remain effective', () => {
+  const braces='['.repeat(150)
+  assert.doesNotThrow(()=>checkLocalJson(JSON.stringify({text:`quoted \\" ${braces}`})))
+  assert.throws(()=>checkLocalJson('['.repeat(101)+'0'+']'.repeat(101)),/profundidade/)
+  const nested='['.repeat(101)+'0'+']'.repeat(101)
+  assert.throws(()=>sanitize({plugin:nested},defaults,()=> 'inherit'),/profundidade/)
+  const raw=`data:image/png;base64,${png.toString('base64')}`
+  let id=''
+  sanitize(raw,defaults,()=> 'inherit',false,0,(key)=>{id=key;return `/api/uploads/${key}`})
+  assert.ok(id)
+  assert.match(String(sanitize(raw,defaults,key=>key===id?'local-only':'inherit',false,0,()=>{throw Error('excluded image extracted')})),/^cathub-local:/)
+  assert.equal(sanitize(raw,{...defaults,syncImages:false},key=>key===id?'include':'inherit',false,0,key=>`/api/uploads/${key}`),`/api/uploads/${id}`)
+  assert.match(String(sanitize('data:image/png;base64,AAAA!!!!',defaults,()=> 'inherit')),/^cathub-local:/)
 })
 
 test('embedded binary exclusions, portable references, thumbnails and malicious manifests', async () => {

@@ -225,6 +225,8 @@ export function GitHubSyncProvider({
         if (!silent) {
           if (confirmed.state === 'conflict' || confirmed.conflicts > 0) {
             message('Sincronização concluída com conflitos para revisar.')
+          } else if (confirmed.state === 'partial') {
+            message(`Sincronização parcial: ${confirmed.pendingNotes || 0} nota(s) pendente(s).`)
           } else if (confirmed.state === 'idle') {
             message('Sincronização com o GitHub concluída.')
           }
@@ -460,7 +462,7 @@ export function GitHubSyncProvider({
     const prev = prevStateRef.current
     prevStateRef.current = status.state
     if (prev === 'syncing' && status.state !== 'syncing') {
-      if (status.state === 'idle' || status.state === 'conflict') {
+      if (status.state === 'idle' || status.state === 'conflict' || status.state === 'partial') {
         void refreshLibraryAfterSync()
       }
     }

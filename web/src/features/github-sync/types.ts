@@ -2,6 +2,7 @@ export type GitHubSyncState =
   | 'disconnected'
   | 'idle'
   | 'syncing'
+  | 'partial'
   | 'offline'
   | 'conflict'
   | 'error'
@@ -100,11 +101,29 @@ export type GitHubSyncStatusPayload = {
   lastSyncAt: string | null
   pendingUploads: number
   pendingDownloads: number
+  partial?: boolean
+  syncedNotes?: number
+  pendingNotes?: number
+  noteIssues?: Array<{ id: string; state: 'TOO_LARGE' | 'FAILED' | 'PENDING'; code: string; message: string }>
   conflicts: number
   progress: GitHubSyncProgress | null
   error: string | null
   errorCode?: string | null
   config: GitHubSyncConfig
+}
+
+export type GitHubStorageDiagnostics = {
+  readOnly: true
+  totalNotes: number
+  rawBytes: number
+  notes: Array<{
+    id: string; title: string; path: string[]; rawBytes: number; estimatedWireBytes: number | null
+    embeddedImages: number; embeddedBytes: number; duplicateImages: number
+    detectedDataUrls: number; embeddedEncodedBytes: number; unsupportedDataUrls: number
+    attachments: number; localOnlyPlaceholders: number; locked: boolean
+    state: 'SYNCED' | 'PENDING' | 'LOCAL_ONLY' | 'TOO_LARGE' | 'FAILED'
+    code: string | null; message: string | null
+  }>
 }
 
 export type GitHubAuthStartResponse = {

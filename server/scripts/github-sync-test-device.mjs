@@ -73,7 +73,45 @@ process.on('message', async message => {
     }
     else if (action === 'revision') { const page=getPage(data.id,uid); const {insertPageRevision}=await import('../src/modules/library/repository.ts'); insertPageRevision({id:'revision-'+data.id,page_id:data.id,user_id:uid,title:page.title,content_json:page.content_json,plain_text:page.plain_text,reason:'test',created_at:new Date().toISOString()}); result=true }
     else if (action === 'profile') result = {uid, config: db.prepare('SELECT * FROM github_sync_config WHERE user_id=?').get(uid), pages: db.prepare('SELECT id,title FROM pages WHERE user_id=?').all(uid), policies: db.prepare('SELECT * FROM github_sync_policies WHERE user_id=?').all(uid), conflicts: db.prepare('SELECT * FROM github_sync_conflicts WHERE user_id=?').all(uid), history: db.prepare('SELECT * FROM note_snapshots WHERE user_id=?').all(uid), exports: db.prepare('SELECT * FROM github_sync_exports WHERE user_id=?').all(uid) }
-    else if (action === 'memory') result = process.memoryUsage()
+    else if (action === 'memory') result = { ...process.memoryUsage(), maxRSS: process.resourceUsage().maxRSS }
+    else if (action === 'benchScan') {
+      globalThis.gc?.()
+      const before = { ...process.memoryUsage(), maxRSS: process.resourceUsage().maxRSS }
+      const {LocalLibrary}=await import('../src/modules/github-sync/repository.ts')
+      const {defaults}=await import('../src/modules/github-sync/types.ts')
+      const library=new LocalLibrary(uid,'11111111-1111-4111-8111-111111111111',defaults,'synthetic-benchmark')
+      const started=performance.now()
+      const scan=await library.scan(()=>{})
+      const elapsedMs=performance.now()-started
+      const after={...process.memoryUsage(),maxRSS:process.resourceUsage().maxRSS}
+      globalThis.gc?.()
+      result={before,after,retained:process.memoryUsage(),elapsedMs,notes:scan.notes.size,issues:scan.issues?.size || 0}
+    }
+    else if (action === 'interruptScan') {
+      const {LocalLibrary}=await import('../src/modules/github-sync/repository.ts')
+      const {defaults}=await import('../src/modules/github-sync/types.ts')
+      const library=new LocalLibrary(uid,'11111111-1111-4111-8111-111111111111',defaults,'synthetic-interruption')
+      let checks=0
+      try {await library.scan(()=>{if(++checks===3)throw new DOMException('Synthetic interruption','AbortError')})}
+      catch(error){if(error.name!=='AbortError')throw error}
+      result={checks}
+    }
+    else if (action === 'seedSynthetic') {
+      const old = getPage(data.id, uid), timestamp = new Date().toISOString()
+      let content
+      if (data.kind === 'images') {
+        const bytes = Buffer.alloc(data.size, 7)
+        Buffer.from([137,80,78,71,13,10,26,10]).copy(bytes)
+        const src = `data:image/png;base64,${bytes.toString('base64')}`
+        content = { type: 'doc', content: Array.from({length:data.count || 2}, () => ({type:'image',attrs:{src}})) }
+      } else if (data.kind === 'deep') {
+        content = {type:'doc',content:[]}
+        let node=content
+        for (let i=0;i<120;i++) {node.content=[{type:'paragraph',content:[]}];node=node.content[0]}
+      } else content = { type:'doc',content:[{type:'paragraph',content:[{type:'text',text:'texto '.repeat(Math.ceil(data.size / 6)).slice(0,data.size)}]}] }
+      upsertPageExact({id:data.id,user_id:uid,parent_id:data.parentId || null,title:data.title || 'Synthetic large note',content_json:JSON.stringify(content),plain_text:'',tags_json:'[]',pinned:0,created_at:old?.created_at || timestamp,updated_at:timestamp})
+      result=true
+    }
     else if (action === 'seed') {
       const old = getPage(data.id, uid), timestamp = new Date().toISOString()
       upsertPageExact({ id: data.id, user_id: uid, parent_id: data.parentId || null, title: data.title || 'Synthetic note', content_json: JSON.stringify(data.content || { type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text: data.text || 'Synthetic test content' }] }] }), plain_text: data.text || '', tags_json: '[]', pinned: 0, created_at: old?.created_at || timestamp, updated_at: timestamp })

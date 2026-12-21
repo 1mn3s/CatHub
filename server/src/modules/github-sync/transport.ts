@@ -6,6 +6,7 @@ import { digest, stableJson, type Staging } from './storage.js'
 import { extractAttachmentRefs, sanitize } from './attachment-policy.js'
 import { recordHash, validateOperation, UUID } from '../sync/folder-model.js'
 import { normalizeDoc } from '../../content.js'
+import { checkWireBytes } from './note-processing.js'
 import { LocalWorkspaceService } from '../local-workspace/service.js'
 import { defaults, fail, gitSha, MANIFEST_PATH, MAX_MANIFEST_BYTES, MAX_NOTE_BYTES, safeId, sha256, SyncError, type Manifest, type Remote, type Operation } from './types.js'
 
@@ -139,6 +140,8 @@ export class GitHubTransport {
       this.client.signal?.throwIfAborted()
       await this.client.privateRepository(this.repository)
       const bytes = await load()
+      if (path.startsWith('cathub/notes/')) checkWireBytes(bytes.length)
+      if (path === MANIFEST_PATH && bytes.length > MAX_MANIFEST_BYTES) fail('LIMIT_EXCEEDED', 'Manifesto excede o limite seguro.', 413)
       const hash = digest(bytes)
       let sha = cache[hash]
       if (sha) reused = true
