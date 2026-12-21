@@ -11,6 +11,7 @@ import {
   Menu,
   X,
   ChevronRight,
+  ChevronsDownUp,
   Pin,
   Trash2,
   AlertCircle,
@@ -60,6 +61,13 @@ import { GuidedBackupRestoreDialog } from './features/settings/GuidedBackupResto
 import { SidebarTools } from './components/SidebarTools'
 import { Logo } from './components/Logo'
 import { TreeItem } from './features/library/PageTree'
+import {
+  expandTreeNodes,
+  persistExpandedTreeIds,
+  pruneExpandedTreeIds,
+  readExpandedTreeIds,
+  toggleTreeNodeExpanded
+} from './features/library/pageTreeState'
 import { LearningProvider, LearningIndicator, useLearning } from './features/learning/LearningContext'
 import { LibraryHome, libraryIcon } from './features/library/LibraryHome'
 import { NoteIconDialog } from './features/library/NoteIconDialog'
@@ -376,7 +384,7 @@ export default function App() {
   const [favoritesOnly, setFavoritesOnly] = useState(false)
   const focused = !!selected && editorPreferences.mode === 'focus'
   const [searchBusy, setSearchBusy] = useState(false)
-  const [collapsed, setCollapsed] = useState<Set<string>>(new Set()),
+  const [expanded, setExpanded] = useState<Set<string>>(() => readExpandedTreeIds()),
     [saveState, setSaveState] = useState<SaveStatus>('saved')
   const [alert, setAlert] = useState(''),
     [toastAction, setToastAction] = useState<{ label: string; run: () => void } | null>(null),
@@ -1330,11 +1338,7 @@ export default function App() {
         if (request !== pageRequest.current) return
         await openPage(r.page.id)
         if (parentId) {
-          setCollapsed((prev) => {
-            const s = new Set(prev)
-            s.delete(parentId)
-            return s
-          })
+          setExpanded((prev) => expandTreeNodes(prev, [parentId]))
         }
       } catch (e) {
         message(e instanceof Error ? e.message : 'Não foi possível criar a página')
@@ -1726,7 +1730,7 @@ export default function App() {
     const walk = (list: PageMeta[]) => {
       for (const item of list) {
         ids.push(item.id)
-        if (!collapsed.has(item.id)) {
+        if (expanded.has(item.id)) {
           const kids = childrenMap.get(item.id)
           if (kids?.length) walk(kids)
         }
@@ -1734,7 +1738,42 @@ export default function App() {
     }
     walk(roots)
     return ids
-  }, [query, favoritesOnly, roots, collapsed, childrenMap])
+  }, [query, favoritesOnly, roots, expanded, childrenMap])
+
+  const lastRevealedPageRef = useRef<string | null>(null)
+  useEffect(() => {
+    persistExpandedTreeIds(expanded)
+  }, [expanded])
+
+  useEffect(() => {
+    if (libraryLoading) return
+    const existing = new Set(pages.map((p) => p.id))
+    setExpanded((prev) => pruneExpandedTreeIds(prev, existing))
+  }, [libraryLoading, pages])
+
+  useEffect(() => {
+    if (!current?.id) {
+      lastRevealedPageRef.current = null
+      return
+    }
+    if (current.parentId && !pageById.has(current.parentId)) return
+    const revealKey = `${current.id}:${current.parentId ?? ''}`
+    if (lastRevealedPageRef.current === revealKey) return
+    lastRevealedPageRef.current = revealKey
+    if (!noteAncestors.length) return
+    setExpanded((prev) => expandTreeNodes(prev, noteAncestors.map((item) => item.id)))
+  }, [current?.id, current?.parentId, noteAncestors, pageById])
+
+  const handleToggleTreeExpand = useCallback(
+    (id: string) => {
+      setExpanded((prev) => toggleTreeNodeExpanded(prev, id, childrenMap))
+    },
+    [childrenMap]
+  )
+
+  const handleExpandTreeNode = useCallback((id: string) => {
+    setExpanded((prev) => expandTreeNodes(prev, [id]))
+  }, [])
 
   useEffect(() => {
     const existing = new Set(pages.map((p) => p.id))
@@ -1909,11 +1948,7 @@ export default function App() {
           body: JSON.stringify({ id: created.page.id, kind: 'folder', icon: 'folder' })
         })
         if (treeDialog.parentId) {
-          setCollapsed((prev) => {
-            const next = new Set(prev)
-            next.delete(treeDialog.parentId!)
-            return next
-          })
+          setExpanded((prev) => expandTreeNodes(prev, [treeDialog.parentId!]))
         }
         await refreshList()
         message(`Pasta "${trimmed}" criada.`)
@@ -3016,6 +3051,17 @@ export default function App() {
           >
             <span>{favoritesOnly ? 'Favoritos' : 'Arquivos'}</span>
             <div className="sidebar-section-actions">
+              {expanded.size > 0 && (
+                <button
+                  type="button"
+                  className="icon-btn sm"
+                  title="Recolher todas as pastas e subnotas"
+                  aria-label="Recolher todas as pastas e subnotas"
+                  onClick={() => setExpanded(new Set())}
+                >
+                  <ChevronsDownUp size={16} />
+                </button>
+              )}
               <button
                 type="button"
                 className={`icon-btn sm ${treeSelectMode || treeSelected.size > 0 ? 'active-action' : ''}`}
@@ -3311,8 +3357,9 @@ export default function App() {
                     onMove={handleTreeMove}
                     onDropFiles={handleTreeDropFiles}
                     onContextMenu={handleTreeContextMenu}
-                    collapsed={collapsed}
-                    setCollapsed={setCollapsed}
+                    expanded={expanded}
+                    onToggleExpand={handleToggleTreeExpand}
+                    onExpand={handleExpandTreeNode}
                   />
                 )
               })

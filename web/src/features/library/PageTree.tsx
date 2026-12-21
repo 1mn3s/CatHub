@@ -21,8 +21,9 @@ export const TreeItem = memo(function TreeItem({
   onMove,
   onDropFiles,
   onContextMenu,
-  collapsed,
-  setCollapsed
+  expanded,
+  onToggleExpand,
+  onExpand
 }: {
   page: PageMeta
   pages: PageMeta[]
@@ -39,8 +40,9 @@ export const TreeItem = memo(function TreeItem({
   onMove: (ids: string[], parentId: string | null) => void
   onDropFiles?: (transfer: DataTransfer, parentId: string) => void
   onContextMenu?: (page: PageMeta, x: number, y: number) => void
-  collapsed: Set<string>
-  setCollapsed: (val: Set<string>) => void
+  expanded: Set<string>
+  onToggleExpand: (id: string) => void
+  onExpand: (id: string) => void
 }) {
   const [dropTarget, setDropTarget] = useState(false)
   const expandTimer = useRef<number | undefined>(undefined)
@@ -53,7 +55,7 @@ export const TreeItem = memo(function TreeItem({
       .sort((a, b) => Number(b.pinned) - Number(a.pinned) || a.title.localeCompare(b.title))
   }, [childrenMap, pages, page.id])
   const isSealed = Boolean(page.locked && !page.unlocked)
-  const folded = isSealed || collapsed.has(page.id),
+  const folded = isSealed || !expanded.has(page.id),
     Icon = libraryIcon(page, metadata)
 
   useEffect(() => () => window.clearTimeout(expandTimer.current), [])
@@ -118,9 +120,7 @@ export const TreeItem = memo(function TreeItem({
           setDropTarget(true)
           if (folded && children.length && expandTimer.current === undefined) {
             expandTimer.current = window.setTimeout(() => {
-              const next = new Set(collapsed)
-              next.delete(page.id)
-              setCollapsed(next)
+              onExpand(page.id)
               expandTimer.current = undefined
             }, 600)
           }
@@ -140,31 +140,26 @@ export const TreeItem = memo(function TreeItem({
           if (ids.length) {
             if (canMoveTo(ids, page.id, pages)) {
               onMove(ids, page.id)
-              const next = new Set(collapsed)
-              next.delete(page.id)
-              setCollapsed(next)
+              onExpand(page.id)
             }
             return
           }
           if (onDropFiles && (event.dataTransfer.items?.length || event.dataTransfer.files?.length)) {
             onDropFiles(event.dataTransfer, page.id)
-            const next = new Set(collapsed)
-            next.delete(page.id)
-            setCollapsed(next)
+            onExpand(page.id)
           }
         }}
       >
         <button
           className="fold-btn"
           aria-label={isSealed ? 'Pasta protegida por senha' : folded ? 'Expandir' : 'Recolher'}
+          aria-expanded={children.length ? !folded : undefined}
           onClick={() => {
             if (isSealed) {
               onSelect(page.id)
               return
             }
-            const next = new Set(collapsed)
-            next.has(page.id) ? next.delete(page.id) : next.add(page.id)
-            setCollapsed(next)
+            onToggleExpand(page.id)
           }}
           disabled={!children.length && !isSealed}
         >
@@ -250,8 +245,9 @@ export const TreeItem = memo(function TreeItem({
             onMove={onMove}
             onDropFiles={onDropFiles}
             onContextMenu={onContextMenu}
-            collapsed={collapsed}
-            setCollapsed={setCollapsed}
+            expanded={expanded}
+            onToggleExpand={onToggleExpand}
+            onExpand={onExpand}
           />
         ))}
     </div>
