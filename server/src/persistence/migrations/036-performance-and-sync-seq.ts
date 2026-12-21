@@ -138,17 +138,27 @@ export const performanceAndSyncSeq: Migration = {
       END;
     `)
 
-    const insertRef = db.prepare(
-      'INSERT OR IGNORE INTO page_attachment_refs(user_id, url, page_id) VALUES (?, ?, ?)'
-    )
-    for (const row of db.prepare('SELECT id, user_id, content_json FROM pages').iterate() as Iterable<{
+    const pendingRefs: Array<[string, string, string]> = []
+    for (const row of db
+      .prepare(
+        `SELECT id, user_id, content_json FROM pages
+         WHERE instr(content_json, '/api/uploads/') > 0
+            OR instr(content_json, '/api/workspace/assets/') > 0`
+      )
+      .iterate() as Iterable<{
       id: string
       user_id: string
       content_json: string
     }>) {
       for (const url of extractAttachmentUrlsFromContent(row.content_json)) {
-        insertRef.run(row.user_id, url, row.id)
+        pendingRefs.push([row.user_id, url, row.id])
       }
+    }
+    const insertRef = db.prepare(
+      'INSERT OR IGNORE INTO page_attachment_refs(user_id, url, page_id) VALUES (?, ?, ?)'
+    )
+    for (const [userId, url, pageId] of pendingRefs) {
+      insertRef.run(userId, url, pageId)
     }
 
     // Backfill monotonic sync change log for existing rows

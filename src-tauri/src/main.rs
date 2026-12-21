@@ -245,32 +245,102 @@ fn resolve_log_file(data_dir: &Path) -> PathBuf {
     data_dir.join("logs").join("cathub-debug.log")
 }
 
+fn epoch_secs() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0)
+}
+
 fn append_desktop_log(log_file: &Path, level: &str, message: &str) {
     if let Some(parent) = log_file.parent() {
         let _ = fs::create_dir_all(parent);
     }
     if let Ok(mut file) = OpenOptions::new().create(true).append(true).open(log_file) {
-        let secs = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map(|d| d.as_secs())
-            .unwrap_or(0);
         let _ = writeln!(
             file,
             "[epoch:{}] [{}] [desktop.tauri] {}",
-            secs, level, message
+            epoch_secs(),
+            level,
+            message
         );
     }
 }
 
-fn log_error(message: &str) {
+fn log_error_in(data_dir: Option<&Path>, message: &str) {
     let dir = app_base_dir();
     let _ = fs::create_dir_all(&dir);
     let path = dir.join("cathub-desktop-error.log");
     if let Ok(mut file) = OpenOptions::new().create(true).append(true).open(path) {
-        let _ = writeln!(file, "{}", message);
+        let _ = writeln!(file, "[epoch:{}] {}", epoch_secs(), message);
     }
-    let debug_log = resolve_log_file(&dir.join("data"));
+    let resolved_data = data_dir
+        .map(|p| p.to_path_buf())
+        .unwrap_or_else(|| dir.join("data"));
+    let debug_log = resolve_log_file(&resolved_data);
     append_desktop_log(&debug_log, "ERROR", message);
+}
+
+fn log_error(message: &str) {
+    log_error_in(None, message);
+}
+
+fn read_log_tail(path: &Path, max_lines: usize, max_bytes: usize) -> String {
+    let Ok(bytes) = fs::read(path) else {
+        return String::new();
+    };
+    let slice = if bytes.len() > max_bytes {
+        &bytes[bytes.len() - max_bytes..]
+    } else {
+        &bytes[..]
+    };
+    let text = String::from_utf8_lossy(slice);
+    let lines: Vec<&str> = text
+        .lines()
+        .map(str::trim_end)
+        .filter(|line| !line.trim().is_empty())
+        .collect();
+    let start = lines.len().saturating_sub(max_lines);
+    lines[start..].join("\n")
+}
+
+#[cfg(windows)]
+fn show_fatal_error_dialog(message: &str) {
+    if std::env::var("CATHUB_NO_ERROR_DIALOG").ok().as_deref() == Some("1") {
+        return;
+    }
+    use std::ffi::OsStr;
+    use std::os::windows::ffi::OsStrExt;
+    use windows::core::PCWSTR;
+    use windows::Win32::UI::WindowsAndMessaging::{MessageBoxW, MB_ICONERROR, MB_OK};
+
+    let log_path = app_base_dir().join("cathub-desktop-error.log");
+    let full = format!(
+        "Não foi possível iniciar o CatHub.\n\n{}\n\nLog de diagnóstico:\n{}",
+        message,
+        log_path.display()
+    );
+    let title: Vec<u16> = OsStr::new("CatHub — Erro ao iniciar")
+        .encode_wide()
+        .chain(std::iter::once(0))
+        .collect();
+    let body: Vec<u16> = OsStr::new(&full)
+        .encode_wide()
+        .chain(std::iter::once(0))
+        .collect();
+    unsafe {
+        let _ = MessageBoxW(
+            None,
+            PCWSTR::from_raw(body.as_ptr()),
+            PCWSTR::from_raw(title.as_ptr()),
+            MB_OK | MB_ICONERROR,
+        );
+    }
+}
+
+#[cfg(not(windows))]
+fn show_fatal_error_dialog(message: &str) {
+    eprintln!("CatHub — Erro ao iniciar: {}", message);
 }
 
 fn safe_relative_path(raw: &str) -> Result<PathBuf, String> {
@@ -397,6 +467,80 @@ fn load_paths_config() -> PathsConfig {
     PathsConfig::default()
 }
 
+fn runtime_is_ready(dir: &Path) -> bool {
+    dir.join(".ready").is_file()
+        && dir.join(NODE_BIN).is_file()
+        && dir.join("server/dist/index.js").is_file()
+        && dir.join("web/dist/index.html").is_file()
+}
+
+fn remove_dir_all_with_retry(path: &Path, attempts: usize) -> io::Result<()> {
+    let mut last_err = None;
+    for attempt in 0..attempts {
+        match fs::remove_dir_all(path) {
+            Ok(()) => return Ok(()),
+            Err(err) if err.kind() == io::ErrorKind::NotFound => return Ok(()),
+            Err(err) => {
+                last_err = Some(err);
+                if attempt + 1 < attempts {
+                    thread::sleep(Duration::from_millis(120 + (attempt as u64) * 80));
+                }
+            }
+        }
+    }
+    Err(last_err.unwrap_or_else(|| io::Error::other("Falha ao remover diretório")))
+}
+
+fn rename_dir_with_retry(from: &Path, to: &Path, attempts: usize) -> io::Result<()> {
+    let mut last_err = None;
+    for attempt in 0..attempts {
+        match fs::rename(from, to) {
+            Ok(()) => return Ok(()),
+            Err(err) => {
+                let retryable = matches!(
+                    err.kind(),
+                    io::ErrorKind::PermissionDenied | io::ErrorKind::AlreadyExists
+                ) || matches!(err.raw_os_error(), Some(5) | Some(32) | Some(33) | Some(183));
+                last_err = Some(err);
+                if !retryable || attempt + 1 >= attempts {
+                    break;
+                }
+                let backoff = (100 + (attempt as u64) * 50).min(450);
+                thread::sleep(Duration::from_millis(backoff));
+            }
+        }
+    }
+    Err(last_err.unwrap_or_else(|| io::Error::other("Falha ao renomear diretório")))
+}
+
+fn prune_old_runtimes(runtimes_dir: &Path, active_target: &Path) {
+    let now = std::time::SystemTime::now();
+    let stale_temp_age = Duration::from_secs(600);
+    if let Ok(entries) = fs::read_dir(runtimes_dir) {
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if path == active_target || !path.is_dir() {
+                continue;
+            }
+            let name = entry.file_name();
+            let name_str = name.to_string_lossy();
+            // Never delete an active/recent staging or fallback directory belonging to another process.
+            if name_str.contains(".tmp-") || name_str.contains(".old-") {
+                let is_stale = fs::metadata(&path)
+                    .and_then(|m| m.modified())
+                    .ok()
+                    .and_then(|modified| now.duration_since(modified).ok())
+                    .map(|age| age >= stale_temp_age)
+                    .unwrap_or(false);
+                if !is_stale {
+                    continue;
+                }
+            }
+            let _ = fs::remove_dir_all(path);
+        }
+    }
+}
+
 fn ensure_embedded_runtime(paths_cfg: &PathsConfig) -> Result<PathBuf, String> {
     let hash = RUNTIME_HASH.trim();
     let runtimes_dir = paths_cfg
@@ -406,47 +550,70 @@ fn ensure_embedded_runtime(paths_cfg: &PathsConfig) -> Result<PathBuf, String> {
     fs::create_dir_all(&runtimes_dir)
         .map_err(|e| format!("Falha ao criar diretório de runtime: {}", e))?;
     let target = runtimes_dir.join(hash);
-    let ready_marker = target.join(".ready");
-    if ready_marker.is_file()
-        && target.join(NODE_BIN).is_file()
-        && target.join("server/dist/index.js").is_file()
-        && target.join("web/dist/index.html").is_file()
-    {
+    if runtime_is_ready(&target) {
+        return Ok(target);
+    }
+
+    // Serialize extraction/activation/pruning across concurrent CatHub instances
+    // so one process never deletes another process's staging folder or races on rename.
+    let lock_path = runtimes_dir.join(".runtime.lock");
+    let lock_file = OpenOptions::new()
+        .create(true)
+        .read(true)
+        .write(true)
+        .open(&lock_path)
+        .map_err(|e| format!("Falha ao abrir lock do runtime: {}", e))?;
+    lock_file
+        .lock()
+        .map_err(|e| format!("Falha ao sincronizar extração do runtime: {}", e))?;
+
+    // Re-check after acquiring the cross-process lock: another instance may have finished extracting.
+    if runtime_is_ready(&target) {
         return Ok(target);
     }
 
     let staging = runtimes_dir.join(format!("{}.tmp-{}", hash, std::process::id()));
-    let _ = fs::remove_dir_all(&staging);
+    let _ = remove_dir_all_with_retry(&staging, 4);
     fs::create_dir_all(&staging)
         .map_err(|e| format!("Falha ao criar staging do runtime: {}", e))?;
     if let Err(err) = unpack_bundle(&staging) {
-        let _ = fs::remove_dir_all(&staging);
+        let _ = remove_dir_all_with_retry(&staging, 3);
         return Err(err);
     }
-    fs::write(&staging.join(".ready"), hash)
+    fs::write(staging.join(".ready"), hash)
         .map_err(|e| format!("Falha ao finalizar extração do runtime: {}", e))?;
 
     if target.exists() {
-        let _ = fs::remove_dir_all(&target);
-    }
-    if let Err(err) = fs::rename(&staging, &target) {
-        if target.join(".ready").is_file() {
-            let _ = fs::remove_dir_all(&staging);
+        if runtime_is_ready(&target) {
+            let _ = remove_dir_all_with_retry(&staging, 3);
             return Ok(target);
         }
-        let _ = fs::remove_dir_all(&staging);
+        if remove_dir_all_with_retry(&target, 6).is_err() && target.exists() {
+            let displaced = runtimes_dir.join(format!("{}.old-{}", hash, std::process::id()));
+            let _ = rename_dir_with_retry(&target, &displaced, 6);
+        }
+    }
+
+    if let Err(err) = rename_dir_with_retry(&staging, &target, 24) {
+        if runtime_is_ready(&target) {
+            let _ = remove_dir_all_with_retry(&staging, 3);
+            return Ok(target);
+        }
+        // On Windows, real-time antivirus scanners can keep holding a handle on
+        // staging/node.exe past the retry window, blocking directory rename with
+        // os error 5 even though the extracted runtime in staging is complete and runnable.
+        if runtime_is_ready(&staging) {
+            log_error(&format!(
+                "Aviso: falha ao renomear runtime para {:?} ({}); executando diretamente de {:?}",
+                target, err, staging
+            ));
+            return Ok(staging);
+        }
+        let _ = remove_dir_all_with_retry(&staging, 3);
         return Err(format!("Falha ao ativar runtime: {}", err));
     }
 
-    // Prune older runtime versions automatically to save disk space.
-    if let Ok(entries) = fs::read_dir(&runtimes_dir) {
-        for entry in entries.flatten() {
-            let path = entry.path();
-            if path != target && path.is_dir() {
-                let _ = fs::remove_dir_all(path);
-            }
-        }
-    }
+    prune_old_runtimes(&runtimes_dir, &target);
     Ok(target)
 }
 
@@ -544,17 +711,23 @@ fn main() {
         log_error(&format!("RUST PANIC: {}", info));
     }));
 
-    let app = tauri::Builder::default()
+    let app = match tauri::Builder::default()
         .setup(|app| {
             let paths_cfg = load_paths_config();
-            let runtime_dir = ensure_embedded_runtime(&paths_cfg).map_err(|err| {
-                log_error(&err);
-                err
-            })?;
             let data_dir = resolve_data_dir(&paths_cfg).map_err(|err| {
                 log_error(&err);
                 err
             })?;
+            let mut runtime_dir = ensure_embedded_runtime(&paths_cfg).map_err(|err| {
+                log_error_in(Some(&data_dir), &err);
+                err
+            })?;
+            if !runtime_is_ready(&runtime_dir) {
+                runtime_dir = ensure_embedded_runtime(&paths_cfg).map_err(|err| {
+                    log_error_in(Some(&data_dir), &err);
+                    err
+                })?;
+            }
             let log_file = resolve_log_file(&data_dir);
             append_desktop_log(
                 &log_file,
@@ -638,18 +811,33 @@ fn main() {
             cmd.process_group(0);
 
             let child = cmd.spawn().map_err(|err| {
-                let msg = format!("Falha ao iniciar o servidor embutido: {}", err);
-                log_error(&msg);
+                let msg = format!(
+                    "Falha ao iniciar o servidor embutido ({:?}): {}",
+                    runtime_dir.join(NODE_BIN),
+                    err
+                );
+                log_error_in(Some(&data_dir), &msg);
                 msg
             })?;
             let backend = Backend::new(child, port, shutdown_token);
-            let deadline = Instant::now() + Duration::from_secs(25);
+            let deadline = Instant::now() + Duration::from_secs(45);
             loop {
                 if let Ok(mut guard) = backend.child.lock() {
                     if let Some(child) = guard.as_mut() {
-                        if child.try_wait()?.is_some() {
-                            let msg = "O servidor embutido encerrou durante a inicialização.";
-                            log_error(msg);
+                        if let Some(status) = child.try_wait()? {
+                            let tail = read_log_tail(&runtime_log, 16, 2048);
+                            let msg = if tail.is_empty() {
+                                format!(
+                                    "O servidor embutido encerrou durante a inicialização (status: {}).",
+                                    status
+                                )
+                            } else {
+                                format!(
+                                    "O servidor embutido encerrou durante a inicialização (status: {}).\nÚltimas linhas de cathub-runtime.log:\n{}",
+                                    status, tail
+                                )
+                            };
+                            log_error_in(Some(&data_dir), &msg);
                             return Err(msg.into());
                         }
                     }
@@ -660,7 +848,7 @@ fn main() {
                 if Instant::now() >= deadline {
                     backend.stop();
                     let msg = "Tempo esgotado aguardando o servidor embutido do CatHub.";
-                    log_error(msg);
+                    log_error_in(Some(&data_dir), msg);
                     return Err(msg.into());
                 }
                 thread::sleep(Duration::from_millis(120));
@@ -697,7 +885,15 @@ fn main() {
             Ok(())
         })
         .build(tauri::generate_context!())
-        .expect("Falha ao inicializar CatHub Desktop");
+    {
+        Ok(app) => app,
+        Err(err) => {
+            let msg = format!("Falha ao inicializar CatHub Desktop: {}", err);
+            log_error(&msg);
+            show_fatal_error_dialog(&msg);
+            std::process::exit(1);
+        }
+    };
 
     app.run(|handle, event| {
         if matches!(event, RunEvent::Exit) {

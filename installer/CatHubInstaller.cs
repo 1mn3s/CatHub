@@ -273,7 +273,7 @@ namespace CatHubInstaller
                 : Path.GetFullPath(cfg.ImportDataFrom.Trim());
         }
 
-        public static void StopRunningCatHub(string targetExe = null)
+        public static void StopRunningCatHub(string targetExe = null, string runtimeDir = null)
         {
             try
             {
@@ -294,6 +294,30 @@ namespace CatHubInstaller
                 }
             }
             catch { }
+
+            if (!string.IsNullOrWhiteSpace(runtimeDir))
+            {
+                try
+                {
+                    string normalizedRuntime = Path.GetFullPath(runtimeDir).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar)
+                        + Path.DirectorySeparatorChar;
+                    foreach (var proc in Process.GetProcessesByName("node"))
+                    {
+                        try
+                        {
+                            string exePath = Path.GetFullPath(proc.MainModule.FileName);
+                            if (!exePath.StartsWith(normalizedRuntime, StringComparison.OrdinalIgnoreCase)) continue;
+                            if (!proc.HasExited)
+                            {
+                                proc.Kill();
+                                proc.WaitForExit(3000);
+                            }
+                        }
+                        catch { }
+                    }
+                }
+                catch { }
+            }
         }
 
         public static void RunInstall(InstallConfig cfg, Action<int, string> report)
@@ -321,7 +345,7 @@ namespace CatHubInstaller
             // Verify the complete payload before closing the running application.
             VerifyInstalledVersion(tempExe);
             report(40, "Pacote verificado. Atualizando o aplicativo em execução...");
-            StopRunningCatHub(targetExe);
+            StopRunningCatHub(targetExe, cfg.RuntimeDir);
             Exception lastDeleteErr = null;
             for (int attempt = 0; attempt < 20; attempt++)
             {
@@ -336,7 +360,7 @@ namespace CatHubInstaller
                 catch (Exception ex)
                 {
                     lastDeleteErr = ex;
-                    StopRunningCatHub(targetExe);
+                    StopRunningCatHub(targetExe, cfg.RuntimeDir);
                     System.Threading.Thread.Sleep(400);
                 }
             }
@@ -381,7 +405,22 @@ namespace CatHubInstaller
             string setupCopy = Path.Combine(cfg.InstallDir, "CatHub-Setup.exe");
             if (!string.Equals(Path.GetFullPath(selfExe), Path.GetFullPath(setupCopy), StringComparison.OrdinalIgnoreCase))
             {
-                File.Copy(selfExe, setupCopy, true);
+                Exception lastCopyErr = null;
+                for (int attempt = 0; attempt < 8; attempt++)
+                {
+                    try
+                    {
+                        File.Copy(selfExe, setupCopy, true);
+                        lastCopyErr = null;
+                        break;
+                    }
+                    catch (Exception ex)
+                    {
+                        lastCopyErr = ex;
+                        System.Threading.Thread.Sleep(250);
+                    }
+                }
+                if (lastCopyErr != null) throw lastCopyErr;
             }
 
             if (!string.IsNullOrWhiteSpace(cfg.ImportDataFrom) && Directory.Exists(cfg.ImportDataFrom))
@@ -457,7 +496,7 @@ namespace CatHubInstaller
         public static void RunUninstall(InstallConfig cfg, bool removeUserData, Action<int, string> report)
         {
             report(10, "Encerrando processos do CatHub...");
-            StopRunningCatHub();
+            StopRunningCatHub(null, cfg.RuntimeDir);
 
             report(30, "Removendo atalhos...");
             if (cfg.CreateDesktopShortcut)

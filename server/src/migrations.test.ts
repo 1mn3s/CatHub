@@ -192,3 +192,48 @@ test('banco novo recebe baseline; falha desfaz esquema e registro da nova migra�
     db.close()
   }
 })
+
+test('migração 036 migra páginas pré-existentes com referências a uploads e assets sem travar conexão SQLite', () => {
+  const db = new Database(':memory:')
+  try {
+    db.pragma('foreign_keys = ON')
+    migrate(db, migrations.slice(0, 35))
+    db.prepare('INSERT INTO users VALUES(?,?,?,?)').run('owner', 'fixture', 'hash', '2026-01-01')
+    const uploadUrl = '/api/uploads/11111111-2222-3333-4444-555555555555'
+    const assetUrl = '/api/workspace/assets/asset_abc-123'
+    db.prepare(
+      'INSERT INTO pages(id,user_id,parent_id,title,content_json,plain_text,tags_json,pinned,created_at,updated_at,version) VALUES(?,?,?,?,?,?,?,?,?,?,?)'
+    ).run(
+      'p-att',
+      'owner',
+      null,
+      'Nota com anexos',
+      JSON.stringify({
+        type: 'doc',
+        content: [
+          { type: 'image', attrs: { src: uploadUrl } },
+          { type: 'image', attrs: { src: assetUrl } }
+        ]
+      }),
+      'anexos',
+      '[]',
+      0,
+      '2026-01-01',
+      '2026-01-02',
+      1
+    )
+    migrate(db)
+    const refs = db
+      .prepare(
+        'SELECT user_id, url, page_id FROM page_attachment_refs WHERE page_id=? ORDER BY url'
+      )
+      .all('p-att')
+    assert.deepEqual(refs, [
+      { user_id: 'owner', url: uploadUrl, page_id: 'p-att' },
+      { user_id: 'owner', url: assetUrl, page_id: 'p-att' }
+    ])
+    assert.deepEqual(db.pragma('foreign_key_check'), [])
+  } finally {
+    db.close()
+  }
+})
