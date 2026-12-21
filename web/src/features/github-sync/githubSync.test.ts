@@ -362,3 +362,14 @@ test('active frontend removes legacy sync calls while preserving legacy files be
   )
   assert.equal(existsSync(resolve(srcRoot, 'features/drive-vault/DriveVaultWorkspace.tsx')), true)
 })
+
+test('useGitHubSync delegates periodic/startup scheduling to backend and checks hasUnsaved before silent sync', () => {
+  const hook = readFileSync(resolve(process.cwd(), 'web/src/features/github-sync/useGitHubSync.tsx'), 'utf8')
+  // Frontend must not run redundant startup or periodic syncNow(true) schedulers alongside backend githubSync.schedule
+  assert.doesNotMatch(hook, /void\s+syncNow\(\s*true\s*\)/)
+  // Silent sync guard must check hasUnsaved() in addition to primary saveState
+  assert.match(hook, /if\s*\(\s*silent\s*&&\s*\(saveStateRef\.current\s*===\s*'saving'\s*\|\|\s*hasUnsaved\(\)\)\s*\)\s*return\s+false/)
+  // Open-note refresh must check per-note unsaved state and pass alreadyRefreshedId to avoid double fetch
+  assert.match(hook, /!hasUnsaved\(targetId\)/)
+  assert.match(hook, /onSyncedTick\?\.\(refreshedPrimaryId\)/)
+})

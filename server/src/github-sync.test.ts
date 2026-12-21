@@ -769,3 +769,127 @@ test('HTTP network failures and oversized responses produce safe bounded errors'
   const tooLarge=new GitHubClient(async()=> 'fake',async()=>new Response('x'.repeat(200)))
   await assert.rejects(()=>tooLarge.request('/user','GET',undefined,100),(e:any)=>e.code==='LIMIT_EXCEEDED')
 })
+
+test('GitHub Sync regression audit: timers, local drafts, conflict attachments, large-note lag and unexpected restart', {timeout:180000}, async t => {
+  const root = mkdtempSync(join(tmpdir(), 'cathub-gh-regression-')), remote = new FakeGitHub()
+  let a = await startDevice(root, 'a', remote)
+  let b = await startDevice(root, 'b', remote)
+  t.after(async () => {
+    await Promise.all([a, b].map(async d => { try { await d.rpc('stop'); await once(d.child, 'exit') } catch { d.child.kill() } }))
+    rmSync(root, { recursive: true, force: true })
+  })
+  await login(a); await login(b)
+
+  const imgId = randomUUID()
+  await a.rpc('upload', { id: imgId, name: 'diagram.png', mime: 'image/png', base64: png.toString('base64') })
+  await a.rpc('seed', { id: 'draft-edit-note', title: 'Draft Edit v1', text: 'v1' })
+  await a.rpc('seed', { id: 'draft-del-note', title: 'Draft Delete v1', text: 'v1' })
+  await a.rpc('seed', { id: 'conflict-img-note', title: 'Conflict Image v1', content: { type: 'doc', content: [{ type: 'image', attrs: { src: `/api/uploads/${imgId}` } }] } })
+  await a.rpc('seed', { id: 'other-note', title: 'Other v1', text: 'v1' })
+
+  assert.equal((await a.request('/connect', 'POST', { repository: remote.repository, branch: 'main', mode: 'initialize' })).status, 200)
+  assert.equal((await sync(a)).state, 'idle')
+  assert.equal((await b.request('/connect', 'POST', { repository: remote.repository, branch: 'main', mode: 'import' })).status, 200)
+  assert.equal((await sync(b)).state, 'idle')
+
+  await t.test('starting a sync clears any pending backend schedule timer to prevent mid-sync overlap', async () => {
+    await a.request('/config', 'PUT', { autoSync: true, intervalMinutes: 5 })
+    assert.equal(await a.rpc('timers'), 1)
+    const run = await a.rpc('startAndCheckTimers')
+    assert.equal(run.timersDuringRun, 0)
+    assert.equal(run.timersAfterRun, 1)
+    assert.equal(run.status.state, 'idle')
+    await a.request('/config', 'PUT', { autoSync: false })
+    assert.equal(await a.rpc('timers'), 0)
+  })
+
+  await t.test('active local_page_drafts prevent remote overwrite and cascade deletion without advancing baseline or remote head', async () => {
+    const beforeEdit = await a.rpc('page', { id: 'draft-edit-note' })
+    await a.rpc('saveDraft', { id: 'draft-edit-note', patch: { title: 'Unsaved typing' } })
+    await b.rpc('seed', { id: 'draft-edit-note', title: 'Device B edit', text: 'from B' })
+    assert.equal((await sync(b)).state, 'idle')
+    const headBefore = remote.head
+    await a.rpc('seed', { id: 'other-note', title: 'Other local change', text: 'should wait' })
+    const failedEdit = await sync(a)
+    assert.equal(failedEdit.state, 'error')
+    assert.equal(remote.head, headBefore, 'Pre-publish local draft guard must not push an orphan commit')
+    assert.equal((await a.rpc('page', { id: 'draft-edit-note' })).version, beforeEdit.version)
+    assert.equal(await a.rpc('hasDraft', { id: 'draft-edit-note' }), true)
+
+    await a.rpc('clearDrafts')
+    await a.rpc('saveDraft', { id: 'draft-del-note', patch: { title: 'Unsaved draft before remote delete' } })
+    await b.rpc('delete', { id: 'draft-del-note' })
+    assert.equal((await sync(b)).state, 'idle')
+    const failedDel = await sync(a)
+    assert.equal(failedDel.state, 'error')
+    assert.ok(await a.rpc('page', { id: 'draft-del-note' }), 'Note with active draft must not be deleted')
+    assert.equal(await a.rpc('hasDraft', { id: 'draft-del-note' }), true, 'Active draft must never be cascade-deleted')
+
+    // Unexpected abrupt kill (SIGKILL) preserves local drafts, baseline and allows clean recovery
+    a.child.kill('SIGKILL')
+    await once(a.child, 'exit')
+    a = await startDevice(root, 'a', remote)
+    assert.equal(await a.rpc('hasDraft', { id: 'draft-del-note' }), true)
+    await login(a)
+    await a.rpc('clearDrafts')
+    assert.equal((await sync(a)).state, 'idle')
+    assert.equal(await a.rpc('page', { id: 'draft-del-note' }), null)
+    assert.equal((await a.rpc('page', { id: 'draft-edit-note' })).title, 'Device B edit')
+  })
+
+  await t.test('unresolved conflict protects remote attachments even when syncImages is disabled locally', async () => {
+    await sync(b)
+    await b.rpc('seed', {
+      id: 'conflict-img-note',
+      title: 'Remote keeps image',
+      content: { type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text: 'remote' }] }, { type: 'image', attrs: { src: `/api/uploads/${imgId}` } }] }
+    })
+    assert.equal((await sync(b)).state, 'idle')
+    const remoteAttBefore = structuredClone(remote.manifest().attachments)
+    const imgPath = Object.values(remoteAttBefore)[0].path
+    assert.ok(remote.files().has(imgPath))
+
+    await a.rpc('seed', { id: 'conflict-img-note', title: 'Local removed image', text: 'local without image' })
+    await a.rpc('seed', { id: 'other-note', title: 'Other note upload alongside conflict', text: 'v3' })
+    await a.request('/config', 'PUT', { syncImages: false })
+
+    const conflictSync = await sync(a)
+    assert.equal(conflictSync.state, 'conflict')
+    assert.equal(conflictSync.conflicts, 1)
+    assert.deepEqual(remote.manifest().attachments, remoteAttBefore)
+    assert.ok(remote.files().has(imgPath), 'Remote image blob for unresolved conflict must remain in Git tree')
+
+    // Offline while conflict exists preserves local state; resolving as remote after reconnect restores cleanly
+    remote.offline = true
+    assert.equal((await sync(a)).state, 'offline')
+    remote.offline = false
+
+    const conflicts = (await a.request('/conflicts')).data.conflicts
+    assert.equal(conflicts.length, 1)
+    await a.request('/config', 'PUT', { syncImages: true })
+    assert.equal((await a.request(`/conflicts/${conflicts[0].id}/resolve`, 'POST', { resolution: 'remote' })).status, 200)
+    assert.equal((await a.rpc('wait')).state, 'idle')
+    assert.equal((await a.rpc('page', { id: 'conflict-img-note' })).title, 'Remote keeps image')
+    assert.ok(remote.files().has(imgPath))
+  })
+
+  await t.test('large-note export yields across stages and preserves derived cache across restart', async () => {
+    await a.rpc('seedSynthetic', { id: 'large-lag-1', size: 4 * 1024 * 1024 })
+    await a.rpc('seedSynthetic', { id: 'large-lag-2', size: 1.5 * 1024 * 1024 })
+    const measured = await a.rpc('syncWithLag')
+    assert.equal(measured.status.state, 'idle', JSON.stringify(measured.status))
+    t.diagnostic(`Large-note export event loop lag: elapsed=${Math.round(measured.elapsedMs)}ms, max=${Math.round(measured.maxLagMs)}ms, p95=${Math.round(measured.p95LagMs)}ms, mean=${Math.round(measured.meanLagMs)}ms`)
+    assert.ok(measured.p95LagMs < 250, `Expected p95 event loop lag < 250ms, got ${measured.p95LagMs}ms`)
+
+    // Restart device A and verify derived cache avoids re-uploading or changing remote head
+    const head = remote.head
+    await a.rpc('stop'); await once(a.child, 'exit')
+    a = await startDevice(root, 'a', remote)
+    await login(a)
+    const afterRestart = await sync(a)
+    assert.equal(afterRestart.state, 'idle')
+    assert.equal(remote.head, head)
+    assert.equal((await sync(b)).state, 'idle')
+    assert.ok((await b.rpc('page', { id: 'large-lag-1' })).content_json.length > 4 * 1024 * 1024)
+  })
+})

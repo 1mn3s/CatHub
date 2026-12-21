@@ -40,6 +40,9 @@ export function saveNoteIssues(row: ConfigRow, issues: Map<string, NoteIssue>) {
 export function policyFor(userId: string, id: string): Policy {
   return (db.prepare('SELECT policy FROM github_sync_policies WHERE user_id=? AND attachment_id=?').get(userId, id) as { policy: Policy } | undefined)?.policy || 'inherit'
 }
+export function hasLocalDraft(userId: string, pageId: string): boolean {
+  return Boolean(db.prepare('SELECT 1 FROM local_page_drafts WHERE user_id=? AND page_id=? LIMIT 1').get(userId, pageId))
+}
 export type LocalNote = { hash: string; rawHash: string; key: string; parentId: string | null; deleted: boolean }
 type InlineMetadata = { mime: string; size: number; name: string; key: string }
 type ExportMetadata = { note: LocalNote; refs: [string,AttachmentRef][]; inline: [string,InlineMetadata][] }
@@ -125,8 +128,15 @@ export class LocalLibrary {
         if (size > MAX_LOCAL_NOTE_BYTES) fail('LOCAL_NOTE_TOO_LARGE', 'Nota excede o limite local de processamento de 24 MiB.', 413)
         if (processedBytes + size > MAX_SCAN_BYTES) fail('PROCESSING_BUDGET', 'Limite de processamento da operacao atingido; reprocesse as pendencias.', 413)
         processedBytes += size
+        const yieldLarge = async () => {
+          if (size >= 256 * 1024) {
+            await new Promise<void>(resolve => setImmediate(resolve))
+            check()
+          }
+        }
         const raw = this.record(id, meta, size)
         if (!raw) continue
+        await yieldLarge()
         const embedded = new Map<string,InlineMetadata>()
         const record = sanitize(raw, this.config, id => policyFor(this.userId, id), false, 0, (id, mime, bytes) => {
           const name = `image.${({ 'image/png': 'png', 'image/jpeg': 'jpg', 'image/gif': 'gif', 'image/webp': 'webp' } as Record<string,string>)[mime]}`
@@ -141,12 +151,15 @@ export class LocalLibrary {
           this.inline.set(id, value); embedded.set(id,value)
           return `/api/uploads/${id}`
         }, inlineCache) as FolderRecord
+        await yieldLarge()
         // Include the operation envelope in the exact wire budget. IDs have fixed
         // UUID width; this uses the same operation serializer as the publisher.
         const hash = recordHash(record)
         const op = operation(record, { workspace_id: this.workspaceId, device_id: '00000000-0000-4000-a000-000000000000' } as ConfigRow, hash)
         checkWireBytes(Buffer.byteLength(JSON.stringify(op)))
+        await yieldLarge()
         validateProcessedOperation(op)
+        await yieldLarge()
         const references = record.kind === 'page' ? [...extractAttachmentRefs(record.page.content)] : []
         if (references.length > 10000) fail('INVALID_CONTENT', 'Nota excede o limite de referencias de anexos.')
         if (!reserveRefs(references)) fail('PROCESSING_BUDGET', 'Limite agregado de referencias de anexos atingido.', 413)
@@ -156,7 +169,9 @@ export class LocalLibrary {
           const image = this.inline.get(ref.id)
           if (image) embedded.set(ref.id, image)
         }
-        const note = { hash, rawHash: recordHash(raw), key: this.stage.write(`local:${id}`, Buffer.from(JSON.stringify(record))),
+        const rawHash = recordHash(raw)
+        await yieldLarge()
+        const note = { hash, rawHash, key: this.stage.write(`local:${id}`, Buffer.from(JSON.stringify(record))),
           parentId: record.kind === 'page' ? record.page.parentId : null, deleted: record.kind === 'deleted' }
         notes.set(id,note)
         noteRefs.set(id,references)
@@ -279,7 +294,11 @@ export class LocalLibrary {
     }
     db.transaction(() => {
       check()
-      for (const [id, hash] of expected) if (recordHash(this.record(id, meta)) !== hash) return fail('LOCAL_CHANGED', 'Uma nota mudou durante a sincronização. Sua edição foi preservada.')
+      for (const [id, hash] of expected) {
+        if (hasLocalDraft(this.userId, id) || recordHash(this.record(id, meta)) !== hash) {
+          return fail('LOCAL_CHANGED', 'Uma nota mudou durante a sincronização. Sua edição foi preservada.')
+        }
+      }
       for (const [id, key] of records) {
         const record = JSON.parse(this.stage.read(key).toString()) as FolderRecord
         const current = getPage(id, this.userId)

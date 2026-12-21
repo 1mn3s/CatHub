@@ -389,7 +389,7 @@ export function PluginHostWorkspace({
               { type: 'paragraph' }
             ]
             try {
-              await writePrivateText('cathub.pending-editor-insert', JSON.stringify({ nodes }), sessionStorage)
+              await writePrivateText('cathub.pending-editor-insert', JSON.stringify({ nodes, documentId: pageId }), sessionStorage)
             } catch {}
             host.openNote(pageId)
             reply({ ok: true, pageId })

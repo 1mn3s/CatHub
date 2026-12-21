@@ -1,37 +1,32 @@
-import { useCallback, useEffect, useRef, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 
 const MAX_OPEN_TABS = 20
 
 export function useDocumentTabs(userId: string | undefined) {
   const [openTabs, setOpenTabs] = useState<string[]>([])
-  const tabsLoadedFor = useRef<string | null>(null)
+  const [owner, setOwner] = useState<string>()
 
   useEffect(() => {
-    if (!userId) return
-    if (tabsLoadedFor.current !== userId) {
-      tabsLoadedFor.current = userId
+    let next: string[] = []
+    if (userId) {
       try {
-        const raw = localStorage.getItem(`cathub.tabs.v1.${userId}`)
-        if (raw) {
-          const parsed = JSON.parse(raw)
-          if (Array.isArray(parsed)) {
-            setOpenTabs(parsed.filter((x): x is string => typeof x === 'string').slice(-MAX_OPEN_TABS))
-          }
-        }
-      } catch {
-        // ignore storage errors
-      }
+        const parsed: unknown = JSON.parse(localStorage.getItem(`cathub.tabs.v1.${userId}`) ?? '[]')
+        if (Array.isArray(parsed))
+          next = [...new Set(parsed.filter((x): x is string => typeof x === 'string'))].slice(-MAX_OPEN_TABS)
+      } catch { /* Ignore unreadable preferences. */ }
     }
+    setOpenTabs(next)
+    setOwner(userId)
   }, [userId])
 
   useEffect(() => {
-    if (!userId || tabsLoadedFor.current !== userId) return
+    if (!userId || owner !== userId) return
     try {
       localStorage.setItem(`cathub.tabs.v1.${userId}`, JSON.stringify(openTabs))
     } catch {
       // ignore storage errors
     }
-  }, [openTabs, userId])
+  }, [openTabs, userId, owner])
 
   const ensureTab = useCallback((id: string) => {
     setOpenTabs((tabs) => {
@@ -48,5 +43,5 @@ export function useDocumentTabs(userId: string | undefined) {
     })
   }, [])
 
-  return { openTabs, setOpenTabs, ensureTab, pruneTabs }
+  return { openTabs: owner === userId ? openTabs : [], setOpenTabs, ensureTab, pruneTabs }
 }

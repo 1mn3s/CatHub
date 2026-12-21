@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useState } from 'react'
+import { lazy, Suspense, useEffect, useRef, useState } from 'react'
 import { InputRule, Mark, mergeAttributes, Node } from '@tiptap/core'
 import { NodeViewContent, NodeViewWrapper, ReactNodeViewRenderer } from '@tiptap/react'
 import type { NodeViewProps } from '@tiptap/react'
@@ -92,6 +92,8 @@ function CodeView({ node, updateAttributes, editor, getPos }: NodeViewProps) {
   const [preview, setPreview] = useState(defaultAutoPreview),
     [showJson, setShowJson] = useState(false),
     [copied, setCopied] = useState(false)
+  const copyTimer = useRef<number | undefined>(undefined)
+  useEffect(() => () => window.clearTimeout(copyTimer.current), [])
   const language = String(node.attrs.language || '')
   const isStudio = isStudioLanguage(language)
   const visual = ['latex', 'mermaid', 'chart', 'calculator'].includes(language)
@@ -146,8 +148,10 @@ function CodeView({ node, updateAttributes, editor, getPos }: NodeViewProps) {
           onClick={() => {
             void navigator.clipboard.writeText(node.textContent).then(
               () => {
+                if (editor.isDestroyed) return
                 setCopied(true)
-                window.setTimeout(() => setCopied(false), 2000)
+                window.clearTimeout(copyTimer.current)
+                copyTimer.current = window.setTimeout(() => setCopied(false), 2000)
               },
               () => setCopied(false)
             )
@@ -319,10 +323,25 @@ function InlineMathView({ node, updateAttributes, selected, editor, getPos }: No
   const [draft, setDraft] = useState(formula)
   const [html, setHtml] = useState('')
   const [err, setErr] = useState('')
+  const mountedRef = useRef(true)
+  const focusRafRef = useRef<number | null>(null)
+
+  useEffect(() => {
+    mountedRef.current = true
+    return () => {
+      mountedRef.current = false
+      if (focusRafRef.current !== null) {
+        window.cancelAnimationFrame(focusRafRef.current)
+        focusRafRef.current = null
+      }
+    }
+  }, [])
 
   const restoreEditorFocus = () => {
-    requestAnimationFrame(() => {
-      if (editor.isDestroyed) return
+    if (focusRafRef.current !== null) window.cancelAnimationFrame(focusRafRef.current)
+    focusRafRef.current = window.requestAnimationFrame(() => {
+      focusRafRef.current = null
+      if (!mountedRef.current || editor.isDestroyed) return
       const pos = typeof getPos === 'function' ? getPos() : undefined
       if (typeof pos === 'number') {
         const target = Math.min(pos + node.nodeSize, editor.state.doc.content.size)

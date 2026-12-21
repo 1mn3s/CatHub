@@ -1,16 +1,16 @@
 import { protectBrowserValue, revealBrowserValue } from '../security/browserVault'
-import { browserDraftScope } from '../../api'
-export type StoredDraft<T> = {
+import { api, browserDraftScope, hasLocalProfile } from '../../api'
+export type DraftRevision = { writer: string; revision: number; baseVersion?: number | null }
+export type StoredDraft<T> = Partial<DraftRevision> & {
   id: string
   patch: Partial<T>
   savedAt: number
 }
 
 export interface DraftStorage<T extends object> {
-  saveDraft(id: string, patch: Partial<T>): Promise<void> | void
+  saveDraft(id: string, patch: Partial<T>, revision?: DraftRevision): Promise<void> | void
   loadDraft(id: string): Promise<StoredDraft<T> | null>
-  listDrafts(): Promise<Array<StoredDraft<T>>>
-  deleteDraft(id: string): Promise<void> | void
+  deleteDraft(id: string, revision?: DraftRevision): Promise<void> | void
 }
 
 const DB_NAME = 'cathub-unsaved-drafts-v1'
@@ -29,18 +29,19 @@ function openDraftDb(name: string): Promise<IDBDatabase | null> {
         }
       }
       req.onsuccess = () => resolve(req.result)
-      req.onerror = () => resolve(null)
+      req.onblocked = req.onerror = () => resolve(null)
     } catch {
       resolve(null)
     }
   })
 }
 
-export function createIndexedDbDraftStore<T extends object>(databaseName?: string): DraftStorage<T> & { close?: () => void } {
+export function createIndexedDbDraftStore<T extends object>(databaseName?: string): DraftStorage<T> & { close?: () => void; listDrafts(): Promise<Array<StoredDraft<T>>> } {
   let dbPromise: Promise<IDBDatabase | null> | null = null
   let queue: Promise<unknown> = Promise.resolve()
   const getDb = () =>
     (dbPromise ??= openDraftDb(databaseName || (browserDraftScope() ? `${DB_NAME}.${browserDraftScope()}` : DB_NAME)).then((db) => {
+      if (!db) dbPromise = null
       if (db) {
         db.onversionchange = () => {
           db.close()
@@ -51,7 +52,7 @@ export function createIndexedDbDraftStore<T extends object>(databaseName?: strin
     }))
   const read = async (id?: string): Promise<unknown> => {
     const db = await getDb()
-    if (!db) return id ? null : []
+    if (!db) throw new Error('IndexedDB indisponível.')
     return new Promise((resolve, reject) => {
       const tx = db.transaction(STORE_NAME, 'readonly')
       const req = id ? tx.objectStore(STORE_NAME).get(id) : tx.objectStore(STORE_NAME).getAll()
@@ -62,21 +63,30 @@ export function createIndexedDbDraftStore<T extends object>(databaseName?: strin
   const decode = async (record: any): Promise<StoredDraft<T> | null> => record
     ? record.protected ? revealBrowserValue<StoredDraft<T>>(record.protected) : record as StoredDraft<T>
     : null
-  const store: DraftStorage<T> & { close?: () => void } = {
-    saveDraft(id, patch) {
+  const store: DraftStorage<T> & { close?: () => void; listDrafts(): Promise<Array<StoredDraft<T>>> } = {
+    saveDraft(id, patch, revision) {
       const work = queue.catch(() => {}).then(async () => {
         const db = await getDb()
-        if (!db) return
-        const previous = await decode(await read(id))
-        const merged: StoredDraft<T> = { id, patch: { ...previous?.patch, ...patch }, savedAt: Date.now() }
+        if (!db) throw new Error('IndexedDB indisponível.')
+        const previous = revision ? null : await decode(await read(id))
+        const merged: StoredDraft<T> = { ...previous, ...revision, id, patch: { ...previous?.patch, ...patch }, savedAt: Date.now() }
         const protectedValue = await protectBrowserValue(merged)
-        const value = protectedValue === merged ? merged : { id, protected: protectedValue }
+        const value = protectedValue === merged ? merged : { id, writer: merged.writer, revision: merged.revision, protected: protectedValue }
         await new Promise<void>((resolve, reject) => {
           const tx = db.transaction(STORE_NAME, 'readwrite')
-          tx.objectStore(STORE_NAME).put(value)
+          const records = tx.objectStore(STORE_NAME)
+          const request = records.get(id)
+          request.onsuccess = () => {
+            const row = request.result
+            if (revision && row?.writer === revision.writer && row.revision >= revision.revision) {
+              tx.abort()
+              return
+            }
+            records.put(value)
+          }
           tx.oncomplete = () => resolve()
           tx.onerror = () => reject(tx.error)
-          tx.onabort = () => reject(tx.error)
+          tx.onabort = () => reject(tx.error ?? new Error('Gravação de rascunho cancelada.'))
         })
       })
       queue = work
@@ -89,13 +99,20 @@ export function createIndexedDbDraftStore<T extends object>(databaseName?: strin
       const decoded = await Promise.all(records.map(decode))
       return decoded.filter((record): record is StoredDraft<T> => record !== null).sort((a, b) => b.savedAt - a.savedAt)
     },
-    async deleteDraft(id) {
+    async deleteDraft(id, revision) {
       await queue.catch(() => {})
       const db = await getDb()
-      if (!db) return
+      if (!db) throw new Error('IndexedDB indisponível.')
       await new Promise<void>((resolve, reject) => {
         const tx = db.transaction(STORE_NAME, 'readwrite')
-        tx.objectStore(STORE_NAME).delete(id)
+        const records = tx.objectStore(STORE_NAME)
+        const request = records.get(id)
+        request.onsuccess = () => {
+          const row = request.result
+          if (!revision || (revision.writer ? row?.writer === revision.writer && row.revision <= revision.revision : !row?.writer))
+            records.delete(id)
+        }
+        tx.onabort = () => reject(tx.error)
         tx.oncomplete = () => resolve()
         tx.onerror = () => reject(tx.error)
       })
@@ -120,4 +137,29 @@ export async function encryptExistingDrafts() {
       store.close?.()
     }
   }
+}
+
+// The profile header comes from the existing local API handshake, independent of origin/port.
+export function createDraftStore<T extends object>(): DraftStorage<T> {
+  const browser = createIndexedDbDraftStore<T>()
+  const path = (id: string) => `/pages/${encodeURIComponent(id)}/drafts`
+  return {
+    async saveDraft(id, patch, revision) {
+      if (!hasLocalProfile()) return browser.saveDraft(id, patch, revision)
+      await api(path(id), { method: 'POST', body: JSON.stringify({ ...revision, patch }) })
+    },
+    async loadDraft(id) {
+      if (!hasLocalProfile()) return browser.loadDraft(id)
+      const { draft } = await api<{ draft: StoredDraft<T> | null }>(path(id), { cache: 'no-store' })
+      return draft ?? (typeof indexedDB === 'undefined' ? null : browser.loadDraft(id))
+    },
+    async deleteDraft(id, revision) {
+      if (!hasLocalProfile() || !revision?.writer) return browser.deleteDraft(id, revision)
+      await api(path(id), { method: 'POST', body: JSON.stringify({ ...revision, remove: true }) })
+    }
+  }
+}
+
+export function draftMatchesBase(draft: Partial<DraftRevision>, version?: number) {
+  return typeof draft.baseVersion === 'number' && draft.baseVersion === version
 }

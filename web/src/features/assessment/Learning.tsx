@@ -151,7 +151,13 @@ function RunItem({
               </label>
             </div>
           )}
-          <EditorPane content={content} onChange={setContent} onError={error} />
+          <EditorPane
+            key={`assessment-answer-${run.id}-${item.id}`}
+            documentId={`assessment-answer-${run.id}-${item.id}`}
+            content={content}
+            onChange={setContent}
+            onError={error}
+          />
           <button disabled={busy} className="btn primary" onClick={() => void save()}>
             Salvar resposta
           </button>

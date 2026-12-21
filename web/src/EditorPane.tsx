@@ -22,6 +22,9 @@ export type EditorControls = {
 }
 
 export type EditorPaneProps = {
+  documentId?: string
+  primary?: boolean
+  onDetach?: (id: string) => void
   content: NoteDoc
   onChange: (content: NoteDoc) => void
   onChangeLazy?: (getContent: () => NoteDoc) => void
@@ -39,7 +42,7 @@ export type EditorPaneProps = {
 export function EditorPane(props: EditorPaneProps) {
   return (
     <AsyncFeature loader={loadEditor} label="editor">
-      {(RichEditor) => <RichEditor {...props} />}
+      {(RichEditor) => <RichEditor key={props.documentId} {...props} />}
     </AsyncFeature>
   )
 }

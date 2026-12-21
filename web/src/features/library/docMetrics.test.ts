@@ -41,3 +41,27 @@ test('formatBytes formats B, KB and MB cleanly', () => {
   assert.equal(formatBytes(2048), '2.0 KB')
   assert.equal(formatBytes(1024 * 1024 * 2.5), '2.50 MB')
 })
+
+test('métricas de blocos reutilizados coincidem com JSON inclusive após edição e mudança de posição', async () => {
+  const { Schema } = await import('@tiptap/pm/model')
+  const { computeEditorMetrics } = await import('./docMetrics')
+  const schema = new Schema({
+    nodes: {
+      doc: { content: '(paragraph|heading)+' },
+      paragraph: { content: '(text|inlineMath)*' },
+      heading: { content: 'text*', attrs: { level: { default: 1 } } },
+      inlineMath: { inline: true, attrs: { formula: {} } },
+      text: {}
+    },
+    marks: { bold: {} }
+  })
+  const a = schema.node('paragraph', null, [schema.text('est'), schema.text('udo', [schema.mark('bold')])])
+  const b = schema.node('paragraph', null, [schema.text('fórmula '), schema.node('inlineMath', { formula: 'abc' })])
+  const h = schema.node('heading', null, schema.text('Título'))
+  const doc = schema.node('doc', null, [a, b, h])
+  assert.equal(computeEditorMetrics(doc).words, 4)
+  assert.deepEqual(computeEditorMetrics(doc), computeDocMetrics(doc.toJSON()))
+  const next = schema.node('doc', null, [schema.node('heading'), h, a])
+  assert.deepEqual(computeEditorMetrics(next), computeDocMetrics(next.toJSON()))
+  assert.equal(computeEditorMetrics(next).headings[0].index, 1)
+})

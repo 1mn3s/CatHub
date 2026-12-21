@@ -131,7 +131,32 @@ process.on('message', async message => {
       ensureFolderAutoSyncSchedule(uid)
       result = { ...db.prepare('SELECT * FROM folder_sync_config WHERE user_id=?').get(uid), activeIntervals: intervals.size }
     } else if (action === 'timers') result = githubSync.activeTimers()
-    else if (action === 'lock') { enableOfflineVault('synthetic-test-master-password'); lockOfflineVault(); result = true }
+    else if (action === 'startAndCheckTimers') {
+      githubSync.start(uid)
+      const timersDuringRun = githubSync.activeTimers()
+      await githubSync.wait(uid)
+      result = { timersDuringRun, timersAfterRun: githubSync.activeTimers(), status: await githubSync.status(uid) }
+    } else if (action === 'saveDraft') {
+      const page = getPage(data.id, uid)
+      db.prepare('INSERT OR REPLACE INTO local_page_drafts(user_id,page_id,writer,revision,base_version,patch,saved_at) VALUES(?,?,?,?,?,?,?)')
+        .run(uid, data.id, data.writer || 'w1', data.revision || 1, page?.version ?? 1, JSON.stringify(data.patch || { title: 'Draft' }), Date.now())
+      result = { baseVersion: page?.version ?? 1 }
+    } else if (action === 'hasDraft') {
+      result = Boolean(db.prepare('SELECT 1 FROM local_page_drafts WHERE user_id=? AND page_id=? LIMIT 1').get(uid, data.id))
+    } else if (action === 'clearDrafts') {
+      db.prepare('DELETE FROM local_page_drafts WHERE user_id=?').run(uid)
+      result = true
+    } else if (action === 'syncWithLag') {
+      const { monitorEventLoopDelay } = await import('node:perf_hooks')
+      const h = monitorEventLoopDelay({ resolution: 10 })
+      h.enable()
+      const t0 = performance.now()
+      githubSync.start(uid)
+      await githubSync.wait(uid)
+      const elapsedMs = performance.now() - t0
+      h.disable()
+      result = { status: await githubSync.status(uid), elapsedMs, maxLagMs: h.max / 1e6, p95LagMs: h.percentile(95) / 1e6, meanLagMs: h.mean / 1e6 }
+    } else if (action === 'lock') { enableOfflineVault('synthetic-test-master-password'); lockOfflineVault(); result = true }
     else if (action === 'unlock') { unlockOfflineVault('synthetic-test-master-password'); result = true }
     else if (action === 'stop') { githubSync.stop(); closeDb(); process.send({ rpc, result: true }); process.disconnect(); return }
     else throw new Error(`Unknown action ${action}`)

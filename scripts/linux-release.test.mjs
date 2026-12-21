@@ -119,3 +119,27 @@ sudo() { printf '%s\\n' "$*" > "$FIXTURES/install.log"; }
     assert.match(readFileSync(join(dir, 'install.log'), 'utf8'), /^(dnf install -y|zypper install -y --allow-unsigned-rpm|rpm -Uvh) -- .*CatHub-1\.2\.1-linux-x86_64\.rpm/)
   } finally { rmSync(dir, { recursive: true, force: true }) }
 })
+
+test('Linux desktop packaging and smoke script preserve sandbox and avoid Electron/Chromium flags', () => {
+  const pkgbuild = readFileSync(join(root, 'packaging/arch/PKGBUILD.in'), 'utf8')
+  const smoke = readFileSync(join(root, 'scripts/verify-linux-desktop.sh'), 'utf8')
+  const tauriConf = readFileSync(join(root, 'src-tauri/tauri.conf.json'), 'utf8')
+
+  // Never permanently disable WebKitGTK sandbox in packaging or Tauri config
+  assert.doesNotMatch(pkgbuild, /WEBKIT_DISABLE_SANDBOX_THIS_IS_DANGEROUS/)
+  assert.doesNotMatch(tauriConf, /WEBKIT_DISABLE_SANDBOX_THIS_IS_DANGEROUS/)
+
+  // Smoke script must not unconditionally export sandbox disabling
+  assert.doesNotMatch(smoke, /^export WEBKIT_DISABLE_SANDBOX_THIS_IS_DANGEROUS=1/m)
+
+  // Never adopt Electron or Chromium flags
+  for (const content of [pkgbuild, smoke, tauriConf]) {
+    assert.doesNotMatch(content, /--ozone-platform|--enable-features=UseOzonePlatform|--disable-gpu-sandbox|ELECTRON_OZONE_PLATFORM_HINT/i)
+  }
+
+  // Arch package exposes opt-in reversible graphics actions without hard-requiring xdotool on Wayland
+  assert.match(pkgbuild, /optdepends=\([\s\S]*xdotool/)
+  assert.match(pkgbuild, /--graphics-mode=shm/)
+  assert.match(pkgbuild, /--graphics-mode=no-dmabuf/)
+  assert.match(pkgbuild, /--graphics-mode=xwayland/)
+})

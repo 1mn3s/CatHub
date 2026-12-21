@@ -1,4 +1,5 @@
 import { fetchWithProfile } from '../../api'
+import { registerActiveWorker } from '../../diagnostics/clientLogger'
 export type CropRect = { x: number; y: number; w: number; h: number } // Normalized 0..1
 
 export type PdfSession = {
@@ -90,14 +91,23 @@ export async function loadPdfDocument(source: File | string): Promise<PdfSession
     return pages.join('\n\n')
   }
 
+  let destroyed = false
+  let unregisterPdf: (() => void) | null = null
+  const destroy = () => {
+    if (destroyed) return
+    destroyed = true
+    unregisterPdf?.()
+    unregisterPdf = null
+    void loadingTask.destroy().catch(() => {})
+  }
+  unregisterPdf = registerActiveWorker('pdfjs', destroy)
+
   return {
     numPages: pdf.numPages,
     renderPageToCanvas,
     extractPageText,
     extractAllText,
-    destroy: () => {
-      void loadingTask.destroy().catch(() => {})
-    }
+    destroy
   }
 }
 
@@ -204,7 +214,19 @@ export async function runLocalOcr(
       }
     }
   })
-  const abort = () => { void worker.terminate().catch(() => {}) }
+  let terminatePromise: Promise<void> | null = null
+  const terminateOnce = () => {
+    if (!terminatePromise) {
+      terminatePromise = worker.terminate().then(() => undefined).catch(() => undefined)
+    }
+    return terminatePromise
+  }
+  const unregisterOcr = registerActiveWorker('tesseract-ocr', () => {
+    void terminateOnce()
+  })
+  const abort = () => {
+    void terminateOnce()
+  }
   signal?.addEventListener('abort', abort, { once: true })
   try {
     signal?.throwIfAborted()
@@ -213,7 +235,8 @@ export async function runLocalOcr(
     return (result.data.text || '').trim()
   } finally {
     signal?.removeEventListener('abort', abort)
-    await worker.terminate().catch(() => {})
+    unregisterOcr()
+    await terminateOnce()
   }
 }
 

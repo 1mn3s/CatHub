@@ -5,7 +5,7 @@ import { closeDb } from './persistence/connection.js'
 import { stopFolderAutoSyncSchedule } from './modules/sync/folder-sync.js'
 import { githubSync } from './modules/github-sync/service.js'
 import { stopMirrorSchedule } from './modules/backup/mirror.js'
-import { getLogFilePath, logFatal, logInfo, logWarn } from './diagnostics/logger.js'
+import { getLogFilePath, logError, logFatal, logInfo, logWarn } from './diagnostics/logger.js'
 import { APP_VERSION } from './version.js'
 import { startNotebookWorker, stopNotebookWorker } from './modules/notebooks/service.js'
 import { videoDownloads } from './modules/plugin-runtime/video-downloads.js'
@@ -21,12 +21,16 @@ const shutdown = (exitCode = 0) => {
   stopNotebookWorker()
   stopMirrorSchedule()
   videoDownloads.cancelAll()
-  logInfo('server.shutdown', 'Encerrando servidor CatHub')
+  logInfo('server.shutdown', 'Encerrando servidor CatHub e confirmando persistência local')
+  let finished = false
   const finish = () => {
+    if (finished) return
+    finished = true
     try {
       closeDb()
-    } catch {
-      /* ignore */
+      logInfo('server.shutdown', 'Persistência local (SQLite/cofre) encerrada com segurança')
+    } catch (err) {
+      logError('server.shutdown', 'Falha ao encerrar persistência local', err)
     }
     process.exit(exitCode)
   }
@@ -38,12 +42,12 @@ const shutdown = (exitCode = 0) => {
       } catch {
         /* ignore */
       }
-    }, 1500).unref()
+    }, 2500).unref()
   } else {
     finish()
     return
   }
-  setTimeout(finish, 3000).unref()
+  setTimeout(finish, 4500).unref()
 }
 
 process.on('uncaughtException', (err) => {

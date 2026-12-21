@@ -7,6 +7,39 @@ import type { NoteDoc } from '../../types'
 import type { Item } from '../curriculum/types'
 import './study-ux.css'
 const empty = (): NoteDoc => ({ type: 'doc', content: [{ type: 'paragraph' }] })
+function hasDocContent(doc: NoteDoc | undefined): boolean {
+  if (!doc || !Array.isArray(doc.content)) return false
+  if (doc.content.length > 1) return true
+  const first = doc.content[0]
+  if (!first) return false
+  return first.type !== 'paragraph' || (Array.isArray(first.content) && first.content.length > 0)
+}
+function DeferredEditor({
+  editorKey,
+  label,
+  content,
+  onChange,
+  onError
+}: {
+  editorKey: string
+  label: string
+  content: NoteDoc
+  onChange: (next: NoteDoc) => void
+  onError: (msg: string) => void
+}) {
+  const [active, setActive] = useState(() => hasDocContent(content))
+  useEffect(() => {
+    setActive(hasDocContent(content))
+  }, [editorKey])
+  if (!active) {
+    return (
+      <button type="button" className="btn secondary sm" onClick={() => setActive(true)}>
+        {label}
+      </button>
+    )
+  }
+  return <EditorPane key={editorKey} documentId={editorKey} content={content} onChange={onChange} onError={onError} />
+}
 const diffLabels: Record<string, string> = {
   beginner: 'Inicial',
   intermediate: 'Intermediário',
@@ -239,6 +272,7 @@ export function Exercises({ contextId, items }: { contextId: string | null; item
           <h3>Enunciado e anexos</h3>
           <EditorPane
             key={'prompt' + (current?.id || 'new')}
+            documentId={'prompt' + (current?.id || 'new')}
             content={draft.prompt}
             onChange={(prompt) => setDraft((d: any) => ({ ...d, prompt }))}
             onError={setMessage}
@@ -270,15 +304,17 @@ export function Exercises({ contextId, items }: { contextId: string | null; item
             </label>
           )}
           <h3>Resposta esperada / rubrica</h3>
-          <EditorPane
-            key={'expected' + (current?.id || 'new')}
+          <DeferredEditor
+            editorKey={'expected' + (current?.id || 'new')}
+            label="Adicionar resposta esperada / rubrica"
             content={draft.expected}
             onChange={(expected) => setDraft((d: any) => ({ ...d, expected }))}
             onError={setMessage}
           />
           <h3>Resolução comentada</h3>
-          <EditorPane
-            key={'solution' + (current?.id || 'new')}
+          <DeferredEditor
+            editorKey={'solution' + (current?.id || 'new')}
+            label="Adicionar resolução comentada"
             content={draft.solution}
             onChange={(solution) => setDraft((d: any) => ({ ...d, solution }))}
             onError={setMessage}
@@ -548,8 +584,9 @@ export function Exercises({ contextId, items }: { contextId: string | null; item
             </select>
           </label>
           <h4>Correção detalhada e evidências</h4>
-          <EditorPane
-            key={'detail' + correction}
+          <DeferredEditor
+            editorKey={'detail' + correction}
+            label="Adicionar correção detalhada"
             content={detail}
             onChange={setDetail}
             onError={setMessage}
@@ -563,8 +600,9 @@ export function Exercises({ contextId, items }: { contextId: string | null; item
             <textarea value={why} onChange={(e) => setWhy(e.target.value)} />
           </label>
           <h4>Como resolver corretamente</h4>
-          <EditorPane
-            key={'how' + correction}
+          <DeferredEditor
+            editorKey={'how' + correction}
+            label="Adicionar como resolver corretamente"
             content={how}
             onChange={setHow}
             onError={setMessage}

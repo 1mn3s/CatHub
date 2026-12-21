@@ -123,9 +123,16 @@ export function isSpellcheckEnabled(): boolean {
 }
 
 export function spellingWords(text: string) {
-  const excluded = [...text.matchAll(/https?:\/\/\S+|[\w.+-]+@[\w.-]+\.\w+/g)]
-  return [...text.matchAll(/\p{L}[\p{L}\p{M}]*(?:['’\-]\p{L}[\p{L}\p{M}]*)*/gu)]
-    .filter(match => match[0].length > 1 && match[0].length <= 64 &&
-      !excluded.some(skip => match.index >= skip.index && match.index < skip.index + skip[0].length))
-    .map(match => ({ word: match[0], offset: match.index }))
+  const exclusions = text.matchAll(text.includes('@')
+    ? /https?:\/\/\S+|(?<![\w.+-])[\w.+-]+@[\w.-]+\.\w+/g
+    : /https?:\/\/\S+/g)
+  let skip = exclusions.next().value
+  const words: Array<{ word: string; offset: number }> = []
+  for (const match of text.matchAll(/\p{L}[\p{L}\p{M}]*(?:['’\-]\p{L}[\p{L}\p{M}]*)*/gu)) {
+    const word = match[0], offset = match.index
+    if (word.length < 2 || word.length > 64) continue
+    while (skip && offset >= skip.index + skip[0].length) skip = exclusions.next().value
+    if (!skip || offset < skip.index) words.push({ word, offset })
+  }
+  return words
 }

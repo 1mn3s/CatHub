@@ -46,7 +46,7 @@ import { calendarRoutes } from './modules/calendar/routes.js'
 import { financeRoutes } from './modules/finance/routes.js'
 import { driveVaultRoutes } from './modules/drive-vault/routes.js'
 import { diagnosticsRoutes } from './diagnostics/routes.js'
-import { logError, logWarn } from './diagnostics/logger.js'
+import { logError, logInfo, logWarn } from './diagnostics/logger.js'
 
 const compressMiddleware = compress()
 const STREAM_PATHS = new Set(['/api/ai/chat', '/api/ai/models/pull'])
@@ -76,19 +76,98 @@ export function createApp(options?: { onShutdown?: () => void }) {
   })
   if (config.personalLocal) {
     app.use('*', localSecurity())
-    if (shutdownToken && options?.onShutdown) {
-      app.post('/api/internal/shutdown', (c) => {
-        const provided = c.req.header('x-cathub-shutdown-token') || ''
-        const expectedBuf = Buffer.from(shutdownToken, 'utf8')
-        const providedBuf = Buffer.from(provided, 'utf8')
-        if (
-          expectedBuf.length !== providedBuf.length ||
-          !timingSafeEqual(expectedBuf, providedBuf)
-        ) {
+    let activeWrites = 0
+    type ShutdownFlushAck = {
+      ok: boolean
+      unsavedCount: number
+      draftsPersisted: boolean
+      reason?: string
+      receivedAt: number
+    }
+    const shutdownFlushes = new Map<string, ShutdownFlushAck>()
+    const verifyShutdownToken = (provided: string) => {
+      if (!shutdownToken || !provided) return false
+      const expectedBuf = Buffer.from(shutdownToken, 'utf8')
+      const providedBuf = Buffer.from(provided, 'utf8')
+      return expectedBuf.length === providedBuf.length && timingSafeEqual(expectedBuf, providedBuf)
+    }
+    app.use('/api/*', async (c, next) => {
+      const path = c.req.path
+      const isMutation = !['GET', 'HEAD', 'OPTIONS'].includes(c.req.method)
+      const trackWrite =
+        isMutation &&
+        !path.startsWith('/api/internal/') &&
+        !path.startsWith('/api/diagnostics/')
+      if (trackWrite) activeWrites += 1
+      try {
+        await next()
+      } finally {
+        if (trackWrite) activeWrites = Math.max(0, activeWrites - 1)
+      }
+    })
+    if (shutdownToken) {
+      app.post('/api/internal/flush-ack', async (c) => {
+        const body = (await c.req.json().catch(() => null)) as Record<string, unknown> | null
+        const flushId = typeof body?.flushId === 'string' ? body.flushId.trim() : ''
+        if (!/^[a-zA-Z0-9_-]{8,96}$/.test(flushId)) {
+          return c.json({ error: 'flushId inválido' }, 400)
+        }
+        const ok = Boolean(body?.ok)
+        const rawUnsaved = Number(body?.unsavedCount ?? 0)
+        const unsavedCount = Number.isFinite(rawUnsaved) ? Math.max(0, Math.floor(rawUnsaved)) : 0
+        const draftsPersisted = Boolean(body?.draftsPersisted)
+        const reason = typeof body?.reason === 'string' ? body.reason.slice(0, 120) : undefined
+        const now = Date.now()
+        for (const [key, entry] of shutdownFlushes) {
+          if (now - entry.receivedAt > 60_000) shutdownFlushes.delete(key)
+        }
+        if (shutdownFlushes.size >= 16) {
+          const oldest = shutdownFlushes.keys().next().value
+          if (oldest) shutdownFlushes.delete(oldest)
+        }
+        shutdownFlushes.set(flushId, {
+          ok,
+          unsavedCount,
+          draftsPersisted,
+          reason,
+          receivedAt: now
+        })
+        logInfo('server.shutdown', 'Confirmação de persistência local recebida da interface', {
+          flushId,
+          ok,
+          unsavedCount,
+          draftsPersisted,
+          reason,
+          activeWrites,
+          vaultLocked: offlineVault.locked
+        })
+        return c.json({ ok: true, activeWrites, vaultLocked: offlineVault.locked })
+      })
+      app.get('/api/internal/shutdown-status', (c) => {
+        if (!verifyShutdownToken(c.req.header('x-cathub-shutdown-token') || '')) {
           return c.json({ error: 'Token inválido' }, 403)
         }
+        const flushId = (c.req.query('flushId') || '').trim()
+        const ack = flushId ? (shutdownFlushes.get(flushId) ?? null) : null
+        return c.json({
+          ok: true,
+          ack,
+          activeWrites,
+          vaultLocked: offlineVault.locked
+        })
+      })
+    }
+    if (shutdownToken && options?.onShutdown) {
+      app.post('/api/internal/shutdown', (c) => {
+        if (!verifyShutdownToken(c.req.header('x-cathub-shutdown-token') || '')) {
+          return c.json({ error: 'Token inválido' }, 403)
+        }
+        logInfo('server.shutdown', 'Solicitação de encerramento ordenado recebida do processo desktop', {
+          activeWrites,
+          vaultLocked: offlineVault.locked
+        })
         setImmediate(() => options.onShutdown?.())
-        return c.json({ ok: true })
+        return c.json({ ok: true, activeWrites })
       })
     }
     app.route('/api', publicOfflineVaultRoutes())

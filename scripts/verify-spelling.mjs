@@ -63,6 +63,14 @@ try {
     }
     return route.continue()
   })
+  await context.addInitScript(() => {
+    window.checkedBlocks = []
+    const post = Worker.prototype.postMessage
+    Worker.prototype.postMessage = function (request, ...rest) {
+      if (request?.kind === 'check') window.checkedBlocks.push(request.texts.length)
+      return post.call(this, request, ...rest)
+    }
+  })
   const page = await context.newPage()
   page.on('pageerror', error => errors.push(error.message))
   page.on('console', message => { if (message.type() === 'error') console.error(message.text()) })
@@ -83,6 +91,8 @@ try {
   const menu = page.getByRole('menu', { name: 'Correção em português e inglês' })
   await menu.getByRole('menuitem', { name: 'study', exact: true }).click()
   await page.waitForFunction(() => document.querySelectorAll('.editor-spelling-error').length === 1)
+  await page.waitForFunction(() => window.checkedBlocks.length >= 2)
+  assert.equal(await page.evaluate(() => window.checkedBlocks.at(-1)), 1)
   await editor.getByText('portugês', { exact: true }).click({ button: 'right' })
   await menu.getByRole('menuitem', { name: 'português', exact: true }).click()
   await page.waitForFunction(() => document.querySelectorAll('.editor-spelling-error').length === 0)
@@ -95,6 +105,18 @@ try {
   await editor.waitFor()
   assert.ok((await editor.innerText()).includes('study português'))
   assert.equal(await editor.locator('.editor-spelling-error').count(), 0)
+  await page.waitForFunction(() => window.checkedBlocks.length > 0)
+  const worker = page.workers().find(w => w.url().includes('spelling.worker'))
+  assert.ok(worker)
+  const closed = once(worker, 'close')
+  await page.evaluate(() => {
+    window.dispatchEvent(new CustomEvent('cathub:editor-prefs-changed', { detail: { spellcheck: false } }))
+  })
+  await closed
+  await page.evaluate(() => {
+    window.dispatchEvent(new CustomEvent('cathub:editor-prefs-changed', { detail: { spellcheck: true } }))
+  })
+  await page.waitForFunction(() => window.checkedBlocks.length > 1)
   assert.deepEqual(external, [])
   assert.deepEqual(errors, [])
   console.log('Bilingual spelling OK: mixed text and tables, Portuguese/English suggestions, replacement, save/reload, code exclusion and offline assets.')

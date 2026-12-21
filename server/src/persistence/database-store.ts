@@ -27,6 +27,14 @@ function configure(raw: Database.Database, memory: boolean) {
     raw.pragma('journal_size_limit = 67108864')
   }
   migrate(raw)
+  // Local recovery only. Keep drafts inside the same encrypted database image.
+  raw.exec(`CREATE TABLE IF NOT EXISTS local_page_drafts (
+    user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    page_id TEXT NOT NULL REFERENCES pages(id) ON DELETE CASCADE,
+    writer TEXT NOT NULL, revision INTEGER NOT NULL, base_version INTEGER,
+    patch TEXT NOT NULL, saved_at INTEGER NOT NULL,
+    PRIMARY KEY(user_id, page_id, writer)
+  )`)
   return raw
 }
 if (!offlineVault.enabled) current = configure(new Database(plaintextPath), false)

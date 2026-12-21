@@ -1,4 +1,5 @@
 import { fetchWithProfile } from './api'
+import { registerShutdownFlushHandler } from './diagnostics/clientLogger'
 import { useOfflineQueueImport } from './features/capture/useOfflineQueueImport'
 import { ContextMenu } from './components/ContextMenu'
 import { ResponsiveActions } from './components/ActionMenu'
@@ -40,6 +41,7 @@ import type { CSSProperties } from 'react'
 import { useEditorPreferences } from './features/library/editorPreferences'
 import { DocumentTabs } from './features/library/DocumentTabs'
 import { useDocumentTabs } from './features/library/useDocumentTabs'
+import { acceptsPage, replaceDocument, type OpenPage } from './features/library/pageCache'
 import { usePageCache } from './features/library/usePageCache'
 import { ENABLE_LEGACY_SYNC_PROVIDERS } from './features/github-sync/flags'
 import { GitHubSyncProvider } from './features/github-sync/useGitHubSync'
@@ -64,7 +66,7 @@ import { NoteIconDialog } from './features/library/NoteIconDialog'
 import type { LibraryMetadata } from './features/library/LibraryHome'
 import type { FolderPasswordMode } from './features/library/FolderPasswordDialog'
 import { SaveQueue } from './features/library/saveQueue'
-import { createIndexedDbDraftStore } from './features/library/draftStore'
+import { createDraftStore, draftMatchesBase, type DraftRevision } from './features/library/draftStore'
 import { NOTE_TEMPLATES, todayIsoLocal } from './features/library/templates'
 import type { NoteTemplate } from './features/library/templates'
 import { changeDocumentView, documentView, DOCUMENT_VIEW_LABELS } from './features/library/documentViews'
@@ -319,6 +321,7 @@ export default function App() {
   const [splitDragging, setSplitDragging] = useState(false)
   const [splitDropActive, setSplitDropActive] = useState(false)
   const [tabMenu, setTabMenu] = useState<{ id: string; x: number; y: number } | null>(null)
+  const splitRequest = useRef(0)
   const splitIdRef = useRef<string | null>(null)
   const editorLayoutRef = useRef<HTMLDivElement | null>(null)
   const splitTitleRef = useRef<HTMLTextAreaElement | null>(null)
@@ -340,6 +343,8 @@ export default function App() {
     }
   })
   const initialHashApplied = useRef(false)
+  const historyTimer = useRef<number | undefined>(undefined)
+  const suppressTimer = useRef<number | undefined>(undefined)
   const suppressHashChange = useRef(false)
   const fromBrowserHistory = useRef(false)
   const dailyNoteBusy = useRef(false)
@@ -348,7 +353,7 @@ export default function App() {
     [authError, setAuthError] = useState<string | null>(null),
     [authAttempt, setAuthAttempt] = useState(0)
   const [pages, setPages] = useState<PageMeta[]>([]),
-    [current, setCurrent] = useState<Page | null>(null),
+    [current, setCurrent] = useState<OpenPage | null>(null),
     [selected, setSelected] = useState<string | null>(null)
   const [docMetrics, setDocMetrics] = useState<EditorMetrics>({
     chars: 0,
@@ -356,8 +361,13 @@ export default function App() {
     headings: []
   })
   const [backlinks, setBacklinks] = useState<BacklinksData | null>(null)
-  const [splitId, setSplitId] = useState<string | null>(null)
-  const [splitPage, setSplitPage] = useState<Page | null>(null)
+  const [splitId, setSplitIdState] = useState<string | null>(null)
+  const setSplitId = useCallback((id: string | null) => {
+    splitRequest.current++
+    splitIdRef.current = id
+    setSplitIdState(id)
+  }, [])
+  const [splitPage, setSplitPage] = useState<OpenPage | null>(null)
   const [paletteOpen, setPaletteOpen] = useState(false)
   const [orphanReport, setOrphanReport] = useState<OrphanReport | null>(null)
   const [orphanBusy, setOrphanBusy] = useState(false)
@@ -488,21 +498,27 @@ export default function App() {
   } | null>(null)
   const activeId = useRef<string | null>(null)
   const pageRequest = useRef(0)
+  const pageRead = useRef<AbortController | null>(null)
+  const syncRead = useRef<AbortController | null>(null)
+  const listRequest = useRef(0)
   const alertTimer = useRef<number | undefined>(undefined)
-  const [draftStoreInstance] = useState(() => createIndexedDbDraftStore<Page>())
+  const [draftStoreInstance] = useState(() => createDraftStore<Page>())
   const draftStoreRef = useRef(draftStoreInstance)
-  const [pageConflict, setPageConflict] = useState<PageConflictState | null>(null)
+  const [pageConflict, setPageConflict] = useState<(PageConflictState & { recovery?: DraftRevision }) | null>(null)
   const [conflictBusy, setConflictBusy] = useState(false)
   const saves = useRef<SaveQueue<Page, Page> | null>(null)
+  const isOpenOrPending = useCallback((id: string) =>
+    activeId.current === id || splitIdRef.current === id || !!saves.current?.hasUnsaved(id), [])
   const { openTabs, setOpenTabs, ensureTab, pruneTabs } = useDocumentTabs(auth?.user?.id)
   const {
     pageCache,
     pageVersionsRef,
     setCachedPage,
     pruneCache,
+    invalidateCache,
     syncListVersions,
     prefetchPage: prefetchPageFromCache
-  } = usePageCache()
+  } = usePageCache(isOpenOrPending)
   const readProgressBarRef = useRef<HTMLDivElement>(null)
   const readProgressRaf = useRef<number | null>(null)
   const noteTitleRef = useRef<HTMLTextAreaElement>(null)
@@ -606,22 +622,31 @@ export default function App() {
   }, [])
 
   const refreshList = useCallback(async () => {
+    const request = ++listRequest.current
     setLibraryLoading(true)
     try {
       const [list, metadata] = await Promise.all([
         api<{ pages: PageMeta[] }>('/pages'),
         api<LibraryMetadata>('/workspace/library')
       ])
-      setPages(list.pages)
-      syncListVersions(list.pages, (id) => Boolean(saves.current?.getPending(id)))
+      if (request !== listRequest.current) return
+      setPages(previous => {
+        const byId = new Map(previous.map(item => [item.id, item]))
+        return list.pages.map(page => {
+          const known = pageVersionsRef.current.get(page.id)
+          if (!saves.current?.hasUnsaved(page.id) && (page.version ?? 0) >= (known ?? 0)) return page
+          return byId.get(page.id) ?? page
+        })
+      })
+      syncListVersions(list.pages, isOpenOrPending)
       setLibraryMetadata(metadata)
       const existingIds = new Set(list.pages.map((p) => p.id))
       pruneCache(existingIds)
       pruneTabs(existingIds)
     } finally {
-      setLibraryLoading(false)
+      if (request === listRequest.current) setLibraryLoading(false)
     }
-  }, [syncListVersions, pruneCache, pruneTabs])
+  }, [syncListVersions, pruneCache, pruneTabs, isOpenOrPending])
   useOfflineQueueImport(auth?.user?.id, refreshList, setAlert)
 
 
@@ -629,8 +654,8 @@ export default function App() {
     if (!saves.current) return true
     return saves.current.flushAll()
   }, [])
-  const hasUnsavedForSync = useCallback(() => {
-    return Boolean(saves.current?.hasUnsaved())
+  const hasUnsavedForSync = useCallback((id?: string) => {
+    return Boolean(saves.current?.hasUnsaved(id))
   }, [])
   const syncFolders = useMemo(
     () =>
@@ -639,20 +664,42 @@ export default function App() {
         .map((p) => ({ id: p.id, title: p.title || 'Pasta sem título' })),
     [pages, libraryMetadata]
   )
-  const handleSyncedTick = useCallback(() => {
-    setDataStatusTick((n) => n + 1)
-  }, [])
-  const clearCacheForSync = useCallback(() => {
-    pageCache.current.clear()
-  }, [pageCache])
-  const handleRefreshedActivePage = useCallback(
-    (page: Page) => {
-      setCachedPage(page)
-      setCurrent(page)
+  const applyExternal = useCallback((page: Page) => {
+    const id = page.id
+    if (id !== activeId.current && id !== splitIdRef.current) return false
+    if (!acceptsPage(page, pageVersionsRef.current.get(id), !!saves.current?.hasUnsaved(id))) return false
+    setCachedPage(page)
+    if (activeId.current === id) {
+      setCurrent(previous => replaceDocument(previous, page))
       setDocMetrics(computeDocMetrics(page.content))
-    },
-    [setCachedPage]
-  )
+    }
+    if (splitIdRef.current === id) setSplitPage(previous => replaceDocument(previous, page))
+    return true
+  }, [setCachedPage])
+
+  const handleSyncedTick = useCallback((alreadyRefreshedId?: string | null) => {
+    setDataStatusTick(n => n + 1)
+    syncRead.current?.abort()
+    const controller = new AbortController()
+    syncRead.current = controller
+    // Skip the primary pane when the sync provider already refreshed it (including large notes excluded from PageCache).
+    for (const id of [activeId.current, splitIdRef.current]) {
+      if (!id || id === alreadyRefreshedId || saves.current?.hasUnsaved(id)) continue
+      if (id === activeId.current && pageCache.current.has(id)) continue
+      void api<{ page: Page }>(`/pages/${id}`, { signal: controller.signal })
+        .then(({ page }) => {
+          if (!controller.signal.aborted && page.id === id) applyExternal(page)
+        })
+        .catch(error => {
+          if (controller.signal.aborted) return
+          if (error instanceof ApiError && error.status === 404) return
+          message(String(error))
+        })
+    }
+  }, [applyExternal, message, pageCache])
+
+  const clearCacheForSync = invalidateCache
+  const handleRefreshedActivePage = applyExternal
 
   useEffect(() => {
     let cancelled = false
@@ -747,31 +794,71 @@ export default function App() {
     return () => controller.abort()
   }, [current?.id, showRight, focused])
 
+  // The rich editor consumes initial content only on mount. Reset just the restored pane.
+  const showRestoredPage = useCallback((page: Page) => {
+    if (activeId.current === page.id) {
+      setCurrent(previous => replaceDocument(previous, page))
+      setDocMetrics(computeDocMetrics(page.content))
+    }
+    if (splitIdRef.current === page.id) setSplitPage(previous => replaceDocument(previous, page))
+  }, [])
+
+  const offerDraft = useCallback((page: Page, stillOpen: () => boolean) => {
+    const id = page.id
+    const unchanged = () => stillOpen() && !saves.current?.hasUnsaved(id) &&
+      (pageVersionsRef.current.get(id) ?? page.version) === page.version
+    void draftStoreRef.current.loadDraft(id).then(draft => {
+      if (!draft || !unchanged()) return
+      const recovery = { writer: draft.writer ?? '', revision: draft.revision ?? draft.savedAt }
+      const matches = draftMatchesBase(draft, page.version)
+      message(matches ? 'Há um rascunho não salvo desta nota.' :
+        'A versão da nota mudou ou a base do rascunho é desconhecida.', {
+        label: matches ? 'Restaurar rascunho' : 'Comparar versões',
+        run: () => {
+          if (!unchanged()) return message('Reabra a nota para revisar o rascunho.')
+          const merged = { ...page, ...draft.patch }
+          if (!matches) {
+            setPageConflict({ pageId: id, expectedVersion: draft.baseVersion ?? null,
+              currentVersion: page.version ?? null, localTitle: merged.title,
+              localText: extractDocText(merged.content), localPatch: draft.patch, serverPage: page, recovery })
+            return
+          }
+          showRestoredPage(merged)
+          saves.current?.enqueue(id, draft.patch, recovery)
+          void saves.current?.flush(id)
+        }
+      })
+    }).catch(error => {
+      if (stillOpen()) message('Falha ao ler rascunhos. ' + String(error))
+    })
+  }, [message, showRestoredPage])
+
+  const discardRecovery = (id: string, revision?: DraftRevision) => {
+    if (revision) void Promise.resolve(draftStoreRef.current.deleteDraft(id, revision))
+      .catch(error => message('Falha ao excluir rascunho. ' + String(error)))
+  }
+
   // Load split reference page when splitId changes.
   useEffect(() => {
-    splitIdRef.current = splitId
     setSplitSaveState('saved')
     if (!splitId) {
       setSplitPage(null)
       return
     }
     const cached = pageCache.current.get(splitId)
-    if (cached) setSplitPage(cached)
+    setSplitPage(previous => cached ? replaceDocument(previous, cached) : null)
     const controller = new AbortController()
     void api<{ page: Page }>(`/pages/${splitId}`, { signal: controller.signal })
       .then((res) => {
-        if (!controller.signal.aborted) {
-          if (!saves.current?.hasUnsaved()) {
-            setCachedPage(res.page)
-            setSplitPage(res.page)
-          }
-        }
+        if (!controller.signal.aborted && splitIdRef.current === splitId && res.page.id === splitId && applyExternal(res.page))
+          offerDraft(res.page, () => !controller.signal.aborted && splitIdRef.current === splitId)
       })
       .catch(() => {
-        if (!controller.signal.aborted) setSplitId(null)
+        if (!controller.signal.aborted && splitIdRef.current === splitId && !cached && !saves.current?.hasUnsaved(splitId))
+          setSplitId(null)
       })
     return () => controller.abort()
-  }, [splitId, setCachedPage])
+  }, [splitId, applyExternal, offerDraft, setSplitId])
 
   useEffect(() => {
     if (!splitDragging) return
@@ -816,6 +903,11 @@ export default function App() {
           ...(newer || {})
         }
         pageCache.current.set(id, merged)
+        // Keep the next mount and read-only preview current without resetting undo.
+        const update = (prev: OpenPage | null) => prev?.id === id
+          ? { ...merged, editorEpoch: prev.editorEpoch } : prev
+        if (activeId.current === id) setCurrent(update)
+        if (splitIdRef.current === id) setSplitPage(update)
         setPages((previous) =>
           previous.map((page) =>
             page.id === id
@@ -875,6 +967,7 @@ export default function App() {
         }
         message(error instanceof Error ? error.message : 'Falha ao salvar')
       },
+      baseVersion: id => pageVersionsRef.current.get(id) ?? pageCache.current.get(id)?.version,
       draftStore: draftStoreRef.current
     })
   const flush = useCallback((id: string) => saves.current!.flush(id), [])
@@ -886,7 +979,19 @@ export default function App() {
     (id: string, getPatch: () => Partial<Page>) => saves.current!.enqueueLazy(id, getPatch),
     []
   )
-  useEffect(() => () => saves.current?.dispose(), [])
+  const detachEditor = useCallback((id: string) => {
+    if (saves.current?.hasUnsaved(id)) void saves.current.flush(id)
+  }, [])
+  useEffect(() => () => {
+    pageRequest.current++
+    splitRequest.current++
+    listRequest.current++
+    pageRead.current?.abort()
+    syncRead.current?.abort()
+    window.clearTimeout(historyTimer.current)
+    window.clearTimeout(suppressTimer.current)
+    saves.current?.dispose()
+  }, [])
   useEffect(() => {
     const handle = (e: BeforeUnloadEvent) => {
       if (saves.current?.hasUnsaved()) {
@@ -912,7 +1017,25 @@ export default function App() {
     window.addEventListener('pagehide', persistOnHide)
     document.addEventListener('visibilitychange', onVisibility)
     window.addEventListener('keydown', keyboard)
+    const unregisterShutdown = registerShutdownFlushHandler(async () => {
+      const queue = saves.current
+      if (!queue || !queue.hasUnsaved()) {
+        return { ok: true, unsavedCount: 0, draftsPersisted: true, reason: 'clean' }
+      }
+      const flushed = await queue.flushAll()
+      if (flushed) {
+        return { ok: true, unsavedCount: 0, draftsPersisted: true, reason: 'flushed' }
+      }
+      await queue.persistDraftsNow().catch(() => {})
+      return {
+        ok: false,
+        unsavedCount: queue.hasUnsaved() ? 1 : 0,
+        draftsPersisted: true,
+        reason: 'flush-failed-draft-persisted'
+      }
+    })
     return () => {
+      unregisterShutdown()
       window.removeEventListener('beforeunload', handle)
       window.removeEventListener('pagehide', persistOnHide)
       document.removeEventListener('visibilitychange', onVisibility)
@@ -987,7 +1110,7 @@ export default function App() {
           return api(`/pages/${encodeURIComponent(page.id)}/lock-session`, { method: 'POST' })
         })
           .then(async () => {
-            pageCache.current.clear()
+            invalidateCache()
             setLibraryFolder((curr) => {
               if (!curr) return null
               let cursor: string | null = curr
@@ -1055,6 +1178,13 @@ export default function App() {
       const request = ++pageRequest.current
       if (activeId.current && !(await flush(activeId.current))) return
       if (request !== pageRequest.current) return
+      if (saves.current?.hasUnsaved(id) && !(await flush(id))) return
+      if (request !== pageRequest.current) return
+      if (splitIdRef.current === id) setSplitId(null)
+      pageRead.current?.abort()
+      const controller = new AbortController()
+      pageRead.current = controller
+      const stillOpen = () => request === pageRequest.current && activeId.current === id && !controller.signal.aborted
       showLibrary()
       activeId.current = id
       setSelected(id)
@@ -1063,48 +1193,21 @@ export default function App() {
       setSaveState('saved')
       ensureTab(id)
       const cached = pageCache.current.get(id)
-      if (cached) {
-        setCurrent(cached)
-        setDocMetrics(computeDocMetrics(cached.content))
-        setLoadingPage(false)
-        // True SWR: render cached page in 0ms and revalidate in background.
-        void api<{ page: Page }>(`/pages/${id}`)
-          .then((p) => {
-            if (request === pageRequest.current && !saves.current?.hasUnsaved() &&
-                (p.page.version ?? 0) >= (pageVersionsRef.current.get(id) ?? 0)) {
-              setCachedPage(p.page)
-              setCurrent((prev) =>
-                prev && prev.id === p.page.id && prev.updatedAt === p.page.updatedAt ? prev : p.page
-              )
-              setDocMetrics(computeDocMetrics(p.page.content))
-            }
-          })
-          .catch(() => {})
-        return
-      }
-      setCurrent(null)
-      setLoadingPage(true)
+      setCurrent(previous => cached ? replaceDocument(previous, cached) : null)
+      if (cached) setDocMetrics(computeDocMetrics(cached.content))
+      setLoadingPage(!cached)
       try {
-        const p = await api<{ page: Page }>(`/pages/${id}`)
-        if (request !== pageRequest.current) return
-        setCachedPage(p.page)
-        setCurrent(p.page)
-        setDocMetrics(computeDocMetrics(p.page.content))
-        void draftStoreRef.current.loadDraft(id).then((draft) => {
-          if (!draft || request !== pageRequest.current) return
-          message('Rascunho não salvo recuperado do navegador para esta nota.', {
-            label: 'Restaurar rascunho',
-            run: () => {
-              const merged: Page = { ...p.page, ...draft.patch }
-              setCurrent(merged)
-              if (merged.content) setDocMetrics(computeDocMetrics(merged.content))
-              saves.current?.enqueue(id, draft.patch)
-              void saves.current?.flush(id)
-            }
-          })
-        })
+        const read = async () => {
+          const { page } = await api<{ page: Page }>(`/pages/${id}`, { signal: controller.signal })
+          if (stillOpen() && page.id === id && applyExternal(page)) offerDraft(page, stillOpen)
+        }
+        if (cached) {
+          void read().catch(error => { if (stillOpen()) message(String(error)) })
+          return
+        }
+        await read()
       } catch (e) {
-        if (request !== pageRequest.current) return
+        if (!stillOpen()) return
         message(e instanceof Error ? e.message : 'Página não carregada')
         setSelected(null)
         activeId.current = null
@@ -1112,13 +1215,16 @@ export default function App() {
         if (request === pageRequest.current) setLoadingPage(false)
       }
     },
-    [flush, message, showLibrary, setCachedPage]
+    [flush, message, showLibrary, applyExternal, offerDraft, findBlockingLockedFolder, ensureTab]
   )
 
   const closeSplit = useCallback(async () => {
-    if (splitIdRef.current) await flush(splitIdRef.current)
+    const request = ++splitRequest.current
+    if (splitIdRef.current && !(await flush(splitIdRef.current))) return false
+    if (request !== splitRequest.current) return false
     setSplitId(null)
     setSplitAsset(null)
+    return true
   }, [flush])
 
   const openInSplit = useCallback(
@@ -1142,9 +1248,10 @@ export default function App() {
         await openPage(id)
         return
       }
-      if (splitIdRef.current && splitIdRef.current !== id) {
-        await flush(splitIdRef.current)
-      }
+      const request = ++splitRequest.current
+      if (splitIdRef.current && splitIdRef.current !== id && !(await flush(splitIdRef.current))) return
+      if (saves.current?.hasUnsaved(id) && !(await flush(id))) return
+      if (request !== splitRequest.current || !activeId.current || activeId.current === id) return
       showLibrary()
       setSplitAsset(null)
       setSplitEditMode(true)
@@ -1155,9 +1262,7 @@ export default function App() {
   )
 
   const updateSplitPage = useCallback(
-    (partial: Partial<Page>) => {
-      const targetId = splitIdRef.current
-      if (!targetId) return
+    (targetId: string, partial: Partial<Page>) => {
       setSplitPage((prev) => (prev && prev.id === targetId ? { ...prev, ...partial } : prev))
       const cached = pageCache.current.get(targetId)
       if (cached) pageCache.current.set(targetId, { ...cached, ...partial })
@@ -1181,9 +1286,10 @@ export default function App() {
   )
 
   const goHome = useCallback(async () => {
-    if (!(await saves.current!.flushAll())) return
+    const request = ++pageRequest.current
+    if (!(await saves.current!.flushAll()) || request !== pageRequest.current) return
+    pageRead.current?.abort()
     showLibrary()
-    pageRequest.current++
     activeId.current = null
     setSelected(null)
     setCurrent(null)
@@ -1198,8 +1304,8 @@ export default function App() {
     async (id: string) => {
       if (!(await flush(id))) return
       const remaining = openTabs.filter((tab) => tab !== id)
-      if (splitId === id) setSplitId(null)
-      if (selected === id) {
+      if (splitIdRef.current === id) setSplitId(null)
+      if (activeId.current === id) {
         const next = remaining[Math.min(openTabs.indexOf(id), remaining.length - 1)]
         if (next) await openPage(next)
         else await goHome()
@@ -1207,11 +1313,12 @@ export default function App() {
       }
       setOpenTabs((tabs) => tabs.filter((tab) => tab !== id))
     },
-    [flush, openTabs, selected, splitId, openPage, goHome]
+    [flush, openTabs, setSplitId, openPage, goHome]
   )
 
   const addPage = useCallback(
     async (parentId: string | null = null) => {
+      const request = pageRequest.current
       if (activeId.current && !(await flush(activeId.current))) return
       try {
         const r = await api<{ page: Page }>('/pages', {
@@ -1220,16 +1327,8 @@ export default function App() {
         })
         setCachedPage(r.page)
         await refreshList()
-        showLibrary()
-        pageRequest.current++
-        activeId.current = r.page.id
-        setSelected(r.page.id)
-        setCurrent(r.page)
-        setDocMetrics(computeDocMetrics(r.page.content))
-        setOpenTabs((tabs) => [...tabs, r.page.id])
-        setSaveState('saved')
-        setMobileSidebar(false)
-        setMobileDetails(false)
+        if (request !== pageRequest.current) return
+        await openPage(r.page.id)
         if (parentId) {
           setCollapsed((prev) => {
             const s = new Set(prev)
@@ -1241,20 +1340,15 @@ export default function App() {
         message(e instanceof Error ? e.message : 'Não foi possível criar a página')
       }
     },
-    [flush, refreshList, message, showLibrary]
+    [flush, refreshList, message, openPage, setCachedPage]
   )
 
   // Metadata edits (title, parentId, pinned, tags) update React state immediately.
   const updatePage = useCallback(
-    (partial: Partial<Page>) => {
-      const id = activeId.current
-      if (!id) return
-      setCurrent((p) => {
-        if (!p || p.id !== id) return p
-        const next = { ...p, ...partial }
-        pageCache.current.set(id, next)
-        return next
-      })
+    (id: string, partial: Partial<Page>) => {
+      const cached = pageCache.current.get(id)
+      if (cached) pageCache.current.set(id, { ...cached, ...partial })
+      setCurrent(p => p?.id === id ? { ...p, ...partial } : p)
       if (partial.title !== undefined || partial.pinned !== undefined || partial.parentId !== undefined)
         setPages((p) =>
           p.map((x) =>
@@ -1275,9 +1369,7 @@ export default function App() {
 
   // Content keystrokes bypass root React state completely -> zero sidebar/tabs/app re-renders!
   const handleContentChange = useCallback(
-    (doc: NoteDoc) => {
-      const id = activeId.current
-      if (!id) return
+    (id: string, doc: NoteDoc) => {
       const cached = pageCache.current.get(id)
       if (cached) pageCache.current.set(id, { ...cached, content: doc })
       queueSave(id, { content: doc })
@@ -1286,9 +1378,7 @@ export default function App() {
   )
 
   const handleContentChangeLazy = useCallback(
-    (getDoc: () => NoteDoc) => {
-      const id = activeId.current
-      if (!id) return
+    (id: string, getDoc: () => NoteDoc) => {
       queueSaveLazy(id, () => {
         const doc = getDoc()
         const cached = pageCache.current.get(id)
@@ -1350,24 +1440,15 @@ export default function App() {
         headers: expectedVersion === undefined ? {} : { 'If-Match': `"v${expectedVersion}"` },
         body: JSON.stringify({ content, expectedVersion })
       })
-      setCachedPage(result.page)
+      if (!applyExternal(result.page)) return
       setPages(previous => previous.map(item => item.id === id ? { ...item, documentView: view,
         version: result.page.version, updatedAt: result.page.updatedAt, preview: result.page.plainText.slice(0, 180) } : item))
-      if (activeId.current === id) {
-        setCurrent(result.page)
-        setDocMetrics(computeDocMetrics(result.page.content))
-        setSaveState('saved')
-      }
-      if (splitIdRef.current === id) {
-        setSplitPage(result.page)
-        setSplitSaveState('saved')
-      }
     } catch (error) {
       message(error instanceof Error ? error.message : 'Não foi possível mudar o tipo do documento.')
     } finally {
       setChangingDocumentView(false)
     }
-  }, [changingDocumentView, flush, message, setCachedPage])
+  }, [changingDocumentView, flush, message, applyExternal])
 
   const requestDeletePages = useCallback((ids: string[], title: string) => {
     setTreeMenu(null)
@@ -1389,7 +1470,7 @@ export default function App() {
       })
       if (batch.action !== 'delete') {
         for (const id of batch.ids) {
-          if (id !== activeId.current) {
+          if (!isOpenOrPending(id)) {
             pageCache.current.delete(id)
             pageVersionsRef.current.delete(id)
           }
@@ -1412,25 +1493,16 @@ export default function App() {
         }
         setSearchResults((results) => results.filter((page) => !deleted.has(page.id)))
         if (libraryFolder && deleted.has(libraryFolder)) setLibraryFolder(null)
-      } else if (batch.action === 'move' && activeId.current && batch.ids.includes(activeId.current)) {
-        const refreshed = await api<{ page: Page }>(`/pages/${activeId.current}`)
-        setCachedPage(refreshed.page)
-        setCurrent((previous) =>
-          previous?.id === refreshed.page.id
-            ? { ...previous, parentId: refreshed.page.parentId }
-            : previous
-        )
-      } else if (
-        (batch.action === 'pin' || batch.action === 'unpin') &&
-        activeId.current &&
-        batch.ids.includes(activeId.current)
-      ) {
-        const refreshed = await api<{ page: Page }>(`/pages/${activeId.current}`)
-        setCachedPage(refreshed.page)
-        setCurrent((previous) => (previous ? { ...previous, pinned: refreshed.page.pinned, version: refreshed.page.version } : previous))
+      } else if (['move', 'pin', 'unpin'].includes(batch.action)) {
+        for (const id of [activeId.current, splitIdRef.current]) {
+          if (id && batch.ids.includes(id)) {
+            const refreshed = await api<{ page: Page }>(`/pages/${id}`)
+            applyExternal(refreshed.page)
+          }
+        }
       }
     },
-    [libraryFolder, splitId, setCachedPage]
+    [libraryFolder, splitId, applyExternal, isOpenOrPending]
   )
 
   const confirmDeleteDialog = async () => {
@@ -1478,7 +1550,9 @@ export default function App() {
       await api('/auth/logout', { method: 'POST' })
       const vaultStatus = await fetchWithProfile('/api/local-vault/status').then(r => r.json())
       if (vaultStatus.locked) { localStorage.setItem('cathub.vault.lock.signal', String(Date.now())); window.dispatchEvent(new Event('cathub:vault-locked')); return }
-      pageCache.current.clear()
+      invalidateCache()
+      pageVersionsRef.current.clear()
+      activeId.current = null
       setAuth((previous) => ({ ...previous, setupNeeded: false, user: null }))
       setPages([])
       setOpenTabs([])
@@ -1846,10 +1920,6 @@ export default function App() {
       } else if (treeDialog.page) {
         queueSave(treeDialog.page.id, { title: trimmed })
         if (!(await flush(treeDialog.page.id))) return
-        if (activeId.current === treeDialog.page.id) {
-          const version = pageVersionsRef.current.get(treeDialog.page.id)
-          setCurrent((prev) => (prev ? { ...prev, title: trimmed, version: version ?? prev.version } : prev))
-        }
         await refreshList()
         message('Nome atualizado.')
       }
@@ -1869,8 +1939,8 @@ export default function App() {
   // Hash routing: apply route on initial load (after auth + list) and browser Back/Forward
   const applyRoute = useCallback(
     async (route: AppRoute) => {
-      if (activeId.current && !(await flush(activeId.current))) return
-      pageRequest.current++
+      const request = ++pageRequest.current
+      if (!(await saves.current!.flushAll()) || request !== pageRequest.current) return
       setAiAdminTab(null)
       if (route.section === 'studies') {
         setCurriculumInitialId(route.itemId)
@@ -1980,7 +2050,7 @@ export default function App() {
         }
       }
     },
-    [flush, openPage, goHome]
+    [openPage, goHome]
   )
 
   useEffect(() => {
@@ -1996,7 +2066,8 @@ export default function App() {
       if (suppressHashChange.current || !auth?.user) return
       fromBrowserHistory.current = true
       void applyRoute(parseHash(window.location.hash)).finally(() => {
-        window.setTimeout(() => {
+        window.clearTimeout(historyTimer.current)
+        historyTimer.current = window.setTimeout(() => {
           fromBrowserHistory.current = false
         }, 0)
       })
@@ -2042,7 +2113,8 @@ export default function App() {
       } else {
         window.history.pushState(null, '', targetHash)
       }
-      window.setTimeout(() => {
+      window.clearTimeout(suppressTimer.current)
+      suppressTimer.current = window.setTimeout(() => {
         suppressHashChange.current = false
       }, 0)
     }
@@ -2187,7 +2259,7 @@ export default function App() {
   const openHubSection = useCallback(
     (section: HubSectionId) => {
       void (async () => {
-        if (activeId.current && !(await flush(activeId.current))) return
+        if (!(await saves.current!.flushAll())) return
         pageRequest.current++
         setShowCurriculum(false)
         setShowFullDashboard(false)
@@ -2206,7 +2278,7 @@ export default function App() {
   const openEcosystemPlugin = useCallback(
     (pluginId: string, query?: string, tab?: string) => {
       void (async () => {
-        if (activeId.current && !(await flush(activeId.current))) return
+        if (!(await saves.current!.flushAll())) return
         pageRequest.current++
         setShowCurriculum(false)
         setShowFullDashboard(false)
@@ -2271,7 +2343,7 @@ export default function App() {
 
   const openCurriculumView = (id?: string) =>
     void (async () => {
-      if (activeId.current && !(await flush(activeId.current))) return
+      if (!(await saves.current!.flushAll())) return
       pageRequest.current++
       setCurriculumInitialId(id)
       setCurriculumView('overview')
@@ -2288,7 +2360,7 @@ export default function App() {
 
   const openDashboardView = () =>
     void (async () => {
-      if (activeId.current && !(await flush(activeId.current))) return
+      if (!(await saves.current!.flushAll())) return
       pageRequest.current++
       activeId.current = null
       setSelected(null)
@@ -2308,7 +2380,7 @@ export default function App() {
 
   const openChatView = () =>
     void (async () => {
-      if (activeId.current && !(await flush(activeId.current))) return
+      if (!(await saves.current!.flushAll())) return
       pageRequest.current++
       setShowCurriculum(false)
       setShowFullDashboard(false)
@@ -2322,7 +2394,7 @@ export default function App() {
 
   const openFlashcardsView = () =>
     void (async () => {
-      if (activeId.current && !(await flush(activeId.current))) return
+      if (!(await saves.current!.flushAll())) return
       pageRequest.current++
       setStudiesTab('flashcards')
       setShowCurriculum(false)
@@ -2337,7 +2409,7 @@ export default function App() {
 
   const openGraphView = () =>
     void (async () => {
-      if (activeId.current && !(await flush(activeId.current))) return
+      if (!(await saves.current!.flushAll())) return
       pageRequest.current++
       setShowCurriculum(false)
       setShowFullDashboard(false)
@@ -2532,7 +2604,7 @@ export default function App() {
               onCalendar={() => openHubSection('calendar')}
               onFinance={() => openHubSection('finance')}
               onRestored={() => {
-                pageCache.current.clear()
+                invalidateCache()
                 void refreshList()
               }}
             />
@@ -3630,7 +3702,7 @@ export default function App() {
                         const clean = e.target.value.replace(/[\r\n]+/g, ' ')
                         e.currentTarget.style.height = 'auto'
                         e.currentTarget.style.height = `${e.currentTarget.scrollHeight}px`
-                        updatePage({ title: clean })
+                        updatePage(current.id, { title: clean })
                       }}
                       onKeyDown={(e) => {
                         const jumpToBody = () => {
@@ -3668,28 +3740,30 @@ export default function App() {
                       })}
                     </nav>}
                     {documentView(current.content) === 'note' ? <EditorPane
-                      key={`${current.id}:note`}
+                      key={`${current.id}:note:${current.editorEpoch ?? 0}`}
                       content={current.content}
                       readOnly={noteReadOnly}
                       onError={message}
                       documents={pages}
                       onOpenDocument={(id) => void openPage(id)}
-                      onChange={handleContentChange}
-                      onChangeLazy={handleContentChangeLazy}
+                      documentId={current.id}
+                      primary
+                      onDetach={detachEditor}
+                      onChange={doc => handleContentChange(current.id, doc)}
+                      onChangeLazy={getDoc => handleContentChangeLazy(current.id, getDoc)}
                       onMetrics={setDocMetrics}
                       onFocusTitle={focusNoteTitle}
                       onReady={handleEditorReady}
                       onCreateFlashcard={(text) => setQuickFlashcardText(text)}
-                      onOpenAssetPreview={(asset) => {
-                        setSplitId(null)
-                        setSplitAsset(asset)
+                      onOpenAssetPreview={async (asset) => {
+                        if (await closeSplit()) setSplitAsset(asset)
                       }}
-                    /> : <AsyncFeature key={`${current.id}:${documentView(current.content)}`}
+                    /> : <AsyncFeature key={`${current.id}:${documentView(current.content)}:${current.editorEpoch ?? 0}`}
                       loader={loadVisualDocument} label="documento visual" exitLabel="Abrir como nota"
                       onExit={() => void setDocumentView(current.id, 'note')}>
                       {VisualDocument => <VisualDocument content={current.content}
                         view={documentView(current.content)} onChange={doc => {
-                          handleContentChange(doc)
+                          handleContentChange(current.id, doc)
                           setDocMetrics(computeDocMetrics(doc))
                         }} />}
                     </AsyncFeature>}
@@ -3805,7 +3879,10 @@ export default function App() {
                         type="button"
                         className={`btn sm ${splitEditMode ? 'quiet' : 'primary'}`}
                         title={splitEditMode ? 'Alternar para somente leitura' : 'Ativar edição completa'}
-                        onClick={() => setSplitEditMode((v) => !v)}
+                        onClick={async () => {
+                          if (splitEditMode && !(await flush(splitId))) return
+                          if (splitIdRef.current === splitId) setSplitEditMode(!splitEditMode)
+                        }}
                       >
                         {splitEditMode ? <Eye size={14} /> : <Edit3 size={14} />}{' '}
                         {splitEditMode ? 'Leitura' : 'Editar'}
@@ -3818,10 +3895,10 @@ export default function App() {
                           const rightId = splitId
                           const leftId = selected
                           void (async () => {
-                            if (rightId) await flush(rightId)
-                            if (leftId) await flush(leftId)
-                            setSplitId(leftId)
+                            if (!(await saves.current!.flushAll())) return
+                            if (splitIdRef.current !== rightId || activeId.current !== leftId) return
                             await openPage(rightId)
+                            if (activeId.current === rightId && !splitIdRef.current) setSplitId(leftId)
                           })()
                         }}
                       >
@@ -3837,7 +3914,7 @@ export default function App() {
                       </button>
                     </div>
                     <div className="split-pane-body">
-                      {splitPage ? (
+                      {splitPage && splitPage.id === splitId ? (
                         splitEditMode ? (
                           <div className="note-inner" inert={changingDocumentView}>
                             <div className="document-heading-toolbar">
@@ -3865,7 +3942,7 @@ export default function App() {
                                 const clean = e.target.value.replace(/[\r\n]+/g, ' ')
                                 e.currentTarget.style.height = 'auto'
                                 e.currentTarget.style.height = `${e.currentTarget.scrollHeight}px`
-                                updateSplitPage({ title: clean })
+                                updateSplitPage(splitPage.id, { title: clean })
                               }}
                               onKeyDown={(e) => {
                                 if (e.key === 'Enter' || (e.key === 'Tab' && !e.shiftKey)) {
@@ -3900,7 +3977,7 @@ export default function App() {
                             )}
                             {documentView(splitPage.content) === 'note' ? (
                               <EditorPane
-                                key={`split-edit-${splitPage.id}:note`}
+                                key={`split-edit-${splitPage.id}:note:${splitPage.editorEpoch ?? 0}`}
                                 content={splitPage.content}
                                 documents={pages}
                                 onOpenDocument={(id) => void openInSplit(id)}
@@ -3910,28 +3987,17 @@ export default function App() {
                                   splitEditorControlsRef.current = controls
                                 }}
                                 onCreateFlashcard={(text) => setQuickFlashcardText(text)}
-                                onOpenAssetPreview={(asset) => {
-                                  setSplitId(null)
-                                  setSplitAsset(asset)
+                                onOpenAssetPreview={async (asset) => {
+                                  if (await closeSplit()) setSplitAsset(asset)
                                 }}
-                                onChange={(doc) => {
-                                  const cached = pageCache.current.get(splitPage.id)
-                                  if (cached) pageCache.current.set(splitPage.id, { ...cached, content: doc })
-                                  queueSave(splitPage.id, { content: doc })
-                                }}
-                                onChangeLazy={(getDoc) => {
-                                  const targetId = splitPage.id
-                                  queueSaveLazy(targetId, () => {
-                                    const doc = getDoc()
-                                    const cached = pageCache.current.get(targetId)
-                                    if (cached) pageCache.current.set(targetId, { ...cached, content: doc })
-                                    return { content: doc }
-                                  })
-                                }}
+                                documentId={splitPage.id}
+                                onDetach={detachEditor}
+                                onChange={doc => handleContentChange(splitPage.id, doc)}
+                                onChangeLazy={getDoc => handleContentChangeLazy(splitPage.id, getDoc)}
                               />
                             ) : (
                               <AsyncFeature
-                                key={`split-edit-${splitPage.id}:${documentView(splitPage.content)}`}
+                                key={`split-edit-${splitPage.id}:${documentView(splitPage.content)}:${splitPage.editorEpoch ?? 0}`}
                                 loader={loadVisualDocument}
                                 label="documento visual"
                                 exitLabel="Abrir como nota"
@@ -3980,7 +4046,7 @@ export default function App() {
                   onOpenPage={(id) => void openPage(id)}
                   onOpenFolder={(id) => void goHome().then(() => setLibraryFolder(id))}
                   onOpenCurriculum={(id) => openCurriculumView(id)}
-                  onUpdatePage={(patch) => updatePage(patch)}
+                  onUpdatePage={(patch) => updatePage(current.id, patch)}
                   onAddSubpage={(parentId) => void addPage(parentId)}
                   onOpenRevisions={() => setRevisionsOpen(true)}
                   onFlush={flush}
@@ -4650,7 +4716,7 @@ export default function App() {
           const doc = textToNoteDoc(markdown, true)
           const nodes = Array.isArray(doc.content) ? doc.content : []
           if (!nodes.length) return false
-          window.dispatchEvent(new CustomEvent('cathub:editor-insert', { detail: { nodes } }))
+          window.dispatchEvent(new CustomEvent('cathub:editor-insert', { detail: { nodes, documentId: current.id } }))
           message('Resposta inserida na nota atual')
           return true
         }}
@@ -4779,9 +4845,7 @@ export default function App() {
               currentPlainText={current?.plainText || ''}
               onClose={() => setRevisionsOpen(false)}
               onRestored={(restoredPage) => {
-                setCachedPage(restoredPage)
-                setCurrent(restoredPage)
-                setDocMetrics(computeDocMetrics(restoredPage.content))
+                applyExternal(restoredPage)
                 void refreshList()
               }}
               onMessage={message}
@@ -4814,7 +4878,7 @@ export default function App() {
                       const nodes = Array.isArray(doc.content) ? doc.content : []
                       if (nodes.length) {
                         window.dispatchEvent(
-                          new CustomEvent('cathub:editor-insert', { detail: { nodes } })
+                          new CustomEvent('cathub:editor-insert', { detail: { nodes, documentId: current.id } })
                         )
                       }
                     }
@@ -4926,7 +4990,8 @@ export default function App() {
             }}
             onKeepServer={() => {
               const { pageId, serverPage } = pageConflict
-              saves.current?.forget(pageId)
+              if (pageConflict.recovery) discardRecovery(pageId, pageConflict.recovery)
+              else saves.current?.forget(pageId)
               pageCache.current.set(pageId, serverPage)
               if (typeof serverPage.version === 'number') {
                 pageVersionsRef.current.set(pageId, serverPage.version)
@@ -4947,10 +5012,10 @@ export default function App() {
                     : p
                 )
               )
-              if (activeId.current === pageId) {
-                setCurrent(serverPage)
-                setDocMetrics(computeDocMetrics(serverPage.content))
-                setSaveState('saved')
+              if (activeId.current === pageId || splitIdRef.current === pageId) {
+                showRestoredPage(serverPage)
+                if (activeId.current === pageId) setSaveState('saved')
+                if (splitIdRef.current === pageId) setSplitSaveState('saved')
               }
               setPageConflict(null)
               message('Versão do servidor carregada.')
@@ -4961,6 +5026,11 @@ export default function App() {
               try {
                 if (typeof serverPage.version === 'number') {
                   pageVersionsRef.current.set(pageId, serverPage.version)
+                }
+                if (pageConflict.recovery) {
+                  const merged = { ...serverPage, ...pageConflict.localPatch }
+                  showRestoredPage(merged)
+                  saves.current?.enqueue(pageId, pageConflict.localPatch, pageConflict.recovery)
                 }
                 const ok = await saves.current?.flush(pageId)
                 if (ok) {
@@ -4990,15 +5060,16 @@ export default function App() {
                 if (typeof created.page.version === 'number') {
                   pageVersionsRef.current.set(created.page.id, created.page.version)
                 }
-                saves.current?.forget(pageId)
+                if (pageConflict.recovery) discardRecovery(pageId, pageConflict.recovery)
+                else saves.current?.forget(pageId)
                 pageCache.current.set(pageId, serverPage)
                 if (typeof serverPage.version === 'number') {
                   pageVersionsRef.current.set(pageId, serverPage.version)
                 }
-                if (activeId.current === pageId) {
-                  setCurrent(serverPage)
-                  setDocMetrics(computeDocMetrics(serverPage.content))
-                  setSaveState('saved')
+                if (activeId.current === pageId || splitIdRef.current === pageId) {
+                  showRestoredPage(serverPage)
+                  if (activeId.current === pageId) setSaveState('saved')
+                  if (splitIdRef.current === pageId) setSplitSaveState('saved')
                 }
                 await refreshList()
                 setPageConflict(null)
@@ -5022,7 +5093,7 @@ export default function App() {
               onSuccess={async () => {
                 const { mode, folder, afterUnlock } = folderPwdDialog
                 setFolderPwdDialog(null)
-                pageCache.current.clear()
+                invalidateCache()
                 await refreshList()
                 if (mode === 'unlock') {
                   message(`Pasta "${folder.title}" desbloqueada.`)
@@ -5069,9 +5140,9 @@ export default function App() {
               onOpenAIAdmin={() => openAIAdminView()}
               syncFolders={syncFolders}
               onSynced={(summary) => {
-                pageCache.current.clear()
+                invalidateCache()
                 void refreshList()
-                setDataStatusTick((n) => n + 1)
+                handleSyncedTick()
                 message(`Sincronizado: ${summary}`)
               }}
               onLogout={() => void logout()}

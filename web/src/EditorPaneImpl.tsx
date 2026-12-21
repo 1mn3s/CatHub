@@ -1,5 +1,5 @@
 import { readPrivateText, removePrivateText } from './features/security/browserVault'
-import { lazy, Suspense, useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
+import { lazy, Suspense, useCallback, useEffect, useLayoutEffect, useId, useMemo, useRef, useState } from 'react'
 import { useEditor, useEditorState, EditorContent } from '@tiptap/react'
 import StarterKit from '@tiptap/starter-kit'
 import { RichImage, ParagraphIndent } from './features/library/RichImage'
@@ -9,8 +9,9 @@ import { TableKit } from '@tiptap/extension-table'
 import { TaskList, TaskItem } from '@tiptap/extension-list'
 import { Details, DetailsSummary, DetailsContent } from '@tiptap/extension-details'
 import { BubbleMenu } from '@tiptap/react/menus'
-import { undoDepth, redoDepth } from '@tiptap/pm/history'
-import { NodeSelection, TextSelection } from '@tiptap/pm/state'
+import { history, undoDepth, redoDepth } from '@tiptap/pm/history'
+import { Schema } from '@tiptap/pm/model'
+import { EditorState, NodeSelection, TextSelection } from '@tiptap/pm/state'
 import type { ChainedCommands, Editor } from '@tiptap/core'
 import {
   HighlightedCode,
@@ -39,7 +40,8 @@ import { SearchHighlight, searchHighlightKey } from './features/library/searchHi
 import { BilingualSpellcheck, type SpellingMenu } from './features/library/BilingualSpellcheck'
 import { EditorBlockHandle } from './features/library/EditorBlockHandle'
 import { usePlugins } from './features/plugins/PluginsContext'
-import type { EditorHeading, EditorMetrics, EditorPaneProps } from './EditorPane'
+import { computeEditorMetrics } from './features/library/docMetrics'
+import type { EditorMetrics, EditorPaneProps } from './EditorPane'
 import {
   Bold,
   BookA,
@@ -119,26 +121,16 @@ function findPlainUrlAtOffset(text: string, offset: number): string | null {
   return null
 }
 
-function computeMetrics(editor: Editor): EditorMetrics {
-  const parts: string[] = []
-  const headings: EditorHeading[] = []
-  let idx = 0
-  editor.state.doc.descendants((node) => {
-    if (node.type.name === 'heading') {
-      const level = Number(node.attrs?.level || 1)
-      if (level >= 1 && level <= 3) {
-        const headingText = node.textContent.trim()
-        if (headingText) headings.push({ level, text: headingText, index: idx })
-        idx++
-      }
-    } else if (node.type.name === 'inlineMath' && typeof node.attrs?.formula === 'string') {
-      parts.push(node.attrs.formula)
-    }
+// prosemirror-history keeps a module-level reference to the plugins of the last
+// edited state. Its plugin closures retain the entire destroyed TipTap editor.
+// Replace that cache entry using a detached state with no editor, view or user data.
+// No transaction is dispatched to either live pane.
+function releaseHistoryReferences() {
+  const state = EditorState.create({
+    schema: new Schema({ nodes: { doc: { content: 'text*' }, text: {} } }),
+    plugins: [history()]
   })
-  const text = (editor.state.doc.textContent || '') + (parts.length ? ' ' + parts.join(' ') : '')
-  const trimmed = text.trim()
-  const words = trimmed ? trimmed.split(/\s+/).length : 0
-  return { chars: text.length, words, headings }
+  state.apply(state.tr.insertText(' '))
 }
 
 function EditorAISelectionBar({
@@ -229,6 +221,7 @@ function EditorAISelectionBar({
 }
 
 export function EditorPane({
+  documentId, primary, onDetach,
   content,
   onChange,
   onChangeLazy,
@@ -242,6 +235,16 @@ export function EditorPane({
   onReady,
   readOnly = false
 }: EditorPaneProps) {
+  const lifetime = useRef(new AbortController())
+  const frames = useRef(new Set<number>())
+  const copyTimer = useRef<number | undefined>(undefined)
+  const scheduleFrame = useCallback((task: () => void) => {
+    const frame = window.requestAnimationFrame(() => {
+      frames.current.delete(frame)
+      if (!lifetime.current.signal.aborted) task()
+    })
+    frames.current.add(frame)
+  }, [])
   const ai = useAIActions()
   const { openPlugin, isEnabled } = usePlugins()
   const catVideoEnabled = isEnabled('catvideo')
@@ -285,6 +288,7 @@ export function EditorPane({
   const [findOpen, setFindOpen] = useState(false)
   const [advancedTools, setAdvancedTools] = useState(false)
   const [findQuery, setFindQuery] = useState('')
+  const [debouncedFindQuery, setDebouncedFindQuery] = useState('')
   const [replaceQuery, setReplaceQuery] = useState('')
   const [showReplace, setShowReplace] = useState(false)
   const [matchCase, setMatchCase] = useState(false)
@@ -311,7 +315,6 @@ export function EditorPane({
   const menuKeys = useRef<((key: string) => boolean) | null>(null)
   const metricsTimer = useRef<number | undefined>(undefined)
   const lastMetricsRef = useRef<EditorMetrics | null>(null)
-  const dirtyRef = useRef(false)
   const onMetricsRef = useRef(onMetrics)
   onMetricsRef.current = onMetrics
   const onChangeRef = useRef(onChange)
@@ -323,9 +326,23 @@ export function EditorPane({
   const onReadyRef = useRef(onReady)
   onReadyRef.current = onReady
 
+  useLayoutEffect(() => {
+    const controller = new AbortController()
+    lifetime.current = controller
+    return () => {
+      controller.abort()
+      for (const frame of frames.current) window.cancelAnimationFrame(frame)
+      frames.current.clear()
+      window.clearTimeout(copyTimer.current)
+      window.clearTimeout(metricsTimer.current)
+      editorInstanceRef.current = null
+      menuKeys.current = null
+      if (documentId) onDetach?.(documentId)
+    }
+  }, [documentId, onDetach])
   const emitMetrics = useCallback((ed: Editor) => {
-    if (!onMetricsRef.current || ed.isDestroyed) return
-    const next = computeMetrics(ed)
+    if (lifetime.current.signal.aborted || !onMetricsRef.current || ed.isDestroyed) return
+    const next = computeEditorMetrics(ed.state.doc)
     const prev = lastMetricsRef.current
     if (
       prev &&
@@ -358,6 +375,7 @@ export function EditorPane({
     [emitMetrics]
   )
 
+  const edited = useRef(false)
   const editor = useEditor({
     extensions: [
       DocumentViewAttribute,
@@ -532,14 +550,15 @@ export function EditorPane({
           f.type.startsWith('image/')
         )
         if (file) {
-          void uploadImage(file)
+          const { signal } = lifetime.current
+          void uploadImage(file, signal)
             .then((src) => {
-              if (!view.isDestroyed) {
+              if (!signal.aborted && !view.isDestroyed) {
                 const node = view.state.schema.nodes.image.create({ src })
                 view.dispatch(view.state.tr.replaceSelectionWith(node))
               }
             })
-            .catch((e) => onError(e.message))
+            .catch((e) => { if (!signal.aborted) onError(e.message) })
           return true
         }
         const html = event.clipboardData?.getData('text/html')
@@ -582,22 +601,23 @@ export function EditorPane({
         event.preventDefault()
         setFileDropActive(false)
         const coords = view.posAtCoords({ left: event.clientX, top: event.clientY })
+        const { signal } = lifetime.current
         void (async () => {
           setUploading(true)
           try {
             let insertPos = coords?.pos ?? view.state.selection.from
             for (const file of files) {
-              if (view.isDestroyed) return
+              if (signal.aborted || view.isDestroyed) return
               if (file.type.startsWith('image/')) {
-                const src = await uploadImage(file)
-                if (view.isDestroyed) return
+                const src = await uploadImage(file, signal)
+                if (signal.aborted || view.isDestroyed) return
                 const node = view.state.schema.nodes.image.create({ src, alt: file.name })
                 const pos = Math.min(insertPos, view.state.doc.content.size)
                 view.dispatch(view.state.tr.insert(pos, node))
                 insertPos = pos + node.nodeSize
               } else {
-                const attachment = await uploadWorkspaceAsset(file)
-                if (view.isDestroyed) return
+                const attachment = await uploadWorkspaceAsset(file, signal)
+                if (signal.aborted || view.isDestroyed) return
                 const linkMark = view.state.schema.marks.link.create({ href: attachment.href })
                 const linkText = view.state.schema.text(file.name, [linkMark])
                 const spacer = view.state.schema.text(' ')
@@ -607,9 +627,9 @@ export function EditorPane({
               }
             }
           } catch (e) {
-            onError(e instanceof Error ? e.message : 'Falha ao enviar arquivo')
+            if (!signal.aborted) onError(e instanceof Error ? e.message : 'Falha ao enviar arquivo')
           } finally {
-            setUploading(false)
+            if (!signal.aborted) setUploading(false)
           }
         })()
         return true
@@ -618,18 +638,21 @@ export function EditorPane({
     onCreate({ editor: e }) {
       scheduleMetrics(e, true)
     },
+    onDestroy() {
+      if (edited.current) releaseHistoryReferences()
+    },
     onUpdate({ editor: e }) {
-      setSlashHidden(false)
-      setSlashIndex(0)
-      setWikiHidden(false)
-      setWikiIndex(0)
-      setLinkCard(null)
+      if (lifetime.current.signal.aborted || e.isDestroyed) return
+      edited.current = true
+      setSlashHidden((prev) => (prev ? false : prev))
+      setSlashIndex((prev) => (prev === 0 ? prev : 0))
+      setWikiHidden((prev) => (prev ? false : prev))
+      setWikiIndex((prev) => (prev === 0 ? prev : 0))
+      setLinkCard((prev) => (prev ? null : prev))
       if (onChangeLazyRef.current) {
-        dirtyRef.current = true
-        onChangeLazyRef.current(() => {
-          dirtyRef.current = false
-          return e.getJSON() as NoteDoc
-        })
+        // ProseMirror nodes are persistent. Serialize this exact edit even after unmount.
+        const doc = e.state.doc
+        onChangeLazyRef.current(() => doc.toJSON() as NoteDoc)
       } else {
         onChangeRef.current(e.getJSON() as NoteDoc)
       }
@@ -638,19 +661,20 @@ export function EditorPane({
     immediatelyRender: false
   })
 
-  editorInstanceRef.current = editor
-
-  useEffect(() => {
+  useLayoutEffect(() => {
+    editorInstanceRef.current = editor
     if (!editor) return
-    onReadyRef.current?.({
+    const { signal } = lifetime.current
+    const ready = onReadyRef.current
+    ready?.({
       focusStart: () => {
-        if (editor.isDestroyed) return
+        if (signal.aborted || editor.isDestroyed) return
         const { state, view } = editor
         view.dispatch(state.tr.setSelection(TextSelection.atStart(state.doc)).scrollIntoView())
         view.focus()
       },
       focusEnd: () => {
-        if (editor.isDestroyed) return
+        if (signal.aborted || editor.isDestroyed) return
         const { state, view } = editor
         view.dispatch(state.tr.setSelection(TextSelection.atEnd(state.doc)).scrollIntoView())
         view.focus()
@@ -658,11 +682,8 @@ export function EditorPane({
     })
     return () => {
       window.clearTimeout(metricsTimer.current)
-      if (dirtyRef.current && !editor.isDestroyed) {
-        dirtyRef.current = false
-        onChangeRef.current(editor.getJSON() as NoteDoc)
-      }
-      onReadyRef.current?.(null)
+      editorInstanceRef.current = null
+      ready?.(null)
     }
   }, [editor])
 
@@ -698,7 +719,7 @@ export function EditorPane({
       event.preventDefault()
       setFindOpen(true)
       if (key === 'h') setShowReplace(true)
-      requestAnimationFrame(() => {
+      scheduleFrame(() => {
         findInputRef.current?.focus()
         findInputRef.current?.select()
       })
@@ -728,19 +749,32 @@ export function EditorPane({
     [editor]
   )
 
+  useEffect(() => {
+    if (!findOpen || !findQuery) {
+      setDebouncedFindQuery('')
+      return
+    }
+    const timer = window.setTimeout(() => setDebouncedFindQuery(findQuery), 140)
+    return () => window.clearTimeout(timer)
+  }, [findOpen, findQuery])
+
+  const searchDoc = findOpen && debouncedFindQuery ? editor?.state.doc : null
   const findMatches = useMemo(
-    () => (findOpen && findQuery ? collectMatches(findQuery, matchCase) : []),
-    [findOpen, findQuery, matchCase, collectMatches, editor?.state.doc]
+    () => (findOpen && debouncedFindQuery ? collectMatches(debouncedFindQuery, matchCase) : []),
+    [findOpen, debouncedFindQuery, matchCase, collectMatches, searchDoc]
   )
 
+  const highlightsActive = useRef(false)
   useEffect(() => {
     if (!editor || editor.isDestroyed) return
-    const matches = findOpen && findQuery ? findMatches : []
+    if (!highlightsActive.current && !findMatches.length) return
+    highlightsActive.current = findMatches.length > 0
+    const matches = findOpen && debouncedFindQuery ? findMatches : []
     const activeIndex = matches.length
       ? ((findIdx % matches.length) + matches.length) % matches.length
       : -1
     editor.view.dispatch(editor.state.tr.setMeta(searchHighlightKey, { matches, activeIndex }))
-  }, [editor, findOpen, findQuery, findMatches, findIdx])
+  }, [editor, findOpen, debouncedFindQuery, findMatches, findIdx])
 
   const jumpToMatch = (nextIndex: number) => {
     if (!editor || !findMatches.length) return
@@ -768,29 +802,24 @@ export function EditorPane({
   }
 
   useEffect(() => {
-    if (!editor) return
-    const handleInsert = (event: Event) => {
-      const detail = (event as CustomEvent<{ nodes?: unknown[] }>).detail
-      if (!detail?.nodes?.length || editor.isDestroyed) return
-      editor.chain().focus('end').insertContent(detail.nodes).run()
+    if (!editor || !primary || !documentId) return
+    const { signal } = lifetime.current
+    const insert = (payload: { nodes?: unknown[]; documentId?: string }) => {
+      if (!payload?.nodes?.length || signal.aborted || editor.isDestroyed || !editor.isEditable) return false
+      if (payload.documentId && payload.documentId !== documentId) return false
+      return editor.chain().focus('end').insertContent(payload.nodes).run()
     }
+    const handleInsert = (event: Event) => insert((event as CustomEvent).detail)
     window.addEventListener('cathub:editor-insert', handleInsert)
     try {
-      const pending = readPrivateText('cathub.pending-editor-insert', sessionStorage)
-      if (pending) {
-        removePrivateText('cathub.pending-editor-insert', sessionStorage)
-        const parsed = JSON.parse(pending) as { nodes?: unknown[] }
-        if (parsed?.nodes?.length && !editor.isDestroyed) {
-          window.setTimeout(() => {
-            if (!editor.isDestroyed) {
-              editor.chain().focus('end').insertContent(parsed.nodes!).run()
-            }
-          }, 80)
-        }
-      }
-    } catch {}
+      const key = 'cathub.pending-editor-insert'
+      const pending = readPrivateText(key, sessionStorage)
+      if (pending && insert(JSON.parse(pending))) removePrivateText(key, sessionStorage)
+    } catch {
+      onError('Não foi possível inserir o conteúdo pendente.')
+    }
     return () => window.removeEventListener('cathub:editor-insert', handleInsert)
-  }, [editor])
+  }, [editor, primary, documentId, onError])
 
   // Subscribe only to toolbar flags + slash/wiki trigger text + selection non-empty state.
   useEditorState({
@@ -1127,7 +1156,7 @@ export function EditorPane({
         keywords: ['imagem', 'foto', 'img', 'upload', 'figura'],
         Icon: ImagePlus,
         run: (chain) => {
-          requestAnimationFrame(() => uploadRef.current?.click())
+          scheduleFrame(() => uploadRef.current?.click())
           return chain
         }
       },
@@ -1140,7 +1169,7 @@ export function EditorPane({
               Icon: Film,
               inSelect: true,
               run: (chain: ChainedCommands) => {
-                requestAnimationFrame(() =>
+                scheduleFrame(() =>
                   setVideoDialog({ open: true, initialUrl: '', insertAfterPos: null })
                 )
                 return chain
@@ -1149,7 +1178,7 @@ export function EditorPane({
           ]
         : [])
     ]
-  }, [catVideoEnabled])
+  }, [catVideoEnabled, scheduleFrame])
 
   const insertVideoBlock = ({ video, width, caption }: VideoInsertResult) => {
     if (!editor || editor.isDestroyed) return
@@ -1176,28 +1205,33 @@ export function EditorPane({
   }
 
   const imageUpload = async (file: File) => {
-    if (!editor) return
+    if (!editor || editor.isDestroyed) return
+    const { signal } = lifetime.current
     try {
       setUploading(true)
-      const src = await uploadImage(file)
+      const src = await uploadImage(file, signal)
+      if (signal.aborted || editor.isDestroyed) return
       editor.chain().focus().setImage({ src, alt: file.name }).run()
     } catch (e) {
-      onError(e instanceof Error ? e.message : 'Falha no upload')
+      if (!signal.aborted) onError(e instanceof Error ? e.message : 'Falha no upload')
     } finally {
-      setUploading(false)
+      if (!signal.aborted) setUploading(false)
     }
   }
 
   const attachFiles = async (files: FileList | File[]) => {
-    if (!editor) return
+    if (!editor || editor.isDestroyed) return
+    const { signal } = lifetime.current
     try {
       setUploading(true)
       for (const file of Array.from(files)) {
         if (file.type.startsWith('image/')) {
-          const src = await uploadImage(file)
+          const src = await uploadImage(file, signal)
+          if (signal.aborted || editor.isDestroyed) return
           editor.chain().focus().setImage({ src, alt: file.name }).run()
         } else {
-          const attachment = await uploadWorkspaceAsset(file)
+          const attachment = await uploadWorkspaceAsset(file, signal)
+          if (signal.aborted || editor.isDestroyed) return
           editor
             .chain()
             .focus()
@@ -1211,9 +1245,9 @@ export function EditorPane({
         }
       }
     } catch (e) {
-      onError(e instanceof Error ? e.message : 'Falha ao anexar arquivo')
+      if (!signal.aborted) onError(e instanceof Error ? e.message : 'Falha ao anexar arquivo')
     } finally {
-      setUploading(false)
+      if (!signal.aborted) setUploading(false)
     }
   }
 
@@ -1221,7 +1255,7 @@ export function EditorPane({
     if (!editor) return
     const currentHref = String(editor.getAttributes('link').href || '')
     setLinkPopover({ open: true, value: currentHref || 'https://' })
-    requestAnimationFrame(() => {
+    scheduleFrame(() => {
       linkInputRef.current?.focus()
       linkInputRef.current?.select()
     })
@@ -1322,7 +1356,7 @@ export function EditorPane({
 
   useEffect(() => {
     if (editor && !editor.isDestroyed) {
-      editor.setEditable(!readOnly)
+      editor.setEditable(!readOnly, false)
     }
   }, [editor, readOnly])
 
@@ -1409,11 +1443,12 @@ export function EditorPane({
       return
     }
     const snapshot = editor.state.doc
+    const { signal } = lifetime.current
     ai.select({
       text: selectedText,
       action,
       apply: (text) => {
-        if (editor.isDestroyed || !editor.state.doc.eq(snapshot)) return false
+        if (signal.aborted || editor.isDestroyed || !editor.isEditable || !editor.state.doc.eq(snapshot)) return false
         const content = text.split('\n').map((line) => ({
           type: 'paragraph',
           content: line ? [{ type: 'text', text: line }] : []
@@ -1636,7 +1671,7 @@ export function EditorPane({
             Search,
             () => {
               setFindOpen((v) => !v)
-              requestAnimationFrame(() => findInputRef.current?.focus())
+              scheduleFrame(() => findInputRef.current?.focus())
             },
             findOpen
           )}
@@ -1962,7 +1997,7 @@ export function EditorPane({
               const href = linkCard.href
               setLinkCard(null)
               setLinkPopover({ open: true, value: href })
-              requestAnimationFrame(() => {
+              scheduleFrame(() => {
                 linkInputRef.current?.focus()
                 linkInputRef.current?.select()
               })
@@ -1977,13 +2012,16 @@ export function EditorPane({
             aria-label="Copiar link"
             onMouseDown={(event) => event.preventDefault()}
             onClick={() => {
+              const { signal } = lifetime.current
               void navigator.clipboard.writeText(linkCard.href).then(() => {
+                if (signal.aborted) return
                 setLinkCard((prev) => (prev ? { ...prev, copied: true } : null))
-                window.setTimeout(
+                window.clearTimeout(copyTimer.current)
+                copyTimer.current = window.setTimeout(
                   () => setLinkCard((prev) => (prev ? { ...prev, copied: false } : null)),
                   1500
                 )
-              })
+              }).catch(() => { if (!signal.aborted) onError('Não foi possível copiar o link.') })
             }}
           >
             {linkCard.copied ? <Check size={13} /> : <Copy size={13} />}

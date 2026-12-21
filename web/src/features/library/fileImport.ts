@@ -14,8 +14,9 @@ export type ImportSummary = {
 
 const SAFE_LINK_RE = /^(?:https?:\/\/|mailto:|\/api\/notebooks\/[a-f0-9-]{36}\/sources\/[a-f0-9-]{36}\/chunks\/[a-f0-9-]{36}\?revision=\d+&start=\d+&end=\d+$)/i
 
-export async function uploadWorkspaceAsset(file: File): Promise<{ id: string; href: string }> {
+export async function uploadWorkspaceAsset(file: File, signal?: AbortSignal): Promise<{ id: string; href: string }> {
   const attachment = await api<{ id: string }>('/workspace/assets', {
+    signal,
     method: 'POST',
     headers: {
       'content-type': 'application/octet-stream',

@@ -47,3 +47,37 @@ test('accepts personal dictionary words case-insensitively without affecting oth
   assert.equal(withCustom.correct('ProseMirror'), true)
   assert.equal(withCustom.hasCustomWord('prosemirror'), true)
 })
+
+test('prioriza cursor e região visível, reaproveita blocos imutáveis e desloca erros', async () => {
+  const { Schema } = await import('@tiptap/pm/model')
+  const { collectSpellingBlocks, spellingText } = await import('./spellingBlocks')
+  const schema = new Schema({
+    nodes: { doc: { content: 'paragraph+' }, paragraph: { content: 'text*' }, text: {} },
+    marks: { bold: {}, link: {}, code: { code: true } }
+  })
+  const para = (text: string) => schema.node('paragraph', null, schema.text(text))
+  const first = para('A'), second = para('erro'), third = para('C'), fourth = para('D')
+  const doc = schema.node('doc', null, [first, second, third, fourth])
+  const checked = new WeakMap()
+  const initial = collectSpellingBlocks(doc, checked, 13, { from: 4, to: 6 }, () => assert.fail())
+  assert.deepEqual(initial.map(b => b.node), [fourth, second, first, third])
+  for (const { node } of initial) checked.set(node, [])
+  checked.set(second, [{ offset: 0, word: 'erro' }])
+  const edited = para('mais longo')
+  const next = schema.node('doc', null, [edited, second, third, fourth])
+  const positions: number[] = []
+  const changed = collectSpellingBlocks(next, checked, 1, null, pos => positions.push(pos))
+  assert.deepEqual(positions, [edited.nodeSize])
+  assert.deepEqual(changed.map(b => b.node), [edited])
+  const marked = schema.node('paragraph', null, [
+    schema.text('stu', [schema.mark('bold')]), schema.text('dy'),
+    schema.text('link', [schema.mark('link')]), schema.text('😀', [schema.mark('code')]),
+    schema.text('portugês')
+  ])
+  assert.equal(spellingText(marked), 'study      portugês')
+})
+
+test('ignora URLs e e-mails intercalados sem deslocar as palavras seguintes', () => {
+  const text = 'abc@teste.com https://example.org/word texto a.b+e@teste.com fim'
+  assert.deepEqual(spellingWords(text), ['texto', 'fim'].map(word => ({ word, offset: text.indexOf(word) })))
+})

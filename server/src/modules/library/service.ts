@@ -13,6 +13,9 @@ import {
   insertClonedPageRow,
   insertPageRevision,
   latestPageRevision,
+  revisionContent,
+  pageFromContent,
+  listPageLockPath,
   listGraphSources,
   listPageLockNodes,
   listPageParents,
@@ -282,7 +285,10 @@ export function buildUserLockMap(userId: string): Map<string, ParentLockNode> {
 }
 
 export function getBlockingLockedFolderId(id: string, userId: string): string | null {
-  const nodes = buildUserLockMap(userId)
+  const nodes = new Map<string, ParentLockNode>()
+  for (const row of listPageLockPath(id, userId)) {
+    nodes.set(row.id, { ...row, locked: Boolean(row.locked) })
+  }
   return findBlockingLockedFolder(id, nodes, getUnlockedFolderIds(userId))
 }
 
@@ -335,6 +341,11 @@ export function requirePage(id: string, userId: string) {
   const page = getPage(id, userId)
   if (!page) throw new AppError('Página não encontrada', 404)
   return page
+}
+
+export function requireUnlockedPageAccess(id: string, userId: string) {
+  if (!pageExists(id, userId)) throw new AppError('Página não encontrada', 404)
+  assertPageUnlocked(id, userId)
 }
 
 export function requireUnlockedPage(id: string, userId: string) {
@@ -458,13 +469,14 @@ export function editPage(id: string, userId: string, input: unknown, ifMatch?: s
     if (parentId) assertPageUnlocked(parentId, userId)
     validateHierarchy(id, parentId, (ancestor) => getPage(ancestor, userId)?.parent_id)
   }
+  let finalDoc: ReturnType<typeof normalizeDoc> | undefined
   let contentJson = existing.content_json,
     plain = existing.plain_text
   if ('content' in data) {
     try {
       const normalized = normalizeDoc(data.content)
       const existingLock = extractFolderLockFromJson(existing.content_json)
-      const finalDoc = existingLock ? withFolderLockOnDoc(normalized, existingLock) : normalized
+      finalDoc = existingLock ? { ...normalized, ...withFolderLockOnDoc(normalized, existingLock) } : normalized
       contentJson = JSON.stringify(finalDoc)
       plain = plainText(normalized)
     } catch {
@@ -488,7 +500,7 @@ export function editPage(id: string, userId: string, input: unknown, ifMatch?: s
       const fiveMinAgo = Date.now() - 5 * 60 * 1000
       const shouldSnapshot =
         !latest ||
-        (Date.parse(latest.created_at) < fiveMinAgo && latest.content_json !== existing.content_json)
+        (Date.parse(latest.created_at) < fiveMinAgo && revisionContent(latest.id, userId) !== existing.content_json)
       if (shouldSnapshot) {
         insertPageRevision({
           id: randomUUID(),
@@ -509,7 +521,8 @@ export function editPage(id: string, userId: string, input: unknown, ifMatch?: s
     } else {
       updatePageRow(updated)
     }
-    return parsePage({ ...updated, version: existing.version + 1 })
+    const saved = { ...updated, version: existing.version + 1 }
+    return finalDoc ? pageFromContent(saved, finalDoc) : parsePage(saved)
   })()
 }
 export function removePage(

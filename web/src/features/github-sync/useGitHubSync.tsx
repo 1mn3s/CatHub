@@ -22,13 +22,13 @@ type ProviderProps = {
   userId: string | undefined
   saveState: 'saved' | 'saving' | 'error'
   flushAll: () => Promise<boolean>
-  hasUnsaved: () => boolean
+  hasUnsaved: (id?: string) => boolean
   clearCache: () => void
   refreshList: () => Promise<void>
   activeIdRef: MutableRefObject<string | null>
   onRefreshedActivePage: (page: Page) => void
   message: (str: string) => void
-  onSyncedTick?: () => void
+  onSyncedTick?: (alreadyRefreshedId?: string | null) => void
   children: ReactNode
 }
 
@@ -95,25 +95,40 @@ export function GitHubSyncProvider({
   const saveStateRef = useRef(saveState)
   saveStateRef.current = saveState
   const busyRef = useRef(false)
-  const startupSyncedUserRef = useRef<string | null>(null)
+  const refreshingLibraryRef = useRef<Promise<void> | null>(null)
+  const lastObservedSyncAtRef = useRef<string | null>(null)
   const prevStateRef = useRef<GitHubSyncStatusPayload['state']>(INITIAL_STATUS.state)
 
   const effectivePaused = Boolean(status.connected && (status.paused || sessionPaused))
   pausedRef.current = effectivePaused
 
   const refreshLibraryAfterSync = useCallback(async () => {
-    clearCache()
-    await refreshList()
-    if (activeIdRef.current && !hasUnsaved()) {
+    if (refreshingLibraryRef.current) return refreshingLibraryRef.current
+    const run = (async () => {
+      clearCache()
+      await refreshList()
+      let refreshedPrimaryId: string | null = null
       const targetId = activeIdRef.current
-      const refreshed = await api<{ page: Page }>(`/pages/${encodeURIComponent(targetId)}`).catch(
-        () => null
-      )
-      if (refreshed?.page && activeIdRef.current === refreshed.page.id && !hasUnsaved()) {
-        onRefreshedActivePage(refreshed.page)
+      if (targetId && !hasUnsaved(targetId)) {
+        const refreshed = await api<{ page: Page }>(`/pages/${encodeURIComponent(targetId)}`).catch(
+          () => null
+        )
+        if (refreshed?.page && activeIdRef.current === refreshed.page.id && !hasUnsaved(targetId)) {
+          onRefreshedActivePage(refreshed.page)
+          refreshedPrimaryId = refreshed.page.id
+        } else if (refreshed === null && activeIdRef.current === targetId) {
+          // Avoid duplicate refetch if the open page was deleted remotely (404).
+          refreshedPrimaryId = targetId
+        }
       }
+      onSyncedTick?.(refreshedPrimaryId)
+    })()
+    refreshingLibraryRef.current = run
+    try {
+      await run
+    } finally {
+      if (refreshingLibraryRef.current === run) refreshingLibraryRef.current = null
     }
-    onSyncedTick?.()
   }, [clearCache, refreshList, activeIdRef, hasUnsaved, onRefreshedActivePage, onSyncedTick])
 
   const refreshStatus = useCallback(
@@ -175,6 +190,7 @@ export function GitHubSyncProvider({
       const current = statusRef.current
       if (!userId || !current.available || !current.connected) return false
       if (pausedRef.current && silent) return false
+      if (silent && (saveStateRef.current === 'saving' || hasUnsaved())) return false
       if (busyRef.current || current.state === 'syncing') return false
       if (current.state === 'locked') {
         if (!silent) message('Desbloqueie o cofre antes de sincronizar.')
@@ -207,6 +223,7 @@ export function GitHubSyncProvider({
           : await refreshStatus({ silent: true })
 
         setStatus(confirmed)
+        if (confirmed.lastSyncAt) lastObservedSyncAtRef.current = confirmed.lastSyncAt
 
         if (confirmed.state === 'syncing') {
           return true
@@ -256,7 +273,7 @@ export function GitHubSyncProvider({
         setActionBusy(false)
       }
     },
-    [userId, flushAll, message, refreshStatus, refreshLibraryAfterSync]
+    [userId, flushAll, hasUnsaved, message, refreshStatus, refreshLibraryAfterSync]
   )
 
   const cancelSync = useCallback(async () => {
@@ -422,46 +439,33 @@ export function GitHubSyncProvider({
   // Initial load per authenticated user
   useEffect(() => {
     if (!userId) {
-      startupSyncedUserRef.current = null
+      lastObservedSyncAtRef.current = null
       setSessionPaused(false)
       setStatus(INITIAL_STATUS)
       return
     }
-    void refreshStatus()
+    void refreshStatus().then((initial) => {
+      lastObservedSyncAtRef.current = initial.lastSyncAt
+    })
   }, [userId, refreshStatus])
 
-  // Sync on startup once per user session when explicitly enabled and not paused
-  useEffect(() => {
-    if (!userId) return
-    if (startupSyncedUserRef.current === userId) return
-    if (!status.available || !status.connected || effectivePaused) return
-    startupSyncedUserRef.current = userId
-    if (
-      status.config.autoSync &&
-      status.config.syncOnStartup &&
-      status.state !== 'syncing' &&
-      status.state !== 'locked' &&
-      status.state !== 'offline' &&
-      navigator.onLine
-    ) {
-      void syncNow(true)
-    }
-  }, [
-    userId,
-    status.available,
-    status.connected,
-    status.config.autoSync,
-    status.config.syncOnStartup,
-    status.state,
-    effectivePaused,
-    syncNow
-  ])
-
-  // Poll status ONLY while actively syncing, then refresh library when done
+  // Poll status while syncing, and refresh library once when a sync finishes
+  // (including background auto-syncs owned by the backend scheduler).
   useEffect(() => {
     const prev = prevStateRef.current
     prevStateRef.current = status.state
-    if (prev === 'syncing' && status.state !== 'syncing') {
+    const prevSyncAt = lastObservedSyncAtRef.current
+    const syncCompletedInBackground =
+      Boolean(status.lastSyncAt) &&
+      prevSyncAt !== null &&
+      status.lastSyncAt !== prevSyncAt &&
+      status.state !== 'syncing'
+    if (status.lastSyncAt) lastObservedSyncAtRef.current = status.lastSyncAt
+
+    if (
+      (prev === 'syncing' && status.state !== 'syncing') ||
+      syncCompletedInBackground
+    ) {
       if (status.state === 'idle' || status.state === 'conflict' || status.state === 'partial') {
         void refreshLibraryAfterSync()
       }
@@ -484,29 +488,31 @@ export function GitHubSyncProvider({
       active = false
       if (timerId !== null) window.clearTimeout(timerId)
     }
-  }, [userId, status.state, refreshStatus, refreshLibraryAfterSync])
+  }, [userId, status.state, status.lastSyncAt, refreshStatus, refreshLibraryAfterSync])
 
-  // Single auto-sync interval ONLY when enabled, connected, and not paused
+  // Passive status observation when backend auto-sync is enabled.
+  // Backend owns the authoritative syncOnStartup and intervalMinutes timers so
+  // frontend never triggers redundant overlapping sync jobs.
   useEffect(() => {
     if (!userId || !status.available || !status.connected || !status.config.autoSync || effectivePaused)
       return
     const intervalMinutes = Math.max(1, Math.min(60, status.config.intervalMinutes || 5))
-    const timer = window.setInterval(() => {
-      const cur = statusRef.current
-      if (
-        !pausedRef.current &&
-        document.visibilityState === 'visible' &&
-        navigator.onLine &&
-        saveStateRef.current !== 'saving' &&
-        cur.available &&
-        cur.connected &&
-        cur.state !== 'syncing' &&
-        cur.state !== 'locked'
-      ) {
-        void syncNow(true)
+    const observeMs = Math.min(60_000, Math.max(15_000, Math.floor((intervalMinutes * 60_000) / 2)))
+    const onVisible = () => {
+      if (document.visibilityState === 'visible' && navigator.onLine) {
+        void refreshStatus({ silent: true })
       }
-    }, intervalMinutes * 60_000)
-    return () => window.clearInterval(timer)
+    }
+    const timer = window.setInterval(() => {
+      if (document.visibilityState === 'visible' && navigator.onLine && statusRef.current.state !== 'syncing') {
+        void refreshStatus({ silent: true })
+      }
+    }, observeMs)
+    document.addEventListener('visibilitychange', onVisible)
+    return () => {
+      window.clearInterval(timer)
+      document.removeEventListener('visibilitychange', onVisible)
+    }
   }, [
     userId,
     status.available,
@@ -514,7 +520,7 @@ export function GitHubSyncProvider({
     status.config.autoSync,
     status.config.intervalMinutes,
     effectivePaused,
-    syncNow
+    refreshStatus
   ])
 
   // Network online/offline + vault locked listeners

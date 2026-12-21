@@ -1,3 +1,5 @@
+import { config } from '../../config.js'
+import { stmt } from '../../persistence/connection.js'
 import { Hono } from 'hono'
 import type { AppEnv } from '../../http/types.js'
 import { AppError } from '../../http/errors.js'
@@ -20,6 +22,7 @@ import {
   removePage,
   requirePage,
   requireUnlockedPage,
+  requireUnlockedPageAccess,
   restorePageRevision,
   restoreTrashItem,
   searchPages,
@@ -79,6 +82,41 @@ function extractReadableHtml(html: string) {
 
 export function libraryRoutes() {
   const routes = new Hono<AppEnv>()
+  if (config.personalLocal) {
+    routes.get('/pages/:id/drafts', (c) => {
+      const id = c.req.param('id'), user = c.get('userId')
+      requireUnlockedPageAccess(id, user)
+      c.header('Cache-Control', 'no-store')
+      const row = stmt(`SELECT writer, revision, base_version AS baseVersion, patch, saved_at AS savedAt
+        FROM local_page_drafts WHERE user_id=? AND page_id=? ORDER BY saved_at DESC, rowid DESC LIMIT 1`)
+        .get(user, id) as { patch: string } | undefined
+      return c.json({ draft: row ? { ...row, id, patch: JSON.parse(row.patch) } : null })
+    })
+    routes.post('/pages/:id/drafts', async (c) => {
+      const body = await c.req.json().catch(() => null)
+      const id = c.req.param('id'), user = c.get('userId')
+      requireUnlockedPageAccess(id, user)
+      const { writer, revision, baseVersion, patch } = body || {}
+      if (typeof writer !== 'string' || !/^[a-zA-Z0-9-]{1,64}$/.test(writer) ||
+          !Number.isSafeInteger(revision) || revision < 1)
+        throw new AppError('Revisão de rascunho inválida.', 400)
+      if (body.remove === true) {
+        stmt('DELETE FROM local_page_drafts WHERE user_id=? AND page_id=? AND writer=? AND revision<=?')
+          .run(user, id, writer, revision)
+      } else {
+        if (!patch || typeof patch !== 'object' || Array.isArray(patch) ||
+            (baseVersion != null && (!Number.isSafeInteger(baseVersion) || baseVersion < 1)))
+          throw new AppError('Rascunho inválido.', 400)
+        const result = stmt(`INSERT INTO local_page_drafts(user_id,page_id,writer,revision,base_version,patch,saved_at)
+          VALUES(?,?,?,?,?,?,?) ON CONFLICT(user_id,page_id,writer) DO UPDATE SET
+          revision=excluded.revision, base_version=excluded.base_version, patch=excluded.patch, saved_at=excluded.saved_at
+          WHERE excluded.revision > local_page_drafts.revision`)
+          .run(user, id, writer, revision, baseVersion ?? null, JSON.stringify(patch), Date.now())
+        if (!result.changes) throw new AppError('Já existe um rascunho mais recente.', 409)
+      }
+      return c.json({ ok: true })
+    })
+  }
   routes.get('/pages', (c) => {
     const all = searchPages(c.get('userId'), c.req.query('search'), c.req.query('tag'))
     const rawLimit = c.req.query('limit')

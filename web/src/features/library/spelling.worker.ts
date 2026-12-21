@@ -3,7 +3,7 @@ import ptAff from '@dictionary-pt/index.aff?raw'
 import ptDic from '@dictionary-pt/index.dic?raw'
 import enAff from '@dictionary-en/index.aff?raw'
 import enDic from '@dictionary-en/index.dic?raw'
-import { createBilingualSpelling } from './spelling'
+import { createBilingualSpelling, spellingWords } from './spelling'
 
 const ready = (async () => {
   const dictionaries = []
@@ -16,19 +16,23 @@ const ready = (async () => {
   }
   return createBilingualSpelling(dictionaries)
 })().catch(() => null)
-self.onmessage = async ({ data }: MessageEvent<{
-  id: number; kind: 'check' | 'suggest'; words: string[]
-}>) => {
+
+type Request = { id: number } & ({ kind: 'check'; texts: string[] } | { kind: 'suggest'; word: string })
+self.onmessage = async ({ data }: MessageEvent<Request>) => {
   const spelling = await ready
   if (!spelling) {
-    self.postMessage({ id: data.id, kind: 'error', words: [] })
+    self.postMessage({ id: data.id, kind: 'error' })
     return
   }
-  self.postMessage({
-    id: data.id,
-    kind: data.kind,
-    words: data.kind === 'check'
-      ? data.words.filter(word => !spelling.correct(word))
-      : spelling.suggest(data.words[0])
-  })
+  if (data.kind === 'suggest') {
+    self.postMessage({ id: data.id, kind: data.kind, words: spelling.suggest(data.word) })
+    return
+  }
+  // Keep tokenization and temporary occurrences off the UI thread. Only return mistakes.
+  const wrong = new Map<string, boolean>()
+  const hits = data.texts.map(text => spellingWords(text).filter(({ word }) => {
+    if (!wrong.has(word)) wrong.set(word, !spelling.correct(word))
+    return wrong.get(word)
+  }))
+  self.postMessage({ id: data.id, kind: data.kind, hits })
 }

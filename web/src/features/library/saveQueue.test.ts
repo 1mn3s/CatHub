@@ -163,3 +163,104 @@ test('persiste rascunhos duráveis em falha/pagehide e limpa após flush bem-suc
     queue.dispose()
   }
 })
+
+test('digitação contínua gera checkpoints periódicos e respeita maxWait', async t => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  const drafts: string[] = [], writes: string[] = []
+  const queue = new SaveQueue<Draft, void>({
+    delay: 750, draftDelay: 200, maxWait: 1000,
+    draftStore: {
+      saveDraft(_, patch) { drafts.push(patch.content!) },
+      deleteDraft() {}, async loadDraft() { return null }
+    },
+    persist: async (_, patch) => { writes.push(patch.content!) },
+    saved() {}, state() {}, error: (_, e) => assert.fail(String(e))
+  })
+  for (let i = 0; i < 10; i++) {
+    queue.enqueueLazy('a', () => ({ content: String(i) }))
+    t.mock.timers.tick(100)
+    await new Promise<void>(resolve => setImmediate(resolve))
+  }
+  assert.deepEqual(drafts, ['1', '3', '5', '7', '9'])
+  assert.deepEqual(writes, ['9'])
+  queue.dispose()
+})
+
+test('crash durante PATCH preserva lote, documento imutável e versão-base', async () => {
+  const gate = deferred()
+  let stored: unknown
+  const queue = new SaveQueue<Draft, void>({
+    baseVersion: () => 4,
+    draftStore: {
+      saveDraft(_, patch, meta) { stored = { patch, base: meta?.baseVersion } },
+      deleteDraft() {}, async loadDraft() { return null }
+    },
+    persist: () => gate.promise, saved() {}, state() {}, error() {}
+  })
+  const edit = { title: 'Título' }
+  queue.enqueue('a', edit)
+  edit.title = 'alterado'
+  const saving = queue.flush('a')
+  await new Promise<void>(resolve => setImmediate(resolve))
+  queue.enqueueLazy('a', () => ({ content: 'segunda edição' }))
+  await queue.persistDraftsNow()
+  assert.deepEqual(stored, { patch: { title: 'Título', content: 'segunda edição' }, base: 4 })
+  gate.resolve()
+  await saving
+})
+
+test('falha de armazenamento é visível e não impede a tentativa de salvar a nota', async () => {
+  const errors: string[] = [], states: string[] = []
+  const queue = new SaveQueue<Draft, void>({
+    draftStore: {
+      async saveDraft() { throw Error('disco cheio') },
+      deleteDraft() {}, async loadDraft() { return null }
+    },
+    persist: async () => { throw Error('offline') }, saved() {},
+    state: (_, state) => states.push(state), error: (_, error) => errors.push(String(error))
+  })
+  queue.enqueueLazy('a', () => ({ content: 'preservar' }))
+  assert.equal(await queue.flush('a'), false)
+  assert.match(errors[0], /rascunho.*disco cheio/)
+  assert.match(errors.at(-1)!, /offline/)
+  assert.equal(states.at(-1), 'error')
+  assert.equal(queue.getPending('a')?.content, 'preservar')
+  queue.dispose()
+})
+
+test('recuperação exige comparação quando a base mudou ou é desconhecida', async () => {
+  const { draftMatchesBase } = await import('./draftStore')
+  assert.equal(draftMatchesBase({ baseVersion: 3 }, 3), true)
+  assert.equal(draftMatchesBase({ baseVersion: 3 }, 4), false)
+  assert.equal(draftMatchesBase({}, undefined), false)
+})
+
+test('confirmação antiga não apaga edição feita durante a limpeza do rascunho', async () => {
+  const removing = deferred(), release = deferred()
+  const events: string[] = []
+  let version = 1
+  const queue = new SaveQueue<Draft, void>({
+    baseVersion: () => version,
+    draftStore: {
+      saveDraft(_, patch, meta) {
+        events.push(`save ${meta?.revision} v${meta?.baseVersion} ${patch.title}`)
+      },
+      async deleteDraft(_, meta) {
+        events.push('remove ' + meta?.revision)
+        removing.resolve()
+        await release.promise
+      },
+      async loadDraft() { return null }
+    },
+    persist: async () => { version++ }, saved() {}, state() {}, error: (_, error) => assert.fail(String(error))
+  })
+  queue.enqueue('a', { title: 'A' })
+  const saving = queue.flush('a')
+  await removing.promise
+  queue.enqueue('a', { title: 'B' })
+  const checkpoint = queue.persistDraftsNow()
+  release.resolve()
+  await checkpoint
+  assert.equal(await saving, true)
+  assert.deepEqual(events, ['save 1 v1 A', 'remove 1', 'save 2 v2 B', 'remove 2'])
+})

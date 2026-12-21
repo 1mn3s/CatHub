@@ -41,8 +41,9 @@ export type UploadRow = {
 }
 export const now = () => new Date().toISOString()
 export const emptyDoc = () => ({ type: 'doc', content: [{ type: 'paragraph' }] })
-export const parsePage = (p: PageRow) => {
-  const rawContent = JSON.parse(p.content_json)
+export const parsePage = (p: PageRow) => pageFromContent(p, JSON.parse(p.content_json))
+
+export const pageFromContent = (p: PageRow, rawContent: ReturnType<typeof normalizeDoc>) => {
   const locked = extractFolderLockFromDoc(rawContent) !== null
   return {
     id: p.id,
@@ -112,6 +113,18 @@ export const listPageParents = (userId: string) =>
     id: string
     parent_id: string | null
   }>
+// A single-note access only needs the note and its ancestors. UNION also stops cycles.
+export const listPageLockPath = (id: string, userId: string) =>
+  stmt(`WITH RECURSIVE path(id, parent_id) AS (
+    SELECT id, parent_id FROM pages WHERE id = ? AND user_id = ?
+    UNION
+    SELECT p.id, p.parent_id FROM pages p JOIN path ON path.parent_id = p.id WHERE p.user_id = ?
+  )
+  SELECT p.id, p.parent_id,
+    json_extract(p.content_json,'$.attrs.folderLock.hash') IS NOT NULL AS locked
+  FROM path JOIN pages p ON p.id = path.id WHERE p.user_id = ?`)
+    .all(id, userId, userId, userId) as Array<{ id: string; parent_id: string | null; locked: number }>
+
 export const listPageLockNodes = (userId: string) =>
   stmt(
     `SELECT id, parent_id,
@@ -349,8 +362,12 @@ export function insertPageRevision(row: PageRevisionRow) {
 
 export const latestPageRevision = (pageId: string, userId: string) =>
   stmt(
-    'SELECT id,created_at,content_json FROM note_snapshots WHERE page_id=? AND user_id=? ORDER BY created_at DESC LIMIT 1'
-  ).get(pageId, userId) as { id: string; created_at: string; content_json: string } | undefined
+    'SELECT id,created_at FROM note_snapshots WHERE page_id=? AND user_id=? ORDER BY created_at DESC LIMIT 1'
+  ).get(pageId, userId) as { id: string; created_at: string } | undefined
+
+export const revisionContent = (id: string, userId: string) =>
+  (stmt('SELECT content_json FROM note_snapshots WHERE id=? AND user_id=?')
+    .get(id, userId) as { content_json: string } | undefined)?.content_json
 
 export const listPageRevisionMeta = (pageId: string, userId: string) =>
   stmt(

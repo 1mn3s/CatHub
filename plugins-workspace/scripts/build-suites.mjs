@@ -26,7 +26,7 @@ export async function buildOfficialSuites() {
         builder.onLoad({ filter: /.*/, namespace: 'cathub-asset' }, args => {
           const data = readFileSync(args.path)
           if (args.path.endsWith('.wasm')) return { contents: `export default ${JSON.stringify('data:application/wasm;base64,' + data.toString('base64'))}`, loader: 'js' }
-          return { contents: `export default URL.createObjectURL(new Blob([${JSON.stringify(data.toString('utf8'))}],{type:'application/javascript'}))`, loader: 'js' }
+          return { contents: `const u=URL.createObjectURL(new Blob([${JSON.stringify(data.toString('utf8'))}],{type:'application/javascript'}));if(typeof window!=='undefined')window.addEventListener('pagehide',()=>URL.revokeObjectURL(u),{once:true});export default u`, loader: 'js' }
         })
       }}]
     })

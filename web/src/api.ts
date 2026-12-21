@@ -14,6 +14,7 @@ export class ApiError extends Error {
 
 let localProfile: string | null = null
 let rootProfile: string | null = null
+export function hasLocalProfile() { return localProfile !== null }
 export function browserDraftScope() { return localProfile && localProfile !== rootProfile ? localProfile : '' }
 export function fetchWithProfile(input: RequestInfo | URL, options: RequestInit = {}) {
   const path = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url
@@ -79,11 +80,11 @@ export async function api<T>(path: string, options: RequestInit = {}): Promise<T
   return run
 }
 
-export async function uploadImage(file: File): Promise<string> {
+export async function uploadImage(file: File, signal?: AbortSignal): Promise<string> {
   if (file.size > 5 * 1024 * 1024) throw new Error('A imagem deve ter até 5 MB')
   const body = new FormData()
   body.append('file', file)
-  const res = await api<{ url: string }>('/uploads', { method: 'POST', body })
+  const res = await api<{ url: string }>('/uploads', { method: 'POST', body, signal })
   return res.url
 }
 

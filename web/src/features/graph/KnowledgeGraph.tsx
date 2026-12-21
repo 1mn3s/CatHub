@@ -2,6 +2,7 @@ import { ResponsiveActions } from '../../components/ActionMenu'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Menu, Moon, Network, RotateCcw, Search, Settings2, Sun, ZoomIn, ZoomOut } from 'lucide-react'
 import { api } from '../../api'
+import { registerActiveWorker } from '../../diagnostics/clientLogger'
 import { AppSidebar, HeaderNav } from '../../components/AppSidebar'
 import { SidebarTools } from '../../components/SidebarTools'
 import { LearningIndicator } from '../learning/LearningContext'
@@ -39,6 +40,7 @@ export function KnowledgeGraphWorkspace({
   const [layoutBusy, setLayoutBusy] = useState(false)
   const [error, setError] = useState('')
   const [search, setSearch] = useState('')
+  const [debouncedSearch, setDebouncedSearch] = useState('')
   const [showHierarchy, setShowHierarchy] = useState(true)
   const [showOrphans, setShowOrphans] = useState(true)
   const [pan, setPan] = useState({ x: 0, y: 0 })
@@ -47,6 +49,28 @@ export function KnowledgeGraphWorkspace({
   const draggingNode = useRef<{ id: string; moved: number } | null>(null)
   const suppressClick = useRef(false)
   const panning = useRef<{ x: number; y: number; origX: number; origY: number } | null>(null)
+  const layoutWorkerRef = useRef<Worker | null>(null)
+  const layoutJobIdRef = useRef(0)
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => setDebouncedSearch(search), 180)
+    return () => window.clearTimeout(timer)
+  }, [search])
+
+  useEffect(() => {
+    const dispose = () => {
+      if (layoutWorkerRef.current) {
+        layoutWorkerRef.current.onmessage = layoutWorkerRef.current.onerror = null
+        layoutWorkerRef.current.terminate()
+        layoutWorkerRef.current = null
+      }
+    }
+    const unregister = registerActiveWorker('graph-layout', dispose)
+    return () => {
+      unregister()
+      dispose()
+    }
+  }, [])
 
   const load = useCallback(async () => {
     setLoading(true)
@@ -73,7 +97,7 @@ export function KnowledgeGraphWorkspace({
       connected.add(e.source)
       connected.add(e.target)
     }
-    const q = search.trim().toLocaleLowerCase('pt-BR')
+    const q = debouncedSearch.trim().toLocaleLowerCase('pt-BR')
     const nodes = data.nodes.filter((n) => {
       if (!showOrphans && !connected.has(n.id)) return false
       if (q && !n.title.toLocaleLowerCase('pt-BR').includes(q)) return false
@@ -84,29 +108,48 @@ export function KnowledgeGraphWorkspace({
       nodes,
       edges: edges.filter((e) => nodeIds.has(e.source) && nodeIds.has(e.target))
     }
-  }, [data, showHierarchy, showOrphans, search])
+  }, [data, showHierarchy, showOrphans, debouncedSearch])
 
   useEffect(() => {
     if (!filtered.nodes.length) {
+      layoutJobIdRef.current += 1
       setPositions({})
       setLayoutBusy(false)
       return
     }
     setLayoutBusy(true)
-    const worker = new Worker(new URL('./layout.worker.ts', import.meta.url), { type: 'module' })
-    worker.onmessage = ({ data: nodes }: MessageEvent<SimNode[]>) => {
+    const jobId = ++layoutJobIdRef.current
+    // Reuse a single layout worker across filter changes to avoid repeated module Worker churn.
+    let worker = layoutWorkerRef.current
+    if (!worker) {
+      worker = new Worker(new URL('./layout.worker.ts', import.meta.url), { type: 'module' })
+      layoutWorkerRef.current = worker
+    }
+    worker.onmessage = ({ data: payload }: MessageEvent<SimNode[] | { jobId: number; nodes: SimNode[] }>) => {
+      if (Array.isArray(payload)) {
+        if (jobId !== layoutJobIdRef.current) return
+        const map: Record<string, { x: number; y: number }> = {}
+        for (const node of payload) map[node.id] = { x: node.x, y: node.y }
+        setPositions(map)
+        setLayoutBusy(false)
+        return
+      }
+      if (payload.jobId !== layoutJobIdRef.current) return
       const map: Record<string, { x: number; y: number }> = {}
-      for (const node of nodes) map[node.id] = { x: node.x, y: node.y }
+      for (const node of payload.nodes) map[node.id] = { x: node.x, y: node.y }
       setPositions(map)
       setLayoutBusy(false)
     }
     worker.onerror = () => {
+      if (layoutWorkerRef.current === worker) {
+        worker.terminate()
+        layoutWorkerRef.current = null
+      }
+      if (jobId !== layoutJobIdRef.current) return
       setError('Não foi possível organizar o grafo. Tente recarregar.')
       setLayoutBusy(false)
     }
-    worker.postMessage(filtered)
-    // Cancel obsolete simulations when the filters change or the view closes.
-    return () => worker.terminate()
+    worker.postMessage({ ...filtered, jobId })
   }, [filtered])
 
   const orphanCount = useMemo(() => (data?.nodes || []).filter((n) => n.orphan).length, [data])

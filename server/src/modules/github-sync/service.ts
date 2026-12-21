@@ -15,7 +15,7 @@ import { GitHubAuth } from './auth.js'
 import { GitHubClient, branchPath, repoPath, type Fetch } from './github-client.js'
 import { allowedImage, extractAttachmentRefs, imageMime } from './attachment-policy.js'
 import { digest, migratePrivateFiles, stableId, stableJson } from './storage.js'
-import { entry, issueDestination, saveNoteIssues, LocalLibrary, operation, policyFor, readConfig, settings, type LocalNote } from './repository.js'
+import { entry, hasLocalDraft, issueDestination, saveNoteIssues, LocalLibrary, operation, policyFor, readConfig, settings, type LocalNote } from './repository.js'
 import { GitHubTransport, validateManifest, validateRemoteOperation } from './transport.js'
 import { checkWireBytes } from './note-processing.js'
 import { diagnoseLibrary } from './diagnostics.js'
@@ -275,6 +275,7 @@ export class GitHubSyncService {
     if (this.jobs.has(userId)) fail('BUSY', 'A sincronização já está em andamento.')
     this.stopped = false
     if (this.state(userId).retryAt > Date.now()) throw new SyncError('Aguarde o limite da API GitHub.', 'RATE_LIMIT', 429, this.state(userId).retryAt)
+    this.clearSchedule(userId)
     const controller = new AbortController()
     // Attach the job before executing code which might synchronously throw.
     const promise = Promise.resolve().then(() => this.run(userId, controller.signal)).catch(error => {
@@ -311,19 +312,24 @@ export class GitHubSyncService {
         state.noteIssues = [...local.issues.values()]; state.pendingNotes = local.issues.size; state.syncedNotes = 0
         saveNoteIssues(row, local.issues)
         const nextBase = { ...base }, incoming = new Map<string,string>(), expected = new Map<string,string>()
-        const uploads = new Map<string, () => Buffer>(), resolved = new Set<string>()
+        const uploads = new Map<string, () => Buffer>(), resolved = new Set<string>(), unresolvedConflicts = new Set<string>()
         const conflictIds = new Set((db.prepare('SELECT note_id FROM github_sync_conflicts WHERE user_id=?').all(userId) as {note_id:string}[]).map(c=>c.note_id))
         const queue = new Set([...local.notes.keys(), ...Object.keys(manifest.notes), ...Object.keys(base)])
         state.pendingUploads = 0; state.pendingDownloads = 0
-        const meta = await library.metadata()
-        const uploadRecord = (id: string, record: FolderRecord) => {
-          const op = operation(record, row), e = entry(op), bytes = Buffer.from(JSON.stringify(op))
+        const uploadRecord = async (id: string, record: FolderRecord, knownHash?: string) => {
+          const op = operation(record, row, knownHash), e = entry(op), bytes = Buffer.from(JSON.stringify(op))
           checkWireBytes(bytes.length)
           const key = library.stage.write(`outgoing:${id}`, bytes)
+          if (bytes.length >= 256 * 1024) {
+            await new Promise<void>(resolve => setImmediate(resolve))
+            check()
+          }
           manifest.notes[id] = e; validateRemoteOperation(op, manifest, id)
           uploads.set(e.path, () => library.stage.read(key)); nextBase[id] = e.hash; state.pendingUploads++
         }
+        let queuedCount = 0
         for (const id of queue) {
+          if (++queuedCount % 32 === 0) await new Promise<void>(resolve => setImmediate(resolve))
           check()
           if (base[id] && !manifest.notes[id] && !local.excluded(id)) fail('REMOTE_HISTORY_MISSING', 'Uma nota confirmada desapareceu do manifesto remoto.')
           if (local.excluded(id) || local.issues.has(id)) continue
@@ -341,10 +347,14 @@ export class GitHubSyncService {
           if (action === 'conflict' && !choice) {
             const op = await transport.note(remote, id); check()
             db.prepare(`INSERT INTO github_sync_conflicts(id,user_id,note_id,local_json,remote_json,remote_hash) VALUES(?,?,?,?,?,?) ON CONFLICT(user_id,note_id) DO UPDATE SET local_json=excluded.local_json,remote_json=excluded.remote_json,remote_hash=excluded.remote_hash,resolution=NULL`).run(randomUUID(), userId, id, JSON.stringify(localRecord || null), JSON.stringify(op.record), r.hash)
+            unresolvedConflicts.add(id)
             continue
           }
           if (action === 'upload' || choice === 'local') {
-            if (localRecord) uploadRecord(id, localRecord)
+            if (localRecord) {
+              await uploadRecord(id, localRecord, l?.hash)
+              await new Promise<void>(resolve => setImmediate(resolve))
+            }
           } else {
             const op = await transport.note(remote, id); check()
             if (choice === 'both' && localRecord?.kind === 'page') {
@@ -359,7 +369,7 @@ export class GitHubSyncService {
               }
               copy.page.id = copyId
               if (manifest.notes[copyId] && manifest.notes[copyId].hash !== recordHash(copy)) fail('COPY_CONFLICT', 'Uma cópia de conflito foi editada remotamente. Resolva esse conflito antes de continuar.')
-              uploadRecord(copyId, copy)
+              await uploadRecord(copyId, copy)
               incoming.set(copyId, library.stage.write(`incoming:${copyId}`, Buffer.from(JSON.stringify(copy)))); expected.set(copyId, '')
             }
             incoming.set(id, library.stage.write(`incoming:${id}`, Buffer.from(JSON.stringify(op.record))))
@@ -371,7 +381,7 @@ export class GitHubSyncService {
         // Videos are rejected from metadata before opening or reading them.
         const previousAttachments = manifest.attachments; manifest.attachments = {}
         const protectedRefs = new Set<string>()
-        for (const [id, e] of Object.entries(manifest.notes)) if (local.issues.has(id) || local.excluded(id)) {
+        for (const [id, e] of Object.entries(manifest.notes)) if (local.issues.has(id) || local.excluded(id) || unresolvedConflicts.has(id)) {
           for (const ref of e.attachments) {
             const key = `${ref.kind}:${ref.id}`
             protectedRefs.add(key)
@@ -451,11 +461,19 @@ export class GitHubSyncService {
         // Validate references, hash and content for every changed remote note
         // before publishing or applying any local changes.
         check()
+        if (expected.size) {
+          const prePublishMeta = await library.metadata()
+          for (const [id, hash] of expected) {
+            if (hasLocalDraft(userId, id) || recordHash(library.record(id, prePublishMeta)) !== hash) {
+              fail('LOCAL_CHANGED', 'Uma nota mudou durante a transferência. Tente novamente.')
+            }
+          }
+        }
         const head = await transport.publish(remote, manifest, uploads, (current,total) => { check(); state.progress = { phase: 'upload', current, total } })
         check()
         // Local edits during networking must never be overwritten.
         const latestMeta = await library.metadata()
-        for (const [id, hash] of expected) if (recordHash(library.record(id, latestMeta)) !== hash) fail('LOCAL_CHANGED', 'Uma nota mudou durante a transferência. Tente novamente.')
+        for (const [id, hash] of expected) if (hasLocalDraft(userId, id) || recordHash(library.record(id, latestMeta)) !== hash) fail('LOCAL_CHANGED', 'Uma nota mudou durante a transferência. Tente novamente.')
         for (const [key, staged] of downloaded) { check(); await library.importImage(manifest.attachments[key], library.stage.read(staged)) }
         if (incoming.size || resolved.size || head !== row.confirmed_head || stableJson(nextBase) !== stableJson(base)) {
           const versions = Object.fromEntries([...incoming.keys()].map(id => [id, (getPage(id,userId)?.version || 0) + 1]))

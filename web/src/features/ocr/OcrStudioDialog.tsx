@@ -401,16 +401,21 @@ export function OcrStudioDialog({
       const result = await analyzeImageWithVisionAI(
         processed.jpegBase64,
         preset.prompt,
-        (partial) => setOutputText(partial),
+        (partial) => {
+          if (mountedRef.current && !controller.signal.aborted) setOutputText(partial)
+        },
         controller.signal
       )
+      if (!mountedRef.current || controller.signal.aborted) return
       setOutputText(result)
       setTextOrigin('ai-vision')
       setStatus('Análise com Visão IA concluída.')
     } catch (e) {
+      if (!mountedRef.current || controller.signal.aborted) return
       setStatus(e instanceof Error ? e.message : 'Falha na Visão IA local')
     } finally {
-      setBusy(false)
+      if (abortRef.current === controller) abortRef.current = null
+      if (mountedRef.current) setBusy(false)
     }
   }
 

@@ -183,15 +183,17 @@ try {
     } else await route.continue()
   })
   await page.goto(base)
-  await page.locator('.recent-item').filter({ hasText: 'Nota preservada' }).click()
+  await page.locator('.knowledge-open').filter({ hasText: 'Nota preservada' }).click()
   const editor = page.getByRole('textbox', { name: 'Conte\u00fado do editor' })
   await editor.waitFor()
+  await page.getByRole('button', { name: 'Depois', exact: true }).click({ timeout: 1500 }).catch(() => {})
   assert.equal(await editor.locator('table').count(), 1)
   assert.equal(await editor.locator('.document-columns > div').count(), 2)
   await editor.locator('.hljs-keyword').first().waitFor()
   const localImage = editor.getByRole('img', { name: 'Imagem local' })
   await localImage.click()
-  const handle = editor.locator('[data-resize-handle="bottom-right"]')
+  await editor.getByRole('button', { name: /Auto \(lado a lado/ }).click()
+  const handle = editor.getByRole('button', { name: 'Redimensionar imagem pela direita' })
   await handle.scrollIntoViewIfNeeded()
   const handleBox = await handle.boundingBox()
   await page.mouse.move(handleBox.x + 3, handleBox.y + 3)
@@ -201,7 +203,7 @@ try {
   await editor.getByRole('button', { name: 'Recolher bloco', exact: true }).click()
   await editor.getByRole('checkbox').check()
   await page.keyboard.press('Control+s')
-  await page.getByText('Salvo', { exact: true }).waitFor()
+  await page.getByText('Salvo neste dispositivo', { exact: true }).waitFor()
   const blocks = page.locator('.code-block-shell')
   const byLanguage = (lang) =>
     blocks
@@ -226,7 +228,7 @@ try {
   await page.locator('.interactive-calculator select').selectOption('/')
   assert.equal(await page.locator('.interactive-calculator output').textContent(), '4')
   await page.keyboard.press('Control+s')
-  await page.getByText('Salvo', { exact: true }).waitFor()
+  await page.getByText('Salvo neste dispositivo', { exact: true }).waitFor()
   await page.locator('.note-main').evaluate((el) => {
     el.scrollTop = 0
   })
@@ -256,9 +258,9 @@ try {
   await page.waitForFunction(
     () =>
       document.querySelector('[aria-label="Título da página"]')?.value === 'Nota preservada' ||
-      !!document.querySelector('.recent-item')
+      !!document.querySelector('.knowledge-open')
   )
-  const recentCard = page.locator('.recent-item').filter({ hasText: 'Nota preservada' })
+  const recentCard = page.locator('.knowledge-open').filter({ hasText: 'Nota preservada' })
   if (await recentCard.isVisible()) await recentCard.click()
   await editor.waitFor()
   assert.equal(await editor.getByRole('checkbox').isChecked(), true)
@@ -296,8 +298,10 @@ try {
     await page.evaluate(() => document.activeElement?.classList.contains('tiptap-body')),
     true
   )
-  assert.equal(await editor.locator('p').first().textContent(), '\tRecuado')
+  assert.equal(await editor.locator('p').first().getAttribute('data-indent'), '1')
+  assert.equal(await editor.locator('p').first().textContent(), 'Recuado')
   await page.keyboard.press('Shift+Tab')
+  assert.equal(await editor.locator('p').first().getAttribute('data-indent'), null)
   assert.equal(
     await page.evaluate(() => document.activeElement?.classList.contains('tiptap-body')),
     true
@@ -342,7 +346,7 @@ try {
   await page.getByRole('button', { name: 'Mais ferramentas', exact: true }).click()
   await page.getByLabel('Link interno', { exact: true }).selectOption('existing-note')
   await page.keyboard.press('Control+s')
-  await page.getByText('Salvo', { exact: true }).waitFor()
+  await page.getByText('Salvo neste dispositivo', { exact: true }).waitFor()
   await editor.locator('a[href="#document=existing-note"]').click()
   await page.waitForFunction(
     () =>
