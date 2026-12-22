@@ -3,6 +3,10 @@
   let seq = 0
   const pending = new Map()
   const themeListeners = new Set()
+  const audioRecListeners = new Set()
+  const audioPlayListeners = new Set()
+  let lastAudioRec = null
+  let lastAudioPlay = null
   let initPayload = null
   let resolveReady
   const readyPromise = new Promise((r) => {
@@ -61,6 +65,20 @@
     }
     if (msg.type === 'theme' && msg.payload) {
       applyTheme(msg.payload.theme, msg.payload.cssVars)
+      return
+    }
+    if (msg.type === 'audioRecordingState' && msg.payload) {
+      lastAudioRec = msg.payload
+      for (const fn of audioRecListeners) {
+        try { fn(msg.payload) } catch {}
+      }
+      return
+    }
+    if (msg.type === 'audioPlaybackState' && msg.payload) {
+      lastAudioPlay = msg.payload
+      for (const fn of audioPlayListeners) {
+        try { fn(msg.payload) } catch {}
+      }
       return
     }
     if (msg.type === 'response' && pending.has(msg.id)) {
@@ -177,6 +195,42 @@
       for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i)
       return new Blob([bytes], { type: res.mimeType || 'audio/webm' })
     },
+    onAudioRecordingChange: (cb) => {
+      audioRecListeners.add(cb)
+      if (lastAudioRec) {
+        try { cb(lastAudioRec) } catch {}
+      }
+      return () => audioRecListeners.delete(cb)
+    },
+    onAudioPlaybackChange: (cb) => {
+      audioPlayListeners.add(cb)
+      if (lastAudioPlay) {
+        try { cb(lastAudioPlay) } catch {}
+      }
+      return () => audioPlayListeners.delete(cb)
+    },
+    audioListDevices: () => callHost('audioListDevices', {}),
+    audioRequestMicPermission: () => callHost('audioRequestMicPermission', {}),
+    audioStartSession: (params) => callHost('audioStartSession', params, 45000),
+    audioPauseSession: () => callHost('audioPauseSession', {}),
+    audioResumeSession: () => callHost('audioResumeSession', {}),
+    audioStopSession: (title) => callHost('audioStopSession', { title }, 120000),
+    audioSetVolumes: (micVolume, systemVolume) => callHost('audioSetVolumes', { micVolume, systemVolume }),
+    audioAddLiveMarker: (label) => callHost('audioAddLiveMarker', { label }),
+    audioGetRecordingState: () => callHost('audioGetRecordingState', {}),
+    audioPlay: (recordingId, title, startSec, durationSec) =>
+      callHost('audioPlay', { recordingId, title, startSec, durationSec }),
+    audioPause: () => callHost('audioPause', {}),
+    audioSeek: (timeSec) => callHost('audioSeek', { timeSec }),
+    audioSetRate: (rate) => callHost('audioSetRate', { rate }),
+    audioStopPlayback: () => callHost('audioStopPlayback', {}),
+    audioGetPlaybackState: () => callHost('audioGetPlaybackState', {}),
+    audioImportFile: (file, title) =>
+      callHost('audioImportFile', { file, name: file.name || 'audio.opus', type: file.type || 'audio/ogg', title: title || '' }, 600000),
+    audioImportModel: (file, label) =>
+      callHost('audioImportModel', { file, name: file.name || 'ggml-model.bin', label: label || '' }, 600000),
+    audioDownloadRecording: (recordingId, fileName) =>
+      callHost('audioDownloadRecording', { recordingId, fileName }),
     reportHeight
   }
 

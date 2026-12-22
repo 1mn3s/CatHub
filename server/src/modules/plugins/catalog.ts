@@ -1549,41 +1549,91 @@ export const ECOSYSTEM_PLUGINS: readonly PluginManifest[] = [
   {
     id: 'cataudio',
     name: 'CatAudio',
-    shortName: 'CatAudio',
-    tagline: 'WaveSurfer.js para visualização de forma de onda e marcadores de estudo',
+    shortName: 'Áudio',
+    tagline: 'Gravação local de aulas e reuniões (mic + áudio interno) com transcrição offline via whisper.cpp',
     description:
-      'Abra arquivos de áudio locais com WaveSurfer.js, visualize a forma de onda interativa, controle velocidade (0.5x–2x), dê zoom, marque trechos importantes e exporte notas com timestamps.',
+      'Grave microfone, áudio interno do computador ou ambos simultaneamente com escrita incremental em disco (Opus), marcadores com timestamps, gravação em segundo plano, biblioteca local com controle de velocidade e transcrição offline opcional via whisper.cpp integrada às Notas Markdown do CatHub.',
     category: 'media',
-    version: '0.1.0-alpha.1',
+    version: '1.0.0',
     lifecycle: 'experimental',
     icon: 'audio-waveform',
     route: '#/plugins/cataudio',
     defaultEnabled: false,
     connectivity: 'offline',
-    platforms: ALL_FULL,
+    platforms: {
+      windows: 'full',
+      linux: 'full',
+      web: 'partial',
+      android: 'limited',
+      notes: 'Linux (PipeWire/PulseAudio) e Windows (DirectShow/Loopback e áudio do sistema via navegador) suportam gravação longa incremental em disco e transcrição local com whisper.cpp.'
+    },
     license: {
-      spdx: 'BSD-3-Clause',
-      name: 'WaveSurfer.js BSD-3-Clause',
-      redistributionNotes: 'Processamento de áudio 100% local via Web Audio API.'
+      spdx: 'MIT',
+      name: 'CatHub MIT · whisper.cpp MIT (opcional) · FFmpeg LGPL/GPL (opcional)',
+      redistributionNotes: 'Gravação e biblioteca funcionam 100% offline. Modelos Whisper e binários externos são opcionais e nunca embutidos no instalador principal.'
     },
     dependencies: [
-      { name: 'wavesurfer.js', version: '^7', kind: 'npm', license: 'BSD-3-Clause', optional: false, status: 'bundled' }
+      { name: 'ffmpeg (sistema)', version: 'opcional', kind: 'binary', license: 'LGPL/GPL', optional: true, status: 'external', notes: 'Necessário para captura nativa de áudio interno no SO e preparação de áudio para transcrição.' },
+      { name: 'whisper.cpp (whisper-cli)', version: 'opcional', kind: 'binary', license: 'MIT', optional: true, status: 'external', notes: 'Motor offline de transcrição local por CPU ou GPU.' }
     ],
-    permissions: ['filesystem', 'storage', 'notes:write'],
+    permissions: ['microphone', 'filesystem', 'storage', 'process', 'network', 'notes:write'],
     capabilities: [
-      'Renderização real de forma de onda interativa com WaveSurfer.js',
-      'Controle de velocidade de reprodução (0.5x a 2x), volume e zoom na onda',
-      'Marcadores de estudo com timestamp clicável e exportação formatada para Notas'
+      'Captura de microfone, áudio interno do sistema ou ambos simultaneamente com volumes independentes',
+      'Escrita incremental em disco (Opus) otimizada para aulas de 2 a 4 horas com recuperação após interrupção',
+      'Gravação em segundo plano com indicador persistente e marcadores com timestamps',
+      'Biblioteca local com reprodução por streaming, velocidade (0.5x–2x), renomeação, importação e exportação',
+      'Transcrição offline opcional com whisper.cpp (PT-BR e multilíngue, CPU/GPU, cancelável, edição e anonimização)',
+      'Gerenciador opcional de modelos Whisper (Tiny, Base, Small, Medium, Large v3 Turbo) com validação de integridade',
+      'Conversão direta para Nota Markdown do CatHub e exportação em MD, TXT, SRT, VTT e áudio'
     ],
     integrations: ['notes'],
     settingsSchema: [
-      { key: 'defaultPlaybackRate', label: 'Velocidade inicial', type: 'number', defaultValue: 1 }
+      {
+        key: 'defaultSource',
+        label: 'Fonte de áudio padrão',
+        type: 'select',
+        defaultValue: 'mic',
+        options: [
+          { value: 'mic', label: 'Microfone' },
+          { value: 'system', label: 'Áudio interno' },
+          { value: 'both', label: 'Microfone + Áudio interno' }
+        ]
+      },
+      { key: 'bitrateKbps', label: 'Taxa de bits Opus (kbps)', type: 'number', defaultValue: 64 },
+      { key: 'defaultPlaybackRate', label: 'Velocidade inicial de reprodução', type: 'number', defaultValue: 1 },
+      {
+        key: 'defaultLanguage',
+        label: 'Idioma padrão da transcrição',
+        type: 'select',
+        defaultValue: 'pt',
+        options: [
+          { value: 'pt', label: 'Português (Brasil)' },
+          { value: 'auto', label: 'Detecção automática' },
+          { value: 'en', label: 'Inglês' },
+          { value: 'es', label: 'Espanhol' }
+        ]
+      },
+      { key: 'defaultModelId', label: 'Modelo Whisper padrão', type: 'string', defaultValue: '' },
+      { key: 'threads', label: 'Limite de threads CPU (0 = automático)', type: 'number', defaultValue: 0 },
+      { key: 'useGpu', label: 'Usar aceleração GPU quando disponível', type: 'boolean', defaultValue: true },
+      { key: 'whisperBinaryPath', label: 'Caminho opcional do binário whisper.cpp', type: 'string', defaultValue: '' },
+      { key: 'privacyNoticeDismissed', label: 'Ocultar aviso inicial de privacidade', type: 'boolean', defaultValue: false }
     ],
-    resourceIds: [],
+    resourceIds: [
+      'cataudio-whisper-tiny',
+      'cataudio-whisper-base',
+      'cataudio-whisper-small',
+      'cataudio-whisper-medium',
+      'cataudio-whisper-large-v3-turbo'
+    ],
     distribution: makeDist('cataudio'),
     statusNotes: {
-      implemented: ['Player WaveSurfer.js real + velocidade + marcadores com timestamp + exportação para Notas'],
-      pending: ['Loop de regiões A-B e espectrograma de frequências']
+      implemented: [
+        'Gravador local incremental (mic, áudio interno e ambos) com segundo plano e indicador persistente',
+        'Biblioteca local com reprodução por streaming, velocidade, marcadores, importação e recuperação',
+        'Transcrição offline via whisper.cpp com gerenciador de modelos, edição, anonimização e exportação MD/TXT/SRT/VTT'
+      ],
+      pending: ['Transcrição em tempo real (planejada para versão futura)']
     }
   },
   {

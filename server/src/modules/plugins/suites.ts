@@ -128,13 +128,25 @@ const SUITE_DEFINITIONS: readonly SuiteDefinition[] = [
     id: 'catmediastudio',
     name: 'CatMediaStudio',
     shortName: 'Multimídia',
-    tagline: 'Áudio WaveSurfer.js com marcadores, Voz TTS/STT (Whisper/Vosk/Piper), Processamento de Imagens e Vídeo/FFmpeg',
+    tagline: 'Voz TTS/STT (Whisper/Vosk/Piper), Processamento de Imagens e Vídeo/FFmpeg',
     description:
-      'Estúdio local de áudio, voz, imagem e vídeo: grave e transcreva aulas, marque timestamps na forma de onda, aplique filtros/Sobel em imagens e inspecione vídeos com extração de frames PNG e gerador FFmpeg.',
+      'Estúdio local de voz, imagem e vídeo: sintetize/transcreva voz, aplique filtros/Sobel em imagens e inspecione vídeos com extração de frames PNG e gerador FFmpeg.',
     category: 'media',
     tier: 'specialized',
+    icon: 'film',
+    memberIds: ['catvoice', 'catimage', 'catmedia']
+  },
+  {
+    id: 'cataudio',
+    name: 'CatAudio',
+    shortName: 'Áudio',
+    tagline: 'Grave aulas, reuniões e anotações (mic + áudio interno) e transcreva localmente com whisper.cpp',
+    description:
+      'Plugin completo para gravação local de áudio e transcrição offline: captura microfone, áudio interno do computador ou ambos com escrita incremental em disco (Opus), gravação em segundo plano com indicador persistente, marcadores com timestamps, biblioteca local e transcrição opcional via whisper.cpp integrada às notas Markdown do CatHub.',
+    category: 'media',
+    tier: 'featured',
     icon: 'audio-waveform',
-    memberIds: ['cataudio', 'catvoice', 'catimage', 'catmedia']
+    memberIds: ['cataudio']
   },
   {
     id: 'catvideo',
@@ -267,7 +279,7 @@ export const SUITE_PLUGINS: readonly PluginManifest[] = SUITE_DEFINITIONS.map((d
     tagline: def.tagline,
     description: def.description,
     category: def.category,
-    version: def.id === 'catvideo' ? '0.3.1' : '0.3.0',
+    version: def.id === 'catvideo' ? '0.3.1' : def.id === 'cataudio' ? '1.0.0' : '0.3.0',
     lifecycle: 'experimental',
     tier: def.tier,
     modules: members.map((m) => ({

@@ -2,7 +2,7 @@
 
 O CatHub separa completamente o **núcleo enxuto (`web/` + `server/`)** do **ambiente independente de plugins (`plugins-workspace/`)**, garantindo inicialização leve, download sob demanda e facilidade para qualquer pessoa criar e distribuir novos plugins.
 
-O empacotamento das 12 suítes oficiais agora compila os 39 módulos em pacotes executáveis e independentes, junto com o template comunitário. A release publica `plugin-catalog.json` e os pacotes como assets separados dos instaladores. O catálogo oficial é o padrão; instalações self-hosted podem usar pacotes locais ou outro catálogo HTTPS.
+O empacotamento das 15 suítes oficiais agora compila os 41 módulos em pacotes executáveis e independentes (incluindo os plugins dedicados **CatAudio**, **CatVideo** e **CatChess**), junto com o template comunitário. A release publica `plugin-catalog.json` e os pacotes como assets separados dos instaladores. O catálogo oficial é o padrão; instalações self-hosted podem usar pacotes locais ou outro catálogo HTTPS.
 
 As verificações incluem os motores dos módulos, contratos TypeScript, instalação e rollback, identidade e integridade dos downloads, configurações herdadas e execução real em sandbox. O roteiro de navegador está em `scripts/verify-plugin-ecosystem.mjs` e pode ser iniciado com `npm run test:plugins`.
 

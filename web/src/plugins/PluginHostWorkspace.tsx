@@ -5,6 +5,8 @@ import { AlertTriangle, Download, Puzzle, RefreshCw, ShieldCheck, Trash2, Upload
 import { api } from '../api'
 import { Dialog } from '../components/Dialog'
 import { uploadWorkspaceAsset } from '../features/library/fileImport'
+import { audioSessionManager } from '../features/audio/audioSessionManager'
+import type { AudioSourceKind, CaptureEngineKind } from '../features/audio/audioSessionManager'
 import { usePlugins } from '../features/plugins/PluginsContext'
 import { createPluginHost, fetchResourcesApi } from './sdk/host'
 import { PluginIconGlyph } from './sdk/icons'
@@ -218,6 +220,27 @@ export function PluginHostWorkspace({
     )
   }, [buildContextPayload])
 
+  // Forward live CatAudio recording & playback state updates only when CatAudio iframe is open
+  useEffect(() => {
+    if (!plugin || (plugin.id !== 'cataudio' && plugin.id !== 'catmediastudio') || !srcDocHtml) return
+    const unsubRec = audioSessionManager.subscribeRecording((snap) => {
+      iframeRef.current?.contentWindow?.postMessage(
+        { channel: 'cathub-plugin-v1', type: 'audioRecordingState', payload: snap },
+        '*'
+      )
+    })
+    const unsubPlay = audioSessionManager.subscribePlayback((snap) => {
+      iframeRef.current?.contentWindow?.postMessage(
+        { channel: 'cathub-plugin-v1', type: 'audioPlaybackState', payload: snap },
+        '*'
+      )
+    })
+    return () => {
+      unsubRec()
+      unsubPlay()
+    }
+  }, [plugin, srcDocHtml])
+
   // Permission-checked postMessage RPC bridge between sandboxed plugin iframe and CatHub Core
   useEffect(() => {
     if (!plugin || !plugin.installed || !plugin.entryUrl) return
@@ -330,6 +353,13 @@ export function PluginHostWorkspace({
               !allowedPerms.has('attachments:write')
             ) {
               throw new Error('Permissão network/attachments:write não declarada no manifesto')
+            }
+            if (
+              rawPath.startsWith('/plugin-runtime/audio/') &&
+              !allowedPerms.has('microphone') &&
+              !allowedPerms.has('storage')
+            ) {
+              throw new Error('Permissão microphone/storage não declarada no manifesto')
             }
             reply(
               await api(rawPath, {
@@ -525,6 +555,131 @@ export function PluginHostWorkspace({
             })
             const base64 = await blobToBase64(blob)
             reply({ base64, mimeType: blob.type || 'audio/webm' })
+            break
+          }
+          case 'audioListDevices': {
+            if (!allowedPerms.has('microphone')) throw new Error('Permissão microphone não declarada no manifesto')
+            reply(await audioSessionManager.listBrowserAudioDevices())
+            break
+          }
+          case 'audioRequestMicPermission': {
+            if (!allowedPerms.has('microphone')) throw new Error('Permissão microphone não declarada no manifesto')
+            reply(await audioSessionManager.requestMicrophonePermission())
+            break
+          }
+          case 'audioStartSession': {
+            if (!allowedPerms.has('microphone')) throw new Error('Permissão microphone não declarada no manifesto')
+            reply(
+              await audioSessionManager.startRecording({
+                title: typeof p.title === 'string' ? p.title : undefined,
+                source: (['mic', 'system', 'both'].includes(String(p.source)) ? String(p.source) : 'mic') as AudioSourceKind,
+                captureEngine: (['browser', 'pipewire', 'pulseaudio', 'dshow', 'wasapi'].includes(String(p.captureEngine))
+                  ? String(p.captureEngine)
+                  : 'browser') as CaptureEngineKind,
+                micDeviceId: typeof p.micDeviceId === 'string' ? p.micDeviceId : undefined,
+                systemDeviceId: typeof p.systemDeviceId === 'string' ? p.systemDeviceId : undefined,
+                micVolume: typeof p.micVolume === 'number' ? p.micVolume : 1,
+                systemVolume: typeof p.systemVolume === 'number' ? p.systemVolume : 1,
+                bitrateKbps: typeof p.bitrateKbps === 'number' ? p.bitrateKbps : 64
+              })
+            )
+            break
+          }
+          case 'audioPauseSession': {
+            if (!allowedPerms.has('microphone')) throw new Error('Permissão microphone não declarada no manifesto')
+            reply(await audioSessionManager.pauseRecording())
+            break
+          }
+          case 'audioResumeSession': {
+            if (!allowedPerms.has('microphone')) throw new Error('Permissão microphone não declarada no manifesto')
+            reply(await audioSessionManager.resumeRecording())
+            break
+          }
+          case 'audioStopSession': {
+            if (!allowedPerms.has('microphone')) throw new Error('Permissão microphone não declarada no manifesto')
+            reply(await audioSessionManager.stopRecording(typeof p.title === 'string' ? p.title : undefined))
+            break
+          }
+          case 'audioSetVolumes': {
+            if (!allowedPerms.has('microphone')) throw new Error('Permissão microphone não declarada no manifesto')
+            reply(audioSessionManager.setVolumes(Number(p.micVolume ?? 1), Number(p.systemVolume ?? 1)))
+            break
+          }
+          case 'audioAddLiveMarker': {
+            if (!allowedPerms.has('microphone')) throw new Error('Permissão microphone não declarada no manifesto')
+            reply(await audioSessionManager.addLiveMarker(typeof p.label === 'string' ? p.label : undefined))
+            break
+          }
+          case 'audioGetRecordingState': {
+            reply(audioSessionManager.getRecordingSnapshot())
+            break
+          }
+          case 'audioPlay': {
+            reply(
+              await audioSessionManager.playRecording(
+                String(p.recordingId || ''),
+                String(p.title || 'Gravação'),
+                typeof p.startSec === 'number' ? p.startSec : undefined,
+                typeof p.durationSec === 'number' ? p.durationSec : undefined
+              )
+            )
+            break
+          }
+          case 'audioPause': {
+            reply(audioSessionManager.pausePlayback())
+            break
+          }
+          case 'audioSeek': {
+            reply(audioSessionManager.seekPlayback(Number(p.timeSec || 0)))
+            break
+          }
+          case 'audioSetRate': {
+            reply(audioSessionManager.setPlaybackRate(Number(p.rate || 1)))
+            break
+          }
+          case 'audioStopPlayback': {
+            reply(audioSessionManager.stopPlayback())
+            break
+          }
+          case 'audioGetPlaybackState': {
+            reply(audioSessionManager.getPlaybackSnapshot())
+            break
+          }
+          case 'audioImportFile': {
+            if (!allowedPerms.has('storage') && !allowedPerms.has('filesystem')) {
+              throw new Error('Permissão storage/filesystem não declarada no manifesto')
+            }
+            const fileName = String(p.name || 'audio.opus')
+            const fileType = String(p.type || 'audio/ogg')
+            const file =
+              p.file instanceof File
+                ? p.file
+                : p.file instanceof Blob
+                  ? new File([p.file], fileName, { type: p.file.type || fileType })
+                  : base64ToFile(String(p.base64 || ''), fileName, fileType)
+            reply(await audioSessionManager.importAudioFile(file, typeof p.title === 'string' ? p.title : undefined))
+            break
+          }
+          case 'audioImportModel': {
+            if (!allowedPerms.has('storage') && !allowedPerms.has('filesystem')) {
+              throw new Error('Permissão storage/filesystem não declarada no manifesto')
+            }
+            const fileName = String(p.name || 'ggml-model.bin')
+            const file =
+              p.file instanceof File
+                ? p.file
+                : p.file instanceof Blob
+                  ? new File([p.file], fileName, { type: 'application/octet-stream' })
+                  : base64ToFile(String(p.base64 || ''), fileName, 'application/octet-stream')
+            reply(await audioSessionManager.importWhisperModel(file, typeof p.label === 'string' ? p.label : undefined))
+            break
+          }
+          case 'audioDownloadRecording': {
+            audioSessionManager.triggerRecordingDownload(
+              String(p.recordingId || ''),
+              typeof p.fileName === 'string' ? p.fileName : undefined
+            )
+            reply({ ok: true })
             break
           }
           default:

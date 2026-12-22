@@ -1,4 +1,5 @@
 import { githubByoa } from './039-github-byoa.js'
+import { cataudio } from './040-cataudio.js'
 import { gemini } from './022-gemini.js'
 import { cloudAi } from './023-cloud-ai.js'
 import { pluginEcosystemResources } from './024-plugin-ecosystem-resources.js'
@@ -81,7 +82,8 @@ export const migrations: readonly Migration[] = [
   performanceAndSyncSeq,
   githubSync,
   githubPublicAccounts,
-  githubByoa
+  githubByoa,
+  cataudio
 ]
 
 export function migrate(db: Database.Database, steps: readonly Migration[] = migrations) {

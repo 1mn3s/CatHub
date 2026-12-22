@@ -1,5 +1,8 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+#[cfg(windows)]
+mod wasapi_loopback;
+
 use flate2::read::GzDecoder;
 use std::{
     fs::{self, File, OpenOptions, TryLockError},
@@ -1622,6 +1625,9 @@ fn launch_update_if_requested() {
 }
 
 fn main() {
+    #[cfg(windows)]
+    wasapi_loopback::handle_cli_if_requested();
+
     #[cfg(windows)]
     launch_update_if_requested();
 

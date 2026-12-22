@@ -10,6 +10,7 @@ import { APP_VERSION } from './version.js'
 import { startNotebookWorker, stopNotebookWorker } from './modules/notebooks/service.js'
 import { videoDownloads } from './modules/plugin-runtime/video-downloads.js'
 import { cleanupOrphanVideoTempDirs } from './modules/plugin-runtime/video.js'
+import { initCatAudioRuntime, shutdownCatAudioRuntime } from './modules/plugin-runtime/audio.js'
 
 let closing = false
 let server: ReturnType<typeof serve> | null = null
@@ -21,6 +22,7 @@ const shutdown = (exitCode = 0) => {
   stopNotebookWorker()
   stopMirrorSchedule()
   videoDownloads.cancelAll()
+  shutdownCatAudioRuntime()
   logInfo('server.shutdown', 'Encerrando servidor CatHub e confirmando persistência local')
   let finished = false
   const finish = () => {
@@ -67,6 +69,7 @@ process.on('warning', (warning) => {
 })
 
 cleanupOrphanVideoTempDirs()
+initCatAudioRuntime()
 const app = createApp({ onShutdown: () => shutdown(0) })
 startNotebookWorker()
 logInfo('server.startup', 'Servidor CatHub iniciado', {

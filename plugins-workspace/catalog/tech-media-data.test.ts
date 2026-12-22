@@ -11,7 +11,7 @@ import { buildFfmpegCommand, formatMediaDuration } from './catmedia/service.js'
 import { processPixelBuffer } from './catimage/service.js'
 import { createPdfFromText, extractPdfPageRange, mergePdfBuffers } from './catpdf/service.js'
 import { flattenToc } from './catreader/service.js'
-import { formatAudioTime, markersToMarkdown } from './cataudio/service.js'
+import { anonymizeSegments, formatAudioHms, formatAudioTime, markersToMarkdown } from './cataudio/service.js'
 import { parseBcbSeriesResponse } from './cateconomy/service.js'
 import { convertCurrency, parseFrankfurterLatest } from './catcurrency/service.js'
 import { inspectColumnarBinaryHeader, parseCsvTable } from './catdata/service.js'
@@ -70,7 +70,11 @@ test('CatMedia, CatImage, CatPDF, CatReader, and CatAudio core engines', async (
 
   assert.equal(flattenToc([{ label: 'Cap 1', href: 'c1.xhtml', subitems: [{ label: '1.1', href: 'c1_1.xhtml' }] }]).length, 2)
   assert.equal(formatAudioTime(65), '01:05')
+  assert.equal(formatAudioHms(3665), '01:01:05')
   assert.match(markersToMarkdown('aula.mp3', [{ id: '1', timeSec: 65, label: 'Resumo' }]), /\*\*\[01:05\]\*\* Resumo/)
+  const anon = anonymizeSegments([{ id: 's1', startSec: 0, endSec: 5, text: 'Professor Maria falou com Maria.' }], 'maria', '[DOCENTE]')
+  assert.equal(anon.count, 2)
+  assert.equal(anon.segments[0].text, 'Professor [DOCENTE] falou com [DOCENTE].')
 })
 
 test('CatEconomy, CatCurrency, CatData, and CatCharts engines', () => {

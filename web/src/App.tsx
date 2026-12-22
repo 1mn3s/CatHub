@@ -108,6 +108,7 @@ import { NoteDetailsToggle } from './components/DetailsPanel'
 import { NoteDocView } from './components/NoteDocView'
 import { UpdateNotificationBanner } from './components/UpdateNotificationBanner'
 import { BackgroundChessHost } from './features/chess/BackgroundChessHost'
+import { BackgroundAudioHost } from './features/audio/BackgroundAudioHost'
 import type { CommandPalette as CommandPaletteComponent } from './components/CommandPalette'
 import { AIProvider, useAI, useAIActions } from './features/ai/AIContext'
 import type { AIAdminTab } from './features/ai/AIContext'
@@ -5209,6 +5210,7 @@ export default function App() {
           onOpenDetails={() => openSettings('updates', true)}
         />
         <BackgroundChessHost />
+        <BackgroundAudioHost />
         </AIProvider>
         </GitHubSyncProvider>
       </PluginsProvider>

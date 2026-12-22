@@ -60,7 +60,8 @@ export function createApp(options?: { onShutdown?: () => void }) {
     if (
       STREAM_PATHS.has(path) ||
       path.startsWith('/api/uploads/') ||
-      path.startsWith('/api/workspace/assets/')
+      path.startsWith('/api/workspace/assets/') ||
+      path.startsWith('/api/plugin-runtime/audio/recordings/')
     )
       return next()
     return compressMiddleware(c, next)

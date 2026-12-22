@@ -10,9 +10,13 @@ import { allowedOrigin } from './origin.js'
 import { collectTailscaleAllowedOrigins } from './tailscale.js'
 
 const publicOrigin = config.publicOrigin
-// Library attachments are streamed to disk and have no fixed upload size cap.
+// Library attachments and CatAudio streams/imports are written directly to disk without JSON size caps.
 export const isLibraryAssetUpload = (method: string, path: string) =>
-  method === 'POST' && path === '/api/workspace/assets'
+  method === 'POST' &&
+  (path === '/api/workspace/assets' ||
+    path === '/api/plugin-runtime/audio/recordings/import' ||
+    path === '/api/plugin-runtime/audio/models/import' ||
+    /^\/api\/plugin-runtime\/audio\/recordings\/[^/]+\/chunk$/.test(path))
 
 // Books, OCR documents, and synced notes must retain their complete text, regardless of length.
 export const isUnlimitedLibraryWrite = (method: string, path: string) =>
