@@ -1,8 +1,7 @@
 # GitHub Sync — BYOA e uso local
 
-Cada perfil configura sua própria GitHub App privada pelo backend local. Não há App compartilhada, Client Secret, chave privada, configuração pessoal incorporada no build ou variável de ambiente obrigatória.
-
-Consulte [GitHub Sync BYOA](github-sync-byoa.md) para criação manual da App, permissões mínimas, diagnóstico, contratos do assistente, migração de perfis, testes e avaliação do GitHub App Manifest. Na versão 1.12.0, abra Configurações → Sincronização → Configurar GitHub Sync para iniciar o assistente.
+s
+Consulte [GitHub Sync BYOA](github-sync-byoa.md) para criação manual da App, permissões mínimas, diagnóstico, contratos do s, migração de perfis, testes e avaliação do GitHub App Manifest. Na versão 1.12.0, abra Configurações → Sincronização → Configurar GitHub Sync para iniciar o assistente.
 
 O SQLite local permanece como fonte de trabalho offline. Somente notas e imagens elegíveis são transportadas diretamente para o repositório privado selecionado no GitHub. O motor descrito abaixo permanece preservado.
 
