@@ -65,5 +65,6 @@ try {
   assert.equal(result.status, 0, result.stderr || result.error?.message)
   console.log(result.stdout.trim())
 } finally {
-  rmSync(temporary, { recursive: true, force: true })
+  // Windows may briefly retain a lock on node.exe after the child exits.
+  rmSync(temporary, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 })
 }
