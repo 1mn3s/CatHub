@@ -13,11 +13,13 @@ npm test
 npm run build:all
 ```
 
-O build gera as 12 suítes oficiais, com os 39 módulos, e o exemplo comunitário. Cada pacote contém sua interface, bibliotecas e assets necessários; as bibliotecas dos plugins continuam fora do bundle do Core. As bases de dados opcionais permanecem no gerenciador de recursos.
+O build gera as 11 suítes oficiais, com os 41 módulos, e o exemplo comunitário. Cada pacote contém sua interface, bibliotecas e assets necessários; as bibliotecas dos plugins continuam fora do bundle do Core. As bases de dados opcionais permanecem no gerenciador de recursos.
+
+O **CatSTEM — Ciências e Matemática** reúne 15 ferramentas em um único pacote: calculadora, cálculo e gráficos, estatística, conversor de unidades, química, física, astronomia, espaço/NASA, mapas, navegação, países, clima, análise de dados, SQLite e gráficos de dados. Substitui CatScienceLab, CatCosmos, CatAtlas e CatDataStudio. Ao instalar a versão unificada, as configurações desses plugins são copiadas sem sobrescrever configurações mais recentes do CatSTEM; os dados originais são mantidos. Artigos científicos continuam no CatKnowledge e economia no CatMarkets.
 
 `dist-packages/plugin-catalog.json` e os arquivos `.cathub-plugin.json` são publicados juntos pelo workflow de release. O CatHub usa o catálogo oficial por padrão e permite configurar outro endereço HTTPS. `CATHUB_PLUGIN_DOWNLOAD_BASE` fixa os links em uma release específica. Construir um plugin individual preserva os demais itens do catálogo local.
 
-Para testar instalação, permissões, os 39 módulos, SQL/WASM, PDF, gravação de áudio com dispositivo simulado, notas reais e desativação no navegador, execute `npm run test:plugins` na raiz.
+Para testar instalação, permissões, os 41 módulos, SQL/WASM, PDF, gravação de áudio com dispositivo simulado, notas reais e desativação no navegador, execute `npm run test:plugins` na raiz.
 
 ## Contrato do sandbox
 
@@ -37,7 +39,7 @@ plugins-workspace/
 │   └── types.d.ts          # Tipagem TypeScript da API window.CatHub
 ├── template-plugin/        # Plugin modelo pronto para clonar e testar
 ├── community/              # Plugins criados por você ou pela comunidade
-├── catalog/                # Código-fonte dos 39 módulos / 12 suítes separados do Core
+├── catalog/                # Código-fonte dos 41 módulos / 11 suítes separados do Core
 ├── scripts/
 │   ├── create-plugin.mjs   # Gerador CLI de novos plugins
 │   └── build-plugins.mjs   # Empacotador .cathub-plugin.json com SHA-256 + catalog.json

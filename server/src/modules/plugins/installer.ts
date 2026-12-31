@@ -9,6 +9,7 @@ import { CORE_PLUGINS, STUDIES_PLUGIN, validatePluginManifest } from './registry
 import type { PluginManifest } from './types.js'
 import { APP_VERSION } from '../../version.js'
 import { compareSemver } from '../updates/semver.js'
+import { SCIENCE_LEGACY_SUITES } from './suites.js'
 
 export const DEFAULT_PLUGIN_CATALOG_URL = 'https://github.com/1mn3s/CatHub/releases/latest/download/plugin-catalog.json'
 const remoteCatalogs = new Map<string, LocalDistCatalogEntry[]>()
@@ -323,6 +324,21 @@ export function installPluginFromPackageText(
      VALUES (?, ?, 1, '{}', ?)
      ON CONFLICT(user_id, plugin_id) DO UPDATE SET updated_at = excluded.updated_at`
   ).run(userId, pkg.manifest.id, now)
+  if (pkg.manifest.id === 'catstem' && pkg.manifest.modules?.some(module => module.id === 'catphysics')) {
+    const current = db.prepare('SELECT config_json FROM plugin_states WHERE user_id = ? AND plugin_id = ?').get(userId, 'catstem') as { config_json: string }
+    const inherited: Record<string, unknown> = {}
+    for (const [legacyId, moduleIds] of Object.entries(SCIENCE_LEGACY_SUITES)) {
+      const legacy = db.prepare('SELECT config_json FROM plugin_states WHERE user_id = ? AND plugin_id = ?').get(userId, legacyId) as { config_json: string } | undefined
+      if (!legacy) continue
+      try {
+        for (const [key, value] of Object.entries(JSON.parse(legacy.config_json))) {
+          if (moduleIds.some(id => key.startsWith(`${id}.`))) inherited[key] = value
+        }
+      } catch { /* Ignore malformed legacy settings, keeping their original row. */ }
+    }
+    const config = { ...inherited, ...JSON.parse(current.config_json) }
+    db.prepare('UPDATE plugin_states SET config_json = ? WHERE user_id = ? AND plugin_id = ?').run(JSON.stringify(config), userId, 'catstem')
+  }
   })()
   } catch (error) {
     if (swapped && existsSync(destDir)) rmSync(destDir, { recursive: true, force: true })

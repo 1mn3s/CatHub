@@ -1,7 +1,7 @@
 # GitHub Sync — BYOA e uso local
 
-s
-Consulte [GitHub Sync BYOA](github-sync-byoa.md) para criação manual da App, permissões mínimas, diagnóstico, contratos do s, migração de perfis, testes e avaliação do GitHub App Manifest. Na versão 1.12.0, abra Configurações → Sincronização → Configurar GitHub Sync para iniciar o assistente.
+
+Consulte [GitHub Sync BYOA](github-sync-byoa.md) para criação manual da App, permissões mínimas, diagnóstico, contratos, migração de perfis, testes e avaliação do GitHub App Manifest. Na versão 1.12.0, abra Configurações → Sincronização → Configurar GitHub Sync para iniciar o assistente.
 
 O SQLite local permanece como fonte de trabalho offline. Somente notas e imagens elegíveis são transportadas diretamente para o repositório privado selecionado no GitHub. O motor descrito abaixo permanece preservado.
 

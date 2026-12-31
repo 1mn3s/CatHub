@@ -25,7 +25,7 @@ type SuiteDefinition = {
 }
 
 const SUITE_DEFINITIONS: readonly SuiteDefinition[] = [
-  // ==================== TOP 7 DESTAQUES ====================
+  // Suítes oficiais
   {
     id: 'catknowledge',
     name: 'CatKnowledge',
@@ -65,38 +65,19 @@ const SUITE_DEFINITIONS: readonly SuiteDefinition[] = [
   {
     id: 'catstem',
     name: 'CatSTEM',
-    shortName: 'Matemática',
-    tagline: 'Calculadora científica (Math.js), Plotter de funções/Cálculo, Estatística (Simple Statistics) e Conversor de Unidades',
+    shortName: 'Ciências e Matemática',
+    tagline: 'Matemática, estatística, física, química, astronomia, mapas, clima e análise de dados em um único plugin',
     description:
-      'Caixa de ferramentas exatas 100% offline: calculadora simbólica e matricial, gráficos de funções com derivadas/integrais/raízes, análise estatística com regressão linear e conversor em 12 domínios físicos.',
+      'Central de ciências e matemática com 15 ferramentas: calculadora científica, cálculo e gráficos, estatística, unidades, tabela periódica e massa molar, simulações de física, efemérides e NASA, mapas e rotas, países e clima, SQL e visualização de dados. Os cálculos e laboratórios funcionam offline; consultas externas e mapas online dependem de conexão.',
     category: 'science',
     tier: 'featured',
     icon: 'calculator',
-    memberIds: ['catcalculator', 'catmath', 'catstatistics', 'catconverter']
-  },
-  {
-    id: 'catsciencelab',
-    name: 'CatScienceLab',
-    shortName: 'Ciências',
-    tagline: 'Tabela Periódica interativa (118 elementos + Massa Molar) e Laboratório de Física 2D (Matter.js)',
-    description:
-      'Laboratório interativo de ciências naturais 100% offline: explore todos os 118 elementos IUPAC, calcule massas molares com composição percentual e execute simulações de mecânica clássica em tempo real com Matter.js.',
-    category: 'science',
-    tier: 'featured',
-    icon: 'flask-conical',
-    memberIds: ['catchemistry', 'catphysics']
-  },
-  {
-    id: 'catdatastudio',
-    name: 'CatDataStudio',
-    shortName: 'Dados & BI',
-    tagline: 'SQLite WASM (SQL.js), SQL Analítico em CSV/Arrow/DuckDB-ready e Gráficos interativos (Apache ECharts)',
-    description:
-      'Fluxo completo de análise de dados offline: abra bancos .sqlite ou importe CSV/Arrow, execute consultas SQL analíticas via WebAssembly e visualize imediatamente em gráficos interativos Apache ECharts prontos para PNG e Notas.',
-    category: 'data',
-    tier: 'featured',
-    icon: 'pie-chart',
-    memberIds: ['catdata', 'catdatabase', 'catcharts']
+    memberIds: [
+      'catcalculator', 'catmath', 'catstatistics', 'catconverter',
+      'catchemistry', 'catphysics', 'catastronomy', 'catspace',
+      'catmaps', 'catnavigation', 'catcountries', 'catweather',
+      'catdata', 'catdatabase', 'catcharts'
+    ]
   },
   {
     id: 'catdevtools',
@@ -111,7 +92,7 @@ const SUITE_DEFINITIONS: readonly SuiteDefinition[] = [
     memberIds: ['catdev', 'catit', 'catregex', 'catapi', 'catgit', 'catterminal']
   },
 
-  // ==================== 5 SUÍTES ESPECIALIZADAS ====================
+  // Ferramentas especializadas
   {
     id: 'catsecnet',
     name: 'CatSecNet',
@@ -173,30 +154,6 @@ const SUITE_DEFINITIONS: readonly SuiteDefinition[] = [
     memberIds: ['catchess']
   },
   {
-    id: 'catatlas',
-    name: 'CatAtlas',
-    shortName: 'Atlas & Clima',
-    tagline: 'MapLibre GL / OpenStreetMap, Rotas Valhalla/OSRM/GPX, Países (REST Countries) e Previsão Open-Meteo',
-    description:
-      'Suíte geográfica completa: mapas interativos OSM, planejamento de rotas geodésicas/viárias com exportação GPX, enciclopédia de países com flashcards e previsão meteorológica de 7 dias sem chave de API.',
-    category: 'geography',
-    tier: 'specialized',
-    icon: 'map',
-    memberIds: ['catmaps', 'catnavigation', 'catcountries', 'catweather']
-  },
-  {
-    id: 'catcosmos',
-    name: 'CatCosmos',
-    shortName: 'Cosmos',
-    tagline: 'Efemérides offline (Astronomy Engine + Mapa Celeste Polar) e NASA APIs (APOD e Acervo Espacial)',
-    description:
-      'Astronomia e exploração espacial no CatHub: calcule posições planetárias, fases lunares e eclipses 100% offline e explore a Foto Astronômica do Dia e o acervo público da NASA.',
-    category: 'geography',
-    tier: 'specialized',
-    icon: 'rocket',
-    memberIds: ['catastronomy', 'catspace']
-  },
-  {
     id: 'catmarkets',
     name: 'CatMarkets',
     shortName: 'Economia',
@@ -209,6 +166,14 @@ const SUITE_DEFINITIONS: readonly SuiteDefinition[] = [
     memberIds: ['cateconomy', 'catcurrency']
   }
 ] as const
+
+// Previous packages remain on disk so an upgrade can preserve their settings.
+export const SCIENCE_LEGACY_SUITES: Record<string, readonly string[]> = {
+  catsciencelab: ['catchemistry', 'catphysics'],
+  catcosmos: ['catastronomy', 'catspace'],
+  catatlas: ['catmaps', 'catnavigation', 'catcountries', 'catweather'],
+  catdatastudio: ['catdata', 'catdatabase', 'catcharts']
+}
 
 const ecosystemById = new Map(ECOSYSTEM_PLUGINS.map((p) => [p.id, p]))
 
@@ -279,7 +244,7 @@ export const SUITE_PLUGINS: readonly PluginManifest[] = SUITE_DEFINITIONS.map((d
     tagline: def.tagline,
     description: def.description,
     category: def.category,
-    version: def.id === 'catvideo' ? '0.3.1' : def.id === 'cataudio' ? '1.0.0' : '0.3.0',
+    version: def.id === 'catstem' ? '0.4.0' : def.id === 'catvideo' ? '0.3.1' : def.id === 'cataudio' ? '1.0.0' : '0.3.0',
     lifecycle: 'experimental',
     tier: def.tier,
     modules: members.map((m) => ({
@@ -322,6 +287,7 @@ export const SUITE_PLUGINS: readonly PluginManifest[] = SUITE_DEFINITIONS.map((d
 })
 
 export function getSuiteMemberIds(pluginId: string): string[] {
+  if (Object.hasOwn(SCIENCE_LEGACY_SUITES, pluginId)) return [pluginId, ...SCIENCE_LEGACY_SUITES[pluginId]]
   const suite = SUITE_PLUGINS.find((s) => s.id === pluginId)
   if (!suite?.modules) return [pluginId]
   return [pluginId, ...suite.modules.map((m) => m.id)]

@@ -2,6 +2,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import type { ReactNode } from 'react'
 import { api } from '../../api'
 import { ENABLE_LEGACY_SYNC_PROVIDERS } from '../github-sync/flags'
+import { SCIENCE_SUITE_TABS } from './scienceAliases'
 import type { PluginRecord } from '../../plugins/sdk/types'
 
 export type { PluginRecord } from '../../plugins/sdk/types'
@@ -385,8 +386,9 @@ export function PluginsProvider({
         return
       }
       const subMod = modules.find((m) => m.id === pluginId)
-      const targetId = subMod?.suiteId ?? pluginId
-      const targetTab = subMod?.suiteId ? (tab ?? pluginId) : tab
+      const legacyTab = SCIENCE_SUITE_TABS[pluginId]
+      const targetId = subMod?.suiteId ?? (legacyTab ? 'catstem' : pluginId)
+      const targetTab = subMod?.suiteId ? (tab ?? pluginId) : tab ?? legacyTab
       if (onOpenPlugin) {
         onOpenPlugin(targetId, query, targetTab)
       } else {

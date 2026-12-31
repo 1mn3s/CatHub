@@ -103,7 +103,7 @@ try {
     return response.json()
   }
   const catalog = (await api('/plugins')).plugins.filter(plugin => plugin.modules?.length)
-  assert.equal(catalog.length, 13)
+  assert.equal(catalog.length, 11)
   let tools = 0
   for (const suite of catalog) {
     console.log(`Checking suite ${suite.id}`)
@@ -111,7 +111,7 @@ try {
     await page.goto(base + '/#/plugins/' + suite.id)
     await page.reload()
     const frame = page.frameLocator(`iframe[title="${suite.name}"]`)
-    await frame.getByRole('navigation', { name: 'Ferramentas da suíte' }).waitFor()
+    if (suite.modules.length > 1) await frame.getByRole('tablist', { name: 'Ferramentas da suíte' }).waitFor()
     const buttons = frame.locator('.plugin-suite-tabs button')
     assert.equal(await buttons.count(), suite.modules.length)
     for (let index = 0; index < suite.modules.length; index++) {
@@ -122,12 +122,12 @@ try {
       tools++
     }
   }
-  assert.equal(tools, 40)
+  assert.equal(tools, 41)
 
   // Embedded WASM assets must run inside the actual opaque sandbox, not just in Node tests.
-  await page.goto(base + '/#/plugins/catdatastudio?tab=catdatabase')
+  await page.goto(base + '/#/plugins/catstem?tab=catdatabase')
   await page.reload()
-  const sqlFrame = page.frameLocator('iframe[title="CatDataStudio"]')
+  const sqlFrame = page.frameLocator('iframe[title="CatSTEM"]')
   await sqlFrame.getByRole('button', { name: 'Executar SQL', exact: true }).waitFor()
   await sqlFrame.getByRole('button', { name: 'Executar SQL', exact: true }).click()
   await sqlFrame.getByText('Algoritmos', { exact: true }).waitFor()
@@ -166,10 +166,10 @@ try {
   await api('/plugins/catstem', 'PATCH', { enabled: false, config: { 'catcalculator.precision': 4 } })
   assert.ok((await api('/plugins/modules')).modules.filter(module => module.suiteId === 'catstem').every(module => !module.enabled))
   await page.reload()
-  await page.getByRole('heading', { name: 'Plugin desativado', exact: true }).waitFor()
+  await page.getByRole('heading', { name: 'Plugin pausado', exact: true }).waitFor()
   assert.equal(await page.locator('iframe').count(), 0)
   await page.getByRole('button', { name: 'Ativar plugin', exact: true }).click()
-  await page.frameLocator('iframe[title="CatSTEM"]').getByRole('navigation', { name: 'Ferramentas da suíte' }).waitFor()
+  await page.frameLocator('iframe[title="CatSTEM"]').getByRole('tablist', { name: 'Ferramentas da suíte' }).waitFor()
   await page.frameLocator('iframe[title="CatSTEM"]').getByRole('button', { name: '= Calcular', exact: true }).waitFor()
   assert.equal((await api('/plugins/catcalculator')).plugin.config.precision, 4)
 
@@ -182,7 +182,7 @@ try {
   await page.screenshot({ path: 'artifacts/plugin-hub-clean-downloadable.png' })
 
   assert.deepEqual(pageErrors, [])
-  console.log('Plugin ecosystem OK: 12 suites / 39 tools, download, sandbox permissions, SQLite WASM, PDF worker, audio recording, calculation -> real note, disabled states, settings and mobile layout.')
+  console.log('Plugin ecosystem OK: 11 suites / 41 tools, unified sciences, download, sandbox permissions, SQLite WASM, PDF worker, audio recording, calculation -> real note, disabled states, settings and mobile layout.')
 } finally {
   if (browser) await browser.close()
   server.kill()

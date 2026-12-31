@@ -60,6 +60,40 @@ test('suite state and namespaced settings are inherited by all installed submodu
   assert.equal(service.getPlugin('plugin-owner', 'catcalculator').config.precision, 4)
 })
 
+test('science consolidation preserves legacy settings, disabled state and other users across updates', () => {
+  const suite = SUITE_PLUGINS.find(plugin => plugin.id === 'catstem')!
+  const userId = 'science-owner'
+  db.prepare('INSERT INTO users(id,username,password_hash,created_at) VALUES(?,?,?,?)').run(userId, userId, '!test!', new Date().toISOString())
+  const sciencePackage = (id: string, ids: string[], version = '0.3.0') => {
+    const pkg = envelope(id, version)
+    pkg.manifest = { ...pkg.manifest, ...suite, id, version, route: `#/plugins/${id}`, modules: suite.modules!.filter(module => ids.includes(module.id)), distribution: { ...suite.distribution, sha256: null }, entry: 'index.html' }
+    pkg.sha256 = createHash('sha256').update(JSON.stringify({ manifest: pkg.manifest, files: pkg.files })).digest('hex')
+    return pkg
+  }
+  installer.installPluginFromPackageText(userId, JSON.stringify(sciencePackage('catstem', ['catcalculator', 'catmath', 'catstatistics', 'catconverter'])), { sourceKind: 'import' })
+  assert.equal(service.getPlugin(userId, 'catphysics').installed, false, 'Old CatSTEM does not contain the new tools')
+  installer.installPluginFromPackageText(userId, JSON.stringify(sciencePackage('catsciencelab', ['catchemistry', 'catphysics'])), { sourceKind: 'import' })
+  service.updatePluginState(userId, 'catsciencelab', { enabled: false, config: { 'catphysics.experiment': { gravity: 4.2 }, unrelated: 'keep original' } })
+  service.updatePluginState(userId, 'catstem', { enabled: false, config: { 'catcalculator.precision': 7 } })
+  assert.equal(service.getPlugin(userId, 'catphysics').enabled, false)
+  assert.deepEqual(service.getPlugin(userId, 'catphysics').config.experiment, { gravity: 4.2 })
+  assert.ok(service.listPlugins(userId).some(plugin => plugin.id === 'catsciencelab'), 'Existing installation stays accessible before upgrade')
+
+  const unified = sciencePackage('catstem', suite.modules!.map(module => module.id), suite.version)
+  installer.installPluginFromPackageText(userId, JSON.stringify(unified), { sourceKind: 'import' })
+  assert.equal(service.getPlugin(userId, 'catstem').enabled, false)
+  assert.equal(service.getPlugin(userId, 'catcalculator').config.precision, 7)
+  assert.deepEqual(service.getPlugin(userId, 'catphysics').config.experiment, { gravity: 4.2 })
+  assert.equal(service.getPlugin(userId, 'catstem').config.unrelated, undefined)
+  assert.equal(service.getPlugin('plugin-owner', 'catphysics').config.experiment, undefined, 'Settings stay within their user')
+  assert.ok(!service.listPlugins(userId).some(plugin => plugin.id === 'catsciencelab'), 'Only the unified suite is shown after upgrade')
+  assert.equal(service.getPlugin(userId, 'catsciencelab').config.unrelated, 'keep original', 'Legacy data is retained')
+  assert.ok(service.listAllSubmodules(userId).filter(module => module.suiteId === 'catstem').every(module => module.installed && !module.enabled))
+  service.updatePluginState(userId, 'catstem', { enabled: true, config: { 'catphysics.experiment': { gravity: 9.8 } } })
+  installer.installPluginFromPackageText(userId, JSON.stringify(unified), { sourceKind: 'import' })
+  assert.deepEqual(service.getPlugin(userId, 'catphysics').config.experiment, { gravity: 9.8 }, 'Reinstall does not overwrite newer settings')
+})
+
 test('remote installation checks the requested ID, catalogue hash, size and redirects', async () => {
   const pkg = envelope('remote-plugin')
   const mock = (response: () => Response) => (async () => response()) as typeof fetch

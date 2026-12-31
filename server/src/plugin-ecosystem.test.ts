@@ -46,23 +46,28 @@ async function apiJson<T = Record<string, unknown>>(path: string, init?: Request
   return { status: res.status, body }
 }
 
-test('Plugin Registry exposes 3 core + optional studies + 15 curated suites (10 featured + 5 specialized) wrapping 41 modules', async () => {
+test('Plugin Registry exposes 11 suites wrapping 41 modules with sciences unified in CatSTEM', async () => {
   const res = await apiJson<{
     plugins: Array<{ id: string; lifecycle: string; tier?: string; enabled: boolean; modules?: unknown[] }>
     modules: Array<{ id: string; suiteId?: string; enabled: boolean }>
   }>('/api/plugins')
   assert.equal(res.status, 200)
-  assert.ok(res.body.plugins.length >= 17)
+  assert.ok(res.body.plugins.length >= 15)
   assert.equal(res.body.modules.length, 41)
 
   const coreCount = res.body.plugins.filter((p) => p.lifecycle === 'core').length
   const featuredCount = res.body.plugins.filter((p) => p.tier === 'featured').length
-  const specializedCount = res.body.plugins.filter((p) => p.tier === 'specialized').length
+  const specializedCount = res.body.plugins.filter((p) => p.tier === 'specialized' && p.modules?.length).length
   assert.equal(coreCount, 3)
-  assert.equal(featuredCount, 11)
-  assert.ok(specializedCount >= 5)
+  assert.equal(featuredCount, 9)
+  assert.equal(specializedCount, 3)
+  const science = res.body.plugins.find(p => p.id === 'catstem')!
+  assert.equal(science.modules?.length, 15)
+  assert.ok(res.body.modules.filter(m => ['catchemistry', 'catphysics', 'catastronomy', 'catweather', 'catdatabase'].includes(m.id)).every(m => m.suiteId === 'catstem'))
+  assert.equal(res.body.modules.find(m => m.id === 'catresearch')?.suiteId, 'catknowledge')
+  assert.equal(res.body.modules.find(m => m.id === 'cateconomy')?.suiteId, 'catmarkets')
 
-  // All 12 experimental suites start disabled by default so startup remains lightweight
+  // Optional suites start disabled by default so startup remains lightweight.
   assert.ok(res.body.plugins.filter((p) => p.lifecycle === 'experimental').every((p) => p.enabled === false))
 
   // Suite-scoped resource listing aggregates member module resources (e.g., CatLingua)
@@ -81,7 +86,7 @@ test('Plugin Registry exposes 3 core + optional studies + 15 curated suites (10 
   assert.equal(updated.body.plugin.config.defaultLanguage, 'en')
 
   const updatedSuite = await apiJson<{ plugin: { id: string; enabled: boolean } }>(
-    '/api/plugins/catdatastudio',
+    '/api/plugins/catstem',
     { method: 'PATCH', body: JSON.stringify({ enabled: true }) }
   )
   assert.equal(updatedSuite.status, 200)
@@ -91,8 +96,8 @@ test('Plugin Registry exposes 3 core + optional studies + 15 curated suites (10 
   const catalog = await apiJson<{ schemaVersion: number; suites: unknown[]; packages: unknown[] }>('/api/plugins/catalog')
   assert.equal(catalog.status, 200)
   assert.equal(catalog.body.schemaVersion, 2)
-  assert.equal(catalog.body.suites.length, 15)
-  assert.equal(catalog.body.packages.length, 60)
+  assert.equal(catalog.body.suites.length, 11)
+  assert.equal(catalog.body.packages.length, 56)
 })
 
 test('Manifest validator rejects unsafe routes, invalid IDs, and unknown permissions', async () => {

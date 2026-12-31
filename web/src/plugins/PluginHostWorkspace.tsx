@@ -8,6 +8,7 @@ import { uploadWorkspaceAsset } from '../features/library/fileImport'
 import { audioSessionManager } from '../features/audio/audioSessionManager'
 import type { AudioSourceKind, CaptureEngineKind } from '../features/audio/audioSessionManager'
 import { usePlugins } from '../features/plugins/PluginsContext'
+import { SCIENCE_SUITE_TABS } from '../features/plugins/scienceAliases'
 import { createPluginHost, fetchResourcesApi } from './sdk/host'
 import { PluginIconGlyph } from './sdk/icons'
 import { PluginFrame } from './sdk/PluginFrame'
@@ -118,6 +119,7 @@ export function PluginHostWorkspace({
   const plugin = useMemo(() => {
     const direct = plugins.find((p) => p.id === pluginId)
     if (direct) return direct
+    if (SCIENCE_SUITE_TABS[pluginId]) return plugins.find(p => p.id === 'catstem') ?? null
     const sub = modules.find((m) => m.id === pluginId)
     if (sub?.suiteId) return plugins.find((p) => p.id === sub.suiteId) ?? null
     return null
@@ -206,9 +208,9 @@ export function PluginHostWorkspace({
       theme,
       cssVars: collectCatHubCssVars(),
       initialQuery,
-      initialTab
+      initialTab: initialTab ?? (pluginId !== plugin.id ? SCIENCE_SUITE_TABS[pluginId] ?? pluginId : undefined)
     }
-  }, [plugin, suiteModules, resources, theme, initialQuery, initialTab])
+  }, [plugin, pluginId, suiteModules, resources, theme, initialQuery, initialTab])
 
   // Sync live context + theme/CSS vars whenever theme, config, resources, or tab changes
   useEffect(() => {

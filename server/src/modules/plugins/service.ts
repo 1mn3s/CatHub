@@ -15,6 +15,7 @@ import {
 } from './installer.js'
 import { compareSemver } from '../updates/semver.js'
 import type { PluginManifest } from './types.js'
+import { SCIENCE_LEGACY_SUITES } from './suites.js'
 
 export type PluginRecord = PluginManifest & {
   enabled: boolean
@@ -101,6 +102,8 @@ export function listPlugins(userId: string): PluginRecord[] {
 
   const installedRows = listInstalledPluginRows(userId)
   const installedById = new Map(installedRows.map((r) => [r.plugin_id, r]))
+  const scienceModules = new Set<string>(JSON.parse(installedById.get('catstem')?.manifest_json || '{}').modules?.map((module: { id: string }) => module.id) || [])
+  const replacedSuites = new Set(Object.entries(SCIENCE_LEGACY_SUITES).filter(([, ids]) => ids.every(id => scienceModules.has(id))).map(([id]) => id))
   const localDist = [...readLocalDistCatalog(), ...readRemoteDistCatalog(userId)]
   const localDistIds = new Set(localDist.map((p) => p.id))
 
@@ -136,6 +139,7 @@ export function listPlugins(userId: string): PluginRecord[] {
 
   // 2. Installed community / external plugins not in BUILTIN_PLUGINS
   for (const inst of installedRows) {
+    if (replacedSuites.has(inst.plugin_id)) continue
     if (seen.has(inst.plugin_id)) continue
     seen.add(inst.plugin_id)
     try {
@@ -158,6 +162,7 @@ export function listPlugins(userId: string): PluginRecord[] {
 
   // 3. Built packages available in local plugins-workspace/dist-packages/ (e.g., template-plugin / community)
   for (const entry of localDist) {
+    if (Object.hasOwn(SCIENCE_LEGACY_SUITES, entry.id)) continue
     if (seen.has(entry.id)) continue
     seen.add(entry.id)
     result.push({
@@ -182,14 +187,20 @@ export function listAllSubmodules(userId: string): PluginRecord[] {
     .prepare('SELECT plugin_id, enabled, config_json, updated_at FROM plugin_states WHERE user_id = ?')
     .all(userId) as StateRow[]
   const byId = new Map(rows.map((r) => [r.plugin_id, r]))
-  const installedIds = new Set(listInstalledPluginRows(userId).map((r) => r.plugin_id))
+  const installedRows = listInstalledPluginRows(userId)
+  const installedIds = new Set(installedRows.map((r) => r.plugin_id))
+  const installedManifests = new Map(installedRows.map(row => [row.plugin_id, JSON.parse(row.manifest_json) as PluginManifest]))
 
   return ALL_MODULES.map((manifest) => {
     const saved = byId.get(manifest.id)
-    const suiteState = manifest.suiteId ? byId.get(manifest.suiteId) : undefined
+    const canonicalSuite = manifest.suiteId ? installedManifests.get(manifest.suiteId) : undefined
+    const ownerId = canonicalSuite?.modules?.some(module => module.id === manifest.id)
+      ? manifest.suiteId
+      : Object.entries(SCIENCE_LEGACY_SUITES).find(([id, ids]) => ids.includes(manifest.id) && installedManifests.get(id)?.modules?.some(module => module.id === manifest.id))?.[0]
+    const suiteState = ownerId ? byId.get(ownerId) : undefined
     const suiteConfig = parseConfig(suiteState?.config_json)
     const inheritedConfig = Object.fromEntries(Object.entries(suiteConfig).filter(([key]) => key.startsWith(`${manifest.id}.`)).map(([key, value]) => [key.slice(manifest.id.length + 1), value]))
-    const installed = installedIds.has(manifest.id) || (manifest.suiteId ? installedIds.has(manifest.suiteId) : false)
+    const installed = installedIds.has(manifest.id) || Boolean(ownerId)
     return {
       ...manifest,
       enabled: installed && (saved ? saved.enabled === 1 : manifest.defaultEnabled) && suiteState?.enabled !== 0,
